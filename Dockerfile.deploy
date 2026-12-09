@@ -1,0 +1,31 @@
+FROM node:22-slim AS build
+RUN apt-get update -qq && apt-get install -y -qq openssl ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN corepack enable && corepack prepare pnpm@10 --activate
+WORKDIR /app
+COPY . .
+ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+ARG DATABASE_URL
+ARG DIRECT_URL
+ENV NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+ENV DATABASE_URL=$DATABASE_URL
+ENV DIRECT_URL=$DIRECT_URL
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN pnpm install --frozen-lockfile
+# Gate: a known-vulnerable tree must not become an image.
+RUN pnpm audit --prod --audit-level high
+RUN npx prisma generate && pnpm run build
+
+FROM node:22-slim AS runner
+RUN apt-get update -qq && apt-get install -y -qq openssl ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000
+COPY --from=build /app/public ./public
+COPY --from=build /app/.next/standalone ./
+COPY --from=build /app/.next/static ./.next/static
+# npm has no job in a runtime image. An installer sitting in production is
+# attack surface with no upside, and its update-notifier dials
+# registry.npmjs.org on every start, which reads as an egress violation.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+ && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+EXPOSE 3000
+CMD ["node", "server.js"]

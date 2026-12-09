@@ -1,0 +1,309 @@
+"use client";
+
+import { useState } from "react";
+import { MemberRole } from "@prisma/client";
+import { useDebug } from "@/contexts/DebugContext";
+import Icon from "@/components/Icon";
+import { displayName } from "@/lib/display-name";
+
+interface Member {
+  id: string;
+  role: MemberRole;
+  user: {
+    id: string;
+    name: string | null;
+    email: string;
+  };
+}
+
+interface MembersListProps {
+  members: Member[];
+  currentUserId: string;
+  currentUserRole: MemberRole;
+  serverId: string;
+}
+
+export default function MembersList({
+  members,
+  currentUserId,
+  currentUserRole,
+  serverId,
+}: MembersListProps) {
+  const [membersList, setMembersList] = useState<Member[]>(members);
+  const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
+  const [kickingMemberId, setKickingMemberId] = useState<string | null>(null);
+  const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
+  const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const { isDebug, logAction } = useDebug();
+
+  const isOwner = currentUserRole === MemberRole.OWNER;
+  const isModerator = currentUserRole === MemberRole.MODERATOR;
+
+  const handleRoleChange = async (memberId: string, newRole: MemberRole) => {
+    setUpdatingMemberId(memberId);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/servers/${serverId}/members/${memberId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ role: newRole }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        // Log debug action for failed role change
+        if (isDebug) {
+          logAction("PATCH", `/api/servers/${serverId}/members/${memberId}`, res.status, data.error || "Failed to update role");
+        }
+        throw new Error(data.error || "Failed to update role");
+      }
+
+      // Log debug action for successful role change
+      if (isDebug) {
+        logAction("PATCH", `/api/servers/${serverId}/members/${memberId}`, res.status, `Role updated to ${newRole}`);
+      }
+
+      const { member: updatedMember } = data;
+
+      // Update local state
+      setMembersList((prev) =>
+        prev.map((m) => (m.id === memberId ? updatedMember : m))
+      );
+    } catch (error) {
+      console.error("Failed to update role:", error);
+      setActionError(error instanceof Error ? error.message : "Failed to update member role");
+    } finally {
+      setUpdatingMemberId(null);
+    }
+  };
+
+  const handleKickMember = async (member: Member) => {
+    setConfirmKickId(null);
+    setActionError(null);
+    setKickingMemberId(member.id);
+    try {
+      const res = await fetch(`/api/servers/${serverId}/members/${member.id}`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        // Log debug action for failed kick
+        if (isDebug) {
+          logAction("DELETE", `/api/servers/${serverId}/members/${member.id}`, res.status, data.error || "Failed to kick member");
+        }
+        throw new Error(data.error || "Failed to kick member");
+      }
+
+      // Log debug action for successful kick
+      if (isDebug) {
+        logAction("DELETE", `/api/servers/${serverId}/members/${member.id}`, res.status, "Member kicked");
+      }
+
+      // Remove from local state
+      setMembersList((prev) => prev.filter((m) => m.id !== member.id));
+    } catch (error) {
+      console.error("Failed to kick member:", error);
+      setActionError(error instanceof Error ? error.message : "Failed to kick member");
+    } finally {
+      setKickingMemberId(null);
+    }
+  };
+
+  // Group members by role (use local state)
+  const owners = membersList.filter((m) => m.role === MemberRole.OWNER);
+  const moderators = membersList.filter((m) => m.role === MemberRole.MODERATOR);
+  const guests = membersList.filter((m) => m.role === MemberRole.GUEST);
+
+  const renderMember = (member: Member) => {
+    const isCurrentUser = member.user.id === currentUserId;
+    const isExpanded = expandedMemberId === member.id;
+    const roleColor =
+      member.role === MemberRole.OWNER
+        ? "var(--color-accent)"
+        : member.role === MemberRole.MODERATOR
+        ? "var(--color-signal)"
+        : "var(--color-text-secondary)";
+
+    const canManageRole =
+      isOwner && member.role !== MemberRole.OWNER && !isCurrentUser;
+    const isUpdating = updatingMemberId === member.id;
+
+    // Kick permissions: Owner can kick anyone (except self), Mod can kick guests
+    const canKick =
+      !isCurrentUser &&
+      member.role !== MemberRole.OWNER &&
+      (isOwner || (isModerator && member.role === MemberRole.GUEST));
+    const isKicking = kickingMemberId === member.id;
+
+    // In debug mode, show ALL actions (even on owners, except managing self)
+    const showManageRole = canManageRole || (isDebug && !isCurrentUser);
+    const showKick = canKick || (isDebug && !isCurrentUser);
+    const hasActions = showManageRole || showKick;
+
+    const toggleExpand = () => {
+      if (!hasActions) return;
+      setExpandedMemberId(isExpanded ? null : member.id);
+    };
+
+    return (
+      <div
+        key={member.id}
+        className={`member-item ${isCurrentUser ? "is-current-user" : ""}`}
+      >
+        {/* Main Row: Avatar + Email + Chevron */}
+        <div
+          className={`member-row ${hasActions ? "clickable" : ""}`}
+          onClick={hasActions ? toggleExpand : undefined}
+        >
+          <div
+            className="avatar avatar-sm bg-tertiary member-avatar"
+            style={{ borderColor: roleColor }}
+          >
+            {displayName(member.user)[0].toUpperCase()}
+          </div>
+          <div className="member-info">
+            <p
+              className="member-name"
+              style={{ color: roleColor }}
+            >
+              {displayName(member.user)}
+            </p>
+          </div>
+          {isCurrentUser && <span className="member-you">You</span>}
+
+          {/* Chevron (only if has actions) */}
+          {hasActions && (
+            <div className={`member-chevron ${isExpanded ? "expanded" : ""}`}>
+              <Icon name="chevron-down" />
+            </div>
+          )}
+        </div>
+
+        {/* Expandable Actions Row */}
+        {hasActions && isExpanded && (
+          <div className="member-actions">
+            {/* Role Management (Owner only, or debug mode) */}
+            {showManageRole && (
+              <div className="flex-1">
+                {isUpdating ? (
+                  <span className="text-xs text-secondary">Updating role...</span>
+                ) : (
+                  <>
+                    <select
+                      value={member.role}
+                      onChange={(e) => {
+                        e.stopPropagation();
+                        handleRoleChange(member.id, e.target.value as MemberRole);
+                      }}
+                      className="member-role-select"
+                      title={isDebug && !canManageRole ? "Blocked action: the server will refuse it" : "Change member role"}
+                    >
+                      {isDebug && <option value="OWNER">Owner</option>}
+                      <option value="MODERATOR">Moderator</option>
+                      <option value="GUEST">Guest</option>
+                    </select>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Kick Button (Owner/Moderator, or debug mode) */}
+            {showKick && (
+              confirmKickId === member.id ? (
+                <span className="member-confirm">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setConfirmKickId(null);
+                    }}
+                    className="btn btn-ghost btn-sm"
+                  >
+                    Keep
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleKickMember(member);
+                    }}
+                    disabled={isKicking}
+                    className="btn btn-sm btn-danger"
+                  >
+                    Remove {displayName(member.user)}
+                  </button>
+                </span>
+              ) : (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirmKickId(member.id);
+                  }}
+                  disabled={isKicking || isUpdating}
+                  className="btn btn-ghost btn-sm btn-danger-quiet"
+                  title={isDebug && !canKick ? "Blocked action: the server will refuse it" : "Remove this member from the server"}
+                >
+                  {isKicking ? "Removing..." : "Remove"}
+                </button>
+              )
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="members-sidebar">
+      <h2 className="section-label members-title">
+        Members <span className="count">{membersList.length}</span>
+      </h2>
+
+      {actionError && (
+        <p className="inline-error" role="alert">
+          {actionError}
+        </p>
+      )}
+
+      {/* Owners */}
+      {owners.length > 0 && (
+        <div className="member-group">
+          <p className="member-group-label">
+            Owner <span className="count">{owners.length}</span>
+          </p>
+          <div className="flex flex-col gap-xs">
+            {owners.map(renderMember)}
+          </div>
+        </div>
+      )}
+
+      {/* Moderators */}
+      {moderators.length > 0 && (
+        <div className="member-group">
+          <p className="member-group-label">
+            Moderators <span className="count">{moderators.length}</span>
+          </p>
+          <div className="flex flex-col gap-xs">
+            {moderators.map(renderMember)}
+          </div>
+        </div>
+      )}
+
+      {/* Guests */}
+      {guests.length > 0 && (
+        <div className="member-group">
+          <p className="member-group-label">
+            Guests <span className="count">{guests.length}</span>
+          </p>
+          <div className="flex flex-col gap-xs">
+            {guests.map(renderMember)}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

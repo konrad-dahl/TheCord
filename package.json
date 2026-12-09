@@ -1,0 +1,61 @@
+{
+  "name": "sysm8-social-circles",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "dev:next": "next dev",
+    "build": "prisma generate && next build",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:ui": "vitest --ui",
+    "postinstall": "prisma generate"
+  },
+  "dependencies": {
+    "@clerk/nextjs": "^7.9.14",
+    "@konrad-dahl/clerk-kit": "git+https://github.com/konrad-dahl/clerk-kit.git#v0.4.0",
+    "@prisma/client": "^5.22.0",
+    "nanoid": "^5.1.16",
+    "next": "16.4.6",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "sass": "^1.105.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "@vitest/ui": "^4.1.11",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "16.1.6",
+    "jsdom": "^28.1.0",
+    "prisma": "^5.22.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.7",
+    "vitest": "^4.1.11"
+  },
+  "pnpm": {
+    "overrides": {
+      "browserslist": "^4.28.7",
+      "cross-spawn": "^7.1.1",
+      "esbuild": "^0.28.1",
+      "immutable": "^5.1.5",
+      "js-cookie": "^3.0.7",
+      "nanoid@3": "^3.3.18",
+      "nanoid@5": "^5.1.16",
+      "picomatch@2": "^4.0.7",
+      "picomatch@4": "^4.0.7",
+      "sharp": "^0.35.5",
+      "source-map-js": "^1.2.2",
+      "undici": "^7.30.1",
+      "yaml": "^2.8.3"
+    }
+  }
+}

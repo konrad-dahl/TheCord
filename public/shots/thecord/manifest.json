@@ -1,0 +1,122 @@
+[
+  {
+    "id": "landing",
+    "file": "thecord-landing-desktop-default.webp",
+    "w": 1440,
+    "h": 900,
+    "viewport": "desktop",
+    "theme": "default",
+    "route": "/",
+    "selector": null,
+    "alt": {
+      "en": "The TheCord landing page: what the app is, three steps to start, and that it runs on one server with its own database.",
+      "sv": "TheCords startsida: vad appen är, tre steg för att komma igång, och att den körs på en server med egen databas."
+    },
+    "bytes": 36252
+  },
+  {
+    "id": "landing",
+    "file": "thecord-landing-phone-default.webp",
+    "w": 780,
+    "h": 1688,
+    "viewport": "phone",
+    "theme": "default",
+    "route": "/",
+    "selector": null,
+    "alt": {
+      "en": "The TheCord landing page: what the app is, three steps to start, and that it runs on one server with its own database.",
+      "sv": "TheCords startsida: vad appen är, tre steg för att komma igång, och att den körs på en server med egen databas."
+    },
+    "bytes": 51152
+  },
+  {
+    "id": "servers",
+    "file": "thecord-servers-desktop-default.webp",
+    "w": 1440,
+    "h": 900,
+    "viewport": "desktop",
+    "theme": "default",
+    "route": "/servers",
+    "selector": null,
+    "alt": {
+      "en": "The server list after sign-in: the servers a member belongs to, each with its open, invite and delete actions.",
+      "sv": "Serverlistan efter inloggning: de servrar medlemmen är med i, var och en med åtgärderna öppna, bjud in och ta bort."
+    },
+    "bytes": 22356
+  },
+  {
+    "id": "servers",
+    "file": "thecord-servers-phone-default.webp",
+    "w": 780,
+    "h": 1688,
+    "viewport": "phone",
+    "theme": "default",
+    "route": "/servers",
+    "selector": null,
+    "alt": {
+      "en": "The server list after sign-in: the servers a member belongs to, each with its open, invite and delete actions.",
+      "sv": "Serverlistan efter inloggning: de servrar medlemmen är med i, var och en med åtgärderna öppna, bjud in och ta bort."
+    },
+    "bytes": 38374
+  },
+  {
+    "id": "chat",
+    "file": "thecord-chat-desktop-default.webp",
+    "w": 1440,
+    "h": 900,
+    "viewport": "desktop",
+    "theme": "default",
+    "route": "/servers/00000000-0000-4000-8000-0000000000c1",
+    "selector": null,
+    "alt": {
+      "en": "A chat in the Design Review server with messages from several members. Roles carry colour: owner in mustard, moderator in green, guest in grey.",
+      "sv": "En chatt i servern Design Review med meddelanden från flera medlemmar. Rollerna har färg: ägare i senap, moderator i grönt, gäst i grått."
+    },
+    "bytes": 51284
+  },
+  {
+    "id": "chat",
+    "file": "thecord-chat-phone-default.webp",
+    "w": 780,
+    "h": 1688,
+    "viewport": "phone",
+    "theme": "default",
+    "route": "/servers/00000000-0000-4000-8000-0000000000c1",
+    "selector": null,
+    "alt": {
+      "en": "A chat in the Design Review server with messages from several members. Roles carry colour: owner in mustard, moderator in green, guest in grey.",
+      "sv": "En chatt i servern Design Review med meddelanden från flera medlemmar. Rollerna har färg: ägare i senap, moderator i grönt, gäst i grått."
+    },
+    "bytes": 62992
+  },
+  {
+    "id": "settings",
+    "file": "thecord-settings-desktop-default.webp",
+    "w": 1440,
+    "h": 900,
+    "viewport": "desktop",
+    "theme": "default",
+    "route": "/settings",
+    "selector": null,
+    "alt": {
+      "en": "The settings page: the account, the data export and the account deletion, each in its own section.",
+      "sv": "Inställningssidan: kontot, dataexporten och kontoradering, var och en i sin egen sektion."
+    },
+    "bytes": 24686
+  },
+  {
+    "id": "settings",
+    "file": "thecord-settings-phone-default.webp",
+    "w": 780,
+    "h": 1688,
+    "viewport": "phone",
+    "theme": "default",
+    "route": "/settings",
+    "selector": null,
+    "alt": {
+      "en": "The settings page: the account, the data export and the account deletion, each in its own section.",
+      "sv": "Inställningssidan: kontot, dataexporten och kontoradering, var och en i sin egen sektion."
+    },
+    "bytes": 37040
+  }
+]

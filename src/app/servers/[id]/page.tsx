@@ -1,13 +1,13 @@
 import { headers } from "next/headers";
-import { getAuthenticatedUser } from "@/lib/auth";
+import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { auth } from "@clerk/nextjs/server";
 import { getServerMember } from "@/lib/rbac";
 import ChatContainer from "@/components/chat/ChatContainer";
 import MembersList from "@/components/chat/MembersList";
 import Link from "next/link";
 import Icon from "@/components/Icon";
 import DebugToggle from "@/components/DebugToggle";
+import { getT } from "@/i18n/server";
 
 interface ServerChatPageProps {
   params: Promise<{ id: string }>;
@@ -15,11 +15,12 @@ interface ServerChatPageProps {
 
 export default async function ServerChatPage({ params }: ServerChatPageProps) {
   const { id: serverId } = await params;
+  const { t } = await getT();
   const headersList = await headers();
   const user = await getAuthenticatedUser(headersList);
 
   if (!user) {
-    (await auth()).redirectToSignIn({ returnBackUrl: `/servers/${serverId}` });
+    await redirectToSignIn(`/servers/${serverId}`);
     return null;
   }
 
@@ -32,12 +33,12 @@ export default async function ServerChatPage({ params }: ServerChatPageProps) {
           <span className="state-icon">
             <Icon name="ban" size={24} />
           </span>
-          <h1 className="state-title">No access</h1>
+          <h1 className="state-title">{t.server.noAccessTitle}</h1>
           <p className="state-text">
-            You are not a member of this server. Ask its owner for an invite link.
+            {t.server.noAccessText}
           </p>
           <Link href="/servers" className="btn">
-            Your servers
+            {t.common.yourServers}
           </Link>
         </div>
       </div>
@@ -73,12 +74,12 @@ export default async function ServerChatPage({ params }: ServerChatPageProps) {
           <span className="state-icon">
             <Icon name="help" size={24} />
           </span>
-          <h1 className="state-title">Server not found</h1>
+          <h1 className="state-title">{t.server.notFoundTitle}</h1>
           <p className="state-text">
-            This server does not exist or was deleted.
+            {t.server.notFoundText}
           </p>
           <Link href="/servers" className="btn">
-            Your servers
+            {t.common.yourServers}
           </Link>
         </div>
       </div>
@@ -109,18 +110,18 @@ export default async function ServerChatPage({ params }: ServerChatPageProps) {
         {/* Server Info Header */}
         <div className="server-info-header">
           <div className="server-info-text">
-            <p className="eyebrow">Server</p>
+            <p className="eyebrow">{t.server.eyebrow}</p>
             <h1 className="server-info-title">{server.name}</h1>
             {server.isRestricted && (
               <p className="server-info-meta">
                 <span className="chip">
-                  <Icon name="lock" size={12} /> Restricted: guests read only
+                  <Icon name="lock" size={12} /> {t.server.restricted}
                 </span>
               </p>
             )}
           </div>
           <Link href="/servers" className="btn btn-secondary btn-sm">
-            <Icon name="arrow-left" /> Back
+            <Icon name="arrow-left" /> {t.server.back}
           </Link>
         </div>
 

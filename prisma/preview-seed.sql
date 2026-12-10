@@ -1,4 +1,4 @@
--- Invented data for the preview verb (preview start social-circles): the demo users, three servers with their
+-- Invented data for the preview verb (preview start thecord): the demo users, three servers with their
 -- members and messages, and two direct-message threads. Nothing here is real.
 --
 -- The users match the demo login (src/lib/auth-mode.ts, DEMO_USERS): the email is <name>@localhost.local and the

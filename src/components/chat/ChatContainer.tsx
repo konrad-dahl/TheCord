@@ -6,6 +6,7 @@ import MessageList from "./MessageList";
 import MessageInput from "./MessageInput";
 import DebugConsole from "./DebugConsole";
 import { useDebug } from "@/contexts/DebugContext";
+import { useI18n } from "@/i18n/I18nProvider";
 
 export type MessageStatus = "PENDING" | "SENT" | "FAILED";
 
@@ -54,6 +55,7 @@ export default function ChatContainer({
   const [lastReadMessageId, setLastReadMessageId] = useState<string | null>(null);
   const messageSequenceRef = useRef(0);
   const { isDebug, logAction } = useDebug();
+  const { t, err } = useI18n();
 
   // Add optimistic message and sync in background
   const sendMessage = useCallback(
@@ -98,14 +100,14 @@ export default function ChatContainer({
         if (!res.ok) {
           // Log debug action for failed message
           if (isDebug) {
-            logAction("POST", `/api/servers/${serverId}/messages`, res.status, data.error || "Failed to send message");
+            logAction("POST", `/api/servers/${serverId}/messages`, res.status, err(data.error || "Failed to send message"));
           }
           throw new Error(data.error || "Failed to send message");
         }
 
         // Log debug action for successful message
         if (isDebug) {
-          logAction("POST", `/api/servers/${serverId}/messages`, res.status, "Message sent");
+          logAction("POST", `/api/servers/${serverId}/messages`, res.status, t.chat.messageSent);
         }
 
         const serverMessage = data;
@@ -133,7 +135,7 @@ export default function ChatContainer({
         );
       }
     },
-    [serverId, currentMember, isDebug, logAction]
+    [serverId, currentMember, isDebug, logAction, t, err]
   );
 
   // Retry failed message

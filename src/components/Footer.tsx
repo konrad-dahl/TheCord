@@ -1,10 +1,16 @@
+"use client";
+
+import { useI18n } from "@/i18n/I18nProvider";
+
 export default function Footer() {
+  const { t } = useI18n();
+
   return (
     <footer className="footer">
       <div className="footer-container">
         <div className="footer-bottom">
           <p className="footer-text">
-            Built by{" "}
+            {t.footer.builtBy}{" "}
             <a
               className="footer-link"
               href="https://konradsystems.se"
@@ -19,7 +25,7 @@ export default function Footer() {
             target="_blank"
             rel="noopener noreferrer"
           >
-            Source on GitHub
+            {t.footer.source}
           </a>
         </div>
       </div>

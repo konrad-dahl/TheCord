@@ -3,9 +3,11 @@
 import { useDebug } from "@/contexts/DebugContext";
 import { useEffect, useState } from "react";
 import Icon from "@/components/Icon";
+import { useI18n } from "@/i18n/I18nProvider";
 
 export default function DebugConsole() {
   const { isDebug, latestAction } = useDebug();
+  const { t } = useI18n();
   const [mounted, setMounted] = useState(false);
 
   // Prevent hydration mismatch
@@ -24,10 +26,10 @@ export default function DebugConsole() {
       <div className="debug-console debug-console-idle">
         <div className="debug-console-header">
           <span className="debug-console-dot" aria-hidden="true" />
-          <span className="debug-console-endpoint">Debug Mode Active</span>
+          <span className="debug-console-endpoint">{t.debug.active}</span>
         </div>
         <div className="debug-console-message">
-          Waiting for API calls... Try posting a message, deleting, or managing members.
+          {t.debug.waiting}
         </div>
       </div>
     );

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { MemberRole } from "@prisma/client";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
+import { useI18n } from "@/i18n/I18nProvider";
 
 interface MessageInputProps {
   userRole: MemberRole;
@@ -18,6 +19,7 @@ export default function MessageInput({
 }: MessageInputProps) {
   const [content, setContent] = useState("");
   const { isDebug } = useDebug();
+  const { t } = useI18n();
 
   // Check if user can post
   const canPost = !isRestricted || userRole !== MemberRole.GUEST;
@@ -53,7 +55,7 @@ export default function MessageInput({
     return (
       <div className="notice">
         <Icon name="lock" />
-        <p>This is a restricted server. Only Owners and Moderators can post messages.</p>
+        <p>{t.chat.restrictedNotice}</p>
       </div>
     );
   }
@@ -63,7 +65,7 @@ export default function MessageInput({
       {!canPost && isDebug && (
         <div className="notice notice-debug">
           <Icon name="warning" />
-          <p>Debug Mode: You are a GUEST in a restricted server. Posting will fail with 403.</p>
+          <p>{t.chat.debugGuestNotice}</p>
         </div>
       )}
     <form onSubmit={handleSubmit} className="message-input-form">
@@ -72,8 +74,8 @@ export default function MessageInput({
           value={content}
           onChange={(e) => setContent(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Type a message..."
-          aria-label="Message"
+          placeholder={t.chat.placeholder}
+          aria-label={t.chat.messageLabel}
           maxLength={2000}
           className="message-input-field"
         />
@@ -82,10 +84,10 @@ export default function MessageInput({
           className="btn message-send"
           disabled={!content.trim()}
         >
-          <Icon name="send" /> Send
+          <Icon name="send" /> {t.chat.send}
         </button>
       </div>
-      <p className="message-input-hint">Enter sends. Shift+Enter adds a line.</p>
+      <p className="message-input-hint">{t.chat.hint}</p>
     </form>
     </>
   );

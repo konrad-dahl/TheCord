@@ -1,11 +1,11 @@
 import { headers } from "next/headers";
-import { getAuthenticatedUser } from "@/lib/auth";
-import { auth } from "@clerk/nextjs/server";
+import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 import { MemberRole } from "@prisma/client";
 import Link from "next/link";
 import Icon from "@/components/Icon";
+import { getT } from "@/i18n/server";
 
 interface InvitePageProps {
   params: Promise<{ code: string }>;
@@ -13,11 +13,12 @@ interface InvitePageProps {
 
 export default async function InvitePage({ params }: InvitePageProps) {
   const { code } = await params;
+  const { t } = await getT();
   const headersList = await headers();
   const user = await getAuthenticatedUser(headersList);
 
   if (!user) {
-    (await auth()).redirectToSignIn({ returnBackUrl: `/invite/${code}` });
+    await redirectToSignIn(`/invite/${code}`);
     return null;
   }
 
@@ -41,12 +42,12 @@ export default async function InvitePage({ params }: InvitePageProps) {
           <span className="state-icon">
             <Icon name="ban" size={24} />
           </span>
-          <h1 className="state-title">This invite does not work</h1>
+          <h1 className="state-title">{t.invite.badTitle}</h1>
           <p className="state-text">
-            The link is wrong, or the server it pointed to is gone. Ask the owner of the server for a new link.
+            {t.invite.badText}
           </p>
           <Link href="/servers" className="btn">
-            Your servers
+            {t.common.yourServers}
           </Link>
         </div>
       </div>

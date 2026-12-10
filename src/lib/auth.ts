@@ -1,6 +1,7 @@
 import { prisma } from "./prisma";
 import type { User } from "@prisma/client";
 import { createClerkAuth, type AppUserStore, type DemoIdentity } from "@konrad-dahl/clerk-kit/next";
+import { auth } from "@clerk/nextjs/server";
 
 /**
  * Sign-in goes through the shared Clerk kit (contract: docs/CONTRACT.md in the kit, pattern:
@@ -47,6 +48,15 @@ export const appAuth = createClerkAuth<User>({ store, demo });
  */
 export function getAuthenticatedUser(headers: Headers): Promise<User | null> {
   return appAuth.getAppUser(headers);
+}
+
+/**
+ * Send a visitor who is not signed in to Clerk's sign-in, and bring them back to `returnBackUrl` afterwards.
+ * The kit has no Next.js sign-in redirect of its own, so this is the one place the pages reach Clerk's server API.
+ * Never returns: Clerk throws the redirect.
+ */
+export async function redirectToSignIn(returnBackUrl: string): Promise<never> {
+  return (await auth()).redirectToSignIn({ returnBackUrl }) as never;
 }
 
 /**

@@ -1,6 +1,6 @@
 # TheCord - Social Webbapplikation
 
-**Produktionsmiljö:** [social-circles.portfolio.konradsystems.se](https://social-circles.portfolio.konradsystems.se)
+**Produktionsmiljö:** [thecord.konradsystems.se](https://thecord.konradsystems.se)
 
 **Källkod:** [github.com/konrad-dahl/TheCord](https://github.com/konrad-dahl/TheCord)
 
@@ -25,6 +25,10 @@ Inloggningen sköts av Clerk (Google-inloggning) genom den delade modulen `@konr
 TypeScript används genomgående med strict mode. Prisma genererar typer från databasschemat. Indata valideras med Zod-scheman som både kontrollerar data vid körning och ger TypeScript-typerna, så klient och server delar samma kontrakt.
 
 Styling ligger i en enda global SCSS-fil (`src/styles/theme.scss`) med design tokens, komponentmönster och utility classes. Inga komponentspecifika CSS-filer används. Paletten (kolgrå bakgrund, senapsgul accent) och typsnitten (Schibsted Grotesk, JetBrains Mono, båda i `src/fonts`) följer portföljens.
+
+### Språk
+
+Gränssnittet finns på engelska och svenska, med samma upplägg som portföljen: en typad ordlista (`src/i18n/dictionary.ts`) där den svenska delen måste ha samma form som den engelska, och en knapp i sidhuvudet (SV eller EN) som byter språk. Valet sparas i cookien `lang` och servern läser den vid varje anrop, så sidan renderas direkt på rätt språk; utan cookie är språket engelska. Felmeddelanden från servern och från Zod-scheman kommer på engelska och visas på svenska när de finns i ordlistan. Clerks egen inloggningsruta följer inte språkknappen (se `clerk-auth-pattern`, lokalisering kräver kit-versionen v0.5.0 eller nyare).
 
 ## Navigation
 
@@ -51,6 +55,7 @@ Styling ligger i en enda global SCSS-fil (`src/styles/theme.scss`) med design to
 - **`/src/app/settings/page.tsx`** - Kontoinställningar med GDPR-funktioner (export, kontoradering)
 - **`/src/components/chat`** - Chattkomponenter (MessageList, MessageInput, ChatContainer, MembersList)
 - **`/src/components/settings`** - GdprActions för export och radering
+- **`/src/i18n`** - Språkväxlingen: ordlistan på engelska och svenska (`dictionary.ts`), providern för klientkomponenter, `server.ts` för serverkomponenter och språkknappen i sidhuvudet
 - **`/src/styles/theme.scss`** - All styling
 
 #### Konfiguration och infrastruktur
@@ -134,7 +139,7 @@ Push till `main` kör CI och driftsätter automatiskt när den är grön (se CI/
 
 #### Databasmiljö
 
-Databasen `social_circles` ligger i serverns PostgreSQL. `DATABASE_URL` och `DIRECT_URL` får samma värde. Migrationerna appliceras av driftskriptet före varje driftsättning.
+Databasen `thecord` ligger i serverns PostgreSQL. `DATABASE_URL` och `DIRECT_URL` får samma värde. Migrationerna appliceras av driftskriptet före varje driftsättning.
 
 #### Övervakning
 
@@ -195,7 +200,7 @@ Kända kompromisser: polling utan WebSockets, en monolit och en enda SCSS-fil.
 
 Projektet kräver Node.js 22 och pnpm. Efter `pnpm install` genererar `postinstall` Prisma-klienten.
 
-**Förhandsvisning på servern.** Verbet `preview` (se `system_bash_utils.md`) kör appen som en process på VPS:en: `preview start social-circles <port> --src <klon>`. Verbet startar en tillfällig PostgreSQL 16 som process på en unix socket, kör `pnpm exec prisma migrate deploy`, läser in påhittad data från `prisma/preview-seed.sql` och startar appen. Inloggningen går som standard genom Clerk på övningsinstansen (testnycklar som verbet läser in; det är den enda externa tjänsten en förhandsvisning anropar). Med `--demo` körs demo-inloggningen (`AUTH_MODE=demo`): ingen tjänst anropas (typsnitten Schibsted Grotesk och JetBrains Mono ligger i repot under `src/fonts`), och en användarväxlare i sidhuvudet väljer bland sex påhittade användare genom cookien `demo_user`. `preview stop social-circles` tar bort processen, databasen och tunneln.
+**Förhandsvisning på servern.** Verbet `preview` (se `system_bash_utils.md`) kör appen som en process på VPS:en: `preview start thecord <port> --src <klon>`. Verbet startar en tillfällig PostgreSQL 16 som process på en unix socket, kör `pnpm exec prisma migrate deploy`, läser in påhittad data från `prisma/preview-seed.sql` och startar appen. Inloggningen går som standard genom Clerk på övningsinstansen (testnycklar som verbet läser in; det är den enda externa tjänsten en förhandsvisning anropar). Med `--demo` körs demo-inloggningen (`AUTH_MODE=demo`): ingen tjänst anropas (typsnitten Schibsted Grotesk och JetBrains Mono ligger i repot under `src/fonts`), och en användarväxlare i sidhuvudet väljer bland sex påhittade användare genom cookien `demo_user`. `preview stop thecord` tar bort processen, databasen och tunneln.
 
 **Utan verbet.** `DATABASE_URL` och `DIRECT_URL` pekar mot en PostgreSQL-instans (samma URL för båda). Därefter körs `pnpm exec prisma migrate deploy` och `pnpm dev` på localhost:3000. Inloggningen sker genom den delade Clerk-modulen `@konrad-dahl/clerk-kit` (se `src/lib/auth.ts`): `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` och `AUTH_ALLOWED_ORIGINS` (kommaseparerade ursprung, krävs i produktion) sätts i miljön. Med `AUTH_MODE=demo` (och `NEXT_PUBLIC_AUTH_MODE=demo` för webbläsaren) används demo-användarna via cookien `demo_user`; i produktion krävs då även `AUTH_DEMO_IN_PRODUCTION=yes`. Kolumnen `User.azureId` innehåller Clerk-användarens id; den behöll sitt ursprungliga namn så att en driftsättning inte ändrar någon tabell.
 

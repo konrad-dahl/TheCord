@@ -2,18 +2,19 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-
-const links = [
-  { href: "/servers", label: "Servers" },
-  { href: "/settings", label: "Settings" },
-];
+import { useI18n } from "@/i18n/I18nProvider";
 
 /** The signed-in navigation. The page the visitor is on carries the amber underline. */
 export default function HeaderNav() {
   const pathname = usePathname() ?? "";
+  const { t } = useI18n();
+  const links = [
+    { href: "/servers", label: t.header.servers },
+    { href: "/settings", label: t.header.settings },
+  ];
 
   return (
-    <nav className="header-nav-links" aria-label="Main">
+    <nav className="header-nav-links" aria-label={t.header.mainNav}>
       {links.map(({ href, label }) => (
         <Link
           key={href}

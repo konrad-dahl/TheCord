@@ -1,6 +1,5 @@
 import { headers } from "next/headers";
-import { getAuthenticatedUser } from "@/lib/auth";
-import { auth } from "@clerk/nextjs/server";
+import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import ServersList from "@/components/ServersList";
 
@@ -9,7 +8,7 @@ export default async function ServersPage() {
   const user = await getAuthenticatedUser(headersList);
 
   if (!user) {
-    (await auth()).redirectToSignIn({ returnBackUrl: "/servers" });
+    await redirectToSignIn("/servers");
     return null;
   }
 

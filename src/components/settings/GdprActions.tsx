@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import Icon from "@/components/Icon";
+import { useI18n } from "@/i18n/I18nProvider";
 
 export default function GdprActions() {
+  const { t } = useI18n();
   const [isExporting, setIsExporting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -36,7 +38,7 @@ export default function GdprActions() {
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
     } catch (error) {
-      setError("The export failed. Try again.");
+      setError(t.settings.exportFailed);
       console.error("Export error:", error);
     } finally {
       setIsExporting(false);
@@ -58,7 +60,7 @@ export default function GdprActions() {
       // The account is gone at Clerk too, so the session ends with it. Back to the landing page.
       window.location.href = "/";
     } catch (error) {
-      setError("The account was not deleted. Try again.");
+      setError(t.settings.deleteFailed);
       console.error("Deletion error:", error);
       setIsDeleting(false);
     }
@@ -73,23 +75,22 @@ export default function GdprActions() {
       )}
 
       <section className="settings-section" aria-labelledby="settings-export">
-        <h2 id="settings-export" className="settings-heading">Your data</h2>
+        <h2 id="settings-export" className="settings-heading">{t.settings.yourData}</h2>
         <div className="settings-body">
           <p className="gdpr-text">
-            Download your profile, memberships, owned servers and messages as one JSON file.
+            {t.settings.exportText}
           </p>
           <button onClick={handleExportData} disabled={isExporting} className="btn btn-secondary">
-            {isExporting ? "Exporting..." : "Download my data"}
+            {isExporting ? t.settings.exporting : t.settings.exportButton}
           </button>
         </div>
       </section>
 
       <section className="settings-section" aria-labelledby="settings-delete">
-        <h2 id="settings-delete" className="settings-heading">Delete account</h2>
+        <h2 id="settings-delete" className="settings-heading">{t.settings.deleteTitle}</h2>
         <div className="settings-body">
           <p className="gdpr-text">
-            Removes your account here and at Clerk. Servers you own are deleted with their members and
-            messages. Your messages in other servers stay, shown as Deleted user.
+            {t.settings.deleteText}
           </p>
 
           {!showDeleteConfirm ? (
@@ -97,12 +98,12 @@ export default function GdprActions() {
               onClick={() => setShowDeleteConfirm(true)}
               className="btn btn-ghost btn-danger-quiet btn-danger-outline"
             >
-              Delete account
+              {t.settings.deleteButton}
             </button>
           ) : (
             <div className="danger-panel" role="alert">
               <p className="danger-panel-title">
-                <Icon name="warning" /> This cannot be undone
+                <Icon name="warning" /> {t.settings.irreversible}
               </p>
               <div className="gdpr-actions">
                 <button
@@ -110,14 +111,14 @@ export default function GdprActions() {
                   disabled={isDeleting}
                   className="btn btn-secondary btn-sm"
                 >
-                  Keep account
+                  {t.settings.keepAccount}
                 </button>
                 <button
                   onClick={handleDeleteAccount}
                   disabled={isDeleting}
                   className="btn btn-danger btn-sm"
                 >
-                  {isDeleting ? "Deleting..." : "Delete everything"}
+                  {isDeleting ? t.settings.deleting : t.settings.deleteEverything}
                 </button>
               </div>
             </div>

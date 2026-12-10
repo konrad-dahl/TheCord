@@ -2,9 +2,11 @@
 
 import { useDebug } from "@/contexts/DebugContext";
 import { useEffect, useState } from "react";
+import { useI18n } from "@/i18n/I18nProvider";
 
 export default function DebugToggle() {
   const { isDebug, toggleDebug } = useDebug();
+  const { t } = useI18n();
   const [mounted, setMounted] = useState(false);
 
   // Prevent hydration mismatch - only render after mount
@@ -21,15 +23,15 @@ export default function DebugToggle() {
     <div className="debug-toggle-container">
       <label className="debug-toggle-label">
         <span className="debug-toggle-text">
-          Show blocked actions
-          <small>Buttons your role does not allow appear, and the server refuses them.</small>
+          {t.debug.toggle}
+          <small>{t.debug.toggleHint}</small>
         </span>
         <button
           onClick={toggleDebug}
           className={`switch ${isDebug ? "active" : ""}`}
           role="switch"
           aria-checked={isDebug}
-          aria-label="Show blocked actions"
+          aria-label={t.debug.toggle}
         >
           <span className="switch-knob" />
         </button>

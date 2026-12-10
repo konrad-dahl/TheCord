@@ -1,16 +1,17 @@
 import { headers } from "next/headers";
-import { getAuthenticatedUser } from "@/lib/auth";
+import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { auth } from "@clerk/nextjs/server";
 import { prisma } from "@/lib/prisma";
 import GdprActions from "@/components/settings/GdprActions";
+import { getT } from "@/i18n/server";
 
 export default async function SettingsPage() {
   const headersList = await headers();
   const user = await getAuthenticatedUser(headersList);
+  const { t } = await getT();
 
   if (!user) {
-    (await auth()).redirectToSignIn({ returnBackUrl: "/settings" });
+    await redirectToSignIn("/settings");
     return null;
   }
 
@@ -37,24 +38,24 @@ export default async function SettingsPage() {
   return (
     <div className="page">
       <header className="page-header">
-        <h1 className="page-title">Settings</h1>
+        <h1 className="page-title">{t.settings.title}</h1>
       </header>
 
       <section className="settings-section" aria-labelledby="settings-account">
-        <h2 id="settings-account" className="settings-heading">Account</h2>
+        <h2 id="settings-account" className="settings-heading">{t.settings.account}</h2>
         <dl className="settings-list">
           <div className="settings-row">
-            <dt>Name</dt>
-            <dd>{userData.name || "Not set"}</dd>
+            <dt>{t.settings.name}</dt>
+            <dd>{userData.name || t.settings.notSet}</dd>
           </div>
           <div className="settings-row">
-            <dt>Email</dt>
+            <dt>{t.settings.email}</dt>
             <dd>{userData.email}</dd>
           </div>
           <div className="settings-row">
-            <dt>Member since</dt>
+            <dt>{t.settings.memberSince}</dt>
             <dd>
-              {new Date(userData.createdAt).toLocaleDateString("en-GB", {
+              {new Date(userData.createdAt).toLocaleDateString(t.dateLocale, {
                 day: "numeric",
                 month: "long",
                 year: "numeric",
@@ -62,9 +63,9 @@ export default async function SettingsPage() {
             </dd>
           </div>
           <div className="settings-row">
-            <dt>Servers</dt>
+            <dt>{t.settings.servers}</dt>
             <dd>
-              {joined} {joined === 1 ? "server" : "servers"}, {owned} owned
+              {t.settings.serverCount(joined, owned)}
             </dd>
           </div>
         </dl>

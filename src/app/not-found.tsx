@@ -1,17 +1,20 @@
 import Link from "next/link";
 import Icon from "@/components/Icon";
+import { getT } from "@/i18n/server";
 
-export default function NotFound() {
+export default async function NotFound() {
+  const { t } = await getT();
+
   return (
     <div className="state-page">
       <div className="state-card">
         <span className="state-icon">
           <Icon name="help" size={24} />
         </span>
-        <h1 className="state-title">Page not found</h1>
-        <p className="state-text">The address is wrong, or the page was removed.</p>
+        <h1 className="state-title">{t.notFound.title}</h1>
+        <p className="state-text">{t.notFound.text}</p>
         <Link href="/" className="btn">
-          Back to the start
+          {t.notFound.back}
         </Link>
       </div>
     </div>

@@ -1,5 +1,5 @@
 // ============================================================================
-// SOCIAL CIRCLES - GLOBAL THEME
+// THECORD - GLOBAL THEME
 // Dark theme with a mustard accent, WCAG AA or better
 // Single source of truth for all application styling
 // ============================================================================
@@ -1114,6 +1114,34 @@ input[type="radio"] {
     gap: var(--space-md);
   }
 
+  // The language switch: a small round button that names the other language, the portfolio's
+  .header-lang {
+    display: inline-grid;
+    place-items: center;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0 var(--space-sm);
+    border: 1px solid var(--color-edge);
+    border-radius: var(--radius-full);
+    background: transparent;
+    color: var(--color-text-primary);
+    font: inherit;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+    cursor: pointer;
+    transition: border-color var(--transition-fast), transform 160ms var(--ease-out);
+
+    &:active {
+      transform: scale(0.97);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        border-color: var(--color-text-primary);
+      }
+    }
+  }
+
   // The demo user picker
   .header-user {
     display: flex;
@@ -2197,8 +2225,65 @@ input[type="radio"] {
     display: none;
   }
 
+  // The header takes two rows on a phone: the brand with the language switch and the user on top,
+  // the page links below with room between them. One row left "Servrar Inställningar" touching.
+  .header .header-container {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "brand auth"
+      "links links";
+    align-items: center;
+    min-height: 0;
+    padding-top: var(--space-sm);
+    padding-bottom: 0;
+  }
+
+  // Signed out there is no second row, so the one row keeps its own breathing room
+  .header .header-container:not(:has(.header-nav-links)) {
+    min-height: 56px;
+    padding-bottom: var(--space-sm);
+  }
+
+  .header .header-nav {
+    display: contents;
+  }
+
+  .header .header-brand {
+    grid-area: brand;
+  }
+
+  .header .header-auth {
+    grid-area: auth;
+  }
+
   .header .header-nav-links {
-    gap: var(--space-md);
+    grid-area: links;
+    gap: var(--space-xl);
+  }
+
+  .header .header-nav-link {
+    padding: var(--space-md) 0;
+  }
+
+  // The language button joins the row, so the row gives a little back: tighter gaps, a narrower picker
+  .header .header-brand {
+    white-space: nowrap;
+  }
+
+  .header .header-auth {
+    gap: var(--space-sm);
+  }
+
+  .header .header-lang {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0 6px;
+  }
+
+  .header .header-user select {
+    min-width: 0;
+    padding: var(--space-xs) var(--space-lg) var(--space-xs) var(--space-sm);
   }
 }
 

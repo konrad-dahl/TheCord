@@ -6,6 +6,9 @@ import ConditionalFooter from "@/components/ConditionalFooter";
 import { DebugProvider } from "@/contexts/DebugContext";
 import { ClerkProvider } from "@clerk/nextjs";
 import { isDemoAuth } from "@/lib/auth-mode";
+import { I18nProvider } from "@/i18n/I18nProvider";
+import { dictionary } from "@/i18n/dictionary";
+import { getLang } from "@/i18n/server";
 
 // Both typefaces ship in the repo (src/fonts), so a build or a preview calls no font host.
 const schibsted = localFont({
@@ -22,16 +25,17 @@ const jetbrainsMono = localFont({
   display: "swap",
 });
 
-export const metadata: Metadata = {
-  title: "TheCord - Social Circles",
-  description: "Connect with your circles",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const lang = await getLang();
+  return { title: "TheCord", description: dictionary[lang].meta.description };
+}
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const lang = await getLang();
   const page = (
     <DebugProvider>
       <Header />
@@ -44,9 +48,9 @@ export default function RootLayout({
 
   return (
     // The font variables sit on <html>: the theme's --font-sans is declared on :root and reads them there.
-    <html lang="en" className={`${schibsted.variable} ${jetbrainsMono.variable}`}>
+    <html lang={lang} className={`${schibsted.variable} ${jetbrainsMono.variable}`}>
       <body className="layout-body">
-        {isDemoAuth ? page : <ClerkProvider>{page}</ClerkProvider>}
+        <I18nProvider lang={lang}>{isDemoAuth ? page : <ClerkProvider>{page}</ClerkProvider>}</I18nProvider>
       </body>
     </html>
   );

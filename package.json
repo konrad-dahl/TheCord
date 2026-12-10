@@ -1,5 +1,5 @@
 {
-  "name": "sysm8-social-circles",
+  "name": "thecord",
   "version": "0.1.0",
   "private": true,
   "engines": {
@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.14",
-    "@konrad-dahl/clerk-kit": "git+https://github.com/konrad-dahl/clerk-kit.git#v0.4.0",
+    "@konrad-dahl/clerk-kit": "git+https://github.com/konrad-dahl/clerk-kit.git#v0.6.0",
     "@prisma/client": "^5.22.0",
     "nanoid": "^5.1.16",
     "next": "16.4.6",

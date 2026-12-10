@@ -6,6 +6,7 @@ import type { ClientMessage } from "./ChatContainer";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
 import { displayName } from "@/lib/display-name";
+import { useI18n } from "@/i18n/I18nProvider";
 
 interface MessageListProps {
   serverId: string;
@@ -46,6 +47,7 @@ export default function MessageList({
   const [editContent, setEditContent] = useState("");
   const wasAtBottomRef = useRef(true);
   const { isDebug, logAction } = useDebug();
+  const { t, err } = useI18n();
 
   // Scrolls the message list itself. scrollIntoView would also scroll the page on a phone, past the server header.
   const scrollToBottom = () => {
@@ -150,7 +152,7 @@ export default function MessageList({
   };
 
   const handleDeleteMessage = async (messageId: string) => {
-    if (!confirm("Delete this message?")) {
+    if (!confirm(t.chat.confirmDelete)) {
       return;
     }
 
@@ -166,14 +168,14 @@ export default function MessageList({
       if (!res.ok) {
         // Log debug action for failed delete
         if (isDebug) {
-          logAction("DELETE", `/api/servers/${serverId}/messages/${messageId}`, res.status, data.error || "Failed to delete message");
+          logAction("DELETE", `/api/servers/${serverId}/messages/${messageId}`, res.status, err(data.error || "Failed to delete message"));
         }
         throw new Error(data.error || "Failed to delete message");
       }
 
       // Log debug action for successful delete
       if (isDebug) {
-        logAction("DELETE", `/api/servers/${serverId}/messages/${messageId}`, res.status, "Message deleted");
+        logAction("DELETE", `/api/servers/${serverId}/messages/${messageId}`, res.status, t.chat.messageDeleted);
       }
 
       // Remove from local state
@@ -181,7 +183,7 @@ export default function MessageList({
     } catch (error) {
       console.error("Failed to delete message:", error);
       alert(
-        error instanceof Error ? error.message : "Failed to delete message"
+        err(error instanceof Error ? error.message : "Failed to delete message")
       );
     } finally {
       setDeletingMessageId(null);
@@ -207,14 +209,14 @@ export default function MessageList({
       if (!res.ok) {
         // Log debug action for failed edit
         if (isDebug) {
-          logAction("PATCH", `/api/servers/${serverId}/messages/${messageId}`, res.status, data.error || "Failed to edit message");
+          logAction("PATCH", `/api/servers/${serverId}/messages/${messageId}`, res.status, err(data.error || "Failed to edit message"));
         }
         throw new Error(data.error || "Failed to edit message");
       }
 
       // Log debug action for successful edit
       if (isDebug) {
-        logAction("PATCH", `/api/servers/${serverId}/messages/${messageId}`, res.status, "Message edited");
+        logAction("PATCH", `/api/servers/${serverId}/messages/${messageId}`, res.status, t.chat.messageEdited);
       }
 
       // Update local state
@@ -227,7 +229,7 @@ export default function MessageList({
       setEditContent("");
     } catch (error) {
       console.error("Failed to edit message:", error);
-      alert(error instanceof Error ? error.message : "Failed to edit message");
+      alert(err(error instanceof Error ? error.message : "Failed to edit message"));
     }
   };
 
@@ -340,7 +342,7 @@ export default function MessageList({
         <span className="state-icon state-icon-pulse">
           <Icon name="message" size={22} />
         </span>
-        <p className="state-text">Loading messages...</p>
+        <p className="state-text">{t.chat.loading}</p>
       </div>
     );
   }
@@ -352,9 +354,9 @@ export default function MessageList({
         <span className="state-icon">
           <Icon name="message" size={22} />
         </span>
-        <h3 className="state-title">No Messages Yet</h3>
+        <h3 className="state-title">{t.chat.emptyTitle}</h3>
         <p className="state-text">
-          Be the first to send a message in this server!
+          {t.chat.emptyText}
         </p>
       </div>
     );
@@ -382,12 +384,12 @@ export default function MessageList({
       {/* Top indicator */}
       {!hasMoreMessages && messages.length > 0 && (
         <div className="message-list-note">
-          You&apos;ve reached the top of this conversation
+          {t.chat.topReached}
         </div>
       )}
       {loadingOlder && (
         <div className="message-list-note">
-          Loading older messages...
+          {t.chat.loadingOlder}
         </div>
       )}
 
@@ -437,8 +439,8 @@ export default function MessageList({
                     startEdit(message);
                   }}
                   className="btn btn-ghost btn-icon"
-                  title="Edit message"
-                  aria-label="Edit message"
+                  title={t.chat.edit}
+                  aria-label={t.chat.edit}
                 >
                   <Icon name="pencil" />
                 </button>
@@ -450,8 +452,8 @@ export default function MessageList({
                     }}
                     disabled={isDeleting}
                     className="btn btn-ghost btn-icon btn-danger-quiet"
-                    title={isDebug && !canDelete ? "Blocked action: the server will refuse it" : "Delete message"}
-                    aria-label="Delete message"
+                    title={isDebug && !canDelete ? t.members.blocked : t.chat.delete}
+                    aria-label={t.chat.delete}
                   >
                     <Icon name="x" />
                   </button>
@@ -468,10 +470,10 @@ export default function MessageList({
             <div className="message-content">
               <div className="message-header">
                 <span className="message-author" style={{ color: roleColor }}>
-                  {isDeletedUser ? "Deleted user" : displayName(message.member.user)}
+                  {isDeletedUser ? t.chat.deletedUser : displayName(message.member.user)}
                 </span>
                 <span className="message-timestamp">
-                  {new Date(message.sentAt).toLocaleTimeString("en-GB", {
+                  {new Date(message.sentAt).toLocaleTimeString(t.dateLocale, {
                     hour: "2-digit",
                     minute: "2-digit",
                     hour12: false,
@@ -481,7 +483,7 @@ export default function MessageList({
                 {message.status === "PENDING" && (
                   <span
                     className="message-status"
-                    title="Sending..."
+                    title={t.chat.sending}
                   >
                     <Icon name="clock" size={14} />
                   </span>
@@ -489,7 +491,7 @@ export default function MessageList({
                 {message.status === "SENT" && (
                   <span
                     className="message-status message-status-sent"
-                    title="Sent"
+                    title={t.chat.sent}
                   >
                     <Icon name="check" size={14} />
                   </span>
@@ -498,9 +500,9 @@ export default function MessageList({
                   <button
                     onClick={() => onRetry(message)}
                     className="btn btn-ghost btn-danger-quiet message-retry"
-                    title={message.error || "Failed to send"}
+                    title={message.error ? err(message.error) : t.chat.sendFailed}
                   >
-                    <Icon name="x" size={12} /> Retry
+                    <Icon name="x" size={12} /> {t.chat.retry}
                   </button>
                 )}
               </div>
@@ -528,13 +530,13 @@ export default function MessageList({
                       className="btn btn-sm"
                       disabled={!editContent.trim()}
                     >
-                      Save
+                      {t.chat.save}
                     </button>
                     <button
                       onClick={cancelEdit}
                       className="btn btn-sm btn-secondary"
                     >
-                      Cancel
+                      {t.chat.cancel}
                     </button>
                   </div>
                 </div>
@@ -555,8 +557,8 @@ export default function MessageList({
                   }}
                   disabled={isDeleting}
                   className="btn btn-ghost btn-icon btn-danger-quiet"
-                  title={isDebug && !canDelete ? "Blocked action: the server will refuse it" : "Delete message"}
-                  aria-label="Delete message"
+                  title={isDebug && !canDelete ? t.members.blocked : t.chat.delete}
+                  aria-label={t.chat.delete}
                 >
                   <Icon name="x" />
                 </button>
@@ -574,7 +576,7 @@ export default function MessageList({
           onClick={handleScrollToBottom}
           className="new-messages-popup"
         >
-          {unreadCount} new message{unreadCount > 1 ? "s" : ""} <Icon name="arrow-down" />
+          {t.chat.newMessages(unreadCount)} <Icon name="arrow-down" />
         </button>
       )}
     </div>

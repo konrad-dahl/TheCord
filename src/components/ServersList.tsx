@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { createServerSchema } from "@/lib/validations/server";
 import Icon from "@/components/Icon";
+import { useI18n } from "@/i18n/I18nProvider";
 
 interface Server {
   id: string;
@@ -17,13 +18,8 @@ interface ServersListProps {
   initialServers: Server[];
 }
 
-const ROLE_LABEL: Record<string, string> = { OWNER: "Owner", MODERATOR: "Moderator", GUEST: "Guest" };
-
-function plural(count: number) {
-  return `${count} ${count === 1 ? "member" : "members"}`;
-}
-
 export default function ServersList({ initialServers }: ServersListProps) {
+  const { t, err } = useI18n();
   const [servers, setServers] = useState<Server[]>(initialServers);
   const [showCreate, setShowCreate] = useState(false);
   const [createName, setCreateName] = useState("");
@@ -54,7 +50,7 @@ export default function ServersList({ initialServers }: ServersListProps) {
     });
 
     if (!validation.success) {
-      setCreateError(validation.error.issues[0].message);
+      setCreateError(err(validation.error.issues[0].message));
       return;
     }
 
@@ -87,8 +83,8 @@ export default function ServersList({ initialServers }: ServersListProps) {
       setCreateName("");
       setCreateRestricted(false);
       setShowCreate(false);
-    } catch (err) {
-      setCreateError(err instanceof Error ? err.message : "Unknown error");
+    } catch (e) {
+      setCreateError(err(e instanceof Error ? e.message : "Unknown error"));
     } finally {
       setBusy(false);
     }
@@ -113,8 +109,8 @@ export default function ServersList({ initialServers }: ServersListProps) {
       setServers((prev) =>
         prev.map((s) => (s.id === serverId ? { ...s, isRestricted: !currentValue } : s))
       );
-    } catch (err) {
-      setListError(err instanceof Error ? err.message : "Failed to update server");
+    } catch (e) {
+      setListError(err(e instanceof Error ? e.message : "Failed to update server"));
     } finally {
       setBusy(false);
     }
@@ -136,8 +132,8 @@ export default function ServersList({ initialServers }: ServersListProps) {
 
       setServers((prev) => prev.filter((s) => s.id !== serverId));
       setConfirmDeleteId(null);
-    } catch (err) {
-      setListError(err instanceof Error ? err.message : "Failed to delete server");
+    } catch (e) {
+      setListError(err(e instanceof Error ? e.message : "Failed to delete server"));
     } finally {
       setBusy(false);
     }
@@ -158,13 +154,13 @@ export default function ServersList({ initialServers }: ServersListProps) {
     <>
       <div className="page-header page-header-row">
         <div>
-          <h1 className="page-title">Servers</h1>
+          <h1 className="page-title">{t.servers.title}</h1>
           {servers.length > 0 && (
-            <p className="page-lede">Open a server to chat, or copy its invite link to bring someone in.</p>
+            <p className="page-lede">{t.servers.lede}</p>
           )}
         </div>
         <button className="btn" onClick={() => setShowCreate(true)} disabled={busy}>
-          Create server
+          {t.servers.create}
         </button>
       </div>
 
@@ -179,10 +175,10 @@ export default function ServersList({ initialServers }: ServersListProps) {
           <span className="state-icon">
             <Icon name="message" size={24} />
           </span>
-          <h2 className="state-title">No servers yet</h2>
-          <p className="state-text">Create one, then share its invite link. Anyone who opens the link joins as a guest.</p>
+          <h2 className="state-title">{t.servers.emptyTitle}</h2>
+          <p className="state-text">{t.servers.emptyText}</p>
           <button className="btn" onClick={() => setShowCreate(true)} disabled={busy}>
-            Create your first server
+            {t.servers.createFirst}
           </button>
         </div>
       ) : (
@@ -200,12 +196,12 @@ export default function ServersList({ initialServers }: ServersListProps) {
                     <h2 className="server-row-name">{server.name}</h2>
                     <p className="server-row-meta">
                       <span className={`role-label role-${server.role.toLowerCase()}`}>
-                        {ROLE_LABEL[server.role] ?? server.role}
+                        {t.common.roles[server.role] ?? server.role}
                       </span>
-                      <span>{plural(server.memberCount)}</span>
+                      <span>{t.servers.members(server.memberCount)}</span>
                       {server.isRestricted && (
                         <span className="chip">
-                          <Icon name="lock" size={12} /> Guests read only
+                          <Icon name="lock" size={12} /> {t.servers.guestsReadOnly}
                         </span>
                       )}
                     </p>
@@ -215,7 +211,7 @@ export default function ServersList({ initialServers }: ServersListProps) {
                 {confirming ? (
                   <div className="server-row-confirm" role="alert">
                     <p>
-                      Delete {server.name}? Its members and messages are deleted with it.
+                      {t.servers.confirmDelete(server.name)}
                     </p>
                     <div className="server-row-actions">
                       <button
@@ -223,14 +219,14 @@ export default function ServersList({ initialServers }: ServersListProps) {
                         onClick={() => setConfirmDeleteId(null)}
                         disabled={busy}
                       >
-                        Keep it
+                        {t.servers.keep}
                       </button>
                       <button
                         className="btn btn-danger btn-sm"
                         onClick={() => handleDelete(server.id)}
                         disabled={busy}
                       >
-                        Delete server
+                        {t.servers.deleteServer}
                       </button>
                     </div>
                   </div>
@@ -238,12 +234,12 @@ export default function ServersList({ initialServers }: ServersListProps) {
                   <div className="server-row-side">
                     {isOwner && (
                       <label className="switch-field">
-                        <span>Guests read only</span>
+                        <span>{t.servers.guestsReadOnly}</span>
                         <button
                           type="button"
                           role="switch"
                           aria-checked={server.isRestricted}
-                          aria-label={`Guests read only in ${server.name}`}
+                          aria-label={t.servers.guestsReadOnlyIn(server.name)}
                           className={`switch ${server.isRestricted ? "active" : ""}`}
                           onClick={() => handleToggleRestriction(server.id, server.isRestricted)}
                           disabled={busy}
@@ -259,7 +255,7 @@ export default function ServersList({ initialServers }: ServersListProps) {
                           onClick={() => setConfirmDeleteId(server.id)}
                           disabled={busy}
                         >
-                          Delete
+                          {t.servers.delete}
                         </button>
                       )}
                       <button
@@ -269,14 +265,14 @@ export default function ServersList({ initialServers }: ServersListProps) {
                       >
                         {copiedInvite === server.inviteCode ? (
                           <>
-                            <Icon name="check" /> Link copied
+                            <Icon name="check" /> {t.servers.linkCopied}
                           </>
                         ) : (
-                          "Copy invite link"
+                          t.servers.copyLink
                         )}
                       </button>
                       <a href={`/servers/${server.id}`} className="btn btn-sm">
-                        Open
+                        {t.servers.open}
                       </a>
                     </div>
                   </div>
@@ -296,7 +292,7 @@ export default function ServersList({ initialServers }: ServersListProps) {
             aria-labelledby="create-title"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 id="create-title" className="modal-title">Create a server</h2>
+            <h2 id="create-title" className="modal-title">{t.servers.createTitle}</h2>
 
             {createError && (
               <p className="inline-error" role="alert">
@@ -306,13 +302,13 @@ export default function ServersList({ initialServers }: ServersListProps) {
 
             <form onSubmit={handleCreate}>
               <div className="form-field">
-                <label htmlFor="server-name">Name</label>
+                <label htmlFor="server-name">{t.servers.name}</label>
                 <input
                   id="server-name"
                   type="text"
                   value={createName}
                   onChange={(e) => setCreateName(e.target.value)}
-                  placeholder="Design Review"
+                  placeholder={t.servers.namePlaceholder}
                   required
                   maxLength={100}
                   disabled={busy}
@@ -327,7 +323,7 @@ export default function ServersList({ initialServers }: ServersListProps) {
                   onChange={(e) => setCreateRestricted(e.target.checked)}
                   disabled={busy}
                 />
-                <span>Guests read only. Owners and moderators post.</span>
+                <span>{t.servers.restrictedLabel}</span>
               </label>
 
               <div className="modal-actions">
@@ -337,10 +333,10 @@ export default function ServersList({ initialServers }: ServersListProps) {
                   onClick={() => setShowCreate(false)}
                   disabled={busy}
                 >
-                  Cancel
+                  {t.common.cancel}
                 </button>
                 <button type="submit" className="btn" disabled={busy}>
-                  {busy ? "Creating..." : "Create server"}
+                  {busy ? t.servers.creating : t.servers.create}
                 </button>
               </div>
             </form>

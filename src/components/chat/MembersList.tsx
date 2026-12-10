@@ -5,6 +5,7 @@ import { MemberRole } from "@prisma/client";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
 import { displayName } from "@/lib/display-name";
+import { useI18n } from "@/i18n/I18nProvider";
 
 interface Member {
   id: string;
@@ -36,6 +37,7 @@ export default function MembersList({
   const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const { isDebug, logAction } = useDebug();
+  const { t, err } = useI18n();
 
   const isOwner = currentUserRole === MemberRole.OWNER;
   const isModerator = currentUserRole === MemberRole.MODERATOR;
@@ -56,14 +58,14 @@ export default function MembersList({
       if (!res.ok) {
         // Log debug action for failed role change
         if (isDebug) {
-          logAction("PATCH", `/api/servers/${serverId}/members/${memberId}`, res.status, data.error || "Failed to update role");
+          logAction("PATCH", `/api/servers/${serverId}/members/${memberId}`, res.status, err(data.error || "Failed to update role"));
         }
         throw new Error(data.error || "Failed to update role");
       }
 
       // Log debug action for successful role change
       if (isDebug) {
-        logAction("PATCH", `/api/servers/${serverId}/members/${memberId}`, res.status, `Role updated to ${newRole}`);
+        logAction("PATCH", `/api/servers/${serverId}/members/${memberId}`, res.status, t.members.roleUpdated(t.common.roles[newRole] ?? newRole));
       }
 
       const { member: updatedMember } = data;
@@ -74,7 +76,7 @@ export default function MembersList({
       );
     } catch (error) {
       console.error("Failed to update role:", error);
-      setActionError(error instanceof Error ? error.message : "Failed to update member role");
+      setActionError(err(error instanceof Error ? error.message : "Failed to update member role"));
     } finally {
       setUpdatingMemberId(null);
     }
@@ -95,21 +97,21 @@ export default function MembersList({
       if (!res.ok) {
         // Log debug action for failed kick
         if (isDebug) {
-          logAction("DELETE", `/api/servers/${serverId}/members/${member.id}`, res.status, data.error || "Failed to kick member");
+          logAction("DELETE", `/api/servers/${serverId}/members/${member.id}`, res.status, err(data.error || "Failed to kick member"));
         }
         throw new Error(data.error || "Failed to kick member");
       }
 
       // Log debug action for successful kick
       if (isDebug) {
-        logAction("DELETE", `/api/servers/${serverId}/members/${member.id}`, res.status, "Member kicked");
+        logAction("DELETE", `/api/servers/${serverId}/members/${member.id}`, res.status, t.members.kicked);
       }
 
       // Remove from local state
       setMembersList((prev) => prev.filter((m) => m.id !== member.id));
     } catch (error) {
       console.error("Failed to kick member:", error);
-      setActionError(error instanceof Error ? error.message : "Failed to kick member");
+      setActionError(err(error instanceof Error ? error.message : "Failed to kick member"));
     } finally {
       setKickingMemberId(null);
     }
@@ -175,7 +177,7 @@ export default function MembersList({
               {displayName(member.user)}
             </p>
           </div>
-          {isCurrentUser && <span className="member-you">You</span>}
+          {isCurrentUser && <span className="member-you">{t.members.you}</span>}
 
           {/* Chevron (only if has actions) */}
           {hasActions && (
@@ -192,7 +194,7 @@ export default function MembersList({
             {showManageRole && (
               <div className="flex-1">
                 {isUpdating ? (
-                  <span className="text-xs text-secondary">Updating role...</span>
+                  <span className="text-xs text-secondary">{t.members.updatingRole}</span>
                 ) : (
                   <>
                     <select
@@ -202,11 +204,11 @@ export default function MembersList({
                         handleRoleChange(member.id, e.target.value as MemberRole);
                       }}
                       className="member-role-select"
-                      title={isDebug && !canManageRole ? "Blocked action: the server will refuse it" : "Change member role"}
+                      title={isDebug && !canManageRole ? t.members.blocked : t.members.changeRole}
                     >
-                      {isDebug && <option value="OWNER">Owner</option>}
-                      <option value="MODERATOR">Moderator</option>
-                      <option value="GUEST">Guest</option>
+                      {isDebug && <option value="OWNER">{t.common.roles.OWNER}</option>}
+                      <option value="MODERATOR">{t.common.roles.MODERATOR}</option>
+                      <option value="GUEST">{t.common.roles.GUEST}</option>
                     </select>
                   </>
                 )}
@@ -224,7 +226,7 @@ export default function MembersList({
                     }}
                     className="btn btn-ghost btn-sm"
                   >
-                    Keep
+                    {t.members.keep}
                   </button>
                   <button
                     onClick={(e) => {
@@ -234,7 +236,7 @@ export default function MembersList({
                     disabled={isKicking}
                     className="btn btn-sm btn-danger"
                   >
-                    Remove {displayName(member.user)}
+                    {t.members.removeName(displayName(member.user))}
                   </button>
                 </span>
               ) : (
@@ -245,9 +247,9 @@ export default function MembersList({
                   }}
                   disabled={isKicking || isUpdating}
                   className="btn btn-ghost btn-sm btn-danger-quiet"
-                  title={isDebug && !canKick ? "Blocked action: the server will refuse it" : "Remove this member from the server"}
+                  title={isDebug && !canKick ? t.members.blocked : t.members.removeTitle}
                 >
-                  {isKicking ? "Removing..." : "Remove"}
+                  {isKicking ? t.members.removing : t.members.remove}
                 </button>
               )
             )}
@@ -260,7 +262,7 @@ export default function MembersList({
   return (
     <div className="members-sidebar">
       <h2 className="section-label members-title">
-        Members <span className="count">{membersList.length}</span>
+        {t.members.title} <span className="count">{membersList.length}</span>
       </h2>
 
       {actionError && (
@@ -273,7 +275,7 @@ export default function MembersList({
       {owners.length > 0 && (
         <div className="member-group">
           <p className="member-group-label">
-            Owner <span className="count">{owners.length}</span>
+            {t.common.rolesPlural.OWNER} <span className="count">{owners.length}</span>
           </p>
           <div className="flex flex-col gap-xs">
             {owners.map(renderMember)}
@@ -285,7 +287,7 @@ export default function MembersList({
       {moderators.length > 0 && (
         <div className="member-group">
           <p className="member-group-label">
-            Moderators <span className="count">{moderators.length}</span>
+            {t.common.rolesPlural.MODERATOR} <span className="count">{moderators.length}</span>
           </p>
           <div className="flex flex-col gap-xs">
             {moderators.map(renderMember)}
@@ -297,7 +299,7 @@ export default function MembersList({
       {guests.length > 0 && (
         <div className="member-group">
           <p className="member-group-label">
-            Guests <span className="count">{guests.length}</span>
+            {t.common.rolesPlural.GUEST} <span className="count">{guests.length}</span>
           </p>
           <div className="flex flex-col gap-xs">
             {guests.map(renderMember)}

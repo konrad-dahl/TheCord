@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { clerkClient } from "@clerk/nextjs/server";
+import { deleteClerkUser } from "@konrad-dahl/clerk-kit/next";
 
 /**
  * DELETE /api/user/delete
@@ -29,8 +29,7 @@ export async function DELETE(request: NextRequest) {
     // user.clerkId is the Clerk user id; demo users carry a mock- id and have no Clerk identity
     if (user.clerkId && user.clerkId.startsWith("user_")) {
       try {
-        const client = await clerkClient();
-        await client.users.deleteUser(user.clerkId);
+        await deleteClerkUser(user.clerkId, { secretKey: process.env.CLERK_SECRET_KEY });
       } catch (clerkErr) {
         console.error("Clerk delete failed:", clerkErr);
         return NextResponse.json(

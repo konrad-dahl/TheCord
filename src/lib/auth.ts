@@ -46,15 +46,8 @@ export const appAuth = createClerkAuth<User>({ store, demo });
  *
  * @param headers - Request headers (the demo login reads its cookie from them)
  */
-export async function getAuthenticatedUser(headers: Headers): Promise<User | null> {
-  try {
-    return await appAuth.getAppUser(headers);
-  } catch (error) {
-    // The proxy's matcher skips paths that look like static files, so a page rendered for one of them
-    // (the not-found page for an unknown /sw.js) has no Clerk context: that visitor is signed out.
-    if (error instanceof Error && error.message.includes("clerkMiddleware")) return null;
-    throw error;
-  }
+export function getAuthenticatedUser(headers: Headers): Promise<User | null> {
+  return appAuth.getAppUser(headers);
 }
 
 /**

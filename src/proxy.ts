@@ -5,7 +5,9 @@ export default createClerkProxy().middleware;
 
 export const config = {
   matcher: [
-    '/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
+    // Every path but Next's own assets: the layout's ClerkProvider reads auth on every page, the not-found page for
+    // an unknown file-like path (a stray /sw.js) included, so Clerk's context has to exist there too.
+    '/((?!_next).*)',
     '/(api|trpc)(.*)',
   ],
 };

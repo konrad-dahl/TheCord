@@ -56,6 +56,7 @@ Gränssnittet finns på engelska och svenska, med samma upplägg som portföljen
 - **`/src/components/chat`** - Chattkomponenter (MessageList, MessageInput, ChatContainer, MembersList)
 - **`/src/components/settings`** - GdprActions för export och radering
 - **`/src/i18n`** - Språkväxlingen: ordlistan på engelska och svenska (`dictionary.ts`), providern för klientkomponenter, `server.ts` för serverkomponenter och språkknappen i sidhuvudet
+- **`/src/components/Header.tsx`** - Sidhuvudet. Kontokontrollen längst till höger (inloggningsknappen, och efter inloggning avataren med Clerks meny) är kitets `AccountControl`; dess färger kommer från `--account-*` i `theme.scss`, och Clerks ruta får samma färger genom `accountAppearance()` i `layout.tsx`. I demoläge rymmer kontrollen användarväxlaren.
 - **`/src/styles/theme.scss`** - All styling
 
 #### Konfiguration och infrastruktur

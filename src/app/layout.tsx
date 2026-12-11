@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import "@konrad-dahl/clerk-kit/account.css";
 import "@/styles/theme.scss";
 import Header from "@/components/Header";
 import ConditionalFooter from "@/components/ConditionalFooter";
 import { DebugProvider } from "@/contexts/DebugContext";
 import { ClerkProvider } from "@clerk/nextjs";
+import { accountAppearance } from "@konrad-dahl/clerk-kit/account";
 import { isDemoAuth } from "@/lib/auth-mode";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary } from "@/i18n/dictionary";
@@ -50,7 +52,7 @@ export default async function RootLayout({
     // The font variables sit on <html>: the theme's --font-sans is declared on :root and reads them there.
     <html lang={lang} className={`${schibsted.variable} ${jetbrainsMono.variable}`}>
       <body className="layout-body">
-        <I18nProvider lang={lang}>{isDemoAuth ? page : <ClerkProvider>{page}</ClerkProvider>}</I18nProvider>
+        <I18nProvider lang={lang}>{isDemoAuth ? page : <ClerkProvider appearance={accountAppearance()}>{page}</ClerkProvider>}</I18nProvider>
       </body>
     </html>
   );

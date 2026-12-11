@@ -4,7 +4,7 @@ import Link from "next/link";
 import HeaderNav from "@/components/HeaderNav";
 import DemoUserSwitcher from "@/components/auth/DemoUserSwitcher";
 import { isDemoAuth } from "@/lib/auth-mode";
-import { SignInButton, Show, UserButton } from "@clerk/nextjs";
+import { AccountControl } from "@konrad-dahl/clerk-kit/next/account";
 import LangSwitch from "@/i18n/LangSwitch";
 import { getT } from "@/i18n/server";
 
@@ -12,6 +12,8 @@ export default async function Header() {
   const headersList = await headers();
   const user = await getAuthenticatedUser(headersList);
   const { t } = await getT();
+  // Demo builds run without Clerk: the control shows the demo switcher (or nothing) and mounts none of Clerk's parts.
+  const demo = isDemoAuth ? user ? <DemoUserSwitcher current={user.email.split("@")[0]} /> : null : undefined;
 
   return (
     <header className="header">
@@ -25,20 +27,7 @@ export default async function Header() {
 
         <div className="header-auth">
           <LangSwitch />
-          {isDemoAuth ? (
-            user && <DemoUserSwitcher current={user.email.split("@")[0]} />
-          ) : (
-            <>
-              <Show when="signed-out">
-                <SignInButton mode="modal">
-                  <button className="btn btn-sm">{t.header.signIn}</button>
-                </SignInButton>
-              </Show>
-              <Show when="signed-in">
-                <UserButton />
-              </Show>
-            </>
-          )}
+          <AccountControl signInLabel={t.header.signIn} demo={demo} />
         </div>
       </div>
     </header>

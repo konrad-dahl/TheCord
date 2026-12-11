@@ -37,6 +37,15 @@
   --color-edge: #7d7466;              // Outline of a quiet button, strong enough to find (3.6:1)
   --color-border-focus: #e69f0c;      // Focus states
 
+  // The shared account control (clerk-kit, account.css) takes its colours from the palette above
+  --account-accent: var(--color-accent);
+  --account-accent-text: var(--color-accent-ink);
+  --account-surface: var(--color-bg-secondary);
+  --account-text: var(--color-text-primary);
+  --account-text-muted: var(--color-text-secondary);
+  --account-border: var(--color-border);
+  --account-danger: var(--color-error);
+
   // Spacing Scale (8px base)
   --space-xs: 0.25rem;   // 4px
   --space-sm: 0.5rem;    // 8px

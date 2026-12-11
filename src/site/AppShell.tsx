@@ -6,6 +6,7 @@ import "@/styles/theme.scss";
 import { ClerkProvider } from "@clerk/nextjs";
 import { svSE } from "@clerk/localizations";
 import { accountAppearance } from "@konrad-dahl/clerk-kit/account";
+import { withSwedishGaps } from "@konrad-dahl/clerk-kit/localization";
 import Header from "@/components/Header";
 import ConditionalFooter from "@/components/ConditionalFooter";
 import { DebugProvider } from "@/contexts/DebugContext";
@@ -30,8 +31,9 @@ export default function AppShell({ lang, children }: { lang: Lang; children: Rea
           {isDemoAuth ? (
             page
           ) : (
-            // Clerk's widgets (sign-in modal, account menu) read English unless the provider gets a localization.
-            <ClerkProvider appearance={accountAppearance()} localization={lang === "sv" ? svSE : undefined}>
+            // Clerk's widgets (sign-in modal, account menu) read English unless the provider gets a localization; Clerk's
+            // Swedish package leaves some strings in English (the sign-in heading, the verification step), which the kit fills.
+            <ClerkProvider appearance={accountAppearance()} localization={lang === "sv" ? withSwedishGaps(svSE) : undefined}>
               {page}
             </ClerkProvider>
           )}

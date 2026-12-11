@@ -30,8 +30,8 @@ importers:
         specifier: ^7.9.14
         version: 7.9.14(next@16.4.6(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.105.1))(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
       '@konrad-dahl/clerk-kit':
-        specifier: git+https://github.com/konrad-dahl/clerk-kit.git#v0.8.2
-        version: https://codeload.github.com/konrad-dahl/clerk-kit/tar.gz/51d01c2514a8ff2e08b88ac9c1f63cc70bd373a4(@clerk/nextjs@7.9.14(next@16.4.6(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.105.1))(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(@clerk/react@6.17.8(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(next@16.4.6(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.105.1))(react@19.2.3)
+        specifier: github:konrad-dahl/clerk-kit#v0.9.0
+        version: https://codeload.github.com/konrad-dahl/clerk-kit/tar.gz/a7d5607e77e0569bd7db7a541c2b8ddc458f5c23(@clerk/nextjs@7.9.14(next@16.4.6(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.105.1))(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(@clerk/react@6.17.8(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(next@16.4.6(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.105.1))(react@19.2.3)
       '@prisma/client':
         specifier: ^5.22.0
         version: 5.22.0(prisma@5.22.0)
@@ -681,9 +681,9 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@konrad-dahl/clerk-kit@https://codeload.github.com/konrad-dahl/clerk-kit/tar.gz/51d01c2514a8ff2e08b88ac9c1f63cc70bd373a4':
-    resolution: {tarball: https://codeload.github.com/konrad-dahl/clerk-kit/tar.gz/51d01c2514a8ff2e08b88ac9c1f63cc70bd373a4}
-    version: 0.8.2
+  '@konrad-dahl/clerk-kit@https://codeload.github.com/konrad-dahl/clerk-kit/tar.gz/a7d5607e77e0569bd7db7a541c2b8ddc458f5c23':
+    resolution: {gitHosted: true, integrity: sha512-9CTLFB3xbRKUZb4J4fC+8snP2Wzly/qUhQUCXkWldc1qdukvJyuRjSvGY7qtkwCZWIvdLGuCjenDil7e3VV6Gw==, tarball: https://codeload.github.com/konrad-dahl/clerk-kit/tar.gz/a7d5607e77e0569bd7db7a541c2b8ddc458f5c23}
+    version: 0.9.0
     peerDependencies:
       '@clerk/nextjs': '>=7'
       '@clerk/react': '>=6'
@@ -3299,7 +3299,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@konrad-dahl/clerk-kit@https://codeload.github.com/konrad-dahl/clerk-kit/tar.gz/51d01c2514a8ff2e08b88ac9c1f63cc70bd373a4(@clerk/nextjs@7.9.14(next@16.4.6(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.105.1))(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(@clerk/react@6.17.8(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(next@16.4.6(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.105.1))(react@19.2.3)':
+  '@konrad-dahl/clerk-kit@https://codeload.github.com/konrad-dahl/clerk-kit/tar.gz/a7d5607e77e0569bd7db7a541c2b8ddc458f5c23(@clerk/nextjs@7.9.14(next@16.4.6(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.105.1))(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(@clerk/react@6.17.8(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(next@16.4.6(@babel/core@7.29.7)(@types/node@20.19.43)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)(sass@1.105.1))(react@19.2.3)':
     dependencies:
       jose: 6.3.1
     optionalDependencies:

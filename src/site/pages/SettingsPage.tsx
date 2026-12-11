@@ -3,15 +3,16 @@ import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import GdprActions from "@/components/settings/GdprActions";
-import { getT } from "@/i18n/server";
+import { getT, type Lang } from "@/i18n/dictionary";
+import { pathTo } from "@/site/routes";
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ lang }: { lang: Lang }) {
   const headersList = await headers();
   const user = await getAuthenticatedUser(headersList);
-  const { t } = await getT();
+  const { t } = getT(lang);
 
   if (!user) {
-    await redirectToSignIn("/settings");
+    await redirectToSignIn(pathTo(lang, "settings"));
     return null;
   }
 
@@ -29,7 +30,7 @@ export default async function SettingsPage() {
   });
 
   if (!userData) {
-    redirect("/");
+    redirect(pathTo(lang, "home"));
   }
 
   const owned = userData.servers.length;

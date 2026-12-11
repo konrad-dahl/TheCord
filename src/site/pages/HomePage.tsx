@@ -3,16 +3,17 @@ import { getAuthenticatedUser } from "@/lib/auth";
 import LoginButton from "@/components/auth/LoginButton";
 import Link from "next/link";
 import Icon from "@/components/Icon";
-import { getT } from "@/i18n/server";
+import { getT, type Lang } from "@/i18n/dictionary";
+import { pathTo } from "@/site/routes";
 
 // The steps and the table of who may do what live in the dictionary (src/i18n/dictionary.ts). The table is
 // read from src/lib/rbac.ts, columns in this order: owner, moderator, guest.
 const roles = ["OWNER", "MODERATOR", "GUEST"] as const;
 
-export default async function Home() {
+export default async function HomePage({ lang }: { lang: Lang }) {
   const headersList = await headers();
   const user = await getAuthenticatedUser(headersList);
-  const { t } = await getT();
+  const { t } = getT(lang);
   const { steps, abilities } = t.landing;
 
   return (
@@ -25,7 +26,7 @@ export default async function Home() {
           </p>
           <div className="landing-cta">
             {user ? (
-              <Link href="/servers" className="btn">
+              <Link href={pathTo(lang, "servers")} className="btn">
                 {t.landing.continue}
               </Link>
             ) : (

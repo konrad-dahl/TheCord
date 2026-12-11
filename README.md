@@ -28,7 +28,9 @@ Styling ligger i en enda global SCSS-fil (`src/styles/theme.scss`) med design to
 
 ### Språk
 
-Gränssnittet finns på engelska och svenska, med samma upplägg som portföljen: en typad ordlista (`src/i18n/dictionary.ts`) där den svenska delen måste ha samma form som den engelska, och en knapp i sidhuvudet (SV eller EN) som byter språk. Valet sparas i cookien `lang` och servern läser den vid varje anrop, så sidan renderas direkt på rätt språk; utan cookie är språket engelska. Felmeddelanden från servern och från Zod-scheman kommer på engelska och visas på svenska när de finns i ordlistan. Clerks egen inloggningsruta följer inte språkknappen (se `clerk-auth-pattern`, lokalisering kräver kit-versionen v0.5.0 eller nyare).
+Gränssnittet finns på svenska och engelska, med samma upplägg som portföljen (mallen står i `docs/public-site-language.md` i den delade dokumentationen). Språket ligger i adressen: svenska sidor ligger i roten (`/`, `/servers`, `/settings`, `/invite/<kod>`) och engelska under `/en` (`/en`, `/en/servers`, `/en/settings`, `/en/invite/<kod>`). Varje sida har alltså en adress per språk, och ingen av dem skickar vidare till den andra. Servern läser inget språk ur cookies eller rubriker; den som öppnar en adress får adressens språk. De svenska adresserna är de som alltid funnits, så delade inbjudningslänkar och bokmärken fortsätter fungera (ett gammalt engelskt bokmärke på `/servers` öppnar nu den svenska sidan).
+
+Alla sidadresser står på ett ställe, `src/site/routes.ts`, med `routes`, `pathTo` (bygger en adress, även för `/servers/<id>` och `/invite/<kod>`), `langOf` och `otherLang`. Strängarna ligger i den typade ordlistan `src/i18n/dictionary.ts`, där den svenska delen måste ha samma form som den engelska. Klientkomponenter läser språket ur `I18nProvider`, som varje språks rotlayout ger ett fast värde; serverkomponenter får `lang` av sidan. Språkknappen i sidhuvudet (SV eller EN) är en vanlig länk till samma sida på det andra språket. Publika sidor (startsidan) har kanonisk adress, `hreflang`-länkar till båda språken (`en-GB`, `sv-SE`, `x-default` är svenska) och poster i `/sitemap.xml`; sidorna bakom inloggningen är `noindex`. En adress som inte finns visar en tvåspråkig 404-sida (engelska först, svenska under). Felmeddelanden från servern och från Zod-scheman kommer på engelska och visas på svenska när de finns i ordlistan. Clerks inloggningsruta och kontomeny får sitt språk av `ClerkProvider` (`@clerk/localizations`, `svSE` på de svenska sidorna).
 
 ## Navigation
 
@@ -48,22 +50,21 @@ Gränssnittet finns på engelska och svenska, med samma upplägg som portföljen
 
 #### Frontend-struktur
 
-- **`/src/app/page.tsx`** - Landningssida med inloggning
-- **`/src/app/servers/page.tsx`** - Serverlista med create/delete/invite
-- **`/src/app/servers/[id]/page.tsx`** - Server-chatt med två kolumner (meddelanden och medlemmar)
-- **`/src/app/invite/[code]/page.tsx`** - Automatisk serverinbjudan via delningslänk
-- **`/src/app/settings/page.tsx`** - Kontoinställningar med GDPR-funktioner (export, kontoradering)
+- **`/src/app/(site-sv)`** och **`/src/app/(site)/en`** - Sidorna på svenska (roten) och engelska (`/en`): två rotlayouter och en tunn `page.tsx` per sida som skickar språket vidare
+- **`/src/site/pages`** - Sidornas innehåll, delat av båda språken: landningssida med inloggning (`HomePage`), serverlista med create/delete/invite (`ServersPage`), server-chatt med två kolumner (`ServerChatPage`), automatisk serverinbjudan via delningslänk (`InvitePage`) och kontoinställningar med GDPR-funktioner (`SettingsPage`)
+- **`/src/site`** - `routes.ts` (alla adresser), `seo.ts` (metadata och alternativa språk), `AppShell.tsx` (sidans ram: `<html lang>`, Clerk, sidhuvud och sidfot), `NotFound.tsx`
+- **`/src/app/global-not-found.tsx`** och **`/src/app/sitemap.ts`** - Den tvåspråkiga 404-sidan och sitemap med språkalternativ
 - **`/src/components/chat`** - Chattkomponenter (MessageList, MessageInput, ChatContainer, MembersList)
 - **`/src/components/settings`** - GdprActions för export och radering
-- **`/src/i18n`** - Språkväxlingen: ordlistan på engelska och svenska (`dictionary.ts`), providern för klientkomponenter, `server.ts` för serverkomponenter och språkknappen i sidhuvudet
-- **`/src/components/Header.tsx`** - Sidhuvudet. Kontokontrollen längst till höger (inloggningsknappen, och efter inloggning avataren med Clerks meny) är kitets `AccountControl`; dess färger kommer från `--account-*` i `theme.scss`, och Clerks ruta får samma färger genom `accountAppearance()` i `layout.tsx`. I demoläge rymmer kontrollen användarväxlaren.
+- **`/src/i18n`** - Ordlistan på engelska och svenska (`dictionary.ts`, med `getT` för serverkomponenter), providern för klientkomponenter och språkknappen i sidhuvudet
+- **`/src/components/Header.tsx`** - Sidhuvudet. Kontokontrollen längst till höger (inloggningsknappen, och efter inloggning avataren med Clerks meny) är kitets `AccountControl`; dess färger kommer från `--account-*` i `theme.scss`, och Clerks ruta får samma färger genom `accountAppearance()` i `src/site/AppShell.tsx`. I demoläge rymmer kontrollen användarväxlaren.
 - **`/src/styles/theme.scss`** - All styling
 
 #### Konfiguration och infrastruktur
 
 - **`Dockerfile.deploy`** - Bygger produktionsavbilden (standalone-bundle från `next.config.ts`)
 - **`.github/workflows`** - `ci.yml` (lint och tester) och `deploy.yml` (driftsättning efter grön CI)
-- **`next.config.ts`** - Standalone-utdata och säkerhetsheaders
+- **`next.config.ts`** - Standalone-utdata, säkerhetsheaders och den gemensamma 404-sidan (`globalNotFound`)
 - **`prisma/migrations`** - Databasmigrationer
 - **`package.json`** - Beroenden (Next.js 16, Prisma, Zod, Vitest, Clerk)
 
@@ -148,12 +149,13 @@ Databasen `thecord` ligger i serverns PostgreSQL. `DATABASE_URL` och `DIRECT_URL
 
 ## Testning
 
-Projektet har 59 enhetstester i Vitest, fördelade på fyra områden:
+Projektet har 89 enhetstester i Vitest, fördelade på fem områden:
 
 - **RBAC-funktioner** (18 tester): alla behörighetsregler för meddelande-, medlems- och rollhantering enligt BDD-scenarion
 - **Zod-validering** (25 tester): korrekt indatavalidering och skydd mot injection
 - **Invite-systemet** (13 tester): kodgenerering, join-flöde och säkerhetslogik
 - **Sanity-tester** (3 tester): grundläggande smoke tests
+- **Språk och adresser** (30 tester): `langOf`, `otherLang` och `pathTo` för varje sida, samma nycklar i båda ordlistorna, metadata och sitemap med språkalternativ, och ett test som ser till att ingen sidadress skrivs för hand utanför `routes.ts`
 
 Testsviten körs i CI och stoppar driftsättningen vid fel.
 
@@ -163,7 +165,7 @@ En ny användare landar på startsidan. Är hen inte inloggad finns en knapp som
 
 Användaren skapar sin första server genom "Create Server" och ett namn, och kan välja "restricted", så att bara Owner och Moderator får skriva (gäster kan bara läsa). Servern får en unik invite-kod och en delbar länk.
 
-Den som får länken loggar in via Clerk (om hen inte redan är inloggad), läggs till som Guest och hamnar direkt i server-chatten.
+Den som får länken loggar in via Clerk (om hen inte redan är inloggad), läggs till som Guest och hamnar direkt i server-chatten. Länken följer språket i gränssnittet där den kopieras (`/invite/<kod>` på svenska, `/en/invite/<kod>` på engelska), och båda öppnar samma server.
 
 Chattvyn har två kolumner: meddelanden till vänster och medlemslista till höger. Meddelanden hämtas på nytt var 2:a sekund (polling). Namnen färgkodas efter roll (Owner senap, Moderator grönblå, Guest grå). Över egna meddelanden visas edit- och delete-knappar; Edit öppnar en inline-redigering.
 

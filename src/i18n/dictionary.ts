@@ -1,12 +1,5 @@
 export type Lang = "en" | "sv";
 
-/** The cookie that holds the chosen language. The server reads it on every request, the switch in the header writes it. */
-export const LANG_COOKIE = "lang";
-
-export function isLang(value: unknown): value is Lang {
-  return value === "en" || value === "sv";
-}
-
 const en = {
   htmlLang: "en",
   dateLocale: "en-GB",
@@ -405,4 +398,9 @@ const svErrors: Record<string, string> = {
 
 export function translateError(lang: Lang, message: string): string {
   return lang === "sv" ? (svErrors[message] ?? message) : message;
+}
+
+/** The text of a page in its language, for a server component: the language comes from the page's address. */
+export function getT(lang: Lang): { lang: Lang; t: Dict; err: (message: string) => string } {
+  return { lang, t: dictionary[lang], err: (message) => translateError(lang, message) };
 }

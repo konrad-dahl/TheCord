@@ -1,0 +1,103 @@
+// The language logic: langOf, otherLang, pathTo and the shape of routes.ts (docs/public-site-language.md).
+import { describe, expect, it } from "vitest";
+import { langOf, matchRoute, otherLang, pages, pathTo, routes, type RouteKey } from "@/site/routes";
+
+describe("langOf", () => {
+  it("reads English from /en and /en/...", () => {
+    expect(langOf("/en")).toBe("en");
+    expect(langOf("/en/servers")).toBe("en");
+    expect(langOf("/en/invite/abc")).toBe("en");
+  });
+  it("reads every other address as Swedish", () => {
+    expect(langOf("/")).toBe("sv");
+    expect(langOf("/servers")).toBe("sv");
+    expect(langOf("/invite/abc")).toBe("sv");
+    expect(langOf("/english")).toBe("sv");
+    expect(langOf("/enigma")).toBe("sv");
+  });
+});
+
+describe("routes", () => {
+  it("keeps English under /en and Swedish at the root, with no trailing slash", () => {
+    for (const path of Object.values(routes.en)) expect(path === "/en" || path.startsWith("/en/")).toBe(true);
+    for (const path of Object.values(routes.sv)) expect(path === "/" || !path.startsWith("/en")).toBe(true);
+    for (const path of [...Object.values(routes.en), ...Object.values(routes.sv)]) expect(path === "/" || !path.endsWith("/")).toBe(true);
+  });
+  it("gives every language the same pages", () => {
+    expect(Object.keys(routes.sv).sort()).toEqual(Object.keys(routes.en).sort());
+  });
+  it("keeps the addresses Swedish visitors and shared links already use", () => {
+    expect(routes.sv.home).toBe("/");
+    expect(routes.sv.servers).toBe("/servers");
+    expect(routes.sv.server).toBe("/servers/[id]");
+    expect(routes.sv.settings).toBe("/settings");
+    expect(routes.sv.invite).toBe("/invite/[code]");
+  });
+  it("lists only addresses that exist in routes", () => {
+    const all = new Set<string>([...Object.values(routes.en), ...Object.values(routes.sv)]);
+    for (const p of pages) for (const path of [p.en, p.sv]) expect(all.has(path as string)).toBe(true);
+  });
+});
+
+describe("pathTo", () => {
+  it("builds a static page in each language", () => {
+    expect(pathTo("sv", "home")).toBe("/");
+    expect(pathTo("en", "home")).toBe("/en");
+    expect(pathTo("en", "settings")).toBe("/en/settings");
+  });
+  it("fills the dynamic segments", () => {
+    expect(pathTo("sv", "server", { id: "abc123" })).toBe("/servers/abc123");
+    expect(pathTo("en", "server", { id: "abc123" })).toBe("/en/servers/abc123");
+    expect(pathTo("sv", "invite", { code: "x_Y-9" })).toBe("/invite/x_Y-9");
+    expect(pathTo("en", "invite", { code: "x_Y-9" })).toBe("/en/invite/x_Y-9");
+  });
+  it("encodes a value that is not URL safe", () => {
+    expect(pathTo("sv", "server", { id: "a b/c" })).toBe("/servers/a%20b%2Fc");
+  });
+});
+
+describe("matchRoute", () => {
+  it("finds the page of an address and its dynamic values", () => {
+    expect(matchRoute("sv", "/servers/abc")).toEqual({ key: "server", params: { id: "abc" } });
+    expect(matchRoute("en", "/en/invite/abc")).toEqual({ key: "invite", params: { code: "abc" } });
+    expect(matchRoute("sv", "/")?.key).toBe("home");
+    expect(matchRoute("en", "/en")?.key).toBe("home");
+  });
+  it("finds nothing for an address that is not a page", () => {
+    expect(matchRoute("sv", "/nope")).toBeNull();
+    expect(matchRoute("sv", "/servers/")).toBeNull();
+    expect(matchRoute("sv", "/servers/a/b")).toBeNull();
+    expect(matchRoute("en", "/servers")).toBeNull();
+  });
+});
+
+describe("otherLang", () => {
+  const sample: Record<RouteKey, Record<string, string> | undefined> = {
+    home: undefined,
+    servers: undefined,
+    server: { id: "s1" },
+    settings: undefined,
+    invite: { code: "c1" },
+    demo: undefined,
+  };
+  const at = (lang: "en" | "sv", key: RouteKey) =>
+    (pathTo as (l: "en" | "sv", k: RouteKey, p?: Record<string, string>) => string)(lang, key, sample[key]);
+
+  it("leads every page to its counterpart and back", () => {
+    for (const key of Object.keys(routes.en) as RouteKey[]) {
+      expect(otherLang("en", at("en", key))).toBe(at("sv", key));
+      expect(otherLang("sv", at("sv", key))).toBe(at("en", key));
+    }
+  });
+  it("keeps a server and an invite code when the language changes", () => {
+    expect(otherLang("sv", "/servers/cmabc123")).toBe("/en/servers/cmabc123");
+    expect(otherLang("en", "/en/invite/Zq_-1")).toBe("/invite/Zq_-1");
+  });
+  it("leads an address without a counterpart to the other language's home page", () => {
+    expect(otherLang("en", "/en/unknown")).toBe(routes.sv.home);
+    expect(otherLang("sv", "/okand")).toBe(routes.en.home);
+  });
+  it("matches exactly: a query string does not survive the switch", () => {
+    expect(otherLang("en", "/en/settings?x=1")).toBe(routes.sv.home);
+  });
+});

@@ -17,6 +17,7 @@
     "postinstall": "prisma generate"
   },
   "dependencies": {
+    "@clerk/localizations": "4.23.0",
     "@clerk/nextjs": "^7.9.14",
     "@konrad-dahl/clerk-kit": "git+https://github.com/konrad-dahl/clerk-kit.git#v0.8.2",
     "@prisma/client": "^5.22.0",

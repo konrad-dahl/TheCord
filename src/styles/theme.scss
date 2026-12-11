@@ -1137,6 +1137,7 @@ input[type="radio"] {
     font: inherit;
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-semibold);
+    text-decoration: none;
     cursor: pointer;
     transition: border-color var(--transition-fast), transform 160ms var(--ease-out);
 
@@ -1476,6 +1477,21 @@ input[type="radio"] {
 
   .btn {
     margin-top: var(--space-md);
+  }
+}
+
+// One language of the 404 text; the page for an address with no language stacks two, English first.
+.state-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+
+  & + & {
+    width: 100%;
+    margin-top: var(--space-lg);
+    padding-top: var(--space-lg);
+    border-top: 1px solid var(--color-rule);
   }
 }
 

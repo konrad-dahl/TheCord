@@ -2,13 +2,15 @@ import { headers } from "next/headers";
 import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import ServersList from "@/components/ServersList";
+import type { Lang } from "@/i18n/dictionary";
+import { pathTo } from "@/site/routes";
 
-export default async function ServersPage() {
+export default async function ServersPage({ lang }: { lang: Lang }) {
   const headersList = await headers();
   const user = await getAuthenticatedUser(headersList);
 
   if (!user) {
-    await redirectToSignIn("/servers");
+    await redirectToSignIn(pathTo(lang, "servers"));
     return null;
   }
 

@@ -12,7 +12,7 @@ interface I18n {
 
 const I18nContext = createContext<I18n | undefined>(undefined);
 
-/** The root layout reads the language from the cookie on the server and hands it down, so the first paint is already right. */
+/** Each language's root layout hands its fixed language down, so the first paint is already right and no cookie is read. */
 export function I18nProvider({ lang, children }: { lang: Lang; children: ReactNode }) {
   const value = useMemo<I18n>(
     () => ({ lang, t: dictionary[lang], err: (message) => translateError(lang, message) }),

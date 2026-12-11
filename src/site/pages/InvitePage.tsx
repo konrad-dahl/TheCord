@@ -5,20 +5,22 @@ import { redirect } from "next/navigation";
 import { MemberRole } from "@prisma/client";
 import Link from "next/link";
 import Icon from "@/components/Icon";
-import { getT } from "@/i18n/server";
+import { getT, type Lang } from "@/i18n/dictionary";
+import { pathTo } from "@/site/routes";
 
 interface InvitePageProps {
+  lang: Lang;
   params: Promise<{ code: string }>;
 }
 
-export default async function InvitePage({ params }: InvitePageProps) {
+export default async function InvitePage({ lang, params }: InvitePageProps) {
   const { code } = await params;
-  const { t } = await getT();
+  const { t } = getT(lang);
   const headersList = await headers();
   const user = await getAuthenticatedUser(headersList);
 
   if (!user) {
-    await redirectToSignIn(`/invite/${code}`);
+    await redirectToSignIn(pathTo(lang, "invite", { code }));
     return null;
   }
 
@@ -46,7 +48,7 @@ export default async function InvitePage({ params }: InvitePageProps) {
           <p className="state-text">
             {t.invite.badText}
           </p>
-          <Link href="/servers" className="btn">
+          <Link href={pathTo(lang, "servers")} className="btn">
             {t.common.yourServers}
           </Link>
         </div>
@@ -56,7 +58,7 @@ export default async function InvitePage({ params }: InvitePageProps) {
 
   // Already a member - redirect to server chat
   if (server.members.length > 0) {
-    redirect(`/servers/${server.id}`);
+    redirect(pathTo(lang, "server", { id: server.id }));
   }
 
   // Join server as GUEST
@@ -69,5 +71,5 @@ export default async function InvitePage({ params }: InvitePageProps) {
   });
 
   // Success - redirect to server chat
-  redirect(`/servers/${server.id}`);
+  redirect(pathTo(lang, "server", { id: server.id }));
 }

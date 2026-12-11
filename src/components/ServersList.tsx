@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createServerSchema } from "@/lib/validations/server";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
+import { pathTo } from "@/site/routes";
 
 interface Server {
   id: string;
@@ -19,7 +20,7 @@ interface ServersListProps {
 }
 
 export default function ServersList({ initialServers }: ServersListProps) {
-  const { t, err } = useI18n();
+  const { lang, t, err } = useI18n();
   const [servers, setServers] = useState<Server[]>(initialServers);
   const [showCreate, setShowCreate] = useState(false);
   const [createName, setCreateName] = useState("");
@@ -140,7 +141,7 @@ export default function ServersList({ initialServers }: ServersListProps) {
   };
 
   const copyInviteLink = (inviteCode: string) => {
-    const inviteUrl = `${window.location.origin}/invite/${inviteCode}`;
+    const inviteUrl = `${window.location.origin}${pathTo(lang, "invite", { code: inviteCode })}`;
     navigator.clipboard.writeText(inviteUrl).then(() => {
       setCopiedInvite(inviteCode);
       setTimeout(() => setCopiedInvite(null), 2000);
@@ -271,7 +272,7 @@ export default function ServersList({ initialServers }: ServersListProps) {
                           t.servers.copyLink
                         )}
                       </button>
-                      <a href={`/servers/${server.id}`} className="btn btn-sm">
+                      <a href={pathTo(lang, "server", { id: server.id })} className="btn btn-sm">
                         {t.servers.open}
                       </a>
                     </div>

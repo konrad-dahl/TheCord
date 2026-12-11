@@ -7,20 +7,23 @@ import MembersList from "@/components/chat/MembersList";
 import Link from "next/link";
 import Icon from "@/components/Icon";
 import DebugToggle from "@/components/DebugToggle";
-import { getT } from "@/i18n/server";
+import { getT, type Lang } from "@/i18n/dictionary";
+import { pathTo } from "@/site/routes";
 
 interface ServerChatPageProps {
+  lang: Lang;
   params: Promise<{ id: string }>;
 }
 
-export default async function ServerChatPage({ params }: ServerChatPageProps) {
+export default async function ServerChatPage({ lang, params }: ServerChatPageProps) {
   const { id: serverId } = await params;
-  const { t } = await getT();
+  const { t } = getT(lang);
+  const serversPath = pathTo(lang, "servers");
   const headersList = await headers();
   const user = await getAuthenticatedUser(headersList);
 
   if (!user) {
-    await redirectToSignIn(`/servers/${serverId}`);
+    await redirectToSignIn(pathTo(lang, "server", { id: serverId }));
     return null;
   }
 
@@ -37,7 +40,7 @@ export default async function ServerChatPage({ params }: ServerChatPageProps) {
           <p className="state-text">
             {t.server.noAccessText}
           </p>
-          <Link href="/servers" className="btn">
+          <Link href={serversPath} className="btn">
             {t.common.yourServers}
           </Link>
         </div>
@@ -78,7 +81,7 @@ export default async function ServerChatPage({ params }: ServerChatPageProps) {
           <p className="state-text">
             {t.server.notFoundText}
           </p>
-          <Link href="/servers" className="btn">
+          <Link href={serversPath} className="btn">
             {t.common.yourServers}
           </Link>
         </div>
@@ -120,7 +123,7 @@ export default async function ServerChatPage({ params }: ServerChatPageProps) {
               </p>
             )}
           </div>
-          <Link href="/servers" className="btn btn-secondary btn-sm">
+          <Link href={serversPath} className="btn btn-secondary btn-sm">
             <Icon name="arrow-left" /> {t.server.back}
           </Link>
         </div>

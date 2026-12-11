@@ -3,14 +3,15 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useI18n } from "@/i18n/I18nProvider";
+import { pathTo } from "@/site/routes";
 
 /** The signed-in navigation. The page the visitor is on carries the amber underline. */
 export default function HeaderNav() {
   const pathname = usePathname() ?? "";
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const links = [
-    { href: "/servers", label: t.header.servers },
-    { href: "/settings", label: t.header.settings },
+    { href: pathTo(lang, "servers"), label: t.header.servers },
+    { href: pathTo(lang, "settings"), label: t.header.settings },
   ];
 
   return (
@@ -20,7 +21,7 @@ export default function HeaderNav() {
           key={href}
           href={href}
           className="header-nav-link"
-          aria-current={pathname === href || pathname.startsWith(href + "/") ? "page" : undefined}
+          aria-current={pathname === href || pathname.startsWith(`${href}/`) ? "page" : undefined}
         >
           {label}
         </Link>

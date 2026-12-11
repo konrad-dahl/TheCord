@@ -1,0 +1,8 @@
+import ServerChatPage from "@/site/pages/ServerChatPage";
+import { appPageMetadata } from "@/site/seo";
+
+export const metadata = appPageMetadata;
+
+export default function Page({ params }: { params: Promise<{ id: string }> }) {
+  return <ServerChatPage lang="en" params={params} />;
+}

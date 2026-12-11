@@ -3,9 +3,10 @@
 import { useState } from "react";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
+import { pathTo } from "@/site/routes";
 
 export default function GdprActions() {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [isExporting, setIsExporting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -58,7 +59,7 @@ export default function GdprActions() {
       }
 
       // The account is gone at Clerk too, so the session ends with it. Back to the landing page.
-      window.location.href = "/";
+      window.location.href = pathTo(lang, "home");
     } catch (error) {
       setError(t.settings.deleteFailed);
       console.error("Deletion error:", error);

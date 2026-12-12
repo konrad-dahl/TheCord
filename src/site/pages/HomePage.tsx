@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
-import { getAuthenticatedUser } from "@/lib/auth";
+import { getAuthenticatedUser, isRefusedSignIn } from "@/lib/auth";
+import RefusedSignIn from "@/components/auth/RefusedSignIn";
 import LoginButton from "@/components/auth/LoginButton";
 import Link from "next/link";
 import Icon from "@/components/Icon";
@@ -13,6 +14,7 @@ const roles = ["OWNER", "MODERATOR", "GUEST"] as const;
 export default async function HomePage({ lang }: { lang: Lang }) {
   const headersList = await headers();
   const user = await getAuthenticatedUser(headersList);
+  const refused = await isRefusedSignIn(user);
   const { t } = getT(lang);
   const { steps, abilities } = t.landing;
 
@@ -29,6 +31,8 @@ export default async function HomePage({ lang }: { lang: Lang }) {
               <Link href={pathTo(lang, "servers")} className="btn">
                 {t.landing.continue}
               </Link>
+            ) : refused ? (
+              <RefusedSignIn />
             ) : (
               <LoginButton />
             )}

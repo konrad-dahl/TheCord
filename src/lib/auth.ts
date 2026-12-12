@@ -2,6 +2,9 @@ import { prisma } from "./prisma";
 import type { User } from "@prisma/client";
 import { createClerkAuth, type AppUserStore, type DemoIdentity } from "@konrad-dahl/clerk-kit/next";
 import { auth } from "@clerk/nextjs/server";
+import { redirect } from "next/navigation";
+import { isDemoAuth } from "./auth-mode";
+import { langOf, pathTo } from "@/site/routes";
 
 /**
  * Sign-in goes through the shared Clerk kit (contract: docs/CONTRACT.md in the kit, pattern:
@@ -56,7 +59,17 @@ export function getAuthenticatedUser(headers: Headers): Promise<User | null> {
  * Never returns: Clerk throws the redirect.
  */
 export async function redirectToSignIn(returnBackUrl: string): Promise<never> {
-  return (await auth()).redirectToSignIn({ returnBackUrl }) as never;
+  const session = await auth();
+  // A Clerk session with no app user is a refused sign-in. Clerk's sign-in would send the person straight back here,
+  // in a loop, so they go to the home page, which says what happened and offers a sign-out.
+  if (session.userId) redirect(pathTo(langOf(returnBackUrl), "home"));
+  return session.redirectToSignIn({ returnBackUrl }) as never;
+}
+
+/** True when Clerk has a session but the app found no user for it (a refused sign-in). Always false in demo mode. */
+export async function isRefusedSignIn(user: User | null): Promise<boolean> {
+  if (user || isDemoAuth) return false;
+  return Boolean((await auth()).userId);
 }
 
 /**

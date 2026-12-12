@@ -20,7 +20,7 @@ Frontend körs på Next.js 16 med App Router och React 19. Komponenter renderas 
 
 Backend består av Next.js API routes (`src/app/api/`). Databasåtkomst går via Prisma ORM mot PostgreSQL. `DATABASE_URL` och `DIRECT_URL` pekar mot samma instans.
 
-Inloggningen sköts av Clerk (Google-inloggning) genom den delade modulen `@konrad-dahl/clerk-kit`. `src/proxy.ts` kör Clerks proxy och `src/lib/auth.ts` kopplar Clerk-personen till en rad i tabellen `User`: första inloggningen skapar raden, eller länkar en befintlig rad med samma e-postadress. Kolumnen `clerkId` heter `azureId` i databasen; namnet behölls så att en driftsättning inte ändrar någon tabell.
+Inloggningen sköts av Clerk (Google-inloggning) genom den delade modulen `@konrad-dahl/clerk-kit`. `src/proxy.ts` kör Clerks proxy och `src/lib/auth.ts` kopplar Clerk-personen till en rad i tabellen `User`: första inloggningen skapar raden, eller länkar en befintlig rad med samma e-postadress. En rad som redan hör till en annan Clerk-person länkas om till den nya bara när Clerk svarar att den gamla personen inte finns längre; annars nekas inloggningen, och startsidan säger det och erbjuder utloggning (sidorna skickar inte en nekad inloggning tillbaka till Clerk, som annars skickar tillbaka den i en loop). Kolumnen `clerkId` heter `azureId` i databasen; namnet behölls så att en driftsättning inte ändrar någon tabell.
 
 TypeScript används genomgående med strict mode. Prisma genererar typer från databasschemat. Indata valideras med Zod-scheman som både kontrollerar data vid körning och ger TypeScript-typerna, så klient och server delar samma kontrakt.
 

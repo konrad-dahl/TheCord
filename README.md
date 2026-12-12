@@ -59,6 +59,7 @@ Alla sidadresser står på ett ställe, `src/site/routes.ts`, med `routes`, `pat
 - **`/src/i18n`** - Ordlistan på engelska och svenska (`dictionary.ts`, med `getT` för serverkomponenter), providern för klientkomponenter och språkknappen i sidhuvudet
 - **`/src/components/Header.tsx`** - Sidhuvudet. Kontokontrollen längst till höger (inloggningsknappen, och efter inloggning avataren med Clerks meny) är kitets `AccountControl`; dess färger kommer från `--account-*` i `theme.scss`, och Clerks ruta får samma färger genom `accountAppearance()` i `src/site/AppShell.tsx`. I demoläge rymmer kontrollen användarväxlaren.
 - **`/src/styles/theme.scss`** - All styling
+- **`/src/app/favicon.ico`**, **`/src/app/icon.svg`** och **`/src/app/apple-icon.png`** - Webbläsarikonen i flikar, bokmärken och på hemskärmen: sidhuvudets T med den senapsgula pricken på sidans kolgrå bakgrund. Den är ritad på ett 16 px-rutnät, så T:ets kanter ligger på hela pixlar vid 16, 32 och 48 px (ikonfilen rymmer just de tre storlekarna). Next.js läser filerna i `src/app` och lägger länkarna i sidhuvudet själv.
 
 #### Konfiguration och infrastruktur
 

@@ -3,7 +3,7 @@ import type { User } from "@prisma/client";
 import { createClerkAuth, type AppUserStore, type DemoIdentity } from "@konrad-dahl/clerk-kit/next";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
-import { isDemoAuth } from "./auth-mode";
+import { DEMO_SIGNED_OUT, isDemoAuth } from "./auth-mode";
 import { langOf, pathTo } from "@/site/routes";
 
 /**
@@ -21,11 +21,15 @@ const store: AppUserStore<User> = {
     prisma.user.create({ data: { clerkId, email, name: name ?? email.split("@")[0] } }),
 };
 
-/** AUTH_MODE=demo: the `demo_user=<name>` cookie picks one of the invented users that prisma/preview-seed.sql creates. */
+/**
+ * AUTH_MODE=demo: the `demo_user=<name>` cookie picks one of the invented users that prisma/preview-seed.sql creates;
+ * `demo_user=signed-out` shows the app to a visitor who is not signed in.
+ */
 const demo: DemoIdentity<User> = {
   async resolve(headers) {
     const match = (headers.get("cookie") ?? "").match(/(?:^|;\s*)demo_user=([a-zA-Z0-9_-]{1,32})/);
     const name = match ? match[1] : "dev";
+    if (name === DEMO_SIGNED_OUT) return null;
     const email = name + "@localhost.local";
     // The header and the page resolve the user in parallel; the loser of a first-visit race reads the row the winner made.
     try {
@@ -59,6 +63,8 @@ export function getAuthenticatedUser(headers: Headers): Promise<User | null> {
  * Never returns: Clerk throws the redirect.
  */
 export async function redirectToSignIn(returnBackUrl: string): Promise<never> {
+  // The demo login has no Clerk to send anyone to: a visitor who chose "signed out" goes to the start page, which offers the demo sign-in.
+  if (isDemoAuth) redirect(pathTo(langOf(returnBackUrl), "home"));
   const session = await auth();
   // A Clerk session with no app user is a refused sign-in. Clerk's sign-in would send the person straight back here,
   // in a loop, so they go to the home page, which says what happened and offers a sign-out.

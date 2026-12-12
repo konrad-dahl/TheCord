@@ -8,7 +8,9 @@
 
 TheCord är en social plattform för slutna användargrupper. Den började som projektuppgift i kursen Molntjänster och säkerhet (Practical DevOps Production) och visar säker drift med automatiserade flöden och rollbaserad åtkomstkontroll. Kursen är avslutad; projektet driftas nu i egen regi (se Drift & Miljö).
 
-Användare skapar servrar (uppgiftens "circles"), bjuder in medlemmar via delningslänkar och chattar med rollbaserade begränsningar. Rollhierarkin har tre steg: Owner har full kontroll, Moderator kan moderera innehåll och Guest har begränsad åtkomst.
+Användare skapar servrar (uppgiftens "circles"), bjuder in medlemmar via delningslänkar och chattar med rollbaserade begränsningar. Rollhierarkin har tre steg: Owner har full kontroll, Moderator kan moderera innehåll och Guest har begränsad åtkomst. Appen har inga direktmeddelanden och inga vänner: allt sker i servrar. (Tabellerna `Conversation` och `DirectMessage` finns kvar i schemat från den ursprungliga uppgiften och inget i gränssnittet använder dem.)
+
+Den som är inloggad är redan inne: hens startsida är appen. `/` och `/en` leder en inloggad person vidare till serverlistan (`/servers`, `/en/servers`), och sidhuvudets logotyp pekar dit. Presentationen (vad TheCord är, vem som får göra vad) är för besökare som inte är inloggade och finns för de inloggade kvar under Om TheCord (`/om`, `/en/about`) i sidfoten.
 
 ### Terminologi: "Circles" och "Servers"
 
@@ -28,9 +30,9 @@ Styling ligger i en enda global SCSS-fil (`src/styles/theme.scss`) med design to
 
 ### Språk
 
-Gränssnittet finns på svenska och engelska, med samma upplägg som portföljen (mallen står i `docs/public-site-language.md` i den delade dokumentationen). Språket ligger i adressen: svenska sidor ligger i roten (`/`, `/servers`, `/settings`, `/invite/<kod>`) och engelska under `/en` (`/en`, `/en/servers`, `/en/settings`, `/en/invite/<kod>`). Varje sida har alltså en adress per språk, och ingen av dem skickar vidare till den andra. Servern läser inget språk ur cookies eller rubriker; den som öppnar en adress får adressens språk. De svenska adresserna är de som alltid funnits, så delade inbjudningslänkar och bokmärken fortsätter fungera (ett gammalt engelskt bokmärke på `/servers` öppnar nu den svenska sidan).
+Gränssnittet finns på svenska och engelska, med samma upplägg som portföljen (mallen står i `docs/public-site-language.md` i den delade dokumentationen). Språket ligger i adressen: svenska sidor ligger i roten (`/`, `/om`, `/servers`, `/settings`, `/invite/<kod>`) och engelska under `/en` (`/en`, `/en/about`, `/en/servers`, `/en/settings`, `/en/invite/<kod>`). Om-sidan är den enda vars adress skiljer sig mellan språken (`/om` och `/en/about`). Varje sida har alltså en adress per språk, och ingen av dem skickar vidare till den andra. Servern läser inget språk ur cookies eller rubriker; den som öppnar en adress får adressens språk. De svenska adresserna är de som alltid funnits, så delade inbjudningslänkar och bokmärken fortsätter fungera (ett gammalt engelskt bokmärke på `/servers` öppnar nu den svenska sidan).
 
-Alla sidadresser står på ett ställe, `src/site/routes.ts`, med `routes`, `pathTo` (bygger en adress, även för `/servers/<id>` och `/invite/<kod>`), `langOf` och `otherLang`. Strängarna ligger i den typade ordlistan `src/i18n/dictionary.ts`, där den svenska delen måste ha samma form som den engelska. Klientkomponenter läser språket ur `I18nProvider`, som varje språks rotlayout ger ett fast värde; serverkomponenter får `lang` av sidan. Språkknappen i sidhuvudet (SV eller EN) är en vanlig länk till samma sida på det andra språket. Publika sidor (startsidan) har kanonisk adress, `hreflang`-länkar till båda språken (`en-GB`, `sv-SE`, `x-default` är svenska) och poster i `/sitemap.xml`; sidorna bakom inloggningen är `noindex`. En adress som inte finns visar en tvåspråkig 404-sida (engelska först, svenska under). Felmeddelanden från servern och från Zod-scheman kommer på engelska och visas på svenska när de finns i ordlistan. Clerks inloggningsruta och kontomeny får sitt språk av `ClerkProvider` (`@clerk/localizations`, `svSE` på de svenska sidorna, genom kitets `withSwedishGaps`, som fyller de strängar Clerks svenska paket lämnar på engelska).
+Alla sidadresser står på ett ställe, `src/site/routes.ts`, med `routes`, `pathTo` (bygger en adress, även för `/servers/<id>` och `/invite/<kod>`), `langOf` och `otherLang`. Strängarna ligger i den typade ordlistan `src/i18n/dictionary.ts`, där den svenska delen måste ha samma form som den engelska. Klientkomponenter läser språket ur `I18nProvider`, som varje språks rotlayout ger ett fast värde; serverkomponenter får `lang` av sidan. Språkknappen i sidhuvudet (SV eller EN) är en vanlig länk till samma sida på det andra språket. Publika sidor (startsidan) har kanonisk adress, `hreflang`-länkar till båda språken (`en-GB`, `sv-SE`, `x-default` är svenska) och poster i `/sitemap.xml`; sidorna bakom inloggningen är `noindex`. Om-sidan upprepar startsidans text, har startsidan som kanonisk adress och står inte i sitemapen. En adress som inte finns visar en tvåspråkig 404-sida (engelska först, svenska under). Felmeddelanden från servern och från Zod-scheman kommer på engelska och visas på svenska när de finns i ordlistan. Clerks inloggningsruta och kontomeny får sitt språk av `ClerkProvider` (`@clerk/localizations`, `svSE` på de svenska sidorna, genom kitets `withSwedishGaps`, som fyller de strängar Clerks svenska paket lämnar på engelska).
 
 ## Navigation
 
@@ -51,13 +53,14 @@ Alla sidadresser står på ett ställe, `src/site/routes.ts`, med `routes`, `pat
 #### Frontend-struktur
 
 - **`/src/app/(site-sv)`** och **`/src/app/(site)/en`** - Sidorna på svenska (roten) och engelska (`/en`): två rotlayouter och en tunn `page.tsx` per sida som skickar språket vidare
-- **`/src/site/pages`** - Sidornas innehåll, delat av båda språken: landningssida med inloggning (`HomePage`), serverlista med create/delete/invite (`ServersPage`), server-chatt med två kolumner (`ServerChatPage`), automatisk serverinbjudan via delningslänk (`InvitePage`) och kontoinställningar med GDPR-funktioner (`SettingsPage`)
+- **`/src/site/pages`** - Sidornas innehåll, delat av båda språken: startsidan (`HomePage`, som leder en inloggad person vidare till serverlistan och annars visar `Landing`, landningssidan med inloggning), Om-sidan med samma innehåll för inloggade (`AboutPage`), appens hemvy med serverlistan (`ServersPage`, med `ServersList` som visar servrarna med senaste meddelandet först, eller första-gången-vyn för den som saknar servrar), server-chatt med två kolumner (`ServerChatPage`), automatisk serverinbjudan via delningslänk (`InvitePage`) och kontoinställningar med GDPR-funktioner (`SettingsPage`)
+- **`/src/components/JoinInvite.tsx`**, **`CopyInviteButton.tsx`** - Att gå med genom att klistra in en inbjudningslänk eller kod (koden plockas ut av `src/site/invite.ts`) och att kopiera en servers inbjudningslänk, både i serverlistan och i chattens sidopanel
 - **`/src/site`** - `routes.ts` (alla adresser), `seo.ts` (metadata och alternativa språk), `AppShell.tsx` (sidans ram: `<html lang>`, Clerk, sidhuvud och sidfot), `NotFound.tsx`
 - **`/src/app/global-not-found.tsx`** och **`/src/app/sitemap.ts`** - Den tvåspråkiga 404-sidan och sitemap med språkalternativ
 - **`/src/components/chat`** - Chattkomponenter (MessageList, MessageInput, ChatContainer, MembersList)
 - **`/src/components/settings`** - GdprActions för export och radering
 - **`/src/i18n`** - Ordlistan på engelska och svenska (`dictionary.ts`, med `getT` för serverkomponenter), providern för klientkomponenter och språkknappen i sidhuvudet
-- **`/src/components/Header.tsx`** - Sidhuvudet. Kontokontrollen längst till höger (inloggningsknappen, och efter inloggning avataren med Clerks meny) är kitets `AccountControl`; dess färger kommer från `--account-*` i `theme.scss`, och Clerks ruta får samma färger genom `accountAppearance()` i `src/site/AppShell.tsx`. I demoläge rymmer kontrollen användarväxlaren.
+- **`/src/components/Header.tsx`** - Sidhuvudet. Logotypen pekar på serverlistan för en inloggad person och på startsidan för en besökare. Kontokontrollen längst till höger (inloggningsknappen, och efter inloggning avataren med Clerks meny) är kitets `AccountControl`; dess färger kommer från `--account-*` i `theme.scss`, och Clerks ruta får samma färger genom `accountAppearance()` i `src/site/AppShell.tsx`. I demoläge rymmer kontrollen användarväxlaren, som också har valet Utloggad.
 - **`/src/styles/theme.scss`** - All styling
 - **`/src/app/favicon.ico`**, **`/src/app/icon.svg`** och **`/src/app/apple-icon.png`** - Webbläsarikonen i flikar, bokmärken och på hemskärmen: sidhuvudets T med den senapsgula pricken på sidans kolgrå bakgrund. Den är ritad på ett 16 px-rutnät, så T:ets kanter ligger på hela pixlar vid 16, 32 och 48 px (ikonfilen rymmer just de tre storlekarna). Next.js läser filerna i `src/app` och lägger länkarna i sidhuvudet själv.
 
@@ -150,21 +153,25 @@ Databasen `thecord` ligger i serverns PostgreSQL. `DATABASE_URL` och `DIRECT_URL
 
 ## Testning
 
-Projektet har 89 enhetstester i Vitest, fördelade på fem områden:
+Projektet har 98 enhetstester i Vitest, fördelade på sju områden:
 
 - **RBAC-funktioner** (18 tester): alla behörighetsregler för meddelande-, medlems- och rollhantering enligt BDD-scenarion
 - **Zod-validering** (25 tester): korrekt indatavalidering och skydd mot injection
 - **Invite-systemet** (13 tester): kodgenerering, join-flöde och säkerhetslogik
 - **Sanity-tester** (3 tester): grundläggande smoke tests
-- **Språk och adresser** (30 tester): `langOf`, `otherLang` och `pathTo` för varje sida, samma nycklar i båda ordlistorna, metadata och sitemap med språkalternativ, och ett test som ser till att ingen sidadress skrivs för hand utanför `routes.ts`
+- **Språk och adresser** (31 tester): `langOf`, `otherLang` och `pathTo` för varje sida, samma nycklar i båda ordlistorna, metadata och sitemap med språkalternativ, och ett test som ser till att ingen sidadress skrivs för hand utanför `routes.ts`
+- **Inbjudningslänkar** (4 tester): koden plockas ur en inklistrad länk på båda språken eller tas som den är, och text som inte är en inbjudan nekas
+- **Relativ tid** (4 tester): "nu", minuter, timmar, dagar och datum i serverlistans senaste-meddelande-rad, på båda språken
 
 Testsviten körs i CI och stoppar driftsättningen vid fel.
 
 ## Användarscenarier
 
-En ny användare landar på startsidan. Är hen inte inloggad finns en knapp som startar inloggningen hos Clerk (Google). Efter inloggningen kommer användaren till serverlistan, som först är tom.
+En ny besökare landar på startsidan. Är hen inte inloggad finns en knapp som startar inloggningen hos Clerk (Google). Efter inloggningen kommer personen till serverlistan, appens hemvy. Den som redan är inloggad hamnar där direkt, också när hen öppnar `/` eller `/en`.
 
-Användaren skapar sin första server genom "Create Server" och ett namn, och kan välja "restricted", så att bara Owner och Moderator får skriva (gäster kan bara läsa). Servern får en unik invite-kod och en delbar länk.
+Den som inte är med i någon server ser en första-gången-vy med två vägar in: starta en server, eller gå med via en inbjudan genom att klistra in länken eller koden. Den som har servrar ser dem med den med senaste meddelandet först (avsändare, början av meddelandet och tid), och kan skapa en ny server eller gå med via en inbjudan från sidhuvudet i listan.
+
+Vid skapandet anger personen ett namn och väljer vem som får skriva: alla, eller "Gäster kan bara läsa" (`isRestricted`), så att bara Owner och Moderator skriver. Den nya servern öppnas direkt, och dess sidopanel har knappen för att kopiera den delbara inbjudningslänken (servern får en unik invite-kod). Sidopanelen visar också personens roll i servern och en knapp tillbaka till alla servrar.
 
 Den som får länken loggar in via Clerk (om hen inte redan är inloggad), läggs till som Guest och hamnar direkt i server-chatten. Länken följer språket i gränssnittet där den kopieras (`/invite/<kod>` på svenska, `/en/invite/<kod>` på engelska), och båda öppnar samma server.
 
@@ -204,7 +211,7 @@ Kända kompromisser: polling utan WebSockets, en monolit och en enda SCSS-fil.
 
 Projektet kräver Node.js 22 och pnpm. Efter `pnpm install` genererar `postinstall` Prisma-klienten.
 
-**Förhandsvisning på servern.** Verbet `preview` (se `system_bash_utils.md`) kör appen som en process på VPS:en: `preview start thecord <port> --src <klon>`. Verbet startar en tillfällig PostgreSQL 16 som process på en unix socket, kör `pnpm exec prisma migrate deploy`, läser in påhittad data från `prisma/preview-seed.sql` och startar appen. Förhandsvisningen kör alltid demo-inloggningen (`AUTH_MODE=demo`; flaggan `--demo` godtas men ändrar inget): ingen tjänst anropas (typsnitten Schibsted Grotesk och JetBrains Mono ligger i repot under `src/fonts`), och en användarväxlare i sidhuvudet väljer bland sex påhittade användare genom cookien `demo_user`. `preview stop thecord` tar bort processen, databasen och tunneln.
+**Förhandsvisning på servern.** Verbet `preview` (se `system_bash_utils.md`) kör appen som en process på VPS:en: `preview start thecord <port> --src <klon>`. Verbet startar en tillfällig PostgreSQL 16 som process på en unix socket, kör `pnpm exec prisma migrate deploy`, läser in påhittad data från `prisma/preview-seed.sql` och startar appen. Förhandsvisningen kör alltid demo-inloggningen (`AUTH_MODE=demo`; flaggan `--demo` godtas men ändrar inget): ingen tjänst anropas (typsnitten Schibsted Grotesk och JetBrains Mono ligger i repot under `src/fonts`), och en användarväxlare i sidhuvudet väljer bland sju påhittade användare, eller Utloggad, genom cookien `demo_user` (Frida är med i ingen server och visar första-gången-vyn; de övriga har servrar; Utloggad visar startsidan). `preview stop thecord` tar bort processen, databasen och tunneln.
 
 **Utan verbet.** `DATABASE_URL` och `DIRECT_URL` pekar mot en PostgreSQL-instans (samma URL för båda). Därefter körs `pnpm exec prisma migrate deploy` och `pnpm dev` på localhost:3000. Inloggningen sker genom den delade Clerk-modulen `@konrad-dahl/clerk-kit` (se `src/lib/auth.ts`): `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` och `AUTH_ALLOWED_ORIGINS` (kommaseparerade ursprung, krävs i produktion) sätts i miljön. Med `AUTH_MODE=demo` (och `NEXT_PUBLIC_AUTH_MODE=demo` för webbläsaren) används demo-användarna via cookien `demo_user`; i produktion krävs då även `AUTH_DEMO_IN_PRODUCTION=yes`. Kolumnen `User.azureId` innehåller Clerk-användarens id; den behöll sitt ursprungliga namn så att en driftsättning inte ändrar någon tabell.
 

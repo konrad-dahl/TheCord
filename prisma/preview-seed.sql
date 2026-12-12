@@ -11,7 +11,9 @@ INSERT INTO "User" (id, "azureId", email, name, "createdAt") VALUES
   ('00000000-0000-4000-8000-0000000000a3', 'mock-bob',    'bob@localhost.local',    'Bob',      now() - interval '27 days'),
   ('00000000-0000-4000-8000-0000000000a4', 'mock-carla',  'carla@localhost.local',  'Carla',    now() - interval '21 days'),
   ('00000000-0000-4000-8000-0000000000a5', 'mock-dmitri', 'dmitri@localhost.local', 'Dmitri',   now() - interval '14 days'),
-  ('00000000-0000-4000-8000-0000000000a6', 'mock-eun',    'eun@localhost.local',    'Eun',      now() - interval '9 days');
+  ('00000000-0000-4000-8000-0000000000a6', 'mock-eun',    'eun@localhost.local',    'Eun',      now() - interval '9 days'),
+  -- Frida belongs to no server: she shows the first-run screen.
+  ('00000000-0000-4000-8000-0000000000a7', 'mock-frida',  'frida@localhost.local',  'Frida',    now() - interval '1 day');
 
 INSERT INTO "Server" (id, name, "inviteCode", "isRestricted", "ownerId", "createdAt") VALUES
   ('00000000-0000-4000-8000-0000000000c1', 'Design Review',  'Hq3ZpL9xWd', false, '00000000-0000-4000-8000-0000000000a2', now() - interval '25 days'),

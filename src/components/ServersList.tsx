@@ -1,45 +1,57 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createServerSchema } from "@/lib/validations/server";
+import CopyInviteButton from "@/components/CopyInviteButton";
 import Icon from "@/components/Icon";
+import JoinInvite from "@/components/JoinInvite";
 import { useI18n } from "@/i18n/I18nProvider";
 import { pathTo } from "@/site/routes";
 
-interface Server {
+export interface ServerSummary {
   id: string;
   name: string;
   inviteCode: string;
   isRestricted: boolean;
   memberCount: number;
   role: string;
+  /** The newest message, with its time already worded in the page's language; null when nobody has written yet. */
+  last: { author: string; text: string; ago: string } | null;
 }
 
 interface ServersListProps {
-  initialServers: Server[];
+  initialServers: ServerSummary[];
+  firstName: string;
 }
 
-export default function ServersList({ initialServers }: ServersListProps) {
+/**
+ * The app's home. A person with servers sees them with the newest conversation first; a person with none sees the
+ * first-run screen, which offers the two ways in: start a server, or join one with an invite.
+ */
+export default function ServersList({ initialServers, firstName }: ServersListProps) {
+  const router = useRouter();
   const { lang, t, err } = useI18n();
-  const [servers, setServers] = useState<Server[]>(initialServers);
-  const [showCreate, setShowCreate] = useState(false);
+  const [servers, setServers] = useState<ServerSummary[]>(initialServers);
+  const [dialog, setDialog] = useState<"create" | "join" | null>(null);
   const [createName, setCreateName] = useState("");
   const [createRestricted, setCreateRestricted] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [opening, startOpening] = useTransition();
   const [createError, setCreateError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
-  const [copiedInvite, setCopiedInvite] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  // Escape closes the create dialog
+  // Escape closes a dialog
   useEffect(() => {
-    if (!showCreate) return;
+    if (!dialog) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setShowCreate(false);
+      if (event.key === "Escape") setDialog(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showCreate]);
+  }, [dialog]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,21 +81,9 @@ export default function ServersList({ initialServers }: ServersListProps) {
         throw new Error(data.error || "Failed to create server");
       }
 
+      // The new server opens at once: its owner's next step is to share the invite link, which sits in its side panel.
       const created = await res.json();
-      setServers((prev) => [
-        {
-          id: created.id,
-          name: created.name,
-          inviteCode: created.inviteCode,
-          isRestricted: created.isRestricted,
-          memberCount: created.members.length,
-          role: "OWNER",
-        },
-        ...prev,
-      ]);
-      setCreateName("");
-      setCreateRestricted(false);
-      setShowCreate(false);
+      startOpening(() => router.push(pathTo(lang, "server", { id: created.id })));
     } catch (e) {
       setCreateError(err(e instanceof Error ? e.message : "Unknown error"));
     } finally {
@@ -140,207 +140,248 @@ export default function ServersList({ initialServers }: ServersListProps) {
     }
   };
 
-  const copyInviteLink = (inviteCode: string) => {
-    const inviteUrl = `${window.location.origin}${pathTo(lang, "invite", { code: inviteCode })}`;
-    navigator.clipboard.writeText(inviteUrl).then(() => {
-      setCopiedInvite(inviteCode);
-      setTimeout(() => setCopiedInvite(null), 2000);
-    });
-  };
-
-  // Servers the person owns come first
-  const ordered = [...servers.filter((s) => s.role === "OWNER"), ...servers.filter((s) => s.role !== "OWNER")];
+  const working = busy || opening;
 
   return (
     <>
-      <div className="page-header page-header-row">
-        <div>
-          <h1 className="page-title">{t.servers.title}</h1>
-          {servers.length > 0 && (
-            <p className="page-lede">{t.servers.lede}</p>
-          )}
-        </div>
-        <button className="btn" onClick={() => setShowCreate(true)} disabled={busy}>
-          {t.servers.create}
-        </button>
-      </div>
-
-      {listError && (
-        <p className="inline-error" role="alert">
-          {listError}
-        </p>
-      )}
-
       {servers.length === 0 ? (
-        <div className="state-card state-card-inline">
-          <span className="state-icon">
-            <Icon name="message" size={24} />
-          </span>
-          <h2 className="state-title">{t.servers.emptyTitle}</h2>
-          <p className="state-text">{t.servers.emptyText}</p>
-          <button className="btn" onClick={() => setShowCreate(true)} disabled={busy}>
-            {t.servers.createFirst}
-          </button>
-        </div>
-      ) : (
-        <ul className="server-rows">
-          {ordered.map((server) => {
-            const isOwner = server.role === "OWNER";
-            const confirming = confirmDeleteId === server.id;
-            return (
-              <li key={server.id} className="server-row">
-                <div className="server-row-main">
-                  <span className={`server-mark server-mark-${server.role.toLowerCase()}`} aria-hidden="true">
-                    {server.name[0].toUpperCase()}
-                  </span>
-                  <div className="server-row-text">
-                    <h2 className="server-row-name">{server.name}</h2>
-                    <p className="server-row-meta">
-                      <span className={`role-label role-${server.role.toLowerCase()}`}>
-                        {t.common.roles[server.role] ?? server.role}
-                      </span>
-                      <span>{t.servers.members(server.memberCount)}</span>
-                      {server.isRestricted && (
-                        <span className="chip">
-                          <Icon name="lock" size={12} /> {t.servers.guestsReadOnly}
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                </div>
+        <>
+          <div className="page-header">
+            <h1 className="page-title">{t.servers.welcome(firstName)}</h1>
+            <p className="page-lede">{t.servers.welcomeLede}</p>
+          </div>
 
-                {confirming ? (
-                  <div className="server-row-confirm" role="alert">
-                    <p>
-                      {t.servers.confirmDelete(server.name)}
-                    </p>
-                    <div className="server-row-actions">
-                      <button
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => setConfirmDeleteId(null)}
-                        disabled={busy}
-                      >
-                        {t.servers.keep}
-                      </button>
-                      <button
-                        className="btn btn-danger btn-sm"
-                        onClick={() => handleDelete(server.id)}
-                        disabled={busy}
-                      >
-                        {t.servers.deleteServer}
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="server-row-side">
-                    {isOwner && (
-                      <label className="switch-field">
-                        <span>{t.servers.guestsReadOnly}</span>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={server.isRestricted}
-                          aria-label={t.servers.guestsReadOnlyIn(server.name)}
-                          className={`switch ${server.isRestricted ? "active" : ""}`}
-                          onClick={() => handleToggleRestriction(server.id, server.isRestricted)}
-                          disabled={busy}
-                        >
-                          <span className="switch-knob" />
-                        </button>
-                      </label>
-                    )}
-                    <div className="server-row-actions">
-                      {isOwner && (
-                        <button
-                          className="btn btn-ghost btn-sm btn-danger-quiet"
-                          onClick={() => setConfirmDeleteId(server.id)}
-                          disabled={busy}
-                        >
-                          {t.servers.delete}
-                        </button>
-                      )}
-                      <button
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => copyInviteLink(server.inviteCode)}
-                        disabled={busy}
-                      >
-                        {copiedInvite === server.inviteCode ? (
-                          <>
-                            <Icon name="check" /> {t.servers.linkCopied}
-                          </>
-                        ) : (
-                          t.servers.copyLink
+          {listError && (
+            <p className="inline-error" role="alert">
+              {listError}
+            </p>
+          )}
+
+          <div className="start-grid">
+            <section className="start-card" aria-labelledby="start-create">
+              <h2 id="start-create" className="start-title">{t.servers.startTitle}</h2>
+              <p className="start-text">{t.servers.startText}</p>
+              <button className="btn" onClick={() => setDialog("create")} disabled={working}>
+                {t.servers.createFirst}
+              </button>
+            </section>
+            <section className="start-card" aria-labelledby="start-join">
+              <h2 id="start-join" className="start-title">{t.servers.joinTitle}</h2>
+              <p className="start-text">{t.servers.joinText}</p>
+              <JoinInvite quiet />
+            </section>
+          </div>
+
+          <p className="start-more">
+            <Link href={pathTo(lang, "about")}>{t.servers.rolesLink}</Link>
+          </p>
+        </>
+      ) : (
+        <>
+          <div className="page-header page-header-row">
+            <div>
+              <h1 className="page-title">{t.servers.title}</h1>
+              <p className="page-lede">{t.servers.lede}</p>
+            </div>
+            <div className="page-actions">
+              <button className="btn btn-secondary" onClick={() => setDialog("join")} disabled={working}>
+                {t.servers.joinWithInvite}
+              </button>
+              <button className="btn" onClick={() => setDialog("create")} disabled={working}>
+                {t.servers.create}
+              </button>
+            </div>
+          </div>
+
+          {listError && (
+            <p className="inline-error" role="alert">
+              {listError}
+            </p>
+          )}
+
+          <ul className="server-rows">
+            {servers.map((server) => {
+              const isOwner = server.role === "OWNER";
+              const confirming = confirmDeleteId === server.id;
+              return (
+                <li key={server.id} className="server-row">
+                  <div className="server-row-main">
+                    <span className={`server-mark server-mark-${server.role.toLowerCase()}`} aria-hidden="true">
+                      {server.name[0].toUpperCase()}
+                    </span>
+                    <div className="server-row-text">
+                      <h2 className="server-row-name">
+                        <Link href={pathTo(lang, "server", { id: server.id })} className="server-row-link">
+                          {server.name}
+                        </Link>
+                      </h2>
+                      <p className="server-row-meta">
+                        <span className={`role-label role-${server.role.toLowerCase()}`}>
+                          {t.common.roles[server.role] ?? server.role}
+                        </span>
+                        <span>{t.servers.members(server.memberCount)}</span>
+                        {server.isRestricted && (
+                          <span className="chip">
+                            <Icon name="lock" size={12} /> {t.servers.guestsReadOnly}
+                          </span>
                         )}
-                      </button>
-                      <a href={pathTo(lang, "server", { id: server.id })} className="btn btn-sm">
-                        {t.servers.open}
-                      </a>
+                      </p>
+                      {server.last ? (
+                        <p className="server-row-last">
+                          <span className="server-row-last-text">
+                            <span className="server-row-last-author">{server.last.author}:</span> {server.last.text}
+                          </span>
+                          <span className="server-row-last-time">{server.last.ago}</span>
+                        </p>
+                      ) : (
+                        <p className="server-row-last server-row-last-empty">{t.servers.noMessages}</p>
+                      )}
                     </div>
                   </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+
+                  {confirming ? (
+                    <div className="server-row-confirm" role="alert">
+                      <p>
+                        {t.servers.confirmDelete(server.name)}
+                      </p>
+                      <div className="server-row-actions">
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => setConfirmDeleteId(null)}
+                          disabled={busy}
+                        >
+                          {t.servers.keep}
+                        </button>
+                        <button
+                          className="btn btn-danger btn-sm"
+                          onClick={() => handleDelete(server.id)}
+                          disabled={busy}
+                        >
+                          {t.servers.deleteServer}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="server-row-side">
+                      {isOwner && (
+                        <label className="switch-field">
+                          <span>{t.servers.guestsReadOnly}</span>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={server.isRestricted}
+                            aria-label={t.servers.guestsReadOnlyIn(server.name)}
+                            className={`switch ${server.isRestricted ? "active" : ""}`}
+                            onClick={() => handleToggleRestriction(server.id, server.isRestricted)}
+                            disabled={busy}
+                          >
+                            <span className="switch-knob" />
+                          </button>
+                        </label>
+                      )}
+                      <div className="server-row-actions">
+                        {isOwner && (
+                          <button
+                            className="btn btn-ghost btn-sm btn-danger-quiet"
+                            onClick={() => setConfirmDeleteId(server.id)}
+                            disabled={busy}
+                          >
+                            {t.servers.delete}
+                          </button>
+                        )}
+                        <CopyInviteButton inviteCode={server.inviteCode} disabled={busy} />
+                        <Link href={pathTo(lang, "server", { id: server.id })} className="btn btn-sm">
+                          {t.servers.open}
+                        </Link>
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
 
-      {showCreate && (
-        <div className="modal-backdrop" onClick={() => setShowCreate(false)}>
+      {dialog && (
+        <div className="modal-backdrop" onClick={() => setDialog(null)}>
           <div
             className="modal modal-form"
             role="dialog"
             aria-modal="true"
-            aria-labelledby="create-title"
+            aria-labelledby="dialog-title"
             onClick={(e) => e.stopPropagation()}
           >
-            <h2 id="create-title" className="modal-title">{t.servers.createTitle}</h2>
+            {dialog === "create" ? (
+              <>
+                <h2 id="dialog-title" className="modal-title">{t.servers.createTitle}</h2>
 
-            {createError && (
-              <p className="inline-error" role="alert">
-                {createError}
-              </p>
+                {createError && (
+                  <p className="inline-error" role="alert">
+                    {createError}
+                  </p>
+                )}
+
+                <form onSubmit={handleCreate}>
+                  <div className="form-field">
+                    <label htmlFor="server-name">{t.servers.name}</label>
+                    <input
+                      id="server-name"
+                      type="text"
+                      value={createName}
+                      onChange={(e) => setCreateName(e.target.value)}
+                      placeholder={t.servers.namePlaceholder}
+                      required
+                      maxLength={100}
+                      disabled={working}
+                      autoFocus
+                    />
+                  </div>
+
+                  <fieldset className="type-field">
+                    <legend>{t.servers.typeLegend}</legend>
+                    {[
+                      { restricted: false, title: t.servers.typeOpen, text: t.servers.typeOpenText },
+                      { restricted: true, title: t.servers.typeRestricted, text: t.servers.typeRestrictedText },
+                    ].map((option) => (
+                      <label key={String(option.restricted)} className="type-option">
+                        <input
+                          type="radio"
+                          name="server-type"
+                          checked={createRestricted === option.restricted}
+                          onChange={() => setCreateRestricted(option.restricted)}
+                          disabled={working}
+                        />
+                        <span className="type-option-text">
+                          <span className="type-option-title">{option.title}</span>
+                          <span className="type-option-detail">{option.text}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </fieldset>
+
+                  <div className="modal-actions">
+                    <button type="button" className="btn btn-secondary" onClick={() => setDialog(null)} disabled={working}>
+                      {t.common.cancel}
+                    </button>
+                    <button type="submit" className="btn" disabled={working}>
+                      {working ? t.servers.creating : t.servers.create}
+                    </button>
+                  </div>
+                </form>
+              </>
+            ) : (
+              <>
+                <h2 id="dialog-title" className="modal-title">{t.servers.joinTitle}</h2>
+                <p className="modal-text">{t.servers.joinText}</p>
+                <JoinInvite autoFocus />
+                <div className="modal-actions">
+                  <button type="button" className="btn btn-secondary" onClick={() => setDialog(null)}>
+                    {t.common.cancel}
+                  </button>
+                </div>
+              </>
             )}
-
-            <form onSubmit={handleCreate}>
-              <div className="form-field">
-                <label htmlFor="server-name">{t.servers.name}</label>
-                <input
-                  id="server-name"
-                  type="text"
-                  value={createName}
-                  onChange={(e) => setCreateName(e.target.value)}
-                  placeholder={t.servers.namePlaceholder}
-                  required
-                  maxLength={100}
-                  disabled={busy}
-                  autoFocus
-                />
-              </div>
-
-              <label className="check-field">
-                <input
-                  type="checkbox"
-                  checked={createRestricted}
-                  onChange={(e) => setCreateRestricted(e.target.checked)}
-                  disabled={busy}
-                />
-                <span>{t.servers.restrictedLabel}</span>
-              </label>
-
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setShowCreate(false)}
-                  disabled={busy}
-                >
-                  {t.common.cancel}
-                </button>
-                <button type="submit" className="btn" disabled={busy}>
-                  {busy ? t.servers.creating : t.servers.create}
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

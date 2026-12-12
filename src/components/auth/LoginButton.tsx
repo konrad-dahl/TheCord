@@ -1,6 +1,5 @@
 'use client';
 
-import Link from "next/link";
 import { SignInButton } from "@clerk/nextjs";
 import { isDemoAuth } from "@/lib/auth-mode";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -10,11 +9,13 @@ export default function LoginButton() {
   const { lang, t } = useI18n();
   const servers = pathTo(lang, "servers");
 
+  // The demo sign-in is /demo, a route handler that sets the demo cookie and leads on to the app: a plain link, so the
+  // browser loads it as a document and the new cookie is read from the first request.
   if (isDemoAuth) {
     return (
-      <Link href={servers} className="btn">
+      <a href={pathTo(lang, "demo")} className="btn">
         {t.landing.openDemo}
-      </Link>
+      </a>
     );
   }
 

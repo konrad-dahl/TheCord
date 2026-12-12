@@ -1,6 +1,7 @@
 // The page frame both language layouts render: <html lang>, the providers, the header and the footer. A root layout
 // renders its own <html>, so `lang` differs per route group; the layouts stay three lines each and a change to the
 // frame is made once (docs/public-site-language.md, "Route groups").
+import { headers } from "next/headers";
 import "@konrad-dahl/clerk-kit/account.css";
 import "@/styles/theme.scss";
 import { ClerkProvider } from "@clerk/nextjs";
@@ -10,18 +11,21 @@ import { withSwedishGaps } from "@konrad-dahl/clerk-kit/localization";
 import Header from "@/components/Header";
 import ConditionalFooter from "@/components/ConditionalFooter";
 import { DebugProvider } from "@/contexts/DebugContext";
+import { getAuthenticatedUser } from "@/lib/auth";
 import { isDemoAuth } from "@/lib/auth-mode";
 import { pathTo } from "@/site/routes";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import { fontClasses } from "./fonts";
 
-export default function AppShell({ lang, children }: { lang: Lang; children: React.ReactNode }) {
+export default async function AppShell({ lang, children }: { lang: Lang; children: React.ReactNode }) {
+  // The header and the footer follow who is signed in: a signed-in person's home is the app.
+  const user = await getAuthenticatedUser(await headers());
   const page = (
     <DebugProvider>
-      <Header lang={lang} />
+      <Header lang={lang} user={user} />
       <main className="layout-main">{children}</main>
-      <ConditionalFooter />
+      <ConditionalFooter signedIn={Boolean(user)} />
     </DebugProvider>
   );
 

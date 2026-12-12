@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useI18n } from "@/i18n/I18nProvider";
+import { pathTo } from "@/site/routes";
 
-export default function Footer() {
-  const { t } = useI18n();
+export default function Footer({ signedIn }: { signedIn: boolean }) {
+  const { lang, t } = useI18n();
 
   return (
     <footer className="footer">
@@ -19,14 +21,21 @@ export default function Footer() {
               Konrad Dahl
             </a>
           </p>
-          <a
-            className="footer-link"
-            href="https://github.com/konrad-dahl/TheCord"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {t.footer.source}
-          </a>
+          <div className="footer-links">
+            {signedIn && (
+              <Link className="footer-link" href={pathTo(lang, "about")}>
+                {t.footer.about}
+              </Link>
+            )}
+            <a
+              className="footer-link"
+              href="https://github.com/konrad-dahl/TheCord"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t.footer.source}
+            </a>
+          </div>
         </div>
       </div>
     </footer>

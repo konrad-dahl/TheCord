@@ -5,6 +5,7 @@ import { getServerMember } from "@/lib/rbac";
 import ChatContainer from "@/components/chat/ChatContainer";
 import MembersList from "@/components/chat/MembersList";
 import Link from "next/link";
+import CopyInviteButton from "@/components/CopyInviteButton";
 import Icon from "@/components/Icon";
 import DebugToggle from "@/components/DebugToggle";
 import { getT, type Lang } from "@/i18n/dictionary";
@@ -115,17 +116,21 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
           <div className="server-info-text">
             <p className="eyebrow">{t.server.eyebrow}</p>
             <h1 className="server-info-title">{server.name}</h1>
-            {server.isRestricted && (
-              <p className="server-info-meta">
+            <p className="server-info-meta">
+              <span className={`role-label role-${member.role.toLowerCase()}`}>{t.common.roles[member.role] ?? member.role}</span>
+              {server.isRestricted && (
                 <span className="chip">
                   <Icon name="lock" size={12} /> {t.server.restricted}
                 </span>
-              </p>
-            )}
+              )}
+            </p>
           </div>
-          <Link href={serversPath} className="btn btn-secondary btn-sm">
-            <Icon name="arrow-left" /> {t.server.back}
-          </Link>
+          <div className="server-info-actions">
+            <Link href={serversPath} className="btn btn-secondary btn-sm">
+              <Icon name="arrow-left" /> {t.server.back}
+            </Link>
+            <CopyInviteButton inviteCode={server.inviteCode} />
+          </div>
         </div>
 
         {/* Members List */}

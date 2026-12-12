@@ -8,5 +8,11 @@
  */
 export const isDemoAuth = process.env.NEXT_PUBLIC_AUTH_MODE === "demo";
 
-/** The invented users that prisma/preview-seed.sql creates. The first is the default when no cookie is set. */
-export const DEMO_USERS = ["dev", "alice", "bob", "carla", "dmitri", "eun"] as const;
+/**
+ * The invented users that prisma/preview-seed.sql creates. The first is the default when no cookie is set. Frida
+ * belongs to no server, so she shows the first-run screen.
+ */
+export const DEMO_USERS = ["dev", "alice", "bob", "carla", "dmitri", "eun", "frida"] as const;
+
+/** The value of the demo_user cookie that shows the app to a visitor who is not signed in. */
+export const DEMO_SIGNED_OUT = "signed-out";

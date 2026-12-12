@@ -1,10 +1,24 @@
 import { headers } from "next/headers";
 import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import ServersList from "@/components/ServersList";
-import type { Lang } from "@/i18n/dictionary";
+import ServersList, { type ServerSummary } from "@/components/ServersList";
+import { displayName } from "@/lib/display-name";
+import { ago } from "@/lib/relative-time";
+import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 
+const PREVIEW_LENGTH = 90;
+
+/** One line of a message for the list: its start, on one line. */
+function preview(content: string) {
+  const line = content.replace(/\s+/g, " ").trim();
+  return line.length > PREVIEW_LENGTH ? `${line.slice(0, PREVIEW_LENGTH).trimEnd()}...` : line;
+}
+
+/**
+ * The app's home: the servers the person belongs to, the one with the newest message first. A person with none gets
+ * the first-run screen (create a server, or join one with an invite).
+ */
 export default async function ServersPage({ lang }: { lang: Lang }) {
   const headersList = await headers();
   const user = await getAuthenticatedUser(headersList);
@@ -14,6 +28,9 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
     return null;
   }
 
+  const { t } = getT(lang);
+  const now = new Date();
+
   const memberships = await prisma.member.findMany({
     where: { userId: user.id },
     include: {
@@ -22,23 +39,49 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
           _count: {
             select: { members: true },
           },
+          messages: {
+            orderBy: [{ sentAt: "desc" }, { sequence: "desc" }],
+            take: 1,
+            select: {
+              content: true,
+              sentAt: true,
+              member: { select: { user: { select: { name: true, email: true } } } },
+            },
+          },
         },
       },
     },
   });
 
-  const servers = memberships.map((m) => ({
-    id: m.server.id,
-    name: m.server.name,
-    inviteCode: m.server.inviteCode,
-    isRestricted: m.server.isRestricted,
-    memberCount: m.server._count.members,
-    role: m.role,
-  }));
+  // The server with the newest message first; a server nobody has written in yet sorts by the day the person joined.
+  const servers: ServerSummary[] = memberships
+    .map((m) => {
+      const last = m.server.messages[0];
+      return {
+        at: (last?.sentAt ?? m.createdAt).getTime(),
+        summary: {
+          id: m.server.id,
+          name: m.server.name,
+          inviteCode: m.server.inviteCode,
+          isRestricted: m.server.isRestricted,
+          memberCount: m.server._count.members,
+          role: m.role,
+          last: last
+            ? {
+                author: last.member ? displayName(last.member.user) : t.chat.deletedUser,
+                text: preview(last.content),
+                ago: ago(last.sentAt, now, t.dateLocale),
+              }
+            : null,
+        },
+      };
+    })
+    .sort((a, b) => b.at - a.at)
+    .map((entry) => entry.summary);
 
   return (
     <div className="page">
-      <ServersList initialServers={servers} />
+      <ServersList initialServers={servers} firstName={displayName(user).split(/\s+/)[0]} />
     </div>
   );
 }

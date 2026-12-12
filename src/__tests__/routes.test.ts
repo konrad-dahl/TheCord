@@ -33,6 +33,12 @@ describe("routes", () => {
     expect(routes.sv.settings).toBe("/settings");
     expect(routes.sv.invite).toBe("/invite/[code]");
   });
+  it("gives About its own slug in each language and keeps it out of the sitemap list", () => {
+    expect(routes.sv.about).toBe("/om");
+    expect(routes.en.about).toBe("/en/about");
+    for (const p of pages) expect([p.en, p.sv]).not.toContain(routes.en.about);
+    for (const p of pages) expect([p.en, p.sv]).not.toContain(routes.sv.about);
+  });
   it("lists only addresses that exist in routes", () => {
     const all = new Set<string>([...Object.values(routes.en), ...Object.values(routes.sv)]);
     for (const p of pages) for (const path of [p.en, p.sv]) expect(all.has(path as string)).toBe(true);
@@ -74,6 +80,7 @@ describe("matchRoute", () => {
 describe("otherLang", () => {
   const sample: Record<RouteKey, Record<string, string> | undefined> = {
     home: undefined,
+    about: undefined,
     servers: undefined,
     server: { id: "s1" },
     settings: undefined,

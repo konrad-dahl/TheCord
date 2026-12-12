@@ -1210,6 +1210,12 @@ input[type="radio"] {
   margin: 0;
 }
 
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-lg);
+}
+
 // Landing page
 .landing-hero {
   display: grid;
@@ -1705,6 +1711,12 @@ input[type="radio"] {
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
+}
+
+.server-info-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
 }
 
 // Chat Container Pattern
@@ -2652,6 +2664,51 @@ input[type="radio"] {
   color: var(--color-text-secondary);
 }
 
+.server-row-link {
+  color: inherit;
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      color: var(--color-accent);
+      text-decoration: none;
+    }
+  }
+}
+
+// The newest message of a server: who wrote it and its start on one line, the time at the right end
+.server-row-last {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-md);
+  max-width: 42rem;
+  margin: var(--space-xs) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.server-row-last-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.server-row-last-author {
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
+}
+
+.server-row-last-time {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--color-text-tertiary);
+}
+
+.server-row-last-empty {
+  color: var(--color-text-tertiary);
+}
+
 .server-row-side {
   display: flex;
   flex-wrap: wrap;
@@ -2694,18 +2751,154 @@ input[type="radio"] {
   cursor: pointer;
 }
 
-.check-field {
+.page-actions {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-sm);
-  margin: 0 0 var(--space-lg);
-  font-weight: var(--font-weight-normal);
-  color: var(--color-text-secondary);
-  cursor: pointer;
 }
 
-.state-card-inline {
+// The first-run screen: two ways into the app, side by side
+.start-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-lg);
+}
+
+.start-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  padding: var(--space-xl);
+  border: 1px solid var(--color-rule);
+  border-radius: 18px;
+
+  > .btn {
+    margin-top: auto;
+  }
+
+  .join-form {
+    width: 100%;
+    margin-top: auto;
+  }
+}
+
+.start-title {
+  margin: 0;
+  font-size: var(--font-size-2xl);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: var(--line-height-tight);
+}
+
+.start-text {
+  max-width: 28rem;
+  margin: 0 0 var(--space-md);
+  text-wrap: pretty;
+  color: var(--color-text-secondary);
+}
+
+.start-more {
   margin: var(--space-xl) 0 0;
+  font-size: var(--font-size-sm);
+}
+
+// Join with an invite: the field and its button on one line, the answer to a wrong paste under them
+.join-form {
+  label {
+    margin-bottom: var(--space-sm);
+    color: var(--color-text-secondary);
+  }
+
+  .inline-error {
+    margin: var(--space-sm) 0 0;
+  }
+}
+
+.join-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+
+  input {
+    flex: 1 1 12rem;
+    min-width: 0;
+    min-height: 44px;
+    border-radius: var(--radius-full);
+    padding: 0 var(--space-lg);
+  }
+}
+
+// The type of a server in the create dialog: who may post
+.type-field {
+  min-width: 0;
+  margin: 0 0 var(--space-lg);
+  padding: 0;
+  border: 0;
+
+  legend {
+    margin-bottom: var(--space-sm);
+    padding: 0;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.01em;
+  }
+}
+
+.type-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+  margin: 0 0 var(--space-sm);
+  padding: var(--space-md);
+  font-weight: var(--font-weight-normal);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+
+  input[type="radio"] {
+    margin-top: 2px;
+  }
+
+  &:has(input:checked) {
+    border-color: var(--color-accent);
+    background: rgba(230, 159, 12, 0.07);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:not(:has(input:checked)) {
+      border-color: var(--color-edge);
+    }
+  }
+
+  &:has(input:focus-visible) {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: 2px;
+  }
+
+  input[type="radio"]:focus {
+    outline: none;
+  }
+}
+
+.type-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.type-option-title {
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.type-option-detail {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  color: var(--color-text-secondary);
 }
 
 // The create dialog
@@ -2721,13 +2914,31 @@ input[type="radio"] {
   letter-spacing: -0.03em;
 }
 
+.modal-text {
+  margin: calc(-1 * var(--space-sm)) 0 var(--space-lg);
+  text-wrap: pretty;
+  color: var(--color-text-secondary);
+}
+
 .modal-actions {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-sm);
 }
 
+.modal-form .join-form + .modal-actions {
+  margin-top: var(--space-lg);
+}
+
 @media (max-width: 768px) {
+  .start-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .start-card {
+    padding: var(--space-lg);
+  }
+
   .server-row-side,
   .server-row-confirm {
     justify-content: flex-start;

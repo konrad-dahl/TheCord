@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import Footer from "./Footer";
 import { langOf, matchRoute } from "@/site/routes";
 
-export default function ConditionalFooter() {
+export default function ConditionalFooter({ signedIn }: { signedIn: boolean }) {
   const pathname = usePathname();
 
   // Hide footer on chat pages
@@ -14,5 +14,5 @@ export default function ConditionalFooter() {
     return null;
   }
 
-  return <Footer />;
+  return <Footer signedIn={signedIn} />;
 }

@@ -1,106 +1,18 @@
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { getAuthenticatedUser, isRefusedSignIn } from "@/lib/auth";
-import RefusedSignIn from "@/components/auth/RefusedSignIn";
-import LoginButton from "@/components/auth/LoginButton";
-import Link from "next/link";
-import Icon from "@/components/Icon";
-import { getT, type Lang } from "@/i18n/dictionary";
+import Landing from "@/site/pages/Landing";
+import type { Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 
-// The steps and the table of who may do what live in the dictionary (src/i18n/dictionary.ts). The table is
-// read from src/lib/rbac.ts, columns in this order: owner, moderator, guest.
-const roles = ["OWNER", "MODERATOR", "GUEST"] as const;
-
+/**
+ * The home page. A person who is signed in is already inside: their home is the servers page, so the home page
+ * leads there. Everyone else gets the start page; a refused sign-in (Clerk has a session, the app has no account for
+ * it) stays here with its message, because the app pages would send it straight back.
+ */
 export default async function HomePage({ lang }: { lang: Lang }) {
-  const headersList = await headers();
-  const user = await getAuthenticatedUser(headersList);
-  const refused = await isRefusedSignIn(user);
-  const { t } = getT(lang);
-  const { steps, abilities } = t.landing;
+  const user = await getAuthenticatedUser(await headers());
+  if (user) redirect(pathTo(lang, "servers"));
 
-  return (
-    <div className="landing">
-      <section className="landing-hero">
-        <div className="landing-hero-text">
-          <h1 className="landing-title">{t.landing.title}</h1>
-          <p className="landing-lead">
-            {t.landing.lead}
-          </p>
-          <div className="landing-cta">
-            {user ? (
-              <Link href={pathTo(lang, "servers")} className="btn">
-                {t.landing.continue}
-              </Link>
-            ) : refused ? (
-              <RefusedSignIn />
-            ) : (
-              <LoginButton />
-            )}
-            <p className="landing-note">
-              {t.landing.note}
-            </p>
-          </div>
-        </div>
-
-        <table className="roles-table">
-          <caption>{t.landing.tableCaption}</caption>
-          <thead>
-            <tr>
-              <th scope="col">
-                <span className="sr-only">{t.landing.tableAction}</span>
-              </th>
-              {roles.map((role) => (
-                <th key={role} scope="col" className={`role-label role-${role.toLowerCase()}`}>
-                  {t.common.roles[role]}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {abilities.map(({ action, allowed }) => (
-              <tr key={action}>
-                <th scope="row">{action}</th>
-                {allowed.map((yes, index) => (
-                  <td key={roles[index]}>
-                    {yes ? (
-                      <>
-                        <Icon name="check" size={18} />
-                        <span className="sr-only">{t.common.yes}</span>
-                      </>
-                    ) : (
-                      <span className="sr-only">{t.common.no}</span>
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
-      <section className="landing-section" aria-labelledby="landing-how">
-        <div className="landing-section-inner">
-          <h2 id="landing-how" className="landing-section-title">{t.landing.howTitle}</h2>
-          <ol className="landing-steps">
-            {steps.map((step, index) => (
-              <li key={step.title} className="landing-step">
-                <span className="landing-step-number">{String(index + 1).padStart(2, "0")}</span>
-                <h3>{step.title}</h3>
-                <p>{step.text}</p>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
-
-      <section className="landing-section" aria-labelledby="landing-where">
-        <div className="landing-section-inner">
-          <h2 id="landing-where" className="landing-section-title">{t.landing.whereTitle}</h2>
-          <p className="landing-where">
-            {t.landing.where}
-          </p>
-        </div>
-      </section>
-    </div>
-  );
+  return <Landing lang={lang} signedIn={false} refused={await isRefusedSignIn(null)} />;
 }

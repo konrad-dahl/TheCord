@@ -28,7 +28,7 @@ export default async function Header({ lang }: { lang: Lang }) {
 
         <div className="header-auth">
           <LangSwitch />
-          <AccountControl signInLabel={t.header.signIn} demo={demo} />
+          <AccountControl signInLabel={t.header.signIn} afterSignInUrl={pathTo(lang, "servers")} demo={demo} />
         </div>
       </div>
     </header>

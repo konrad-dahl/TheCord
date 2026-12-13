@@ -35,7 +35,7 @@ const en = {
     google: "Continue with Google",
     refused: "You are signed in, but the sign-in could not be connected to an account here. Sign out and try again, or write to contact@konradsystems.se if it keeps happening.",
     signOut: "Sign out",
-    note: "A showcase project. Export or delete everything you create from Settings.",
+    note: "We built this as a showcase project. You can export or delete everything you create from Settings.",
     tableCaption: "Who can do what",
     tableAction: "Action",
     abilities: [
@@ -59,12 +59,12 @@ const en = {
       },
       {
         title: "Promote moderators",
-        text: "Owners make guests moderators. The server checks the role on every request, whatever the page shows.",
+        text: "Owners make guests moderators. We check the role on every request, whatever the page shows.",
       },
     ],
-    whereTitle: "Where it runs",
+    whereTitle: "Where we run it",
     where:
-      "One container and its own PostgreSQL database on one server. Signing in is the only call to an outside service, and that service is Clerk.",
+      "We run TheCord in one container, with its own PostgreSQL database, on one server. Signing in is the only call we make to an outside service, and that service is Clerk.",
   },
   servers: {
     title: "Servers",
@@ -75,7 +75,7 @@ const en = {
     createFirst: "Create your first server",
     joinWithInvite: "Join with invite",
     welcome: (name: string) => `Welcome, ${name}`,
-    welcomeLede: "TheCord is a set of closed groups. You are not in one yet: start your own, or join one you were invited to.",
+    welcomeLede: "Here at TheCord we keep everything in closed groups. You are not in one yet: start your own, or join one you were invited to.",
     startTitle: "Start a server",
     startText: "You become its owner. Choose who can post, then share the invite link with the people who belong there.",
     joinTitle: "Join with an invite",
@@ -122,7 +122,7 @@ const en = {
     exportFailed: "The export failed. Try again.",
     deleteTitle: "Delete account",
     deleteText:
-      "Removes your account here and at Clerk. Servers you own are deleted with their members and messages. Your messages in other servers stay, shown as Deleted user.",
+      "We remove your account here and at Clerk. We delete the servers you own, with their members and messages. Your messages in other servers stay, shown as Deleted user.",
     deleteButton: "Delete account",
     irreversible: "This cannot be undone",
     keepAccount: "Keep account",
@@ -174,7 +174,7 @@ const en = {
     title: "Members",
     you: "You",
     updatingRole: "Updating role...",
-    blocked: "Blocked action: the server will refuse it",
+    blocked: "Blocked action: we will refuse it",
     changeRole: "Change member role",
     keep: "Keep",
     remove: "Remove",
@@ -186,7 +186,7 @@ const en = {
   },
   debug: {
     toggle: "Show blocked actions",
-    toggleHint: "Buttons your role does not allow appear, and the server refuses them.",
+    toggleHint: "Buttons your role does not allow appear, and we refuse them.",
     active: "Debug Mode Active",
     waiting: "Waiting for API calls... Try posting a message, deleting, or managing members.",
   },
@@ -230,7 +230,7 @@ const sv: Dict = {
     google: "Fortsätt med Google",
     refused: "Du är inloggad, men inloggningen kunde inte kopplas till ett konto här. Logga ut och försök igen, eller skriv till contact@konradsystems.se om det fortsätter.",
     signOut: "Logga ut",
-    note: "Ett portföljprojekt. Exportera eller radera allt du skapar under Inställningar.",
+    note: "Vi har byggt det här som ett portföljprojekt. Du kan exportera eller radera allt du skapar under Inställningar.",
     tableCaption: "Vem får göra vad",
     tableAction: "Åtgärd",
     abilities: [
@@ -254,12 +254,12 @@ const sv: Dict = {
       },
       {
         title: "Utse moderatorer",
-        text: "Ägare gör gäster till moderatorer. Servern kontrollerar rollen vid varje anrop, oavsett vad sidan visar.",
+        text: "Ägare gör gäster till moderatorer. Vi kontrollerar rollen vid varje anrop, oavsett vad sidan visar.",
       },
     ],
-    whereTitle: "Var den körs",
+    whereTitle: "Var vi kör tjänsten",
     where:
-      "En container och en egen PostgreSQL-databas på en server. Inloggningen är det enda anropet till en extern tjänst, och den tjänsten är Clerk.",
+      "Vi kör TheCord i en container med en egen PostgreSQL-databas på en server. Inloggningen är det enda anrop vi gör till en extern tjänst, och den tjänsten är Clerk.",
   },
   servers: {
     title: "Servrar",
@@ -270,7 +270,7 @@ const sv: Dict = {
     createFirst: "Skapa din första server",
     joinWithInvite: "Gå med via inbjudan",
     welcome: (name) => `Välkommen, ${name}`,
-    welcomeLede: "TheCord är slutna grupper. Du är inte med i någon än: starta en egen, eller gå med i en du blivit inbjuden till.",
+    welcomeLede: "Hos oss på TheCord sker allt i slutna grupper. Du är inte med i någon än: starta en egen, eller gå med i en du blivit inbjuden till.",
     startTitle: "Starta en server",
     startText: "Du blir dess ägare. Välj vem som får skriva och dela sedan inbjudningslänken med dem som hör hemma där.",
     joinTitle: "Gå med via inbjudan",
@@ -317,7 +317,7 @@ const sv: Dict = {
     exportFailed: "Exporten misslyckades. Försök igen.",
     deleteTitle: "Radera konto",
     deleteText:
-      "Tar bort ditt konto här och hos Clerk. Servrar du äger raderas tillsammans med sina medlemmar och meddelanden. Dina meddelanden i andra servrar finns kvar och visas som Raderad användare.",
+      "Vi tar bort ditt konto här och hos Clerk. Servrar du äger raderar vi tillsammans med deras medlemmar och meddelanden. Dina meddelanden i andra servrar finns kvar och visas som Raderad användare.",
     deleteButton: "Radera konto",
     irreversible: "Det här går inte att ångra",
     keepAccount: "Behåll kontot",
@@ -369,7 +369,7 @@ const sv: Dict = {
     title: "Medlemmar",
     you: "Du",
     updatingRole: "Uppdaterar roll...",
-    blocked: "Blockerad åtgärd: servern nekar den",
+    blocked: "Blockerad åtgärd: vi nekar den",
     changeRole: "Ändra medlemmens roll",
     keep: "Behåll",
     remove: "Ta bort",
@@ -381,7 +381,7 @@ const sv: Dict = {
   },
   debug: {
     toggle: "Visa blockerade åtgärder",
-    toggleHint: "Knappar som din roll inte tillåter visas, och servern nekar dem.",
+    toggleHint: "Knappar som din roll inte tillåter visas, och vi nekar dem.",
     active: "Felsökningsläge aktivt",
     waiting: "Väntar på API-anrop... Prova att skicka ett meddelande, radera eller hantera medlemmar.",
   },

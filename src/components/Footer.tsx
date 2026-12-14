@@ -17,6 +17,15 @@ export default function Footer({ signedIn }: { signedIn: boolean }) {
           <Link className="footer-link" href={pathTo(lang, "terms")}>
             {t.footer.terms}
           </Link>
+          <Link className="footer-link" href={pathTo(lang, "guidelines")}>
+            {t.footer.guidelines}
+          </Link>
+          <Link className="footer-link" href={pathTo(lang, "report")}>
+            {t.footer.report}
+          </Link>
+          <Link className="footer-link" href={pathTo(lang, "accessibility")}>
+            {t.footer.accessibility}
+          </Link>
         </div>
         <div className="footer-bottom">
           <p className="footer-text">

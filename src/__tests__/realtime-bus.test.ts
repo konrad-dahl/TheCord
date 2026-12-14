@@ -15,7 +15,7 @@ function created(id: string): RealtimeEvent {
       sequence: 1,
       serverId: "server-a",
       createdAt: "2026-12-14T10:00:00.100Z",
-      member: { id: "member-1", role: "GUEST", user: { id: "user-1", name: "Alice", email: "alice@example.com" } },
+      member: { id: "member-1", role: "GUEST", user: { id: "user-1", name: "Alice" } },
     },
   };
 }
@@ -170,9 +170,18 @@ describe("Realtime event shape", () => {
       member: {
         id: "member-1",
         role: "MODERATOR",
-        user: { id: "user-1", name: "Alice", email: "alice@example.com" },
+        user: { id: "user-1", name: "Alice" },
       },
     });
+  });
+
+  it("never carries an email address, and falls back to the part before the @ when the author has no name", () => {
+    const message = toRealtimeMessage(row);
+    expect(JSON.stringify(message)).not.toContain("@");
+    expect(message.member?.user).not.toHaveProperty("email");
+    const unnamed = toRealtimeMessage({ ...row, member: { ...row.member, user: { id: "user-1", name: null, email: "alice@example.com" } } });
+    expect(unnamed.member?.user).toEqual({ id: "user-1", name: "alice" });
+    expect(JSON.stringify(unnamed)).not.toContain("example.com");
   });
 
   it("sends dates as ISO strings, so the event reads the same in process and after JSON", () => {

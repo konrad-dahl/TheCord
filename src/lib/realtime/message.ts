@@ -1,11 +1,12 @@
 import type { Prisma } from "@prisma/client";
+import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import type { RealtimeMessage } from "./bus";
 
-/** What to load with a message so it can be published: the author's membership and the few user fields the list shows. */
+/** What to load with a message so it can be published: the author's membership and the fields its public name needs. */
 export const messageWithAuthor = {
   member: {
     include: {
-      user: { select: { id: true, name: true, email: true } },
+      user: { select: PUBLIC_USER_SELECT },
     },
   },
 } satisfies Prisma.MessageInclude;
@@ -27,11 +28,7 @@ export function toRealtimeMessage(message: MessageWithAuthor): RealtimeMessage {
       ? {
           id: message.member.id,
           role: message.member.role,
-          user: {
-            id: message.member.user.id,
-            name: message.member.user.name,
-            email: message.member.user.email,
-          },
+          user: toPublicUser(message.member.user),
         }
       : null,
   };

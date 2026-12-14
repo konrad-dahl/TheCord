@@ -1,4 +1,5 @@
 import type { MemberRole } from "@prisma/client";
+import type { PublicUser } from "@/lib/public-user";
 
 /**
  * The real-time bus: what a write route publishes after its database write commits, and what the stream route
@@ -23,7 +24,8 @@ export interface RealtimeMessage {
   member: {
     id: string;
     role: MemberRole;
-    user: { id: string; name: string | null; email: string };
+    /** The author in the public shape (lib/public-user): an id and the display name, never an email address. */
+    user: PublicUser;
   } | null;
 }
 

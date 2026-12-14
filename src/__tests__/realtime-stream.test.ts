@@ -45,7 +45,7 @@ const created: RealtimeEvent = {
     sequence: 1,
     serverId: "server-a",
     createdAt: "2026-12-14T10:00:00.000Z",
-    member: { id: "member-bob", role: "GUEST", user: { id: "user-bob", name: "Bob", email: "bob@example.com" } },
+    member: { id: "member-bob", role: "GUEST", user: { id: "user-bob", name: "Bob" } },
   },
 };
 

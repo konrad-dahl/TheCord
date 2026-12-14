@@ -3,7 +3,7 @@ import { applyRealtimeEvent, mergeSnapshot } from "@/lib/realtime/merge";
 import type { RealtimeEvent, RealtimeMessage } from "@/lib/realtime/bus";
 import type { ClientMessage } from "@/components/chat/ChatContainer";
 
-const author = { id: "member-1", role: "GUEST" as const, user: { id: "user-1", name: "Alice", email: "alice@example.com" } };
+const author = { id: "member-1", role: "GUEST" as const, user: { id: "user-1", name: "Alice" } };
 
 /** A message as the stream sends it; `minute` sets sentAt so tests can place it in the list. */
 function wire(id: string, minute: number, overrides: Partial<RealtimeMessage> = {}): RealtimeMessage {
@@ -142,7 +142,7 @@ describe("Applying stream events to the message list", () => {
 
   describe("member.removed", () => {
     it("detaches that member's messages from their author and leaves the others", () => {
-      const other = { ...author, id: "member-2", user: { id: "user-2", name: "Bob", email: "bob@example.com" } };
+      const other = { ...author, id: "member-2", user: { id: "user-2", name: "Bob" } };
       const list = [listed("a", 1), listed("b", 2, { member: other }), listed("c", 3)];
       const result = applyRealtimeEvent(list, { type: "member.removed", userId: "user-1", memberId: "member-1" });
       expect(result.map((m) => m.member?.id ?? null)).toEqual([null, "member-2", null]);

@@ -28,6 +28,11 @@ model User {
   email   String  @unique
   name    String?
 
+  // The version of the terms the person accepted, and when. Null until they accept (every account from before the
+  // gate included). The server refuses every action while termsVersion differs from TERMS_VERSION (src/lib/terms.ts).
+  termsVersion    String?
+  termsAcceptedAt DateTime?
+
   memberships Member[]
   servers     Server[] @relation("ServerOwner")
 

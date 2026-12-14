@@ -52,7 +52,27 @@ export type RealtimeEvent =
   /** A channel and its messages are gone. */
   | { type: "channel.deleted"; channel: RealtimeChannel }
   /** A membership ended (kick, deleted account, deleted server). The messages of that member lose their author. */
-  | { type: "member.removed"; userId: string; memberId: string };
+  | { type: "member.removed"; userId: string; memberId: string }
+  /**
+   * One member read a channel up to lastReadAt. It is about one person: the stream (GET /api/servers/[id]/stream)
+   * delivers it only to connections of the member whose userId it names, so a second device clears too and nobody
+   * else learns what they have read. The userId decides the delivery and is left off the wire.
+   */
+  | { type: "channel.read"; userId: string; channelId: string; lastReadAt: string };
+
+/** An event as a client receives it: channel.read arrives without the userId it was routed by. */
+export type WireEvent = Exclude<RealtimeEvent, { type: "channel.read" }> | { type: "channel.read"; channelId: string; lastReadAt: string };
+
+/** Whether a connection of this person may receive this event: only channel.read is about one person alone. */
+export function isFor(event: RealtimeEvent, userId: string): boolean {
+  return event.type !== "channel.read" || event.userId === userId;
+}
+
+/** The event as it goes to the client: without the id it was routed by. */
+export function toWire(event: RealtimeEvent): WireEvent {
+  if (event.type !== "channel.read") return event;
+  return { type: "channel.read", channelId: event.channelId, lastReadAt: event.lastReadAt };
+}
 
 export type RealtimeHandler = (event: RealtimeEvent) => void;
 

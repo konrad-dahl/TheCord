@@ -6,7 +6,8 @@ import { prisma } from "@/lib/prisma";
  * GET /api/user/export
  * GDPR Compliance: Export all user data.
  * The file holds the person's own email address and nobody else's: other members of the person's servers
- * appear only as counts. It carries the version of the terms the person accepted and when (null before they accept),
+ * appear only as counts. It carries the person's read markers (the channel, with the time they have read up to) and the
+ * mentions of them (the server, the channel and the time), and it carries the version of the terms the person accepted and when (null before they accept),
  * and stays open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
  */
 export async function GET(request: NextRequest) {
@@ -39,6 +40,15 @@ export async function GET(request: NextRequest) {
                 channel: { select: { name: true } },
               },
             },
+            reads: {
+              select: { lastReadAt: true, channel: { select: { name: true } } },
+              orderBy: { lastReadAt: "asc" },
+            },
+          },
+        },
+        mentions: {
+          select: {
+            message: { select: { sentAt: true, channel: { select: { name: true } }, server: { select: { id: true, name: true } } } },
           },
         },
         servers: {
@@ -85,6 +95,24 @@ export async function GET(request: NextRequest) {
         memberCount: s.members.length,
         messageCount: s.messages.length,
       })),
+      // How far the person has read each channel; it is what shows a channel as new or read
+      readMarkers: userData.memberships.flatMap((m) =>
+        m.reads.map((read) => ({
+          serverId: m.server.id,
+          serverName: m.server.name,
+          channelName: read.channel.name,
+          lastReadAt: read.lastReadAt,
+        }))
+      ),
+      // The messages that mention the person: where and when
+      mentions: userData.mentions
+        .map((mention) => ({
+          serverId: mention.message.server.id,
+          serverName: mention.message.server.name,
+          channelName: mention.message.channel.name,
+          sentAt: mention.message.sentAt,
+        }))
+        .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime()),
       messages: userData.memberships.flatMap((m) =>
         m.messages.map((msg) => ({
           serverId: m.server.id,

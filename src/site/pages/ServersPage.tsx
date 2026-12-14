@@ -6,6 +6,8 @@ import ServersList, { type ServerSummary } from "@/components/ServersList";
 import { displayName } from "@/lib/display-name";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { ago } from "@/lib/relative-time";
+import { mentionsAsText, tokenIds } from "@/lib/mentions";
+import { unreadByChannel, serverUnread } from "@/lib/unread";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
@@ -40,11 +42,14 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
   const memberships = await prisma.member.findMany({
     where: { userId: user.id },
     include: {
+      // The read markers of this person, for the unread dot and the mention count of each server
+      reads: { select: { channelId: true, lastReadAt: true } },
       server: {
         include: {
           _count: {
             select: { members: true },
           },
+          channels: { select: { id: true } },
           messages: {
             orderBy: [{ sentAt: "desc" }, { sequence: "desc" }],
             take: 1,
@@ -59,10 +64,24 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
     },
   });
 
+  const byChannel = await unreadByChannel(memberships);
+
+  // A mention in the newest message of a server reads as @Name, from that server's members
+  const mentioned = memberships.flatMap((m) => tokenIds(m.server.messages[0]?.content ?? "").map((userId) => ({ userId, serverId: m.serverId })));
+  const mentionedMembers = mentioned.length
+    ? await prisma.member.findMany({
+        where: { OR: mentioned },
+        select: { userId: true, serverId: true, user: { select: PUBLIC_USER_SELECT } },
+      })
+    : [];
+
   // The server with the newest message first; a server nobody has written in yet sorts by the day the person joined.
   const servers: ServerSummary[] = memberships
     .map((m) => {
       const last = m.server.messages[0];
+      const names = new Map(
+        mentionedMembers.filter((member) => member.serverId === m.serverId).map((member) => [member.userId, toPublicUser(member.user).name]),
+      );
       return {
         at: (last?.sentAt ?? m.createdAt).getTime(),
         summary: {
@@ -72,10 +91,11 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
           isRestricted: m.server.isRestricted,
           memberCount: m.server._count.members,
           role: m.role,
+          ...serverUnread(m.server.channels, byChannel),
           last: last
             ? {
                 author: last.member ? toPublicUser(last.member.user).name : t.chat.deletedUser,
-                text: preview(last.content),
+                text: preview(mentionsAsText(last.content, names, t.chat.deletedUser)),
                 ago: ago(last.sentAt, now, t.dateLocale),
               }
             : null,

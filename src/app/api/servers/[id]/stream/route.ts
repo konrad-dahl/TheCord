@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { getServerMember } from "@/lib/rbac";
-import { subscribe, type RealtimeEvent } from "@/lib/realtime/bus";
+import { isFor, subscribe, toWire, type RealtimeEvent } from "@/lib/realtime/bus";
 
 // A long-lived response held in this process: it needs Node, and it must never be cached or prerendered.
 export const runtime = "nodejs";
@@ -24,13 +24,15 @@ interface RouteContext {
 
 /** One server-sent event: the type is the event name, the whole event is the data. */
 function frame(event: RealtimeEvent): string {
-  return `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+  const wire = toWire(event);
+  return `event: ${wire.type}\ndata: ${JSON.stringify(wire)}\n\n`;
 }
 
 /**
  * GET /api/servers/[id]/stream
  * Server-sent events for one server: every message created, edited or deleted (each carries its channelId), every
- * channel created, updated or deleted, and every member removed (requires membership). There is one stream per
+ * channel created, updated or deleted, and every member removed (requires membership), plus the caller's own
+ * channel.read events (a read marker moved by that person on another device); another member's never arrive. There is one stream per
  * server, whatever channel a client shows: the client keeps the messages of its channel and the whole channel list.
  * The stream ends when the caller's own membership is removed. It carries no history: a client fetches the channels
  * and the recent page of its channel (GET /api/servers/[id]/channels and .../channels/[channelId]/messages)
@@ -104,6 +106,8 @@ export async function GET(req: NextRequest, context: RouteContext) {
         };
 
         const handle = (event: RealtimeEvent) => {
+          // channel.read is about one person: it goes to that person's connections and to nobody else's.
+          if (!isFor(event, user.id)) return;
           send(frame(event));
           // Their own membership ended: they have been told, and they get nothing more.
           if (event.type === "member.removed" && event.userId === user.id) finish();

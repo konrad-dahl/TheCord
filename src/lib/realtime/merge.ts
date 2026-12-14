@@ -1,5 +1,5 @@
 import type { ClientMessage } from "@/components/chat/ChatContainer";
-import type { RealtimeEvent } from "./bus";
+import type { WireEvent } from "./bus";
 
 /**
  * How the message list takes in what the server tells it: the recent page fetched on every (re)connect, and the
@@ -34,7 +34,7 @@ export function mergeSnapshot(prev: ClientMessage[], page: ClientMessage[]): Cli
  * Apply one stream event to the list. Applying the same event twice gives the same list, and an event that changes
  * nothing returns the very same array, so React skips the render.
  */
-export function applyRealtimeEvent(list: ClientMessage[], event: RealtimeEvent): ClientMessage[] {
+export function applyRealtimeEvent(list: ClientMessage[], event: WireEvent): ClientMessage[] {
   switch (event.type) {
     case "message.created":
       return upsert(list, { ...event.message, status: "SENT" }, true);

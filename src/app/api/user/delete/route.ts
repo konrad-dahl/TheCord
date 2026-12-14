@@ -10,7 +10,8 @@ import { publish } from "@/lib/realtime/bus";
  *
  * Bidirectional deletion (Direction 1):
  *  1. Delete the Clerk identity (a failure is logged and answered with 502, and the database row stays)
- *  2. Delete the local DB row — cascades to memberships, owned servers, messages
+ *  2. Delete the local DB row — cascades to memberships (and with them the read markers), owned servers, messages and
+ *     the mentions of the person
  *
  * The Clerk-side delete fires first so a transient Clerk failure doesn't
  * leave the user in a state where their DB record is gone but Clerk still

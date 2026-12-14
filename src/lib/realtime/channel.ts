@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import type { RealtimeChannel, RealtimeEvent } from "./bus";
+import type { RealtimeChannel, WireEvent } from "./bus";
 
 /**
  * Channels on the wire and in the client's list. Pure functions, like merge.ts for messages: the list stays right
@@ -64,7 +64,7 @@ export function moveChannel(list: RealtimeChannel[], id: string, place: number):
  * Apply one stream event to the list of channels. Applying the same event twice gives the same list, and an event
  * that changes nothing returns the very same array, so React skips the render. Message events are not about the list.
  */
-export function applyChannelEvent(list: RealtimeChannel[], event: RealtimeEvent): RealtimeChannel[] {
+export function applyChannelEvent(list: RealtimeChannel[], event: WireEvent): RealtimeChannel[] {
   switch (event.type) {
     case "channel.created":
     case "channel.updated": {

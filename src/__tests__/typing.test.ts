@@ -1,5 +1,6 @@
 // What the client keeps about who is typing: the three forms of the line, the six seconds a signal lasts, the person's
 // own message ending it, and the order the names come in.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   TYPING_EXPIRES_MS,
@@ -107,5 +108,28 @@ describe("the picture of who is typing", () => {
     expect(typersIn(map, "c1", "me", t0 + 10_000)).toEqual(["anna"]); // bo's signal ran out too
     map = noteTyping(map, "c1", "bo", t0 + 10_500);
     expect(typersIn(map, "c1", "me", t0 + 10_500)).toEqual(["anna", "bo"]);
+  });
+});
+
+describe("the privacy policy and the README", () => {
+  const sentences = (doc: { sections: { blocks: (string | string[])[] }[] }) => doc.sections.flatMap((s) => s.blocks.flat()).join(" ");
+
+  it("say in both languages that members see who is online and typing, and that none of it is stored", () => {
+    const en = sentences(dictionary.en.privacy);
+    const sv = sentences(dictionary.sv.privacy);
+    expect(en).toContain("Presence and typing");
+    expect(en).toMatch(/members of your servers see whether you are online, idle or offline, and when you are typing/);
+    expect(en).toMatch(/None of it is stored/);
+    expect(sv).toContain("Närvaro och skrivning");
+    expect(sv).toMatch(/ser medlemmarna i dina servrar om du är online, inaktiv eller offline, och när du skriver/);
+    expect(sv).toMatch(/Inget av det sparas/);
+  });
+
+  it("say the same in README.md, under Privacy and data", () => {
+    const readme = readFileSync("README.md", "utf8");
+    const privacy = readme.slice(readme.indexOf("## Privacy and data"), readme.indexOf("## Guidelines, reporting and accessibility"));
+    expect(privacy).toContain("**Presence and typing.**");
+    expect(privacy).toMatch(/members of your servers see whether you are online and when you are typing/);
+    expect(privacy).toMatch(/never written to the database/);
   });
 });

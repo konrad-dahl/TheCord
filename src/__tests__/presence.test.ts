@@ -110,7 +110,7 @@ describe("presence", () => {
 
     presence.setTabVisible("alice", "tab1", false);
     await vi.advanceTimersByTimeAsync(IDLE_AFTER_MS - 1);
-    expect(presence.stateOf("alice")).toBe("online"); // a new five minutes, not the old timer
+    expect(presence.stateOf("alice")).toBe("online"); // a new five minutes start; the old timer is gone
     expect(states("alice")).toEqual(["online", "idle", "online"]);
   });
 

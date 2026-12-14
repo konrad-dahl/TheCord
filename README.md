@@ -95,23 +95,25 @@ TheCord runs as one container next to a PostgreSQL database, behind a reverse pr
    DATABASE_URL="..." DIRECT_URL="..." pnpm exec prisma migrate deploy
    ```
 
-5. **Run the container.** These are the flags production uses: an unprivileged user, a read-only filesystem with two small writable `tmpfs` mounts, no Linux capabilities, and limits of 1 CPU and 512 MB.
+5. **Run the container.** These are the flags production uses: an unprivileged user, a read-only filesystem with two small writable `tmpfs` mounts and one volume for the uploaded files, no Linux capabilities, and limits of 1 CPU and 512 MB. The volume is a folder on the host that the container's user (uid 1000) owns, made once with `install -d -o 1000 -g 1000 -m 700 /var/lib/thecord/uploads`; it is the only place the app writes files, and it needs room for what people upload (the app has no quota of its own).
 
    ```bash
    docker run -d --name thecord --restart unless-stopped -p 127.0.0.1:3000:3000 \
      --user node --read-only \
      --tmpfs /tmp:rw,noexec,nosuid,size=32m \
      --tmpfs /app/.next/cache:rw,noexec,nosuid,size=128m \
+     -v /var/lib/thecord/uploads:/data/uploads \
      --cap-drop ALL --security-opt no-new-privileges \
      --cpus 1.0 --memory 512m --memory-swap 512m --pids-limit 128 \
      -e DATABASE_URL="..." -e DIRECT_URL="..." \
      -e NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="pk_live_..." \
      -e CLERK_SECRET_KEY="sk_live_..." \
      -e AUTH_ALLOWED_ORIGINS="https://chat.example.com" \
+     -e UPLOADS_DIR="/data/uploads" \
      thecord
    ```
 
-6. **Put a reverse proxy in front** that terminates TLS and sets HSTS (production uses Caddy). The message stream sends `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`, so common proxies pass events through unbuffered.
+6. **Put a reverse proxy in front** that terminates TLS and sets HSTS (production uses Caddy). The message stream sends `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`, so common proxies pass events through unbuffered. A file goes up as the body of one request, so the proxy has to let 25 MB through: Caddy sets no limit, and nginx needs `client_max_body_size 26m;`.
 7. **Check it:** `GET /api/health` answers 200 when sign-in works, with the authentication mode and whether Clerk is reachable with the key pair, and 503 when it does not.
 
 Run one instance. The real-time event bus lives in the process's memory, so it reaches the clients connected to that process (see [Design decisions](#design-decisions) for the change that allows several).
@@ -124,6 +126,7 @@ Run one instance. The real-time event bus lives in the process's memory, so it r
 | `CLERK_SECRET_KEY` | Clerk sign-in | Clerk's secret key. A production process stops at start without it. |
 | `AUTH_ALLOWED_ORIGINS` | production | Comma-separated origins a session token must be issued for, so a token from another app is refused. A production process stops at start without it. |
 | `AUTH_MODE`, `NEXT_PUBLIC_AUTH_MODE` | demo login | `demo` switches on the invented demo users and calls no outside service. |
+| `UPLOADS_DIR` | production | The folder the uploaded files are written to: `/data/uploads` in the container, a volume on the host. Without it (development, the tests) a folder under the system's temporary directory is used, and a production process says in its log that the files will be lost on a restart. |
 | `AUTH_DEMO_IN_PRODUCTION` | demo in production | `yes` lets a production process run the demo login; without it a production process refuses demo mode. |
 
 ## How it works
@@ -176,7 +179,7 @@ Backend:
 - **`src/lib/terms.ts`**: `TERMS_VERSION`, the minimum age and `hasAcceptedTerms`.
 - **`src/lib/public-user.ts`**: how a person is described to everyone except themselves. `toPublicUser` gives `{ id, name }` with the name computed on the server (`displayName` in `display-name.ts`), and `toPublicMember` and `toPublicMessage` build members and messages from it. Every route and server page that describes someone else goes through them.
 - **`src/lib/validations`**: Zod schemas for every input.
-- **`prisma/schema.prisma`**: the database schema (User, Server, Channel, Member, Message, ChannelRead, Mention, Reaction, Conversation, DirectMessage, ConversationRead). `Message.searchVector` is a generated column the database keeps; the schema declares it with its expression so a later migration does not drift from it.
+- **`prisma/schema.prisma`**: the database schema (User, Server, Channel, Member, Message, ChannelRead, Mention, Reaction, Conversation, DirectMessage, ConversationRead, Attachment). `Message.searchVector` is a generated column the database keeps; the schema declares it with its expression so a later migration does not drift from it.
 
 Frontend:
 
@@ -199,8 +202,8 @@ Configuration and infrastructure:
 
 - **`Dockerfile.deploy`**: builds the production image (the standalone bundle from `next.config.ts`).
 - **`.github/workflows`**: `ci.yml` (lint and tests) and `deploy.yml` (deployment after green CI).
-- **`next.config.ts`**: standalone output, security headers and the shared 404 page (`globalNotFound`).
-- **`prisma/migrations`**: database migrations. `20261214090000_add_channels` is written by hand: it gives every existing server a `general` channel and moves every existing message into it, in one transaction. `20261214120000_add_terms_acceptance` adds the two nullable terms columns to `User`. `20261214150000_add_read_markers_and_mentions` creates the two new tables `ChannelRead` and `Mention` and an index on `Message`; it changes no existing row. `20261214180000_add_replies_reactions_and_edited_at` adds `replyToId` (set to null when the original is deleted), `replyToDeleted` (false) and `editedAt` (null) to `Message` and creates `Reaction`, unique on (message, person, emoji) and cascading with the message and with the person; every existing message keeps its text and gets no reply, reaction or edited time. `20261214210000_add_message_search` adds the generated `searchVector` column (`to_tsvector('simple', …)` over the text with its mention tokens cut out) and a GIN index on it; it changes no value, and rewrites the table once while it holds a lock it gives up after five seconds, so it never queues in front of the chat's own writes (the deploy script stops before the container swap and the migration is run again).
+- **`next.config.ts`**: standalone output, security headers and the shared 404 page (`globalNotFound`). It also raises `proxyClientMaxBodySize` to 26 MB: Next copies a request body for `proxy.ts` only up to that size (10 MB by default) and hands the route what was copied, so a 25 MB file would arrive cut off.
+- **`prisma/migrations`**: database migrations. `20261214090000_add_channels` is written by hand: it gives every existing server a `general` channel and moves every existing message into it, in one transaction. `20261214120000_add_terms_acceptance` adds the two nullable terms columns to `User`. `20261214150000_add_read_markers_and_mentions` creates the two new tables `ChannelRead` and `Mention` and an index on `Message`; it changes no existing row. `20261214180000_add_replies_reactions_and_edited_at` adds `replyToId` (set to null when the original is deleted), `replyToDeleted` (false) and `editedAt` (null) to `Message` and creates `Reaction`, unique on (message, person, emoji) and cascading with the message and with the person; every existing message keeps its text and gets no reply, reaction or edited time. `20261214210000_add_message_search` adds the generated `searchVector` column (`to_tsvector('simple', …)` over the text with its mention tokens cut out) and a GIN index on it; it changes no value, and rewrites the table once while it holds a lock it gives up after five seconds, so it never queues in front of the chat's own writes (the deploy script stops before the container swap and the migration is run again). `20261215120000_add_attachments` adds the `Attachment` table: one new table, nothing existing changed, a check that a file belongs to exactly one place (a channel or a conversation), and keys that remove its rows with its message, channel, conversation or uploader.
 - **`package.json`**: dependencies (Next.js 16, Prisma, Zod, Vitest, Clerk).
 
 ### CI/CD

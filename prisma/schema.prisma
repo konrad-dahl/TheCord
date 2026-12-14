@@ -44,6 +44,9 @@ model User {
   directMessages        DirectMessage[]
   conversationReads     ConversationRead[]
 
+  // The files this person uploaded, wherever they ended up; they go with the account
+  attachments Attachment[]
+
   createdAt DateTime @default(now())
 }
 
@@ -75,8 +78,9 @@ model Channel {
   serverId String
   server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
 
-  messages Message[]
-  reads    ChannelRead[]
+  messages    Message[]
+  reads       ChannelRead[]
+  attachments Attachment[]
 
   createdAt DateTime @default(now())
 
@@ -154,8 +158,9 @@ model Message {
   channelId String
   channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
-  mentions  Mention[]
-  reactions Reaction[]
+  mentions    Mention[]
+  reactions   Reaction[]
+  attachments Attachment[]
 
   // The message this one answers, always in the same channel (the routes check it). It is set to null when the
   // original is deleted; replyToDeleted then says the message was a reply, so its quote can read "Original message deleted".
@@ -214,8 +219,9 @@ model Conversation {
   userTwoId String?
   userTwo   User?   @relation("ConversationSecond", fields: [userTwoId], references: [id], onDelete: SetNull)
 
-  messages DirectMessage[]
-  reads    ConversationRead[]
+  messages    DirectMessage[]
+  reads       ConversationRead[]
+  attachments Attachment[]
 
   createdAt DateTime @default(now())
 
@@ -239,6 +245,8 @@ model DirectMessage {
 
   conversationId String
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  attachments Attachment[]
 
   // When the author last changed the text; null for a message never edited.
   editedAt DateTime?
@@ -267,4 +275,49 @@ model ConversationRead {
 
   @@unique([conversationId, userId])
   @@index([userId])
+}
+
+// A file that travels with a message, in a channel or in a direct conversation. The bytes are not in the database: the
+// file is stored under UPLOADS_DIR with the row's id as its name (a random id, so the name says nothing and cannot
+// climb out of the folder), and the person's own file name lives here as text. A file is uploaded first and lands on a
+// message when the message is sent, so a row with no message is a file still waiting in a composer: only its uploader
+// may read it, and an upload that is never sent is removed after a day (src/lib/uploads.ts).
+//
+// It belongs to exactly one place, the channel (with its server) or the conversation it was uploaded for; the message
+// it ends up on is in the same place (the routes check it). The row goes with its message, channel, server and
+// conversation, and with the account that uploaded it. A row that goes takes no file with it by itself: every route that
+// deletes something collects the ids first and removes the files after the delete has committed.
+model Attachment {
+  id String @id @default(uuid())
+
+  // The name the person's file had, cleaned (src/lib/attachments.ts); sanitised again when it is sent for download
+  fileName    String
+  // The type found from the file's first bytes (src/lib/file-type.ts). What the client claimed is never stored.
+  contentType String
+  // Bytes
+  size        Int
+
+  uploaderId String
+  uploader   User   @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+
+  channelId String?
+  channel   Channel? @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  conversationId String?
+  conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  messageId String?
+  message   Message? @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  directMessageId String?
+  directMessage   DirectMessage? @relation(fields: [directMessageId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([messageId])
+  @@index([directMessageId])
+  @@index([uploaderId])
+  @@index([channelId])
+  @@index([conversationId])
+  @@index([createdAt])
 }

@@ -6,6 +6,8 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- `Attachment` (migration `20261215120000_add_attachments`): the cleaned name, the type found from the bytes, the size, the uploader, the channel or conversation and the message. One new table, nothing existing changed, two `CHECK`s (exactly one place; a message only holds files of its own kind of place) and five cascading keys, so the migration can run before the container swap.
+
 - Browser notifications. With the person's permission the browser shows a notification when someone mentions them or sends them a direct message while the tab is in the background; a tab in front shows nothing extra. Settings has a Notifications section: a button that asks the browser for permission (nothing asks before it is pressed), the state of the permission, and a switch for every server the person belongs to that turns that server's mention notifications off. Direct messages belong to no server and follow the permission alone. The switches are kept in the browser under `muted-servers` (on the storage allowlist and named in the privacy policy in both languages), so they stay with the browser the permission belongs to, and another tab follows a change through the `storage` event.
 - `mention.created` on the user stream (`GET /api/me/stream`). When a new message mentions members of a server, the route publishes one notice to each of them once the message is saved, so it reaches them on any page and not only on the page of that server. It holds the server and channel names, the author as `{ id, name }` and the text as one plain line cut to 140 characters (formatting removed, a mention as @Name), and no email address. Nobody else receives it, the author's own mention sends none, an edit that adds a mention sends none, and a failure in sending it is logged and never fails the message.
 - A click on a notification brings the window forward and opens the conversation or the channel; the tag is the message's id, so a message that two open tabs hear shows once. The notifications are driven by the stream's events and nothing polls. Chrome on Android shows none, since it allows a notification only through a service worker.
@@ -51,6 +53,10 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 - A test that fails when the code sets a cookie or browser storage key that is not on the allowlist in `src/site/storage.ts`, and when the privacy policy's Cookies section stops matching it.
 
 ### Changed
+
+- A message's text may be empty when it carries files (`content` was required, and still is without files). `createMessageSchema` and `createDirectMessageSchema` take `attachmentIds` and check for text or a file.
+- `next.config.ts` raises `experimental.proxyClientMaxBodySize` to 26 MB. Next copies a request body for `proxy.ts` only up to that size (10 MB by default) and hands the route the copy without an error, so a 25 MB file would have arrived cut off. The routes enforce the real limit.
+- Self-hosting: the container is started with the uploads volume (`-v /var/lib/thecord/uploads:/data/uploads -e UPLOADS_DIR=/data/uploads`) and the host folder owned by uid 1000, and the reverse proxy has to let a 25 MB request body through (nginx: `client_max_body_size 26m;`).
 
 - On a phone the site header is hidden on the server page and the page is as tall as the visible screen; form fields in it are 16 px so iOS does not zoom when one is focused. The member list moves from below the chat to the right-hand panel. The README's phone picture shows the new chat, with the drawer, the members and the search beside it.
 - Existing messages move into a channel named `general`, which every existing server gets in the same migration, and a new server starts with one.

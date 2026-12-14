@@ -216,7 +216,7 @@ describe("GET /api/servers/[id]/stream", () => {
     expect(subscriberCount("server-a")).toBe(0);
   });
 
-  it("closes a stream whose client has stopped reading, instead of queueing events for ever", async () => {
+  it("closes a stream whose client has stopped reading, so events never pile up", async () => {
     const { response } = openStream();
     const res = await response; // never read: every event queues up
 

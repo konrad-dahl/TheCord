@@ -10,7 +10,7 @@ export const isDemoAuth = process.env.NEXT_PUBLIC_AUTH_MODE === "demo";
 
 /**
  * The invented users that prisma/preview-seed.sql creates. The first is the default when no cookie is set. Frida
- * belongs to no server, so she shows the first-run screen.
+ * belongs to no server and has accepted no terms, and Eun accepted an older version: both show the acceptance screen.
  */
 export const DEMO_USERS = ["dev", "alice", "bob", "carla", "dmitri", "eun", "frida"] as const;
 

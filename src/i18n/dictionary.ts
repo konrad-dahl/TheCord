@@ -30,6 +30,7 @@ const privacyEn: LegalDoc = {
       blocks: [
         [
           "**Account:** your email address and your name, which we copy from Clerk the first time you sign in (if there is no name we use the part of the address before the @), your Clerk id and the time the account was created.",
+          "**Acceptance of the terms:** the version of the terms and the privacy policy you accepted, and the time you accepted it. We keep it as proof that you accepted them, and we ask you to accept again when the terms change.",
           "**Servers:** the server's name, its invite code, whether guests may post and when it was created.",
           "**Memberships:** which servers you belong to, your role in each (owner, moderator or guest) and when you joined.",
           "**Messages:** the text of the message, the time it was sent and which server and membership it belongs to.",
@@ -41,7 +42,7 @@ const privacyEn: LegalDoc = {
       title: "Why we process the data",
       blocks: [
         "We process the data to give you the service: an account, servers to create and join, roles and chat between members. The legal basis is contract under article 6.1(b) of the GDPR, because the processing is needed to carry out the [terms](terms) between you and us.",
-        "The server log and the backups rest on legitimate interest under article 6.1(f): being able to detect and investigate abuse and break-ins, and to restore the service after a fault. The same goes for Clerk's protection against abuse. No processing rests on consent. We make no decisions about you by automatic means and do not profile you.",
+        "The server log and the backups rest on legitimate interest under article 6.1(f): being able to detect and investigate abuse and break-ins, and to restore the service after a fault. The same goes for Clerk's protection against abuse. The record of which version of the terms you accepted, and when, rests on legitimate interest too: being able to show that you accepted them. Accepting the terms forms the agreement between you and us, and no processing rests on consent under the GDPR. We make no decisions about you by automatic means and do not profile you.",
       ],
     },
     {
@@ -62,6 +63,7 @@ const privacyEn: LegalDoc = {
         "We have no fixed deletion periods for what you put into the service. The data stays until it is deleted:",
         [
           "**Account:** until you delete it under Settings.",
+          "**Acceptance of the terms:** as long as the account exists.",
           "**Membership:** until you are removed from the server or delete the account.",
           "**Messages:** until you, a moderator or an owner deletes them, or until the server is deleted. When you edit a message the old text is overwritten and no earlier version is kept. If you are removed from a server or delete your account, your messages stay there without any link to you.",
           "**Servers:** until the owner deletes them or deletes their account.",
@@ -73,7 +75,7 @@ const privacyEn: LegalDoc = {
     {
       title: "Export and deletion",
       blocks: [
-        "Under Settings you download your data as a JSON file: your profile, your memberships, the servers you own and your messages.",
+        "Under Settings you download your data as a JSON file: your profile (with the version of the terms you accepted and when), your memberships, the servers you own and your messages.",
         "You can also delete your account there. This happens in this order:",
         [
           "We delete you at Clerk. If that fails the deletion stops and nothing has been removed here, so you can try again.",
@@ -92,7 +94,7 @@ const privacyEn: LegalDoc = {
           "**Rectification (article 16):** your name and email address are copied from Clerk when the account is created. Write to us if something is wrong and we correct it here.",
           "**Erasure (article 17):** delete the account under Settings, or single messages in the server.",
           "**Restriction (article 18):** in some cases you can ask for the processing to be restricted.",
-          "**Objection (article 21):** you can object to processing that rests on legitimate interest, that is the server log and the backups.",
+          "**Objection (article 21):** you can object to processing that rests on legitimate interest, that is the server log, the backups and the record of your acceptance of the terms.",
         ],
         "Write to [contact@konradsystems.se](mail) and we answer within one month. You also have the right to complain to the Swedish Authority for Privacy Protection (IMY) at [imy.se](imy).",
       ],
@@ -374,6 +376,7 @@ const privacySv: LegalDoc = {
       blocks: [
         [
           "**Konto:** din e-postadress och ditt namn, som vi kopierar från Clerk när du loggar in första gången (saknas namnet använder vi delen av e-postadressen före @), Clerks id för dig och tidpunkten då kontot skapades.",
+          "**Godkännande av villkoren:** vilken version av användarvillkoren och integritetspolicyn du godkände och när du gjorde det. Vi sparar det som bevis på att du godkände dem, och ber dig godkänna på nytt när villkoren ändras.",
           "**Servrar:** serverns namn, dess inbjudningskod, om gäster får skriva och när den skapades.",
           "**Medlemskap:** vilka servrar du är med i, din roll i varje (ägare, moderator eller gäst) och när du gick med.",
           "**Meddelanden:** meddelandets text, tidpunkten då det skickades och vilken server och vilket medlemskap det hör till.",
@@ -385,7 +388,7 @@ const privacySv: LegalDoc = {
       title: "Varför vi behandlar uppgifterna",
       blocks: [
         "Vi behandlar uppgifterna för att ge dig tjänsten: ett konto, servrar att skapa och gå med i, roller och chatt mellan medlemmarna. Den rättsliga grunden är avtal enligt artikel 6.1 b i dataskyddsförordningen (GDPR), eftersom behandlingen behövs för att fullgöra [villkoren](terms) mellan dig och oss.",
-        "Serverloggen och säkerhetskopiorna bygger på berättigat intresse enligt artikel 6.1 f: att kunna upptäcka och utreda missbruk och intrång och att kunna återställa tjänsten efter ett fel. Det gäller också Clerks skydd mot missbruk. Ingen behandling bygger på samtycke. Vi fattar inga automatiserade beslut om dig och gör ingen profilering.",
+        "Serverloggen och säkerhetskopiorna bygger på berättigat intresse enligt artikel 6.1 f: att kunna upptäcka och utreda missbruk och intrång och att kunna återställa tjänsten efter ett fel. Det gäller också Clerks skydd mot missbruk. Uppgiften om vilken version av villkoren du godkände, och när, bygger också på berättigat intresse: att kunna visa att du godkände dem. Godkännandet av villkoren ingår avtalet mellan dig och oss, och ingen behandling bygger på samtycke enligt GDPR. Vi fattar inga automatiserade beslut om dig och gör ingen profilering.",
       ],
     },
     {
@@ -406,6 +409,7 @@ const privacySv: LegalDoc = {
         "Vi har inga fasta gallringstider för det du lägger in i tjänsten. Uppgifterna finns kvar tills de raderas:",
         [
           "**Konto:** tills du raderar det under Inställningar.",
+          "**Godkännande av villkoren:** så länge kontot finns.",
           "**Medlemskap:** tills du tas bort ur servern eller raderar kontot.",
           "**Meddelanden:** tills du, en moderator eller en ägare raderar dem, eller tills servern raderas. Redigerar du ett meddelande skrivs den gamla texten över, och ingen tidigare version sparas. Tas du bort ur en server, eller raderar du kontot, ligger dina meddelanden kvar där utan koppling till dig.",
           "**Servrar:** tills ägaren raderar dem eller raderar sitt konto.",
@@ -417,7 +421,7 @@ const privacySv: LegalDoc = {
     {
       title: "Exportera och radera",
       blocks: [
-        "Under Inställningar laddar du ned dina uppgifter som en JSON-fil: din profil, dina medlemskap, servrarna du äger och dina meddelanden.",
+        "Under Inställningar laddar du ned dina uppgifter som en JSON-fil: din profil (med versionen av villkoren du godkände och när), dina medlemskap, servrarna du äger och dina meddelanden.",
         "Där raderar du också kontot. Det sker i den här ordningen:",
         [
           "Vi raderar dig hos Clerk. Misslyckas det stoppas raderingen och inget har tagits bort hos oss, så du kan försöka igen.",
@@ -436,7 +440,7 @@ const privacySv: LegalDoc = {
           "**Rättelse (artikel 16):** namn och e-postadress kopieras från Clerk när kontot skapas. Skriv till oss om något är fel, så rättar vi det hos oss.",
           "**Radering (artikel 17):** radera kontot under Inställningar, eller enstaka meddelanden i servern.",
           "**Begränsning (artikel 18):** du kan i vissa fall begära att behandlingen begränsas.",
-          "**Invändning (artikel 21):** du kan invända mot behandling som bygger på berättigat intresse, alltså serverloggen och säkerhetskopiorna.",
+          "**Invändning (artikel 21):** du kan invända mot behandling som bygger på berättigat intresse, alltså serverloggen, säkerhetskopiorna och uppgiften om ditt godkännande av villkoren.",
         ],
         "Skriv till [contact@konradsystems.se](mail) så svarar vi inom en månad. Du har också rätt att lämna klagomål till Integritetsskyddsmyndigheten (IMY) på [imy.se](imy).",
       ],
@@ -836,6 +840,25 @@ const en = {
     badTitle: "This invite does not work",
     badText: "The link is wrong, or the server it pointed to is gone. Ask the owner of the server for a new link.",
   },
+  termsGate: {
+    title: "Before you continue",
+    lead: "TheCord asks every account to accept the terms and the privacy policy once, and again when they change.",
+    changed: (version: string) =>
+      `The terms have changed since you accepted them (version ${version}). Read the current ones and accept to continue.`,
+    version: (version: string) => `Terms version ${version}`,
+    termsPrefix: "I have read and accept the ",
+    termsLink: "terms of use",
+    termsBetween: " and the ",
+    privacyLink: "privacy policy",
+    opensInNewTab: "(opens in a new tab)",
+    age: "I am at least 13 years old",
+    accept: "Accept and continue",
+    saving: "Saving...",
+    signOut: "Sign out",
+    failed: "Your acceptance was not saved. Try again.",
+    stale: "The terms changed while you were reading. The page reloads with the current version.",
+    dataLead: "Your data is yours whatever you decide. Download it or delete your account from here.",
+  },
   server: {
     noAccessTitle: "No access",
     noAccessText: "You are not a member of this server. Ask its owner for an invite link.",
@@ -1067,6 +1090,25 @@ const sv: Dict = {
     badTitle: "Inbjudan fungerar inte",
     badText: "Länken är fel, eller så finns servern den pekade på inte längre. Be serverns ägare om en ny länk.",
   },
+  termsGate: {
+    title: "Innan du fortsätter",
+    lead: "TheCord ber varje konto godkänna användarvillkoren och integritetspolicyn en gång, och på nytt när de ändras.",
+    changed: (version: string) =>
+      `Villkoren har ändrats sedan du godkände dem (version ${version}). Läs de nya och godkänn för att fortsätta.`,
+    version: (version: string) => `Villkorens version ${version}`,
+    termsPrefix: "Jag har läst och godkänner ",
+    termsLink: "användarvillkoren",
+    termsBetween: " och ",
+    privacyLink: "integritetspolicyn",
+    opensInNewTab: "(öppnas i en ny flik)",
+    age: "Jag har fyllt 13 år",
+    accept: "Godkänn och fortsätt",
+    saving: "Sparar...",
+    signOut: "Logga ut",
+    failed: "Ditt godkännande sparades inte. Försök igen.",
+    stale: "Villkoren ändrades medan du läste. Sidan laddas om med den nya versionen.",
+    dataLead: "Dina uppgifter är dina oavsett vad du väljer. Härifrån kan du hämta dem eller radera kontot.",
+  },
   server: {
     noAccessTitle: "Ingen åtkomst",
     noAccessText: "Du är inte medlem i den här servern. Be dess ägare om en inbjudningslänk.",
@@ -1223,6 +1265,12 @@ const svErrors: Record<string, string> = {
   "Failed to delete message": "Meddelandet kunde inte raderas",
   "Failed to edit message": "Meddelandet kunde inte redigeras",
   "Unknown error": "Okänt fel",
+  "You must accept the terms and the privacy policy": "Du måste godkänna användarvillkoren och integritetspolicyn",
+  "You must confirm that you are at least 13 years old": "Du måste bekräfta att du har fyllt 13 år",
+  "Terms version is required": "Villkorens version saknas",
+  "The terms have changed. Reload to read the current version.": "Villkoren har ändrats. Ladda om sidan för att läsa den nya versionen.",
+  "Failed to record acceptance": "Godkännandet kunde inte sparas",
+  terms_required: "Du måste godkänna villkoren för att fortsätta",
 };
 
 export function translateError(lang: Lang, message: string): string {

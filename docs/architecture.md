@@ -28,6 +28,17 @@ The shared module `@konrad-dahl/clerk-kit` wraps Clerk for this and other projec
 
 The language is part of the address: Swedish pages sit at the root and English pages under `/en`. A channel's address sits under its server's (`/servers/<id>/<channelId>` and `/en/servers/<id>/<channelId>`), and the server's own address opens its first channel. The direct messages have a slug of their own in each language: the list is `/meddelanden` and `/en/messages`, and a conversation sits under it (`/meddelanden/<id>` and `/en/messages/<id>`). A conversation id that is not the person's own answers the 404 page, the same as an id that does not exist. Every page address is defined in `src/site/routes.ts`, and every visible string is in `src/i18n/dictionary.ts`, where the Swedish part has the same shape as the English part.
 
+## The server page on a phone
+
+The server page is one markup with two layouts, switched at 768 px (`PHONE_QUERY` in `src/lib/panels.ts`, the same width as the media query in `theme.scss`). It has three parts: the drawer (the server rail from `ServerRail` and the channel column), the chat and the member list. Each sits in a `Panel` (`src/components/chat/Panels.tsx`) inside a `PanelTrack`.
+
+- **Wide screens.** The wrappers are `display: contents`, so the channel column, the chat and the member list are the grid's three columns as before; the rail and the buttons on the chat's bar for the drawer and the members are hidden.
+- **Phones.** The track is a horizontal scroll container with `scroll-snap-type: x mandatory`: the drawer and the members are one screen less 56 px wide (at most 400 px), the chat is a screen wide, so a strip of the chat stays beside an open panel. The swipe is the browser's own scrolling, and the chat sits in no transformed ancestor, so position-fixed parts (the emoji picker, the search results) keep working. `PanelTrack` reads which panel is showing from the scroll position (`nearestPanel`), so a swipe and a tap on a button (`show`, which scrolls smoothly, or at once for `prefers-reduced-motion`) end in the same state. A panel out of view is `inert`; the one that comes into view takes the focus; Escape goes back to the chat. The track is hidden until a layout effect has put it on the chat, so the drawer, which comes first, is never seen on load. Opening a channel (a tap in the drawer, a search hit, a new channel) slides back to the chat, and the search box, which is in the drawer, moves to the top of the screen over the results while it is open.
+- **The site header.** It is hidden on the server page on a phone (a `:has(.has-panels)` rule), and the page is as tall as the visible screen (`100dvh`). The rail leads to the person's messages and to the list of servers, which keep the header.
+- **Rail data.** The page fetches the person's servers with their unread state in the query it already made for the tab's title, so the rail adds no request. Its marks for the other servers are those of the page load; the stream is one per server and does not carry them.
+
+The root layouts also set the viewport (`src/site/viewport.ts`): `interactive-widget=resizes-content`, so the on-screen keyboard shrinks the page and the message box stays above it, and the theme colour of the page's background.
+
 ## Data model
 
 The schema is in [`prisma/schema.prisma`](../prisma/schema.prisma). The tables:

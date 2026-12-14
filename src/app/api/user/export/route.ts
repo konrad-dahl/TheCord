@@ -4,7 +4,9 @@ import { prisma } from "@/lib/prisma";
 
 /**
  * GET /api/user/export
- * GDPR Compliance: Export all user data
+ * GDPR Compliance: Export all user data.
+ * The file holds the person's own email address and nobody else's: other members of the person's servers
+ * appear only as counts.
  */
 export async function GET(request: NextRequest) {
   const user = await getAuthenticatedUser(request.headers);
@@ -40,35 +42,10 @@ export async function GET(request: NextRequest) {
         servers: {
           include: {
             members: {
-              select: {
-                id: true,
-                role: true,
-                createdAt: true,
-                user: {
-                  select: {
-                    email: true,
-                    name: true,
-                  },
-                },
-              },
+              select: { id: true },
             },
             messages: {
-              select: {
-                id: true,
-                content: true,
-                sentAt: true,
-                createdAt: true,
-                member: {
-                  select: {
-                    user: {
-                      select: {
-                        email: true,
-                        name: true,
-                      },
-                    },
-                  },
-                },
-              },
+              select: { id: true },
             },
           },
         },

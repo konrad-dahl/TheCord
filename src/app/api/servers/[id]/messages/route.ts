@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getServerMember, canPost } from "@/lib/rbac";
 import { createMessageSchema } from "@/lib/validations/message";
 import { Prisma } from "@prisma/client";
+import { PUBLIC_USER_SELECT, toPublicMessage } from "@/lib/public-user";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -70,17 +71,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
     const messages = await prisma.message.findMany({
       where,
       include: {
-        member: {
-          include: {
-            user: {
-              select: {
-                id: true,
-                name: true,
-                email: true,
-              },
-            },
-          },
-        },
+        member: { include: { user: { select: PUBLIC_USER_SELECT } } },
       },
       orderBy: [
         { sentAt: "desc" },
@@ -93,7 +84,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
     // Reverse to get chronological order (oldest to newest)
     const orderedMessages = messages.reverse();
 
-    return NextResponse.json({ messages: orderedMessages });
+    return NextResponse.json({ messages: orderedMessages.map(toPublicMessage) });
   } catch (error) {
     console.error("GET /api/servers/[id]/messages error:", error);
     return NextResponse.json(
@@ -163,17 +154,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
     const existing = await prisma.message.findUnique({
       where: { clientId: validation.data.clientId },
       include: {
-        member: {
-          include: {
-            user: {
-              select: {
-                id: true,
-                name: true,
-                email: true,
-              },
-            },
-          },
-        },
+        member: { include: { user: { select: PUBLIC_USER_SELECT } } },
       },
     });
 
@@ -189,7 +170,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
         );
       }
       // Return existing message (idempotent success)
-      return NextResponse.json(existing, { status: 201 });
+      return NextResponse.json(toPublicMessage(existing), { status: 201 });
     }
 
     // Create message
@@ -203,21 +184,11 @@ export async function POST(req: NextRequest, context: RouteContext) {
         serverId,
       },
       include: {
-        member: {
-          include: {
-            user: {
-              select: {
-                id: true,
-                name: true,
-                email: true,
-              },
-            },
-          },
-        },
+        member: { include: { user: { select: PUBLIC_USER_SELECT } } },
       },
     });
 
-    return NextResponse.json(message, { status: 201 });
+    return NextResponse.json(toPublicMessage(message), { status: 201 });
   } catch (error) {
     console.error("POST /api/servers/[id]/messages error:", error);
     return NextResponse.json(

@@ -47,6 +47,7 @@ Alla sidadresser står på ett ställe, `src/site/routes.ts`, med `routes`, `pat
 - **`/src/proxy.ts`** - Clerks proxy, ingen databasåtkomst
 - **`/src/lib/rbac.ts`** - Rollbaserad åtkomstkontroll (9 funktioner)
 - **`/src/lib/auth.ts`** - Kopplar Clerk-personen till databasraden
+- **`/src/lib/public-user.ts`** - Hur en person beskrivs för alla utom hen själv: `toPublicUser` ger `{ id, name }` med namnet färdigräknat på servern (`displayName` i `display-name.ts`), och `toPublicMember` och `toPublicMessage` bygger medlemmar och meddelanden av det. Varje route och serversida som beskriver någon annan går genom dem.
 - **`/src/lib/validations`** - Zod-scheman för all indata
 - **`/prisma/schema.prisma`** - Databasschema (User, Server, Member, Message, Conversation, DirectMessage)
 
@@ -116,6 +117,8 @@ Endast nödvändig persondata lagras (`email`, `clerkId`, `name`, och servrarnas
 
 Vid kontoradering raderas först personen hos Clerk; misslyckas det avbryts raderingen, så att inget halvfärdigt konto blir kvar. Sedan anonymiseras användarens meddelanden, så att konversationen finns kvar för andra medlemmar. Raderade användare visas som "Raderad användare" ("Deleted user" på engelska). Meddelanden som blivit kvar efter en radering kan sedan inte raderas ett och ett; de försvinner först när servern raderas. Användarens servrar, medlemskap och personuppgifter raderas helt med cascade delete.
 
+E-postadressen når bara personen själv: inställningssidan, den egna dataexporten (där andra medlemmar bara syns som antal), inloggningen i `src/lib/auth.ts` och demoläget, där användarväxlaren visar sin egen användare. Allt som beskriver någon annan (en medlem, en meddelandeförfattare, en serverägare, den som skrev senaste meddelandet i serverlistan) går genom `toPublicUser` och får bara `{ id, name }`. Namnet räknas fram på servern: namnet, eller delen av adressen före @ när inget namn finns. Databasfrågorna läser kolumnen `email` för just det, och ingen route eller serversida skickar den vidare, så ett svar från `/api/servers` och dess underrouter, och propsen till chattens klientkomponenter, saknar nyckeln `email`.
+
 ### Skydd mot attacker
 
 Säkerheten byggs i lager där ingen enskild mekanism är kritisk.
@@ -132,13 +135,13 @@ Containern körs som användaren `node` med skrivskyddat filsystem, alla Linux-c
 
 ### Användarens Data Hantering
 
-Användare exporterar sin persondata från inställningssidan (`/settings`) som en JSON-fil med profil, medlemskap, ägda servrar och meddelanden. Det uppfyller GDPR-kraven på dataportabilitet och rätt till åtkomst.
+Användare exporterar sin persondata från inställningssidan (`/settings`) som en JSON-fil med profil, medlemskap, ägda servrar och meddelanden. Det uppfyller GDPR-kraven på dataportabilitet och rätt till åtkomst. Filen innehåller personens egen e-postadress och ingen annans: medlemmarna i en ägd server syns som ett antal.
 
 Kontoradering sker på samma sida och raderar profilen och alla personuppgifter. Meddelanden anonymiseras genom att länken till användarkontot tas bort, och visas som "Deleted user". Användarens egna servrar raderas helt, med alla medlemmar och meddelanden.
 
 ### Integritetspolicy och villkor
 
-Integritetspolicyn (`/integritet`, `/en/privacy`) och användarvillkoren (`/villkor`, `/en/terms`) är publika sidor på båda språken, med gäller-från-datum 2026-12-14. Konrad Dahl är personuppgiftsansvarig som privatperson och kontakten är contact@konradsystems.se. Texterna ligger i ordlistan (`privacy` och `terms` i `src/i18n/dictionary.ts`), skrivna var för sig på svenska och engelska men med samma avsnitt, och visas av `LegalDocument` med samma layout som inställningssidan. Policyn beskriver det som står ovan: vilka uppgifter som sparas, vem som ser vad, hur länge de sparas, export och radering, Clerk som personuppgiftsbiträde med delat ansvar (Clerk håller inloggningen, TheCord appens uppgifter och länken till Clerk-personen), hostingen och serverloggen, och vilka cookies och vilken lagring i webbläsaren som sätts (Clerks inloggningscookies och Clerks lagring, och inställningen `debug-mode` som sparas när omkopplaren "Visa blockerade åtgärder" används). Säkerhetskopiorna (nattlig databaskopia och Hetzners dagliga serveravbild, båda 7 dagar) styrs av serverns drift och står i dess driftsdokumentation. En ändring av vad appen sparar, hur länge eller hos vem ändrar texterna i samma commit.
+Integritetspolicyn (`/integritet`, `/en/privacy`) och användarvillkoren (`/villkor`, `/en/terms`) är publika sidor på båda språken, med gäller-från-datum 2026-12-14. Konrad Dahl är personuppgiftsansvarig som privatperson och kontakten är contact@konradsystems.se. Texterna ligger i ordlistan (`privacy` och `terms` i `src/i18n/dictionary.ts`), skrivna var för sig på svenska och engelska men med samma avsnitt, och visas av `LegalDocument` med samma layout som inställningssidan. Policyn beskriver det som står ovan: vilka uppgifter som sparas, vem som ser vad, hur länge de sparas, export och radering, Clerk som personuppgiftsbiträde med delat ansvar (Clerk håller inloggningen, TheCord appens uppgifter och länken till Clerk-personen), hostingen och serverloggen, och vilka cookies och vilken lagring i webbläsaren som sätts (Clerks inloggningscookies och Clerks lagring, och inställningen `debug-mode` som sparas när omkopplaren "Visa blockerade åtgärder" används). Säkerhetskopiorna (nattlig databaskopia och Hetzners dagliga serveravbild, båda 7 dagar) styrs av serverns drift och står i dess driftsdokumentation. En ändring av vad appen sparar, hur länge, hos vem eller vad andra medlemmar får se ändrar texterna i samma commit.
 
 ## Drift & Miljö
 
@@ -158,7 +161,7 @@ Databasen `thecord` ligger i serverns PostgreSQL. `DATABASE_URL` och `DIRECT_URL
 
 ## Testning
 
-Projektet har 110 enhetstester i Vitest, fördelade på åtta områden:
+Projektet har 128 enhetstester i Vitest, fördelade på nio områden:
 
 - **RBAC-funktioner** (18 tester): alla behörighetsregler för meddelande-, medlems- och rollhantering enligt BDD-scenarion
 - **Zod-validering** (25 tester): korrekt indatavalidering och skydd mot injection
@@ -167,6 +170,7 @@ Projektet har 110 enhetstester i Vitest, fördelade på åtta områden:
 - **Språk och adresser** (33 tester): `langOf`, `otherLang` och `pathTo` för varje sida, samma nycklar i båda ordlistorna, metadata och sitemap med språkalternativ (integritetspolicyn och villkoren med), och ett test som ser till att ingen sidadress skrivs för hand utanför `routes.ts`
 - **Inbjudningslänkar** (4 tester): koden plockas ur en inklistrad länk på båda språken eller tas som den är, och text som inte är en inbjudan nekas
 - **Relativ tid** (4 tester): "nu", minuter, timmar, dagar och datum i serverlistans senaste-meddelande-rad, på båda språken
+- **Personuppgifter i svaren** (18 tester): `toPublicUser`, `toPublicMember` och `toPublicMessage` släpper aldrig igenom en e-postadress, och svaren från medlems-, meddelande- och serverroutes (med falska databasrader som bär adresser) och propsen i den serverrenderade chattsidan saknar både nyckeln `email` och varje adress
 - **Juridiska sidor** (10 tester): integritetspolicyn och villkoren har samma avsnitt, block och listlängder på båda språken och gäller från 2026-12-14, varje länk i texterna pekar på ett känt namn och ingen markering blir kvar i den renderade sidan, båda sidorna renderas på båda språken, och sidfotens länkrad ligger ovanför raden "Byggd av"
 
 Testsviten körs i CI och stoppar driftsättningen vid fel.
@@ -183,7 +187,7 @@ Den som får länken loggar in via Clerk (om hen inte redan är inloggad), lägg
 
 Chattvyn har två kolumner: meddelanden till vänster och medlemslista till höger. Meddelanden hämtas på nytt var 2:a sekund (polling). Namnen färgkodas efter roll (Owner senap, Moderator grönblå, Guest grå). Över egna meddelanden visas edit- och delete-knappar; Edit öppnar en inline-redigering.
 
-Owner hanterar medlemmar i sidopanelen. Varje medlem har en expanderbar rad med användarinfo. För Guest finns en rolldropdown där Owner kan befordra till Moderator. Owner kan ta bort medlemmar utom sig själv; Moderator kan ta bort Guests men inte andra Moderatorer eller Owner. Borttagningen bekräftas på knappen.
+Owner hanterar medlemmar i sidopanelen. Varje medlem har en expanderbar rad med åtgärderna för medlemmen. För Guest finns en rolldropdown där Owner kan befordra till Moderator. Owner kan ta bort medlemmar utom sig själv; Moderator kan ta bort Guests men inte andra Moderatorer eller Owner. Borttagningen bekräftas på knappen.
 
 Meddelandeborttagning följer RBAC-matrisen: alla raderar sina egna, Moderator och Owner raderar Guests och andra Moderators, och bara Owner raderar Owners. Delete-knappen visas bara för den som har behörighet. Under serverns namn finns omkopplaren "Show blocked actions": den visar också knappar som rollen saknar behörighet till, och servern avvisar dem, vilket gör att RBAC-reglerna går att pröva i gränssnittet.
 

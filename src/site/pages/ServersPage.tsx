@@ -3,6 +3,7 @@ import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import ServersList, { type ServerSummary } from "@/components/ServersList";
 import { displayName } from "@/lib/display-name";
+import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { ago } from "@/lib/relative-time";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
@@ -45,7 +46,7 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
             select: {
               content: true,
               sentAt: true,
-              member: { select: { user: { select: { name: true, email: true } } } },
+              member: { select: { user: { select: PUBLIC_USER_SELECT } } },
             },
           },
         },
@@ -68,7 +69,7 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
           role: m.role,
           last: last
             ? {
-                author: last.member ? displayName(last.member.user) : t.chat.deletedUser,
+                author: last.member ? toPublicUser(last.member.user).name : t.chat.deletedUser,
                 text: preview(last.content),
                 ago: ago(last.sentAt, now, t.dateLocale),
               }

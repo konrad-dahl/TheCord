@@ -50,7 +50,7 @@ const privacyEn: LegalDoc = {
         [
           "**Members of a server** see its messages, with the sender's name and the time, and its member list with names and roles. Whoever joins through the invite link also sees the messages already in the server.",
           "**Roles** decide what members may do: owners and moderators can delete other people's messages and remove members according to their role, and the owner can change roles and delete the server. The full list is under [About TheCord](about).",
-          "**Your email address** is not shown to others in the interface. The data the server sends to members' browsers contains it all the same, so a member who inspects that data technically can read it.",
+          "**Your email address** is shown to no other user, neither in the interface nor in the data the server sends to members' browsers. Other members see your name. If you have no name, they see the part of the address before the @.",
           "**Outside the server** nobody sees your messages in the service. They are not end-to-end encrypted, and Konrad Dahl, who runs the service, can reach the database as its administrator.",
         ],
         "We do not sell the data and do not use it for advertising.",
@@ -234,7 +234,7 @@ const privacySv: LegalDoc = {
         [
           "**Medlemmar i en server** ser serverns meddelanden, med avsändarens namn och tid, och serverns medlemslista med namn och roller. Den som går med via inbjudningslänken ser också de meddelanden som redan finns i servern.",
           "**Rollerna** avgör vad medlemmarna får göra: ägare och moderatorer kan radera andras meddelanden och ta bort medlemmar enligt sin roll, och ägaren kan ändra roller och radera servern. Hela listan finns under [Om TheCord](about).",
-          "**Din e-postadress** visas inte för andra i gränssnittet. Uppgifterna som servern skickar till medlemmarnas webbläsare innehåller den ändå, så en medlem som granskar dem tekniskt kan läsa den.",
+          "**Din e-postadress** visas för ingen annan användare, varken i gränssnittet eller i de uppgifter servern skickar till medlemmarnas webbläsare. Andra medlemmar ser ditt namn. Har du inget namn ser de delen av adressen före @.",
           "**Utanför servern** ser ingen dina meddelanden i tjänsten. De är inte end-to-end-krypterade, och Konrad Dahl, som driver tjänsten, når databasen som administratör.",
         ],
         "Vi säljer inte uppgifterna och använder dem inte till reklam.",

@@ -5,6 +5,7 @@ import { MemberRole } from "@prisma/client";
 import { isServerOwner } from "@/lib/rbac";
 import { canKickMember } from "@/lib/rbac";
 import { updateMemberRoleSchema } from "@/lib/validations/member";
+import { PUBLIC_USER_SELECT, toPublicMember } from "@/lib/public-user";
 
 /**
  * PATCH /api/servers/[id]/members/[memberId]
@@ -84,21 +85,13 @@ export async function PATCH(
     const updatedMember = await prisma.member.update({
       where: { id: memberId },
       data: { role },
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
+      include: { user: { select: PUBLIC_USER_SELECT } },
     });
 
     // Step 9: Return success
     return NextResponse.json({
       success: true,
-      member: updatedMember,
+      member: toPublicMember(updatedMember),
     });
   } catch (error) {
     console.error("PATCH /api/servers/[id]/members/[memberId] error:", error);

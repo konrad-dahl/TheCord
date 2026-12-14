@@ -10,6 +10,7 @@ import Icon from "@/components/Icon";
 import DebugToggle from "@/components/DebugToggle";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
+import { PUBLIC_USER_SELECT, toPublicMember, toPublicUser } from "@/lib/public-user";
 
 interface ServerChatPageProps {
   lang: Lang;
@@ -54,15 +55,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
     where: { id: serverId },
     include: {
       members: {
-        include: {
-          user: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-            },
-          },
-        },
+        include: { user: { select: PUBLIC_USER_SELECT } },
         orderBy: [
           { role: "asc" }, // OWNER first
           { createdAt: "asc" },
@@ -99,11 +92,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
           currentMember={{
             id: member.id,
             role: member.role,
-            user: {
-              id: user.id,
-              name: user.name,
-              email: user.email,
-            },
+            user: toPublicUser(user),
           }}
           isRestricted={server.isRestricted}
         />
@@ -135,7 +124,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
 
         {/* Members List */}
         <MembersList
-          members={server.members}
+          members={server.members.map(toPublicMember)}
           currentUserId={user.id}
           currentUserRole={member.role}
           serverId={serverId}

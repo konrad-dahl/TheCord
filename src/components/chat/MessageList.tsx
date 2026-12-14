@@ -5,7 +5,7 @@ import { MemberRole } from "@prisma/client";
 import type { ClientMessage } from "./ChatContainer";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
-import { displayName } from "@/lib/display-name";
+import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
 
 interface MessageListProps {
@@ -18,11 +18,7 @@ interface MessageListProps {
   currentMember: {
     id: string;
     role: MemberRole;
-    user: {
-      id: string;
-      name: string | null;
-      email: string;
-    };
+    user: PublicUser;
   };
 }
 
@@ -465,12 +461,12 @@ export default function MessageList({
               className="avatar avatar-sm bg-tertiary message-avatar"
               style={{ borderColor: roleColor }}
             >
-              {isDeletedUser ? "?" : displayName(message.member.user)[0].toUpperCase()}
+              {isDeletedUser ? "?" : message.member.user.name[0].toUpperCase()}
             </div>
             <div className="message-content">
               <div className="message-header">
                 <span className="message-author" style={{ color: roleColor }}>
-                  {isDeletedUser ? t.chat.deletedUser : displayName(message.member.user)}
+                  {isDeletedUser ? t.chat.deletedUser : message.member.user.name}
                 </span>
                 <span className="message-timestamp">
                   {new Date(message.sentAt).toLocaleTimeString(t.dateLocale, {

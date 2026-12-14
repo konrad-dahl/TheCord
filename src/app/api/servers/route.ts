@@ -5,6 +5,7 @@ import { MemberRole } from "@prisma/client";
 import { nanoid } from "nanoid";
 import { createServerSchema } from "@/lib/validations/server";
 import { ZodError } from "zod";
+import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 
 /**
  * POST /api/servers
@@ -51,23 +52,9 @@ export async function POST(request: NextRequest) {
       },
     },
     include: {
-      owner: {
-        select: {
-          id: true,
-          email: true,
-          name: true,
-        },
-      },
+      owner: { select: PUBLIC_USER_SELECT },
       members: {
-        include: {
-          user: {
-            select: {
-              id: true,
-              email: true,
-              name: true,
-            },
-          },
-        },
+        include: { user: { select: PUBLIC_USER_SELECT } },
       },
     },
   });
@@ -79,12 +66,11 @@ export async function POST(request: NextRequest) {
       name: server.name,
       inviteCode: server.inviteCode,
       isRestricted: server.isRestricted,
-      owner: server.owner,
+      owner: toPublicUser(server.owner),
       members: server.members.map((m) => ({
         id: m.id,
         userId: m.user.id,
-        email: m.user.email,
-        name: m.user.name,
+        name: toPublicUser(m.user).name,
         role: m.role,
         createdAt: m.createdAt,
       })),

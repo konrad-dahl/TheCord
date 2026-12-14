@@ -7,6 +7,7 @@ import MessageInput from "./MessageInput";
 import DebugConsole from "./DebugConsole";
 import { useDebug } from "@/contexts/DebugContext";
 import { useI18n } from "@/i18n/I18nProvider";
+import type { PublicUser } from "@/lib/public-user";
 
 export type MessageStatus = "PENDING" | "SENT" | "FAILED";
 
@@ -21,11 +22,7 @@ export interface ClientMessage {
   member: {
     id: string;
     role: string;
-    user: {
-      id: string;
-      name: string | null;
-      email: string;
-    };
+    user: PublicUser;
   };
   createdAt?: string;
   error?: string;
@@ -37,11 +34,7 @@ interface ChatContainerProps {
   currentMember: {
     id: string;
     role: MemberRole;
-    user: {
-      id: string;
-      name: string | null;
-      email: string;
-    };
+    user: PublicUser;
   };
   isRestricted: boolean;
 }

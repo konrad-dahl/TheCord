@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getServerMember } from "@/lib/rbac";
+import { PUBLIC_USER_SELECT, toPublicMember } from "@/lib/public-user";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -35,22 +36,14 @@ export async function GET(req: NextRequest, context: RouteContext) {
     // Fetch all members with user info
     const members = await prisma.member.findMany({
       where: { serverId },
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-      },
+      include: { user: { select: PUBLIC_USER_SELECT } },
       orderBy: [
         { role: "asc" }, // OWNER first, then MODERATOR, then GUEST
         { createdAt: "asc" },
       ],
     });
 
-    return NextResponse.json({ members });
+    return NextResponse.json({ members: members.map(toPublicMember) });
   } catch (error) {
     console.error("GET /api/servers/[id]/members error:", error);
     return NextResponse.json(

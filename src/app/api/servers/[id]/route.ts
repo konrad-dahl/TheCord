@@ -4,6 +4,7 @@ import { canEditServer, canDeleteServer } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { updateServerSchema } from "@/lib/validations/server";
 import { ZodError } from "zod";
+import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 
 /**
  * GET /api/servers/[id]
@@ -36,23 +37,9 @@ export async function GET(
     where: { id: serverId },
     include: {
       members: {
-        include: {
-          user: {
-            select: {
-              id: true,
-              email: true,
-              name: true,
-            },
-          },
-        },
+        include: { user: { select: PUBLIC_USER_SELECT } },
       },
-      owner: {
-        select: {
-          id: true,
-          email: true,
-          name: true,
-        },
-      },
+      owner: { select: PUBLIC_USER_SELECT },
     },
   });
 
@@ -65,16 +52,11 @@ export async function GET(
     name: server.name,
     inviteCode: server.inviteCode,
     isRestricted: server.isRestricted,
-    owner: {
-      id: server.owner.id,
-      email: server.owner.email,
-      name: server.owner.name,
-    },
+    owner: toPublicUser(server.owner),
     members: server.members.map((m) => ({
       id: m.id,
       userId: m.user.id,
-      email: m.user.email,
-      name: m.user.name,
+      name: toPublicUser(m.user).name,
       role: m.role,
       createdAt: m.createdAt,
     })),
@@ -136,13 +118,7 @@ export async function PATCH(
     where: { id: serverId },
     data: validatedData,
     include: {
-      owner: {
-        select: {
-          id: true,
-          email: true,
-          name: true,
-        },
-      },
+      owner: { select: PUBLIC_USER_SELECT },
     },
   });
 
@@ -152,7 +128,7 @@ export async function PATCH(
     name: server.name,
     inviteCode: server.inviteCode,
     isRestricted: server.isRestricted,
-    owner: server.owner,
+    owner: toPublicUser(server.owner),
     createdAt: server.createdAt,
   });
 }

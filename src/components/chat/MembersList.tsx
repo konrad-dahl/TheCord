@@ -4,17 +4,13 @@ import { useState } from "react";
 import { MemberRole } from "@prisma/client";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
-import { displayName } from "@/lib/display-name";
+import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
 
 interface Member {
   id: string;
   role: MemberRole;
-  user: {
-    id: string;
-    name: string | null;
-    email: string;
-  };
+  user: PublicUser;
 }
 
 interface MembersListProps {
@@ -167,14 +163,14 @@ export default function MembersList({
             className="avatar avatar-sm bg-tertiary member-avatar"
             style={{ borderColor: roleColor }}
           >
-            {displayName(member.user)[0].toUpperCase()}
+            {member.user.name[0].toUpperCase()}
           </div>
           <div className="member-info">
             <p
               className="member-name"
               style={{ color: roleColor }}
             >
-              {displayName(member.user)}
+              {member.user.name}
             </p>
           </div>
           {isCurrentUser && <span className="member-you">{t.members.you}</span>}
@@ -236,7 +232,7 @@ export default function MembersList({
                     disabled={isKicking}
                     className="btn btn-sm btn-danger"
                   >
-                    {t.members.removeName(displayName(member.user))}
+                    {t.members.removeName(member.user.name)}
                   </button>
                 </span>
               ) : (

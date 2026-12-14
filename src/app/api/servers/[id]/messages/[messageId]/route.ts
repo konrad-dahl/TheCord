@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { canDeleteMessage } from "@/lib/rbac";
 import { canEditMessage } from "@/lib/rbac-message-edit";
 import { z } from "zod";
+import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 
 const editMessageSchema = z.object({
   content: z.string().min(1).max(2000),
@@ -61,17 +62,7 @@ export async function PATCH(
         content,
       },
       include: {
-        member: {
-          include: {
-            user: {
-              select: {
-                id: true,
-                name: true,
-                email: true,
-              },
-            },
-          },
-        },
+        member: { include: { user: { select: PUBLIC_USER_SELECT } } },
       },
     });
 
@@ -89,7 +80,7 @@ export async function PATCH(
           ? {
               id: updatedMessage.member.id,
               role: updatedMessage.member.role,
-              user: updatedMessage.member.user,
+              user: toPublicUser(updatedMessage.member.user),
             }
           : null,
         createdAt: updatedMessage.createdAt.toISOString(),

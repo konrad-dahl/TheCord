@@ -10,6 +10,7 @@ import { TERMS_VERSION } from "@/lib/terms";
 
 const session = vi.hoisted(() => ({ person: null as Record<string, unknown> | null }));
 
+vi.mock("@/lib/realtime/presence", async () => (await import("./no-presence")).noPresence());
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: vi.fn() }));

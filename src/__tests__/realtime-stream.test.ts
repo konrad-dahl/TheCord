@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 import { publish, type RealtimeEvent } from "@/lib/realtime/bus";
 
+vi.mock("@/lib/realtime/presence", async () => (await import("./no-presence")).noPresence());
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 // getAcceptedUser is the terms gate over getAuthenticatedUser; these tests are about the stream behind it, so it lets the mocked user through.
 vi.mock("@/lib/auth", () => {

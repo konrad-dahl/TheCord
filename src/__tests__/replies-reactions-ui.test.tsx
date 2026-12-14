@@ -329,10 +329,14 @@ describe("sending a reply through the chat", () => {
         setHasMoreMessages={setMore}
         reconnecting={false}
         members={members}
+        typingNames={[]}
         onAtBottomChange={() => {}}
       />
     );
   }
+
+  // Typing also tells the server (a POST to .../typing); the message is the call to .../messages
+  const sentMessage = () => fetchMock.mock.calls.find(([url]) => String(url).endsWith("/messages"))!;
 
   const typeAndSend = async (text: string) => {
     const field = container.querySelector("textarea")!;
@@ -357,7 +361,7 @@ describe("sending a reply through the chat", () => {
     });
     await typeAndSend("Yes");
 
-    const [, init] = fetchMock.mock.calls[0];
+    const [, init] = sentMessage();
     expect(JSON.parse(init.body)).toMatchObject({ content: "Yes", replyToId: "t" });
     expect(container.querySelector(".reply-bar")).toBeNull();
     expect(container.querySelectorAll(".message-quote")).toHaveLength(1);
@@ -374,7 +378,7 @@ describe("sending a reply through the chat", () => {
       return ok(message("m-plain", 2, { member: asMember(bob), content: sent.content, clientId: sent.clientId }));
     });
     await typeAndSend("Just talking");
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty("replyToId");
+    expect(JSON.parse(sentMessage()[1].body)).not.toHaveProperty("replyToId");
   });
 });
 

@@ -156,7 +156,7 @@ describe("ServerWorkspace", () => {
 
   it("opens one stream for the server", async () => {
     await render("c1");
-    expect(FakeEventSource.instances.map((s) => s.url)).toEqual(["/api/servers/s1/stream"]);
+    expect(FakeEventSource.instances.map((s) => s.url)).toEqual([expect.stringMatching(/^\/api\/servers\/s1\/stream\?tab=[\w-]{8,64}$/)]);
   });
 
   it("shows a new message of its own channel and ignores one of another channel", async () => {

@@ -13,6 +13,7 @@ const { db, session } = await vi.hoisted(async () => {
   return { db: createFakeChatDb(), session: { userId: null as string | null } };
 });
 
+vi.mock("@/lib/realtime/presence", async () => (await import("./no-presence")).noPresence());
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/prisma", () => ({ prisma: db.prisma }));
 vi.mock("@/lib/auth", () => ({

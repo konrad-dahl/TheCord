@@ -9,6 +9,7 @@ import { MemberRole } from "@prisma/client";
 import { dictionary, type Lang, type LegalDoc } from "@/i18n/dictionary";
 import { publish, type RealtimeEvent } from "@/lib/realtime/bus";
 
+vi.mock("@/lib/realtime/presence", async () => (await import("./no-presence")).noPresence());
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/auth", () => ({
   getAuthenticatedUser: vi.fn(),

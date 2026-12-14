@@ -61,7 +61,7 @@ export function formatBytes(bytes: number): string {
 }
 
 // Characters that can make a name lie about itself or that no file system takes: control characters, the right-to-left
-// and other direction marks and isolates (they flip the end of "invoice-gpj.exe"), zero-width characters and the
+// and other direction marks and isolates (they flip the end of "report-gpj.exe"), zero-width characters and the
 // byte order mark, path separators, and the ones Windows refuses.
 const UNSAFE_NAME_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\\/<>:"|?*]/g;
 

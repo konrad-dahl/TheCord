@@ -119,6 +119,35 @@ INSERT INTO "Message" (id, "clientId", content, "sentAt", sequence, "memberId", 
   (gen_random_uuid(), 'seed-bg-deploys-02', 'Tuesday: queue consumer with jittered backoff shipped. No alerts overnight.', now() - interval '2 days 20 hours', 2, '00000000-0000-4000-8000-00000000b302', '00000000-0000-4000-8000-0000000000c3', '00000000-0000-4000-8000-00000000e302'),
   (gen_random_uuid(), 'seed-bg-deploys-03', 'Dead-letter table is live. Retention is 14 days, as agreed.', now() - interval '1 day 5 hours', 3, '00000000-0000-4000-8000-00000000b301', '00000000-0000-4000-8000-0000000000c3', '00000000-0000-4000-8000-00000000e302');
 
+-- Replies, reactions, formatting and an edit, on top of the messages above. Replies point at a message of the same channel
+-- by its client id; a few messages carry bold, italic, code and a link; one message was edited. The reactions are
+-- (message, person, emoji): Alice, Bob and Carla in Design Review, and Dev User in the restricted Backend Guild.
+UPDATE "Message" SET "replyToId" = (SELECT id FROM "Message" WHERE "clientId" = 'seed-dr-02') WHERE "clientId" = 'seed-dr-03';
+UPDATE "Message" SET "replyToId" = (SELECT id FROM "Message" WHERE "clientId" = 'seed-dr-03') WHERE "clientId" = 'seed-dr-04';
+UPDATE "Message" SET "replyToId" = (SELECT id FROM "Message" WHERE "clientId" = 'seed-wh-02') WHERE "clientId" = 'seed-wh-03';
+UPDATE "Message" SET "replyToId" = (SELECT id FROM "Message" WHERE "clientId" = 'seed-bg-03') WHERE "clientId" = 'seed-bg-04';
+
+UPDATE "Message" SET content = 'Posting my **icon set** tonight. Be harsh about the *stroke weights*, the grid is in `icons/24px.svg`.'
+  WHERE "clientId" = 'seed-dr-07';
+UPDATE "Message" SET content = 'Each attempt at *debug* level, the final failure at **error** with the payload id:
+```
+log.debug("attempt", { id, attempt });
+log.error("failed", { id });
+```'
+  WHERE "clientId" = 'seed-bg-04';
+UPDATE "Message" SET content = 'Pinned it in the files tab. It is the version from this week: https://example.com/brand-palette'
+  WHERE "clientId" = 'seed-dr-11';
+UPDATE "Message" SET content = 'Noted, flat caps everywhere then.', "editedAt" = now() - interval '2 days 3 hours'
+  WHERE "clientId" = 'seed-dr-09';
+
+INSERT INTO "Reaction" (id, "messageId", "userId", emoji) VALUES
+  (gen_random_uuid(), (SELECT id FROM "Message" WHERE "clientId" = 'seed-dr-04'), '00000000-0000-4000-8000-0000000000a2', '👍'),
+  (gen_random_uuid(), (SELECT id FROM "Message" WHERE "clientId" = 'seed-dr-04'), '00000000-0000-4000-8000-0000000000a3', '👍'),
+  (gen_random_uuid(), (SELECT id FROM "Message" WHERE "clientId" = 'seed-dr-04'), '00000000-0000-4000-8000-0000000000a4', '🎉'),
+  (gen_random_uuid(), (SELECT id FROM "Message" WHERE "clientId" = 'seed-dr-11'), '00000000-0000-4000-8000-0000000000a3', '🙏'),
+  (gen_random_uuid(), (SELECT id FROM "Message" WHERE "clientId" = 'seed-wh-04'), '00000000-0000-4000-8000-0000000000a1', '☕'),
+  (gen_random_uuid(), (SELECT id FROM "Message" WHERE "clientId" = 'seed-bg-05'), '00000000-0000-4000-8000-0000000000a1', '✅');
+
 -- Direct messages: Dev User with Alice and with Bob (the pair is stored with the smaller id first)
 INSERT INTO "Conversation" (id, "userOneId", "userTwoId") VALUES
   ('00000000-0000-4000-8000-00000000d101', '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2'),

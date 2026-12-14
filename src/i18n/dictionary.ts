@@ -1015,6 +1015,12 @@ const en = {
     opening: "Opening...",
     openFailed: "The conversation could not be opened",
   },
+  panels: {
+    openChannels: "Open the channels and your servers",
+    openMembers: "Show the members",
+    backToChat: "Back to the chat",
+    browse: "All servers: create one or join with an invite",
+  },
   unread: {
     channel: "Unread messages",
     mentions: (n: number) => `${n} ${n === 1 ? "mention" : "mentions"}`,
@@ -1374,6 +1380,12 @@ const sv: Dict = {
     messageTitle: (name: string) => `Skicka ett direktmeddelande till ${name}`,
     opening: "Öppnar...",
     openFailed: "Konversationen kunde inte öppnas",
+  },
+  panels: {
+    openChannels: "Öppna kanalerna och dina servrar",
+    openMembers: "Visa medlemmarna",
+    backToChat: "Tillbaka till chatten",
+    browse: "Alla servrar: skapa en eller gå med via en inbjudan",
   },
   unread: {
     channel: "Olästa meddelanden",

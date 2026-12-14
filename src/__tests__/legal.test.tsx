@@ -161,3 +161,41 @@ describe("footer", () => {
     }
   });
 });
+
+describe("direct messages in the texts", () => {
+  const text = (doc: LegalDoc) => sentences(doc).join("\n");
+  const section = (doc: LegalDoc, title: string) => doc.sections.find((s) => s.title === title)!;
+
+  it("tell the privacy policy's readers that direct messages are stored like other messages", () => {
+    expect(text(dictionary.en.privacy)).toContain("Direct messages are stored like other messages");
+    expect(text(dictionary.sv.privacy)).toContain("Direktmeddelanden sparas som andra meddelanden");
+  });
+
+  it("say that only the two people in a conversation see a direct message", () => {
+    expect(text(dictionary.en.privacy)).toMatch(/visible to the two people in the conversation and to nobody else/);
+    expect(text(dictionary.sv.privacy)).toMatch(/syns för de två personerna i konversationen och för ingen annan/);
+  });
+
+  it("say what the export holds and what deleting the account does with them", () => {
+    const en = text({ ...dictionary.en.privacy, sections: [section(dictionary.en.privacy, "Export and deletion")] });
+    expect(en).toContain("the display name of the other person; it holds nothing the other person wrote");
+    expect(en).toContain("Your direct messages stay in the other person's conversation");
+    expect(en).toContain("Deleted user");
+    const sv = text({ ...dictionary.sv.privacy, sections: [section(dictionary.sv.privacy, "Exportera och radera")] });
+    expect(sv).toContain("den andra personens visningsnamn; den innehåller inget som den andra personen har skrivit");
+    expect(sv).toContain("Dina direktmeddelanden ligger kvar i den andra personens konversation");
+    expect(sv).toContain("Raderad användare");
+  });
+
+  it("say how long they are kept, including when both accounts are gone", () => {
+    expect(text(dictionary.en.privacy)).toContain("A conversation is deleted, with all its messages, when both people's accounts are gone.");
+    expect(text(dictionary.sv.privacy)).toContain("En konversation raderas, med alla sina meddelanden, när båda personernas konton är borta.");
+  });
+
+  it("give the report page a section on reporting a direct message, in both languages", () => {
+    expect(dictionary.en.report.sections.map((s) => s.title)).toContain("Report a direct message");
+    expect(dictionary.sv.report.sections.map((s) => s.title)).toContain("Rapportera ett direktmeddelande");
+    expect(text({ ...dictionary.en.report, sections: [section(dictionary.en.report, "Report a direct message")] })).toContain("owners and moderators of a server cannot act on one");
+    expect(text({ ...dictionary.sv.report, sections: [section(dictionary.sv.report, "Rapportera ett direktmeddelande")] })).toContain("ägare och moderatorer kan inte agera på ett");
+  });
+});

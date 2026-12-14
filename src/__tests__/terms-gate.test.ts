@@ -66,6 +66,13 @@ import { PATCH as PATCH_CHANNEL, DELETE as DELETE_CHANNEL } from "@/app/api/serv
 import { GET as LIST_MESSAGES, POST as SEND_MESSAGE } from "@/app/api/servers/[id]/channels/[channelId]/messages/route";
 import { POST as ADD_REACTION } from "@/app/api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions/route";
 import { DELETE as REMOVE_REACTION } from "@/app/api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions/[emoji]/route";
+import { GET as LIST_CONVERSATIONS, POST as OPEN_CONVERSATION } from "@/app/api/conversations/route";
+import { GET as DIRECT_UNREAD } from "@/app/api/conversations/unread/route";
+import { GET as GET_CONVERSATION } from "@/app/api/conversations/[id]/route";
+import { GET as LIST_DIRECT_MESSAGES, POST as SEND_DIRECT_MESSAGE } from "@/app/api/conversations/[id]/messages/route";
+import { PATCH as EDIT_DIRECT_MESSAGE, DELETE as DELETE_DIRECT_MESSAGE } from "@/app/api/conversations/[id]/messages/[messageId]/route";
+import { POST as READ_CONVERSATION } from "@/app/api/conversations/[id]/read/route";
+import { GET as USER_STREAM } from "@/app/api/me/stream/route";
 import {
   PATCH as EDIT_MESSAGE,
   DELETE as DELETE_MESSAGE,
@@ -116,6 +123,16 @@ const gated: [string, Handler, () => NextRequest][] = [
   ["DELETE .../messages/[messageId]", DELETE_MESSAGE as Handler, () => request("DELETE")],
   ["POST .../messages/[messageId]/reactions", ADD_REACTION as Handler, () => request("POST", { emoji: "👍" })],
   ["DELETE .../messages/[messageId]/reactions/[emoji]", REMOVE_REACTION as Handler, () => request("DELETE")],
+  ["GET /api/conversations", LIST_CONVERSATIONS as Handler, () => request("GET")],
+  ["POST /api/conversations", OPEN_CONVERSATION as Handler, () => request("POST", { userId: "u-other" })],
+  ["GET /api/conversations/unread", DIRECT_UNREAD as Handler, () => request("GET")],
+  ["GET /api/conversations/[id]", GET_CONVERSATION as Handler, () => request("GET")],
+  ["GET /api/conversations/[id]/messages", LIST_DIRECT_MESSAGES as Handler, () => request("GET")],
+  ["POST /api/conversations/[id]/messages", SEND_DIRECT_MESSAGE as Handler, () => request("POST", { content: "hi" })],
+  ["PATCH /api/conversations/[id]/messages/[messageId]", EDIT_DIRECT_MESSAGE as Handler, () => request("PATCH", { content: "edited" })],
+  ["DELETE /api/conversations/[id]/messages/[messageId]", DELETE_DIRECT_MESSAGE as Handler, () => request("DELETE")],
+  ["POST /api/conversations/[id]/read", READ_CONVERSATION as Handler, () => request("POST", { upTo: "msg1" })],
+  ["GET /api/me/stream", USER_STREAM as Handler, () => request("GET")],
 ];
 
 beforeEach(() => {
@@ -223,7 +240,7 @@ describe("the gate on the routes that act for a person", () => {
     signedInAs(null);
     await handler(make(), ctx as never);
     expect(getServerMember).not.toHaveBeenCalled();
-    for (const model of [prisma.server, prisma.channel, prisma.message, prisma.member]) {
+    for (const model of [prisma.server, prisma.channel, prisma.message, prisma.member, prisma.conversation, prisma.directMessage]) {
       for (const fn of Object.values(model)) expect(fn).not.toHaveBeenCalled();
     }
   });

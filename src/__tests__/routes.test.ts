@@ -64,6 +64,15 @@ describe("routes", () => {
       expect(pages).toContainEqual({ en: routes.en[key], sv: routes.sv[key] });
     }
   });
+  it("gives the direct messages an address of their own in each language, the conversation under the list", () => {
+    expect(routes.sv.messages).toBe("/meddelanden");
+    expect(routes.en.messages).toBe("/en/messages");
+    expect(routes.sv.conversation).toBe(`${routes.sv.messages}/[id]`);
+    expect(routes.en.conversation).toBe(`${routes.en.messages}/[id]`);
+  });
+  it("keeps the direct messages out of the sitemap list: they sit behind the sign-in", () => {
+    for (const p of pages) for (const path of [p.en, p.sv]) expect(path).not.toMatch(/meddelanden|messages/);
+  });
   it("lists only addresses that exist in routes", () => {
     const all = new Set<string>([...Object.values(routes.en), ...Object.values(routes.sv)]);
     for (const p of pages) for (const path of [p.en, p.sv]) expect(all.has(path as string)).toBe(true);
@@ -81,6 +90,10 @@ describe("pathTo", () => {
     expect(pathTo("en", "server", { id: "abc123" })).toBe("/en/servers/abc123");
     expect(pathTo("sv", "channel", { id: "abc123", channelId: "c-9" })).toBe("/servers/abc123/c-9");
     expect(pathTo("en", "channel", { id: "abc123", channelId: "c-9" })).toBe("/en/servers/abc123/c-9");
+    expect(pathTo("sv", "conversation", { id: "d-1" })).toBe("/meddelanden/d-1");
+    expect(pathTo("en", "conversation", { id: "d-1" })).toBe("/en/messages/d-1");
+    expect(pathTo("sv", "messages")).toBe("/meddelanden");
+    expect(pathTo("en", "messages")).toBe("/en/messages");
     expect(pathTo("sv", "invite", { code: "x_Y-9" })).toBe("/invite/x_Y-9");
     expect(pathTo("en", "invite", { code: "x_Y-9" })).toBe("/en/invite/x_Y-9");
   });
@@ -154,6 +167,12 @@ describe("otherLang", () => {
   it("keeps a server and an invite code when the language changes", () => {
     expect(otherLang("sv", "/servers/cmabc123")).toBe("/en/servers/cmabc123");
     expect(otherLang("en", "/en/invite/Zq_-1")).toBe("/invite/Zq_-1");
+  });
+  it("keeps a conversation when the language changes", () => {
+    expect(otherLang("sv", "/meddelanden/d1")).toBe("/en/messages/d1");
+    expect(otherLang("en", "/en/messages/d1")).toBe("/meddelanden/d1");
+    expect(otherLang("sv", "/meddelanden")).toBe("/en/messages");
+    expect(otherLang("en", "/en/messages")).toBe("/meddelanden");
   });
   it("keeps a channel when the language changes", () => {
     expect(otherLang("sv", "/servers/s1/c1")).toBe("/en/servers/s1/c1");

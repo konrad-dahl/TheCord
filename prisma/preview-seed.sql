@@ -119,6 +119,14 @@ INSERT INTO "Message" (id, "clientId", content, "sentAt", sequence, "memberId", 
   (gen_random_uuid(), 'seed-bg-deploys-02', 'Tuesday: queue consumer with jittered backoff shipped. No alerts overnight.', now() - interval '2 days 20 hours', 2, '00000000-0000-4000-8000-00000000b302', '00000000-0000-4000-8000-0000000000c3', '00000000-0000-4000-8000-00000000e302'),
   (gen_random_uuid(), 'seed-bg-deploys-03', 'Dead-letter table is live. Retention is 14 days, as agreed.', now() - interval '1 day 5 hours', 3, '00000000-0000-4000-8000-00000000b301', '00000000-0000-4000-8000-0000000000c3', '00000000-0000-4000-8000-00000000e302');
 
+-- Swedish messages for the search (å, ä and ö), in the routes and gear channels of Weekend Hikers, and one whose author's
+-- account was deleted (no member), which the search lists as Deleted user.
+INSERT INTO "Message" (id, "clientId", content, "sentAt", sequence, "memberId", "serverId", "channelId") VALUES
+  (gen_random_uuid(), 'seed-wh-sv-01', 'Östra leden är stängd vid bron, vi tar västra över åsen istället.', now() - interval '1 day 6 hours', 4, '00000000-0000-4000-8000-00000000b201', '00000000-0000-4000-8000-0000000000c2', '00000000-0000-4000-8000-00000000e202'),
+  (gen_random_uuid(), 'seed-wh-sv-02', 'Kul! Jag tar med termos och smörgåsar, <@00000000-0000-4000-8000-0000000000a3> fixar kartan.', now() - interval '1 day 5 hours', 5, '00000000-0000-4000-8000-00000000b205', '00000000-0000-4000-8000-0000000000c2', '00000000-0000-4000-8000-00000000e202'),
+  (gen_random_uuid(), 'seed-wh-sv-03', 'Vandringsskor i storlek 43 säljes, använda två gånger. Fråga mig om ni är nyfikna.', now() - interval '20 hours', 4, '00000000-0000-4000-8000-00000000b202', '00000000-0000-4000-8000-0000000000c2', '00000000-0000-4000-8000-00000000e203'),
+  (gen_random_uuid(), 'seed-wh-sv-04', 'The stove I borrowed works well. Thanks to whoever lent it, I forgot to say.', now() - interval '12 hours', 5, NULL, '00000000-0000-4000-8000-0000000000c2', '00000000-0000-4000-8000-00000000e203');
+
 -- Replies, reactions, formatting and an edit, on top of the messages above. Replies point at a message of the same channel
 -- by its client id; a few messages carry bold, italic, code and a link; one message was edited. The reactions are
 -- (message, person, emoji): Alice, Bob and Carla in Design Review, and Dev User in the restricted Backend Guild.

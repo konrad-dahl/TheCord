@@ -1,0 +1,139 @@
+import { NextRequest, NextResponse } from "next/server";
+import { headers } from "next/headers";
+import { getAuthenticatedUser } from "@/lib/auth";
+import { getServerMember } from "@/lib/rbac";
+import { subscribe, type RealtimeEvent } from "@/lib/realtime/bus";
+
+// A long-lived response held in this process: it needs Node, and it must never be cached or prerendered.
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/** A comment line now and then keeps proxies and the browser from closing a quiet connection. */
+const HEARTBEAT_MS = 25_000;
+
+/**
+ * A client that stops reading (a phone that lost its network without closing the socket) would otherwise make the
+ * stream queue events in memory until the operating system gives up the connection. Past this many unread chunks
+ * the stream is closed; the browser reconnects and fetches the recent page, so nothing is lost.
+ */
+const MAX_UNREAD_CHUNKS = 256;
+
+interface RouteContext {
+  params: Promise<{ id: string }>;
+}
+
+/** One server-sent event: the type is the event name, the whole event is the data. */
+function frame(event: RealtimeEvent): string {
+  return `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+}
+
+/**
+ * GET /api/servers/[id]/stream
+ * Server-sent events for one server: every message created, edited or deleted, and every member removed (requires
+ * membership). The stream ends when the caller's own membership is removed. It carries no history: a client fetches
+ * the recent page from GET /api/servers/[id]/messages whenever it (re)connects, then applies these events on top.
+ */
+export async function GET(req: NextRequest, context: RouteContext) {
+  try {
+    const headersList = await headers();
+    const user = await getAuthenticatedUser(headersList);
+
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { id: serverId } = await context.params;
+
+    // Subscribe before the membership check, so a kick that lands between the check and the first byte is not
+    // missed: it is held here and the stream ends on it as soon as it starts.
+    const held: RealtimeEvent[] = [];
+    let deliver: ((event: RealtimeEvent) => void) | null = null;
+    const unsubscribe = subscribe(serverId, (event) => (deliver ? deliver(event) : held.push(event)));
+
+    let member;
+    try {
+      member = await getServerMember(user.id, serverId);
+    } catch (error) {
+      unsubscribe();
+      throw error;
+    }
+    if (!member) {
+      unsubscribe();
+      return NextResponse.json(
+        { error: "You are not a member of this server" },
+        { status: 403 }
+      );
+    }
+
+    const encoder = new TextEncoder();
+    let finish = () => {};
+
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        let finished = false;
+        const heartbeat = setInterval(() => send(": heartbeat\n\n"), HEARTBEAT_MS);
+
+        finish = () => {
+          if (finished) return;
+          finished = true;
+          clearInterval(heartbeat);
+          unsubscribe();
+          req.signal.removeEventListener("abort", finish);
+          try {
+            controller.close();
+          } catch {
+            // Already closed by the client going away.
+          }
+        };
+
+        const send = (chunk: string) => {
+          if (finished) return;
+          if (controller.desiredSize !== null && controller.desiredSize < -MAX_UNREAD_CHUNKS) {
+            finish();
+            return;
+          }
+          try {
+            controller.enqueue(encoder.encode(chunk));
+          } catch {
+            finish();
+          }
+        };
+
+        const handle = (event: RealtimeEvent) => {
+          send(frame(event));
+          // Their own membership ended: they have been told, and they get nothing more.
+          if (event.type === "member.removed" && event.userId === user.id) finish();
+        };
+
+        // `retry` is how long the browser waits before it reconnects by itself. The comment makes the first bytes
+        // leave at once, so the client's `open` fires without waiting for the first event.
+        send("retry: 3000\n\n: connected\n\n");
+
+        req.signal.addEventListener("abort", finish);
+
+        for (const event of held) handle(event);
+        held.length = 0;
+        deliver = handle;
+        if (req.signal.aborted) finish();
+      },
+      cancel() {
+        finish();
+      },
+    });
+
+    return new Response(body, {
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        // The server's reverse proxy buffers a response unless told not to; an event would then wait for the next heartbeat.
+        "X-Accel-Buffering": "no",
+      },
+    });
+  } catch (error) {
+    console.error("GET /api/servers/[id]/stream error:", error);
+    return NextResponse.json(
+      { error: "Internal server error" },
+      { status: 500 }
+    );
+  }
+}

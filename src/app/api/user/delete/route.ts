@@ -8,7 +8,7 @@ import { deleteClerkUser } from "@konrad-dahl/clerk-kit/next";
  * GDPR Compliance: Delete user account and all associated data.
  *
  * Bidirectional deletion (Direction 1):
- *  1. Delete the Clerk identity (best-effort; logged on failure but doesn't block)
+ *  1. Delete the Clerk identity (a failure is logged and answered with 502, and the database row stays)
  *  2. Delete the local DB row — cascades to memberships, owned servers, messages
  *
  * The Clerk-side delete fires first so a transient Clerk failure doesn't

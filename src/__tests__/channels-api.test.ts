@@ -313,6 +313,7 @@ describe("GET /api/user/export", () => {
       createdAt: at,
       servers: [],
       mentions: [],
+      reactions: [],
       memberships: [
         {
           id: "m1",

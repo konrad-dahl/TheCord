@@ -1,4 +1,5 @@
 import type { ClientMessage } from "@/components/chat/ChatContainer";
+import { withReaction, withoutReaction } from "@/lib/reactions";
 import type { WireEvent } from "./bus";
 
 /**
@@ -43,9 +44,19 @@ export function applyRealtimeEvent(list: ClientMessage[], event: WireEvent): Cli
       return upsert(list, { ...event.message, status: "SENT" }, false);
 
     case "message.deleted":
-      return list.some((m) => m.id === event.message.id)
-        ? list.filter((m) => m.id !== event.message.id)
-        : list;
+      return withoutMessage(list, event.message.id);
+
+    case "reaction.added":
+    case "reaction.removed": {
+      const target = list.find((m) => m.id === event.messageId);
+      if (!target) return list;
+      const before = target.reactions ?? [];
+      const after =
+        event.type === "reaction.added"
+          ? withReaction(before, event.emoji, event.user)
+          : withoutReaction(before, event.emoji, event.user.id);
+      return after === before ? list : list.map((m) => (m === target ? { ...m, reactions: after } : m));
+    }
 
     case "member.removed":
       // The database detaches a removed member's messages from them; the list shows the same.
@@ -57,6 +68,17 @@ export function applyRealtimeEvent(list: ClientMessage[], event: WireEvent): Cli
       // A channel event changes the list of channels (see channel.ts), never the messages of one.
       return list;
   }
+}
+
+/**
+ * The list without one message. The replies to it stay and read "Original message deleted": the database sets their
+ * link to null and keeps the mark, and the list does the same, so no reload is needed to see it.
+ */
+export function withoutMessage(list: ClientMessage[], id: string): ClientMessage[] {
+  if (!list.some((m) => m.id === id || m.replyToId === id)) return list;
+  return list
+    .filter((m) => m.id !== id)
+    .map((m) => (m.replyToId === id ? { ...m, replyToId: null, replyTo: null, replyToDeleted: true } : m));
 }
 
 /**

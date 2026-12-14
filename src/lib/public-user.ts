@@ -1,5 +1,7 @@
 import type { MemberRole, Prisma } from "@prisma/client";
 import { displayName } from "./display-name";
+import { excerpt, type ReplyQuote } from "./reply";
+import type { ReactionGroup } from "./reactions";
 
 /**
  * How a person is described to everyone but themselves: an id and the name the chat shows. A person's email address
@@ -32,6 +34,14 @@ export interface PublicMessage {
   channelId: string;
   createdAt: Date;
   member: PublicMember | null;
+  /** The message this one answers (null for one that answers nothing, or whose original was deleted). */
+  replyToId: string | null;
+  /** The original was deleted: the quote reads "Original message deleted". */
+  replyToDeleted: boolean;
+  replyTo: ReplyQuote | null;
+  /** When the author last changed the text; null for a message never edited. */
+  editedAt: Date | null;
+  reactions: ReactionGroup[];
 }
 
 /**
@@ -42,7 +52,27 @@ export const PUBLIC_USER_SELECT = { id: true, name: true, email: true } as const
 
 type UserRow = { id: string; name: string | null; email: string };
 type MemberRow = Omit<PublicMember, "user"> & { user: UserRow };
-type MessageRow = Omit<PublicMessage, "member"> & { member: MemberRow | null };
+/** A reaction as a query reads it: the emoji, when, and the person with the fields their public name needs. */
+export interface ReactionRow {
+  emoji: string;
+  createdAt: Date;
+  user: UserRow;
+}
+/** The original of a reply as a query reads it. */
+export interface ReplyRow {
+  id: string;
+  content: string;
+  member: { user: UserRow } | null;
+}
+/** The reply, edit and reaction columns are optional here so that a row read without them (an older query) still maps. */
+type MessageRow = Omit<PublicMessage, "member" | "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "reactions"> & {
+  member: MemberRow | null;
+  replyToId?: string | null;
+  replyToDeleted?: boolean;
+  replyTo?: ReplyRow | null;
+  editedAt?: Date | null;
+  reactions?: ReactionRow[];
+};
 
 /** The public shape of a person. Every field is named here, so no column added to User later reaches a browser. */
 export function toPublicUser(user: UserRow): PublicUser {
@@ -75,5 +105,31 @@ export function toPublicMessage(message: MessageRow): PublicMessage {
     channelId: message.channelId,
     createdAt: message.createdAt,
     member: message.member ? toPublicMember(message.member) : null,
+    replyToId: message.replyToId ?? null,
+    replyToDeleted: message.replyToDeleted ?? false,
+    replyTo: message.replyTo ? toReplyQuote(message.replyTo) : null,
+    editedAt: message.editedAt ?? null,
+    reactions: groupReactions(message.reactions ?? []),
   };
+}
+
+/** The quote above a reply: the original's author in the public shape and the start of its text. */
+export function toReplyQuote(original: ReplyRow): ReplyQuote {
+  return {
+    id: original.id,
+    excerpt: excerpt(original.content),
+    author: original.member ? toPublicUser(original.member.user) : null,
+  };
+}
+
+/** The reaction rows of one message as groups, one per emoji, in the order each emoji was first used. */
+export function groupReactions(rows: readonly ReactionRow[]): ReactionGroup[] {
+  const groups = new Map<string, ReactionGroup>();
+  for (const row of [...rows].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) {
+    const group = groups.get(row.emoji) ?? { emoji: row.emoji, count: 0, users: [] };
+    group.users.push(toPublicUser(row.user));
+    group.count = group.users.length;
+    groups.set(row.emoji, group);
+  }
+  return [...groups.values()];
 }

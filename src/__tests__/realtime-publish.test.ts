@@ -27,7 +27,7 @@ vi.mock("@/lib/rbac", () => ({
 }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    message: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
+    message: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn() },
     channel: { findFirst: vi.fn(), findMany: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn(), delete: vi.fn() },
     member: { delete: vi.fn(), findMany: vi.fn() },
     server: { delete: vi.fn() },
@@ -125,6 +125,9 @@ describe("Write routes publish after the database write commits", () => {
     vi.mocked(getServerMember).mockResolvedValue({ id: "member-alice", role: "GUEST" } as never);
     vi.mocked(canPost).mockResolvedValue(true);
     vi.mocked(prisma.channel.findFirst).mockResolvedValue({ id: "chan-1" } as never);
+    // The array form of $transaction runs its operations together and answers with their results, as Prisma does
+    vi.mocked(prisma.$transaction).mockImplementation((async (operations: unknown) =>
+      Array.isArray(operations) ? Promise.all(operations) : undefined) as never);
     vi.mocked(prisma.$transaction).mockImplementation((async (work: unknown) =>
       typeof work === "function"
         ? (work as (tx: unknown) => Promise<unknown>)(prisma)

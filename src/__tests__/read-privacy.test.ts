@@ -43,6 +43,7 @@ describe("GET /api/user/export", () => {
     termsVersion: null,
     termsAcceptedAt: null,
     servers: [],
+    reactions: [],
     memberships: [
       {
         id: "m1",
@@ -93,6 +94,7 @@ describe("GET /api/user/export", () => {
       ...stored,
       memberships: [{ ...stored.memberships[0], reads: [] }],
       mentions: [],
+      reactions: [],
     } as never);
     const body = await (await EXPORT(new NextRequest("http://localhost/api/user/export"))).json();
     expect(body.readMarkers).toEqual([]);

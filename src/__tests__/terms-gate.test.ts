@@ -287,6 +287,7 @@ describe("the routes the gate leaves open", () => {
     termsAcceptedAt: null as Date | null,
     memberships: [],
     mentions: [],
+    reactions: [],
     servers: [],
   };
 

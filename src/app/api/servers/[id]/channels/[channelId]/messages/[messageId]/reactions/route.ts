@@ -1,0 +1,101 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { getAcceptedUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { canPost, getServerMember } from "@/lib/rbac";
+import { MAX_REACTIONS_PER_MESSAGE, normalizeEmoji } from "@/lib/emoji";
+import { toPublicUser } from "@/lib/public-user";
+import { publish } from "@/lib/realtime/bus";
+
+interface RouteContext {
+  params: Promise<{ id: string; channelId: string; messageId: string }>;
+}
+
+const addReactionSchema = z.object({
+  emoji: z.string().max(64, "A reaction is a single emoji"),
+});
+
+/**
+ * POST /api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions
+ * React to a message with one emoji: { emoji }. Reacting is posting, so the rule for posting applies: a guest in a
+ * server that is read only for guests is refused with 403. The emoji is checked on the server (one Unicode emoji,
+ * ZWJ sequences and skin tones allowed) and a message holds at most 20 different ones. A person reacts with a given
+ * emoji once: the same request again answers 200 and changes nothing. A new reaction answers 201 and reaches every open
+ * client of the server as reaction.added.
+ */
+export async function POST(req: NextRequest, context: RouteContext) {
+  try {
+    const { user, refusal } = await getAcceptedUser(req.headers);
+    if (refusal) return refusal;
+
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { id: serverId, channelId, messageId } = await context.params;
+
+    const member = await getServerMember(user.id, serverId);
+    if (!member) {
+      return NextResponse.json({ error: "You are not a member of this server" }, { status: 403 });
+    }
+
+    if (!(await canPost(user.id, serverId))) {
+      return NextResponse.json({ error: "You do not have permission to post in this server" }, { status: 403 });
+    }
+
+    const body = addReactionSchema.safeParse(await req.json().catch(() => null));
+    const emoji = body.success ? normalizeEmoji(body.data.emoji) : null;
+    if (!emoji) {
+      return NextResponse.json({ error: "A reaction must be a single emoji" }, { status: 400 });
+    }
+
+    // The message has to be in this channel of this server
+    const message = await prisma.message.findFirst({
+      where: { id: messageId, channelId, serverId },
+      select: { id: true },
+    });
+    if (!message) {
+      return NextResponse.json({ error: "Message not found" }, { status: 404 });
+    }
+
+    // The count of different emoji is read under a lock on the message, so two reactions at once cannot pass the limit
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Message" WHERE "id" = ${messageId} FOR UPDATE`;
+
+      const existing = await tx.reaction.findUnique({
+        where: { messageId_userId_emoji: { messageId, userId: user.id, emoji } },
+        select: { id: true },
+      });
+      if (existing) return "exists" as const;
+
+      const used = await tx.reaction.groupBy({ by: ["emoji"], where: { messageId } });
+      if (used.length >= MAX_REACTIONS_PER_MESSAGE && !used.some((u) => u.emoji === emoji)) return "full" as const;
+
+      await tx.reaction.create({ data: { messageId, userId: user.id, emoji } });
+      return "created" as const;
+    });
+
+    if (result === "full") {
+      return NextResponse.json(
+        { error: `A message holds at most ${MAX_REACTIONS_PER_MESSAGE} different reactions` },
+        { status: 400 }
+      );
+    }
+    if (result === "exists") {
+      return NextResponse.json({ messageId, emoji, added: false });
+    }
+
+    publish(serverId, {
+      type: "reaction.added",
+      messageId,
+      channelId,
+      emoji,
+      user: toPublicUser(user),
+    });
+
+    return NextResponse.json({ messageId, emoji, added: true }, { status: 201 });
+  } catch (error) {
+    console.error("POST /api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions error:", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}

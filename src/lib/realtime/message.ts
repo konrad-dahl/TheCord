@@ -1,20 +1,42 @@
 import type { Prisma } from "@prisma/client";
-import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
+import { PUBLIC_USER_SELECT, groupReactions, toPublicUser, toReplyQuote } from "@/lib/public-user";
 import type { RealtimeMessage } from "./bus";
 
-/** What to load with a message so it can be published: the author's membership and the fields its public name needs. */
+/**
+ * What to load with a message so it can be sent to a client: the author's membership, the original it answers (for the
+ * quote) and the reactions with the people behind them. Every field a person's public name needs is read here and
+ * leaves the server only through the mappers of public-user.ts.
+ */
 export const messageWithAuthor = {
   member: {
     include: {
       user: { select: PUBLIC_USER_SELECT },
     },
   },
+  replyTo: {
+    select: {
+      id: true,
+      content: true,
+      member: { include: { user: { select: PUBLIC_USER_SELECT } } },
+    },
+  },
+  reactions: {
+    include: { user: { select: PUBLIC_USER_SELECT } },
+    orderBy: { createdAt: "asc" },
+  },
 } satisfies Prisma.MessageInclude;
 
 export type MessageWithAuthor = Prisma.MessageGetPayload<{ include: typeof messageWithAuthor }>;
 
+/**
+ * What a row needs to become a wire message. The reply, edit and reaction fields are optional so a row from a query
+ * that did not load them (an older caller) still maps, as no reply, never edited and no reactions.
+ */
+type WireSource = Omit<MessageWithAuthor, "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "reactions"> &
+  Partial<Pick<MessageWithAuthor, "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "reactions">>;
+
 /** The shape of a message on the wire: the same fields the messages routes return, dates as ISO strings. */
-export function toRealtimeMessage(message: MessageWithAuthor): RealtimeMessage {
+export function toRealtimeMessage(message: WireSource): RealtimeMessage {
   return {
     id: message.id,
     clientId: message.clientId,
@@ -32,5 +54,10 @@ export function toRealtimeMessage(message: MessageWithAuthor): RealtimeMessage {
           user: toPublicUser(message.member.user),
         }
       : null,
+    replyToId: message.replyToId ?? null,
+    replyToDeleted: message.replyToDeleted ?? false,
+    replyTo: message.replyTo ? toReplyQuote(message.replyTo) : null,
+    editedAt: message.editedAt ? message.editedAt.toISOString() : null,
+    reactions: groupReactions(message.reactions ?? []),
   };
 }

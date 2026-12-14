@@ -7,7 +7,8 @@ import { prisma } from "@/lib/prisma";
  * GDPR Compliance: Export all user data.
  * The file holds the person's own email address and nobody else's: other members of the person's servers
  * appear only as counts. It carries the person's read markers (the channel, with the time they have read up to) and the
- * mentions of them (the server, the channel and the time), and it carries the version of the terms the person accepted and when (null before they accept),
+ * mentions of them (the server, the channel and the time), the person's reactions (the emoji, the message id and the time), the
+ * id of the message each of their messages answers, and it carries the version of the terms the person accepted and when (null before they accept),
  * and stays open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
  */
 export async function GET(request: NextRequest) {
@@ -37,6 +38,8 @@ export async function GET(request: NextRequest) {
                 content: true,
                 sentAt: true,
                 createdAt: true,
+                replyToId: true,
+                editedAt: true,
                 channel: { select: { name: true } },
               },
             },
@@ -45,6 +48,10 @@ export async function GET(request: NextRequest) {
               orderBy: { lastReadAt: "asc" },
             },
           },
+        },
+        reactions: {
+          select: { emoji: true, messageId: true, createdAt: true },
+          orderBy: { createdAt: "asc" },
         },
         mentions: {
           select: {
@@ -113,13 +120,22 @@ export async function GET(request: NextRequest) {
           sentAt: mention.message.sentAt,
         }))
         .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime()),
+      // The person's reactions: which emoji on which message, and when
+      reactions: userData.reactions.map((reaction) => ({
+        emoji: reaction.emoji,
+        messageId: reaction.messageId,
+        createdAt: reaction.createdAt,
+      })),
       messages: userData.memberships.flatMap((m) =>
         m.messages.map((msg) => ({
+          id: msg.id,
           serverId: m.server.id,
           serverName: m.server.name,
           channelName: msg.channel.name,
           content: msg.content,
           sentAt: msg.sentAt,
+          replyToId: msg.replyToId,
+          editedAt: msg.editedAt,
         }))
       ),
     };

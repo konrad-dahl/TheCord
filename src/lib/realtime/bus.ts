@@ -1,5 +1,7 @@
 import type { MemberRole } from "@prisma/client";
 import type { PublicUser } from "@/lib/public-user";
+import type { ReactionGroup } from "@/lib/reactions";
+import type { ReplyQuote } from "@/lib/reply";
 
 /**
  * The real-time bus: what a write route publishes after its database write commits, and what the stream route
@@ -39,12 +41,26 @@ export interface RealtimeMessage {
     /** The author in the public shape (lib/public-user): an id and the display name, never an email address. */
     user: PublicUser;
   } | null;
+  /** The message this one answers; null when it answers none or its original was deleted. */
+  replyToId: string | null;
+  /** The original was deleted: the quote reads "Original message deleted". */
+  replyToDeleted: boolean;
+  /** The quote above the message: the original's author (public shape) and the start of its text. */
+  replyTo: ReplyQuote | null;
+  /** When the author last edited it (an ISO string); null for a message never edited. */
+  editedAt: string | null;
+  /** One group per emoji with the people who reacted, by public shape. */
+  reactions: ReactionGroup[];
 }
 
 export type RealtimeEvent =
   | { type: "message.created"; message: RealtimeMessage }
   | { type: "message.updated"; message: RealtimeMessage }
   | { type: "message.deleted"; message: RealtimeMessage }
+  /** Someone reacted. The person is in the public shape ({ id, name }); the event holds no email address. */
+  | { type: "reaction.added"; messageId: string; channelId: string; emoji: string; user: PublicUser }
+  /** Someone took their reaction back. Same shape as reaction.added. */
+  | { type: "reaction.removed"; messageId: string; channelId: string; emoji: string; user: PublicUser }
   /** A channel was added. */
   | { type: "channel.created"; channel: RealtimeChannel }
   /** A channel was renamed or moved. A move that shifts other channels sends one of these for each channel that changed place. */

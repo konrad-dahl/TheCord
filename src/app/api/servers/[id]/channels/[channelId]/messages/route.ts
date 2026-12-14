@@ -5,9 +5,9 @@ import { prisma } from "@/lib/prisma";
 import { getServerMember, canPost } from "@/lib/rbac";
 import { createMessageSchema } from "@/lib/validations/message";
 import { Prisma } from "@prisma/client";
-import { PUBLIC_USER_SELECT, toPublicMessage } from "@/lib/public-user";
+import { toPublicMessage } from "@/lib/public-user";
 import { publish } from "@/lib/realtime/bus";
-import { toRealtimeMessage } from "@/lib/realtime/message";
+import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
 import { keepMemberMentions } from "@/lib/mentions-server";
 
 interface RouteContext {
@@ -83,9 +83,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
     // Fetch messages with proper ordering
     const messages = await prisma.message.findMany({
       where,
-      include: {
-        member: { include: { user: { select: PUBLIC_USER_SELECT } } },
-      },
+      include: messageWithAuthor,
       orderBy: [
         { sentAt: "desc" },
         { sequence: "desc" },
@@ -109,7 +107,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
 
 /**
  * POST /api/servers/[id]/channels/[channelId]/messages
- * Create a new message in a channel (requires post permission)
+ * Create a new message in a channel (requires post permission). `replyToId` makes it a reply to a message of the same channel.
  */
 export async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -164,6 +162,8 @@ export async function POST(req: NextRequest, context: RouteContext) {
     // A mention token stays only for a member of this server; any other stays plain text
     const { content, mentioned } = await keepMemberMentions(validation.data.content, serverId, user.id);
 
+    const replyToId = validation.data.replyToId ?? null;
+
     // Clock skew validation (±5 minutes)
     const serverTime = new Date();
     const clientTime = new Date(validation.data.sentAt);
@@ -179,9 +179,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
     // Idempotency check: Check if message with this clientId already exists
     const existing = await prisma.message.findUnique({
       where: { clientId: validation.data.clientId },
-      include: {
-        member: { include: { user: { select: PUBLIC_USER_SELECT } } },
-      },
+      include: messageWithAuthor,
     });
 
     if (existing) {
@@ -189,7 +187,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
       if (
         existing.content !== content ||
         existing.sequence !== validation.data.sequence ||
-        existing.channelId !== channelId
+        existing.channelId !== channelId ||
+        // A reply whose original was deleted since has no link left to compare
+        ((existing.replyToId ?? null) !== replyToId && !existing.replyToDeleted)
       ) {
         return NextResponse.json(
           { error: "Duplicate clientId with different content/sequence" },
@@ -198,6 +198,20 @@ export async function POST(req: NextRequest, context: RouteContext) {
       }
       // Return existing message (idempotent success)
       return NextResponse.json(toPublicMessage(existing), { status: 201 });
+    }
+
+    // A reply answers a message of this same channel; a message of another channel (or none at all) is refused
+    if (replyToId) {
+      const original = await prisma.message.findFirst({
+        where: { id: replyToId, channelId },
+        select: { id: true },
+      });
+      if (!original) {
+        return NextResponse.json(
+          { error: "You can only reply to a message in the same channel" },
+          { status: 400 }
+        );
+      }
     }
 
     // Create message
@@ -210,11 +224,10 @@ export async function POST(req: NextRequest, context: RouteContext) {
         memberId: member.id,
         serverId,
         channelId,
+        replyToId,
         ...(mentioned.length > 0 && { mentions: { create: mentioned.map((userId) => ({ userId })) } }),
       },
-      include: {
-        member: { include: { user: { select: PUBLIC_USER_SELECT } } },
-      },
+      include: messageWithAuthor,
     });
 
     // The write has committed: tell every open client of this server (the message carries its channel).

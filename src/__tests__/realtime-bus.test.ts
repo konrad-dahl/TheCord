@@ -172,6 +172,11 @@ describe("Realtime event shape", () => {
         role: "MODERATOR",
         user: { id: "user-1", name: "Alice" },
       },
+      replyToId: null,
+      replyToDeleted: false,
+      replyTo: null,
+      editedAt: null,
+      reactions: [],
     });
   });
 

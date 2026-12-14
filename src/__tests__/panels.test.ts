@@ -1,0 +1,30 @@
+// Which panel of the phone's row is showing, from where the row is scrolled.
+import { describe, expect, it } from "vitest";
+import { nearestPanel, type PanelOffsets } from "@/lib/panels";
+
+// A 390 px screen: the drawer and the members are 334 px wide, the chat 390 px
+const offsets: PanelOffsets = { drawer: 0, chat: 334, members: 668 };
+
+describe("nearestPanel", () => {
+  it("names the panel the row rests on", () => {
+    expect(nearestPanel(0, offsets)).toBe("drawer");
+    expect(nearestPanel(334, offsets)).toBe("chat");
+    expect(nearestPanel(668, offsets)).toBe("members");
+  });
+
+  it("changes over at the half-way point of a swipe", () => {
+    expect(nearestPanel(160, offsets)).toBe("drawer");
+    expect(nearestPanel(168, offsets)).toBe("chat");
+    expect(nearestPanel(500, offsets)).toBe("chat");
+    expect(nearestPanel(502, offsets)).toBe("members");
+  });
+
+  it("rests on the chat when a position is as near to the chat as to another panel", () => {
+    expect(nearestPanel(167, offsets)).toBe("chat");
+    expect(nearestPanel(501, offsets)).toBe("chat");
+  });
+
+  it("names the chat when the row has no room to scroll", () => {
+    expect(nearestPanel(0, { drawer: 0, chat: 0, members: 0 })).toBe("chat");
+  });
+});

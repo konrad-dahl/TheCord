@@ -39,7 +39,7 @@ function newerThan(at: { sentAt: Date; sequence: number; id: string }): Prisma.M
  * GET /api/servers/[id]/channels/[channelId]/messages
  * List the messages of one channel (requires membership). The cursor and the page size work inside the channel.
  *
- * With `around=<messageId>` the answer is the window around that message instead of the newest page: up to half of
+ * With `around=<messageId>` the newest page is left out and the answer is the window around that message: up to half of
  * `limit` (default 50) older messages, the message itself and up to half newer ones, oldest first, as
  * `{ messages, hasOlder, hasNewer }`. A message that is not in this channel answers 404. This is how a search hit
  * opens in its place.

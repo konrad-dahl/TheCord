@@ -31,7 +31,7 @@ interface RouteContext {
  *
  * Each hit is `{ message, channel, snippet }`: the message in its public shape (no email address; the author is null
  * for a message whose account is gone, and stays null whatever `from` says), the channel's id and name, and the
- * snippet as parts of plain text with the matched words marked (`{ text, match }`), never as markup.
+ * snippet as parts of plain text with the matched words marked (`{ text, match }`); no part holds markup.
  */
 export async function GET(req: NextRequest, context: RouteContext) {
   try {

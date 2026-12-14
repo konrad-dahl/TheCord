@@ -122,7 +122,7 @@ INSERT INTO "Message" (id, "clientId", content, "sentAt", sequence, "memberId", 
 -- Swedish messages for the search (å, ä and ö), in the routes and gear channels of Weekend Hikers, and one whose author's
 -- account was deleted (no member), which the search lists as Deleted user.
 INSERT INTO "Message" (id, "clientId", content, "sentAt", sequence, "memberId", "serverId", "channelId") VALUES
-  (gen_random_uuid(), 'seed-wh-sv-01', 'Östra leden är stängd vid bron, vi tar västra över åsen istället.', now() - interval '1 day 6 hours', 4, '00000000-0000-4000-8000-00000000b201', '00000000-0000-4000-8000-0000000000c2', '00000000-0000-4000-8000-00000000e202'),
+  (gen_random_uuid(), 'seed-wh-sv-01', 'Östra leden är stängd vid bron, vi tar västra över åsen idag.', now() - interval '1 day 6 hours', 4, '00000000-0000-4000-8000-00000000b201', '00000000-0000-4000-8000-0000000000c2', '00000000-0000-4000-8000-00000000e202'),
   (gen_random_uuid(), 'seed-wh-sv-02', 'Kul! Jag tar med termos och smörgåsar, <@00000000-0000-4000-8000-0000000000a3> fixar kartan.', now() - interval '1 day 5 hours', 5, '00000000-0000-4000-8000-00000000b205', '00000000-0000-4000-8000-0000000000c2', '00000000-0000-4000-8000-00000000e202'),
   (gen_random_uuid(), 'seed-wh-sv-03', 'Vandringsskor i storlek 43 säljes, använda två gånger. Fråga mig om ni är nyfikna.', now() - interval '20 hours', 4, '00000000-0000-4000-8000-00000000b202', '00000000-0000-4000-8000-0000000000c2', '00000000-0000-4000-8000-00000000e203'),
   (gen_random_uuid(), 'seed-wh-sv-04', 'The stove I borrowed works well. Thanks to whoever lent it, I forgot to say.', now() - interval '12 hours', 5, NULL, '00000000-0000-4000-8000-0000000000c2', '00000000-0000-4000-8000-00000000e203');

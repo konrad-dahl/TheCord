@@ -97,8 +97,8 @@ describe("the query", () => {
   });
 
   it("matches Swedish words with å, ä and ö, in any case", async () => {
-    db.post("c1", "alice", "Östra leden är stängd, vi tar västra över åsen istället.");
-    for (const q of ["östra", "ÖSTRA", "stängd", "västra över", "åsen", "är", "istället"]) {
+    db.post("c1", "alice", "Östra leden är stängd, vi tar västra över åsen idag.");
+    for (const q of ["östra", "ÖSTRA", "stängd", "västra över", "åsen", "är", "idag"]) {
       expect((await search("bob", { q })).body.results, q).toHaveLength(1);
     }
     expect((await search("bob", { q: "ostra" })).body.results).toHaveLength(0);

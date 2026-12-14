@@ -267,7 +267,7 @@ describe("search in the workspace", () => {
       expect(container.querySelector(".search-status")!.textContent).toBe("2 results");
     });
 
-    it("draws what a message contains as text, never as markup", async () => {
+    it("draws what a message contains as text and builds no element from it", async () => {
       searchAnswer = {
         results: [
           hit("h1", "c1", "general", [

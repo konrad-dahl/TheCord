@@ -1,0 +1,95 @@
+import { NextRequest, NextResponse } from "next/server";
+import { headers } from "next/headers";
+import { getAcceptedUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { getServerMember } from "@/lib/rbac";
+import { toPublicMessage } from "@/lib/public-user";
+import { messageWithAuthor } from "@/lib/realtime/message";
+import {
+  SEARCH_PAGE_SIZE,
+  decodeCursor,
+  encodeCursor,
+  parseQuery,
+  searchInput,
+  searchParamsSchema,
+  toSnippetParts,
+} from "@/lib/search";
+import { searchRows } from "@/lib/search-db";
+
+interface RouteContext {
+  params: Promise<{ id: string }>;
+}
+
+/**
+ * GET /api/servers/[id]/search?q=&from=&channel=&before=&after=&cursor=
+ * Search the messages of every channel of the server (requires membership; every member reads every channel).
+ *
+ * `q` is matched with Postgres full-text search in the 'simple' configuration: every word must be in the message and
+ * the last one matches as a prefix. A query under two characters finds nothing. `from` is a user id (what that person
+ * wrote), `channel` a channel id, `before` and `after` are dates (`after` is inclusive, `before` is not). The hits are
+ * newest first, 25 to a page; `nextCursor` goes into `cursor` for the page after, and is null on the last one.
+ *
+ * Each hit is `{ message, channel, snippet }`: the message in its public shape (no email address; the author is null
+ * for a message whose account is gone, and stays null whatever `from` says), the channel's id and name, and the
+ * snippet as parts of plain text with the matched words marked (`{ text, match }`), never as markup.
+ */
+export async function GET(req: NextRequest, context: RouteContext) {
+  try {
+    const headersList = await headers();
+    const { user, refusal } = await getAcceptedUser(headersList);
+    if (refusal) return refusal;
+
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { id: serverId } = await context.params;
+
+    const member = await getServerMember(user.id, serverId);
+    if (!member) {
+      return NextResponse.json({ error: "You are not a member of this server" }, { status: 403 });
+    }
+
+    const parsed = searchParamsSchema.safeParse(searchInput(new URL(req.url).searchParams));
+    if (!parsed.success) {
+      return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+    }
+    const { q, from, channel, before, after, cursor: cursorParam } = parsed.data;
+
+    const cursor = cursorParam ? decodeCursor(cursorParam) : null;
+    if (cursorParam && !cursor) {
+      return NextResponse.json({ error: "Invalid cursor" }, { status: 400 });
+    }
+
+    const query = parseQuery(q);
+    if (!query) {
+      return NextResponse.json({ results: [], nextCursor: null });
+    }
+
+    const rows = await searchRows(prisma, { serverId, query, from, channelId: channel, before, after, cursor });
+    const page = rows.slice(0, SEARCH_PAGE_SIZE);
+    const last = page[page.length - 1];
+    const nextCursor =
+      rows.length > SEARCH_PAGE_SIZE && last ? encodeCursor({ sentAt: last.sentAt, sequence: last.sequence, id: last.id }) : null;
+
+    const [messages, channels] = await Promise.all([
+      prisma.message.findMany({ where: { id: { in: page.map((row) => row.id) }, serverId }, include: messageWithAuthor }),
+      prisma.channel.findMany({ where: { serverId }, select: { id: true, name: true } }),
+    ]);
+    const byId = new Map(messages.map((message) => [message.id, message]));
+    const channelById = new Map(channels.map((c) => [c.id, c]));
+
+    const results = page.flatMap((row) => {
+      const message = byId.get(row.id);
+      const channelOfMessage = message && channelById.get(message.channelId);
+      // A message deleted between the two queries is no hit any more
+      if (!message || !channelOfMessage) return [];
+      return [{ message: toPublicMessage(message), channel: channelOfMessage, snippet: toSnippetParts(row.snippet) }];
+    });
+
+    return NextResponse.json({ results, nextCursor });
+  } catch (error) {
+    console.error("GET /api/servers/[id]/search error:", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}

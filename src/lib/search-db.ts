@@ -1,0 +1,68 @@
+import { Prisma, type PrismaClient } from "@prisma/client";
+import { MARK_END, MARK_START, SEARCH_PAGE_SIZE, type ParsedQuery, type SearchCursor } from "./search";
+
+/** What narrows a search. The server is always one of them: a search never leaves it. */
+export interface SearchFilters {
+  serverId: string;
+  query: ParsedQuery;
+  /** A user id: only what this person wrote as a member of the server. */
+  from?: string;
+  channelId?: string;
+  /** Sent before this time. */
+  before?: Date;
+  /** Sent at or after this time. */
+  after?: Date;
+  /** Continue after this hit. */
+  cursor?: SearchCursor | null;
+}
+
+/** A hit before its message is loaded: the message's id and its snippet with the marks the database put in. */
+export interface SearchRow {
+  id: string;
+  sentAt: Date;
+  sequence: number;
+  snippet: string;
+}
+
+/**
+ * The matching messages of one server, newest first (the order the chat lists them in), one page and one more row to
+ * tell whether another page follows. Matching runs on the generated column "searchVector" (GIN index), so a search
+ * reads the index and then only the rows it found. The snippet is cut by ts_headline from the text with its mention
+ * tokens taken out, and the matched words are wrapped in two control characters that cannot be typed into a message
+ * (they are removed from the text first), never in markup.
+ */
+export async function searchRows(db: Pick<PrismaClient, "$queryRaw">, filters: SearchFilters): Promise<SearchRow[]> {
+  // Prisma sends a Date as a timestamp with zone; the column holds UTC, so the comparison is made in UTC whatever the session's zone is
+  const utc = (date: Date) => Prisma.sql`(${date}::timestamptz AT TIME ZONE 'UTC')`;
+  const { serverId, query, from, channelId, before, after, cursor } = filters;
+  const tsquery = query.head
+    ? Prisma.sql`(plainto_tsquery('simple', ${query.head}) && to_tsquery('simple', ${query.tail}))`
+    : Prisma.sql`to_tsquery('simple', ${query.tail})`;
+
+  const where: Prisma.Sql[] = [Prisma.sql`m."serverId" = ${serverId}`, Prisma.sql`m."searchVector" @@ ${tsquery}`];
+  // A message whose author is gone has no member, so it matches no author
+  if (from) where.push(Prisma.sql`m."memberId" IN (SELECT id FROM "Member" WHERE "userId" = ${from} AND "serverId" = ${serverId})`);
+  if (channelId) where.push(Prisma.sql`m."channelId" = ${channelId}`);
+  if (before) where.push(Prisma.sql`m."sentAt" < ${utc(before)}`);
+  if (after) where.push(Prisma.sql`m."sentAt" >= ${utc(after)}`);
+  if (cursor) {
+    where.push(
+      Prisma.sql`(m."sentAt", m.sequence, m.id) < (${utc(cursor.sentAt)}, ${cursor.sequence}::int, ${cursor.id}::text)`,
+    );
+  }
+
+  const options = `StartSel=${MARK_START}, StopSel=${MARK_END}, MaxFragments=1, MaxWords=24, MinWords=8, ShortWord=1`;
+  const cleaned = Prisma.sql`btrim(regexp_replace(regexp_replace(regexp_replace(h.content, '<@[A-Za-z0-9_-]{1,64}>', '', 'g'), '[\\x01\\x02]', '', 'g'), '\\s+', ' ', 'g'))`;
+
+  return db.$queryRaw<SearchRow[]>`
+    SELECT h.id, h."sentAt", h.sequence,
+           ts_headline('simple', ${cleaned}, ${tsquery}, ${options}) AS snippet
+    FROM (
+      SELECT m.id, m."sentAt", m.sequence, m.content
+      FROM "Message" m
+      WHERE ${Prisma.join(where, " AND ")}
+      ORDER BY m."sentAt" DESC, m.sequence DESC, m.id DESC
+      LIMIT ${SEARCH_PAGE_SIZE + 1}
+    ) h
+    ORDER BY h."sentAt" DESC, h.sequence DESC, h.id DESC`;
+}

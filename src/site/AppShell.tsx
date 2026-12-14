@@ -11,7 +11,10 @@ import { withSwedishGaps } from "@konrad-dahl/clerk-kit/localization";
 import Header from "@/components/Header";
 import ConditionalFooter from "@/components/ConditionalFooter";
 import { DebugProvider } from "@/contexts/DebugContext";
+import DirectProvider from "@/components/direct/DirectProvider";
 import { getAuthenticatedUser } from "@/lib/auth";
+import { unreadTotal } from "@/lib/direct";
+import { hasAcceptedTerms } from "@/lib/terms";
 import { isDemoAuth } from "@/lib/auth-mode";
 import { pathTo } from "@/site/routes";
 import { I18nProvider } from "@/i18n/I18nProvider";
@@ -21,13 +24,20 @@ import { fontClasses } from "./fonts";
 export default async function AppShell({ lang, children }: { lang: Lang; children: React.ReactNode }) {
   // The header and the footer follow who is signed in: a signed-in person's home is the app.
   const user = await getAuthenticatedUser(await headers());
-  const page = (
+  const frame = (
     <DebugProvider>
       <Header lang={lang} user={user} />
       <main className="layout-main">{children}</main>
       <ConditionalFooter signedIn={Boolean(user)} />
     </DebugProvider>
   );
+  // A person who has accepted the terms has one live connection for their direct messages, shared by the header's
+  // count and the messages pages. Without acceptance the stream would be refused, so none is opened.
+  const unread = user && hasAcceptedTerms(user) ? await unreadTotal(user.id).catch((error) => {
+        console.error("Unread direct messages:", error);
+        return 0;
+      }) : null;
+  const page = unread === null ? frame : <DirectProvider initialUnread={unread}>{frame}</DirectProvider>;
 
   return (
     <html lang={lang} className={fontClasses}>

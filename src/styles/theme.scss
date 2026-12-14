@@ -4292,3 +4292,216 @@ input[type="search"].search-input {
     opacity: 1;
   }
 }
+
+// ----------------------------------------------------------------------------
+// Direct messages: the Messages count in the header, the Message button in the member list, and the page with the
+// conversations beside the open one. The list and the chat reuse the channel column and the channel chat.
+// ----------------------------------------------------------------------------
+
+// The unread total beside "Messages" in the header, the mention badge's mustard so the two read as one family
+.header-nav-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  margin-left: var(--space-xs);
+  padding: 0 0.375rem;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold, 600);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+  animation: mention-badge-in 160ms var(--ease-out);
+}
+
+// The button sits in the member's row; it shows on hover and on focus, and always on a touch screen
+.member-message {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  color: var(--color-text-secondary);
+  opacity: 0;
+  transition: opacity var(--transition-fast), background-color var(--transition-fast), transform 120ms var(--ease-out);
+
+  .member-item:hover &,
+  .member-item:focus-within & {
+    opacity: 1;
+  }
+
+  &:active {
+    transform: scale(0.95);
+  }
+
+  @media (hover: none) {
+    opacity: 1;
+  }
+}
+
+.direct-page {
+  grid-template-columns: 20rem minmax(0, 1fr); // conversations, chat
+}
+
+.direct-nav {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-md) var(--space-sm) var(--space-sm);
+  overflow-y: auto;
+}
+
+.direct-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.direct-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 56px;
+  margin-bottom: 2px;
+  padding: var(--space-sm);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  text-decoration: none;
+  transition: background-color var(--transition-fast), color var(--transition-fast), transform 120ms var(--ease-out);
+
+  &:hover {
+    text-decoration: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: var(--color-bg-tertiary);
+      color: var(--color-text-primary);
+    }
+  }
+
+  &:active {
+    transform: scale(0.99);
+  }
+
+  // The conversation on show: the channel list's mustard bar and primary text colour
+  &.is-active {
+    background: var(--color-bg-tertiary);
+    color: var(--color-text-primary);
+
+    &::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 8px;
+      bottom: 8px;
+      width: 3px;
+      border-radius: var(--radius-full);
+      background: var(--color-accent);
+    }
+  }
+
+  // Something unread: the name in full colour and heavier, the dot at the end of the row
+  &.is-unread {
+    color: var(--color-text-primary);
+
+    .direct-row-name {
+      font-weight: 700;
+    }
+  }
+}
+
+.direct-avatar {
+  flex-shrink: 0;
+  border: 1px solid var(--color-border);
+}
+
+.direct-row-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.direct-row-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.direct-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.direct-row-time {
+  flex-shrink: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.direct-row-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}
+
+.direct-empty {
+  padding: var(--space-md) var(--space-sm);
+}
+
+.direct-empty-title {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
+}
+
+.direct-empty-text {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+// The way back to the list is for a phone, where the list and the conversation take turns on the screen
+.direct-back {
+  display: none;
+  margin-right: var(--space-sm);
+}
+
+@media (max-width: 768px) {
+  .direct-page {
+    // The chat fills the screen under the header when it is open; the list takes its place otherwise
+    &.is-open .direct-column {
+      display: none;
+    }
+
+    &:not(.is-open) .chat-main-area {
+      display: none;
+    }
+
+    .direct-nav {
+      max-height: none;
+    }
+  }
+
+  .direct-back {
+    display: inline-flex;
+  }
+}

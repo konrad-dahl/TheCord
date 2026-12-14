@@ -9,7 +9,9 @@ export const SITE = "https://thecord.konradsystems.se"; // the site's public add
 // The Swedish paths are the addresses the app has always had at the root (shared invite links and bookmarks keep
 // working); the English pages sit under /en with the same slugs. `about` is the one page whose slug differs
 // (/om and /en/about): it shows the start page's explanation to a person who is signed in and whose home is the app.
-// The privacy policy and the terms have a slug of their own in each language (/integritet and /en/privacy, /villkor and /en/terms).
+// The privacy policy, the terms, the community guidelines, the report page and the accessibility statement have a slug of
+// their own in each language (/integritet and /en/privacy, /villkor and /en/terms, /riktlinjer and /en/guidelines,
+// /rapportera and /en/report, /tillganglighet and /en/accessibility).
 const en = {
   home: "/en",
   about: "/en/about",
@@ -20,6 +22,9 @@ const en = {
   demo: "/en/demo",
   privacy: "/en/privacy",
   terms: "/en/terms",
+  guidelines: "/en/guidelines",
+  report: "/en/report",
+  accessibility: "/en/accessibility",
 } as const;
 
 export type RouteKey = keyof typeof en;
@@ -35,6 +40,9 @@ const sv: Record<RouteKey, string> = {
   demo: "/demo",
   privacy: "/integritet",
   terms: "/villkor",
+  guidelines: "/riktlinjer",
+  report: "/rapportera",
+  accessibility: "/tillganglighet",
 };
 
 export const routes = { en, sv };
@@ -44,11 +52,14 @@ type Pair = { en?: string; sv?: string };
 // The pages the sitemap and the alternate links list: the public ones. The app pages (servers, a server, settings,
 // invite) sit behind the sign-in and carry noindex; /demo is a redirect and holds no content; `about` repeats the
 // home page's text and names the home page as its canonical address, so the home page stands for both. The privacy
-// policy and the terms are public pages of their own.
+// policy, the terms, the guidelines, the report page and the accessibility statement are public pages of their own.
 export const pages: Pair[] = [
   { en: en.home, sv: sv.home },
   { en: en.privacy, sv: sv.privacy },
   { en: en.terms, sv: sv.terms },
+  { en: en.guidelines, sv: sv.guidelines },
+  { en: en.report, sv: sv.report },
+  { en: en.accessibility, sv: sv.accessibility },
 ];
 
 type Params = { server: { id: string }; invite: { code: string } };

@@ -1,6 +1,6 @@
 // The small markup the legal texts and a few other sentences use, so a link or an emphasis can sit inside a sentence
 // and still be translated with it: **bold**, `code` and [label](name). A name is a page of the site (terms, privacy,
-// about) or one of the outside addresses below; the label is the words of the sentence in its own language.
+// about, guidelines, report, accessibility) or one of the outside addresses below; the label is the words of the sentence in its own language.
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Lang } from "@/i18n/dictionary";
@@ -12,9 +12,10 @@ const OUTSIDE = {
   mail: `mailto:${CONTACT_EMAIL}`,
   imy: "https://www.imy.se",
   clerk: "https://clerk.com/legal/privacy",
+  security: "https://github.com/konrad-dahl/TheCord/security",
 } as const;
 
-const PAGES = ["terms", "privacy", "about"] as const;
+const PAGES = ["terms", "privacy", "about", "guidelines", "report", "accessibility"] as const;
 
 /** The names a [label](name) may point to. */
 export const LINK_NAMES: string[] = [...PAGES, ...Object.keys(OUTSIDE)];

@@ -197,6 +197,166 @@ const termsEn: LegalDoc = {
   ],
 };
 
+const guidelinesEn: LegalDoc = {
+  title: "Community guidelines",
+  description: "What is not allowed on TheCord, what server owners and moderators do, and what happens when the rules are broken.",
+  applies: "Applies from 2026-12-14",
+  sections: [
+    {
+      title: "About these guidelines",
+      blocks: [
+        "TheCord is made of closed chat servers where people talk to each other. These guidelines say what we expect from everyone who uses it. They explain the [terms of use](terms), which are the rules that apply. If a guideline and the terms ever differ, the terms decide.",
+      ],
+    },
+    {
+      title: "Who can use TheCord",
+      blocks: [
+        "You must be at least 13 years old to use TheCord, as the [terms](terms) state. We can delete an account that belongs to someone younger. If you know of one, tell us on the page [Report a problem](report).",
+      ],
+    },
+    {
+      title: "What is not allowed",
+      blocks: [
+        "None of this is allowed anywhere on TheCord: in messages, in server names or in anything else you post.",
+        [
+          "**Illegal content:** anything that breaks Swedish law.",
+          "**Threats and harassment:** threatening people, following up on someone who wants to be left alone, and sending a person unwanted messages again and again.",
+          "**Hate:** attacking or degrading people because of their ethnic origin, skin colour, religion, sex, gender identity, sexual orientation or disability.",
+          "**Sexual content involving minors:** any such content, in any form. We remove it at once and can report it to the police.",
+          "**Spam and scams:** unwanted mass messages and ads, misleading links, and tricking people into handing over money, passwords or personal details.",
+          "**Doxxing:** sharing someone else's private details, such as home address, phone number, ID number or email address, without their consent.",
+          "**Impersonation:** pretending to be another person, a moderator or TheCord.",
+          "**Attacks on accounts and servers:** trying to get into accounts, servers or systems that are not yours, or to break or overload TheCord.",
+        ],
+      ],
+    },
+    {
+      title: "What owners and moderators do",
+      blocks: [
+        "Servers are moderated by their owners and moderators, as the [terms](terms) say. An owner can delete messages, remove members and delete the server. A moderator can delete messages and remove guests. We expect them to:",
+        [
+          "act on content that breaks these guidelines by deleting the message and removing the person who posted it from the server",
+          "apply the rules in the same way to every member, and never use the tools to harass anyone",
+          "give the moderator role only to people they trust, and share the invite link only with people they want in the server",
+          "send what they cannot or should not handle themselves to us: illegal content, threats of violence and anything involving minors, as described under [Report a problem](report)",
+        ],
+        "An owner answers for the server. If breaches are allowed to stand in a server, we can delete the server, as the terms allow.",
+      ],
+    },
+    {
+      title: "What happens when the rules are broken",
+      blocks: [
+        "Owners and moderators can delete the message and remove the person from their server. We can suspend or delete the account of someone who abuses the service, and delete content and servers that break the terms.",
+        "How firmly we act depends on how serious the breach is. Serious breaches, such as sexual content involving minors, threats of violence or an attempt to break into other people's accounts, can lead to deletion of the account at once and to a report to the police. We do not promise a warning first.",
+        "If you think a decision of ours is wrong, write to [contact@konradsystems.se](mail) and we look at it again.",
+      ],
+    },
+    {
+      title: "See something that breaks the rules",
+      blocks: [
+        "Read how to tell us on the page [Report a problem](report).",
+      ],
+    },
+  ],
+};
+
+const reportEn: LegalDoc = {
+  title: "Report a problem",
+  description: "How to report abuse, illegal content or a security problem on TheCord, and what we do with a report.",
+  applies: "Applies from 2026-12-14",
+  sections: [
+    {
+      title: "Report abuse or illegal content",
+      blocks: [
+        "For an ordinary rule break in a server, the server's owner or moderators can often act fastest. Write to us when the content is illegal, when it involves threats or minors, when the moderators do not act, or when the owner is the problem.",
+        "Write to [contact@konradsystems.se](mail) and include:",
+        [
+          "the name of the server",
+          "the invite link to the server, or details of the message: who wrote it, roughly when, and what it said",
+          "a description of what happened and why you think it breaks the [community guidelines](guidelines) or the [terms](terms)",
+        ],
+        "A screenshot helps.",
+      ],
+    },
+    {
+      title: "Report a security problem",
+      blocks: [
+        "A weakness in TheCord itself, for example a way to read other people's messages or to act with a role you do not have, goes through the repository's private vulnerability reporting: open the [Security tab on GitHub](security) and choose Report a vulnerability. You can also write to [contact@konradsystems.se](mail).",
+        "Do not post the weakness publicly, and test only against your own account and your own data.",
+      ],
+    },
+    {
+      title: "What we do with a report",
+      blocks: [
+        "We read every report, look at the server and the content it points to, and decide what to do under the [terms](terms) and the [guidelines](guidelines): delete content, remove a member from a server, suspend or delete an account, or delete a server. We may write back to ask for more details.",
+        "TheCord is run by one person, so we cannot promise how fast we answer.",
+      ],
+    },
+    {
+      title: "Your name stays with us",
+      blocks: [
+        "We never tell the reported person who reported them. The one exception is information that the law requires us to give to an authority.",
+      ],
+    },
+    {
+      title: "If someone is in danger",
+      blocks: [
+        "If someone is in immediate danger or a crime is under way, call the police first: **112** in Sweden. TheCord is not an emergency service, and we cannot answer in minutes.",
+      ],
+    },
+  ],
+};
+
+const accessibilityEn: LegalDoc = {
+  title: "Accessibility",
+  description: "What TheCord does for accessibility, the gaps we know of, and how to report an accessibility problem.",
+  applies: "Applies from 2026-12-14",
+  sections: [
+    {
+      title: "Where we stand",
+      blocks: [
+        "We want TheCord to work with a keyboard, a screen reader, zoom and a phone. TheCord is a small project run by Konrad Dahl as a private person. It has had no external audit. This page lists what we have checked in the code and the gaps we have found, and we update it when we fix a gap or find a new one.",
+      ],
+    },
+    {
+      title: "What TheCord supports",
+      blocks: [
+        [
+          "**Keyboard:** the pages are built from links, buttons and form fields, so Tab reaches them. Escape closes the dialogs for creating and joining a server and cancels the editing of a message.",
+          "**Visible focus:** every link and button shows a 2 px mustard outline when you reach it with the keyboard. Text fields show a mustard border and a soft glow.",
+          "**The language of the page:** each page states its language in the html element, `sv` on the Swedish pages and `en` on the English ones. The language switch states the language of the page it leads to, and the combined 404 page marks each language section.",
+          "**Text that scales:** type sizes and spacing are in rem, the pages can be zoomed in the browser, and the layout adapts to narrow screens.",
+          "**Colour contrast:** on the charcoal background, the main text has a contrast of 14:1, the secondary text 7.6:1, the mustard accent and the links 7.7:1 and error text 7.9:1. The dark text on mustard buttons has 7.5:1. All of them are above the 4.5:1 that WCAG 2.2 level AA asks for text.",
+          "**Reduced motion:** when your system asks for less motion, animations and transitions are cut to almost nothing.",
+          "**Structure and labels:** the pages have a header, a labelled main navigation that marks the current page, a main area and a footer. Form fields have labels, buttons that show only an icon have a text label for screen readers, errors are announced as alerts and the connection note in a chat as a status.",
+        ],
+      ],
+    },
+    {
+      title: "Known gaps",
+      blocks: [
+        [
+          "**No skip link:** there is no link that jumps past the header to the main content, so a keyboard user tabs through the header on every page.",
+          "**Dialogs:** the dialogs for creating and joining a server mark themselves as dialogs and move focus to their first field. They do not keep focus inside while they are open, and focus does not return to the button that opened them.",
+          "**New chat messages are not announced:** the message list is not a live region, so a screen reader does not read out a new message when it arrives.",
+          "**The browser's text size setting:** the base size is fixed at 16 px (14 px on a phone), so changing the default text size in the browser has no effect. Zooming works.",
+          "**Weak borders:** the edges of text fields and cards have a contrast of about 1.3:1 against their surface, below the 3:1 that WCAG asks for the boundaries of controls.",
+          "**Quiet text:** placeholder and hint text has a contrast of 5.6:1 on the page background, and just under 4.5:1 on the lightest surface colour of the palette.",
+          "**Sign-in and the account menu:** these are Clerk's. We set their colours and language, and the rest of their accessibility is Clerk's.",
+          "**Server messages:** an error from the server that has no Swedish text is shown in English on a Swedish page, without a language mark.",
+        ],
+      ],
+    },
+    {
+      title: "Report an accessibility problem",
+      blocks: [
+        "If something on TheCord does not work for you, write to [contact@konradsystems.se](mail). Tell us the address of the page, what you tried to do, and which browser and assistive technology you use. We read every message and fix what we can, and it helps if you say what blocks you most.",
+        "To report abuse or a security problem, see [Report a problem](report).",
+      ],
+    },
+  ],
+};
+
 const privacySv: LegalDoc = {
   title: "Integritetspolicy",
   description: "Vad TheCord sparar om dig, varför, hur länge och hur du exporterar eller raderar det.",
@@ -381,6 +541,166 @@ const termsSv: LegalDoc = {
   ],
 };
 
+const guidelinesSv: LegalDoc = {
+  title: "Riktlinjer för gemenskapen",
+  description: "Vad som inte är tillåtet på TheCord, vad serveragare och moderatorer gör och vad som händer när reglerna bryts.",
+  applies: "Gäller från 2026-12-14",
+  sections: [
+    {
+      title: "Om riktlinjerna",
+      blocks: [
+        "TheCord består av slutna chattservrar där människor pratar med varandra. Riktlinjerna säger vad vi förväntar oss av alla som använder tjänsten. De förklarar [användarvillkoren](terms), som är de regler som gäller. Skiljer sig en riktlinje från villkoren är det villkoren som gäller.",
+      ],
+    },
+    {
+      title: "Vem som får använda TheCord",
+      blocks: [
+        "Du måste ha fyllt 13 år för att använda TheCord, som [villkoren](terms) säger. Vi kan radera ett konto som tillhör någon som är yngre. Känner du till ett sådant konto, berätta det för oss på sidan [Rapportera ett problem](report).",
+      ],
+    },
+    {
+      title: "Vad som inte är tillåtet",
+      blocks: [
+        "Inget av det här är tillåtet någonstans på TheCord: i meddelanden, i servernamn eller i något annat du lägger ut.",
+        [
+          "**Olagligt innehåll:** allt som strider mot svensk lag.",
+          "**Hot och trakasserier:** att hota människor, att fortsätta kontakta någon som vill bli lämnad i fred och att skicka oönskade meddelanden till en person gång på gång.",
+          "**Hat:** att angripa eller förnedra människor på grund av etniskt ursprung, hudfärg, religion, kön, könsidentitet, sexuell läggning eller funktionsnedsättning.",
+          "**Sexuellt innehåll som rör barn:** allt sådant innehåll, i vilken form det än är. Vi tar bort det direkt och kan polisanmäla det.",
+          "**Skräppost och bedrägerier:** oönskade massutskick och reklam, vilseledande länkar och att lura människor att lämna ifrån sig pengar, lösenord eller personuppgifter.",
+          "**Spridning av privata uppgifter (doxxning):** att sprida någon annans privata uppgifter, som hemadress, telefonnummer, personnummer eller e-postadress, utan samtycke.",
+          "**Att utge sig för någon annan:** att låtsas vara en annan person, en moderator eller TheCord.",
+          "**Angrepp på konton och servrar:** att försöka ta sig in på konton, servrar eller system som inte är dina, eller att slå ut eller överbelasta TheCord.",
+        ],
+      ],
+    },
+    {
+      title: "Vad ägare och moderatorer gör",
+      blocks: [
+        "Servrarna modereras av sina ägare och moderatorer, som [villkoren](terms) säger. En ägare kan radera meddelanden, ta bort medlemmar och radera servern. En moderator kan radera meddelanden och ta bort gäster. Vi förväntar oss att de:",
+        [
+          "agerar mot innehåll som bryter mot riktlinjerna genom att radera meddelandet och ta bort den som lade ut det ur servern",
+          "tillämpar reglerna lika för alla medlemmar och aldrig använder verktygen för att trakassera någon",
+          "ger moderatorrollen bara till personer de litar på och delar inbjudningslänken bara med dem de vill ha i servern",
+          "lämnar vidare till oss det de inte kan eller bör hantera själva: olagligt innehåll, hot om våld och allt som rör barn, som det beskrivs under [Rapportera ett problem](report)",
+        ],
+        "En ägare ansvarar för sin server. Om överträdelser får stå kvar i en server kan vi radera servern, som villkoren tillåter.",
+      ],
+    },
+    {
+      title: "Vad som händer när reglerna bryts",
+      blocks: [
+        "Ägare och moderatorer kan radera meddelandet och ta bort personen ur sin server. Vi kan stänga av eller radera kontot för den som missbrukar tjänsten, och radera innehåll och servrar som bryter mot villkoren.",
+        "Hur hårt vi agerar beror på hur allvarlig överträdelsen är. Allvarliga överträdelser, som sexuellt innehåll som rör barn, hot om våld eller försök att ta sig in på andras konton, kan leda till att kontot raderas direkt och till en polisanmälan. Vi lovar ingen varning i förväg.",
+        "Tycker du att ett beslut från oss är fel, skriv till [contact@konradsystems.se](mail) så tittar vi på det igen.",
+      ],
+    },
+    {
+      title: "Ser du något som bryter mot reglerna",
+      blocks: [
+        "Så här berättar du det för oss: läs sidan [Rapportera ett problem](report).",
+      ],
+    },
+  ],
+};
+
+const reportSv: LegalDoc = {
+  title: "Rapportera ett problem",
+  description: "Så rapporterar du missbruk, olagligt innehåll eller ett säkerhetsproblem på TheCord, och vad vi gör med en rapport.",
+  applies: "Gäller från 2026-12-14",
+  sections: [
+    {
+      title: "Rapportera missbruk eller olagligt innehåll",
+      blocks: [
+        "Vid en vanlig regelöverträdelse i en server kan serverns ägare eller moderatorer ofta agera snabbast. Skriv till oss när innehållet är olagligt, när det rör hot eller barn, när moderatorerna inte agerar eller när det är ägaren som är problemet.",
+        "Skriv till [contact@konradsystems.se](mail) och ta med:",
+        [
+          "serverns namn",
+          "inbjudningslänken till servern, eller uppgifter om meddelandet: vem som skrev det, ungefär när och vad det sa",
+          "en beskrivning av vad som hände och varför du tycker att det bryter mot [riktlinjerna för gemenskapen](guidelines) eller [villkoren](terms)",
+        ],
+        "En skärmbild hjälper.",
+      ],
+    },
+    {
+      title: "Rapportera ett säkerhetsproblem",
+      blocks: [
+        "En svaghet i själva TheCord, till exempel ett sätt att läsa andras meddelanden eller att agera med en roll du inte har, rapporterar du genom källkodsarkivets privata sårbarhetsrapportering: öppna fliken [Security på GitHub](security) och välj Report a vulnerability. Du kan också skriva till [contact@konradsystems.se](mail).",
+        "Lägg inte ut svagheten offentligt, och testa bara mot ditt eget konto och dina egna uppgifter.",
+      ],
+    },
+    {
+      title: "Vad vi gör med en rapport",
+      blocks: [
+        "Vi läser varje rapport, tittar på servern och innehållet den pekar på och beslutar vad som ska göras enligt [villkoren](terms) och [riktlinjerna](guidelines): radera innehåll, ta bort en medlem ur en server, stänga av eller radera ett konto eller radera en server. Vi kan skriva tillbaka och be om fler uppgifter.",
+        "TheCord drivs av en person, så vi kan inte lova hur snabbt vi svarar.",
+      ],
+    },
+    {
+      title: "Ditt namn stannar hos oss",
+      blocks: [
+        "Vi berättar aldrig för den som rapporteras vem som har rapporterat. Det enda undantaget är uppgifter som vi enligt lag måste lämna till en myndighet.",
+      ],
+    },
+    {
+      title: "Om någon är i fara",
+      blocks: [
+        "Är någon i akut fara eller pågår ett brott, ring polisen först: **112** i Sverige. TheCord är ingen larmtjänst, och vi kan inte svara på några minuter.",
+      ],
+    },
+  ],
+};
+
+const accessibilitySv: LegalDoc = {
+  title: "Tillgänglighet",
+  description: "Vad TheCord gör för tillgängligheten, de brister vi känner till och hur du rapporterar ett tillgänglighetsproblem.",
+  applies: "Gäller från 2026-12-14",
+  sections: [
+    {
+      title: "Där vi står",
+      blocks: [
+        "Vi vill att TheCord ska fungera med tangentbord, skärmläsare, zoom och mobil. TheCord är ett litet projekt som Konrad Dahl driver som privatperson. Det har inte granskats av någon utomstående. Den här sidan listar vad vi har kontrollerat i koden och de brister vi har hittat, och vi uppdaterar den när vi rättar en brist eller hittar en ny.",
+      ],
+    },
+    {
+      title: "Vad TheCord stöder",
+      blocks: [
+        [
+          "**Tangentbord:** sidorna är byggda av länkar, knappar och formulärfält, så Tab når dem. Escape stänger dialogerna för att skapa och gå med i en server och avbryter redigeringen av ett meddelande.",
+          "**Synlig fokusmarkering:** varje länk och knapp får en senapsgul kontur på 2 px när du når den med tangentbordet. Textfält får en senapsgul kant och ett mjukt sken.",
+          "**Sidans språk:** varje sida anger sitt språk i html-elementet, `sv` på de svenska sidorna och `en` på de engelska. Språkknappen anger språket på sidan den leder till, och den gemensamma 404-sidan märker upp varje språkavsnitt.",
+          "**Text som skalar:** typstorlekar och avstånd anges i rem, sidorna går att zooma i webbläsaren och layouten anpassar sig till smala skärmar.",
+          "**Färgkontrast:** på den kolgrå bakgrunden har brödtexten kontrasten 14:1, den sekundära texten 7,6:1, den senapsgula accenten och länkarna 7,7:1 och felmeddelanden 7,9:1. Den mörka texten på senapsgula knappar har 7,5:1. Alla ligger över de 4,5:1 som WCAG 2.2 nivå AA kräver för text.",
+          "**Minskad rörelse:** när ditt system ber om mindre rörelse kortas animationer och övergångar till nästan ingenting.",
+          "**Struktur och etiketter:** sidorna har sidhuvud, en namngiven huvudnavigering som markerar aktuell sida, ett huvudområde och en sidfot. Formulärfält har etiketter, knappar som bara visar en ikon har en text för skärmläsare, fel läses upp som varningar och anslutningsraden i en chatt som en status.",
+        ],
+      ],
+    },
+    {
+      title: "Kända brister",
+      blocks: [
+        [
+          "**Ingen hoppa-över-länk:** det finns ingen länk som hoppar förbi sidhuvudet till huvudinnehållet, så den som använder tangentbord tabbar genom sidhuvudet på varje sida.",
+          "**Dialoger:** dialogerna för att skapa och gå med i en server märker upp sig som dialoger och flyttar fokus till sitt första fält. De håller inte kvar fokus inuti medan de är öppna, och fokus går inte tillbaka till knappen som öppnade dem.",
+          "**Nya chattmeddelanden läses inte upp:** meddelandelistan är inte ett live-område, så en skärmläsare läser inte upp ett nytt meddelande när det kommer.",
+          "**Webbläsarens inställning för textstorlek:** grundstorleken är fast 16 px (14 px på mobil), så en ändrad standardtextstorlek i webbläsaren får ingen effekt. Zoom fungerar.",
+          "**Svaga kanter:** kanterna på textfält och kort har en kontrast på ungefär 1,3:1 mot sin yta, under de 3:1 som WCAG kräver för kontrollernas avgränsning.",
+          "**Dämpad text:** platshållar- och hjälptext har kontrasten 5,6:1 mot sidans bakgrund, och strax under 4,5:1 mot den ljusaste ytfärgen i paletten.",
+          "**Inloggningen och kontomenyn:** de kommer från Clerk. Vi sätter deras färger och språk, och resten av deras tillgänglighet är Clerks.",
+          "**Servermeddelanden:** ett fel från servern som saknar svensk text visas på engelska på en svensk sida, utan språkmarkering.",
+        ],
+      ],
+    },
+    {
+      title: "Rapportera ett tillgänglighetsproblem",
+      blocks: [
+        "Fungerar något på TheCord inte för dig, skriv till [contact@konradsystems.se](mail). Berätta sidans adress, vad du försökte göra och vilken webbläsare och vilket hjälpmedel du använder. Vi läser varje meddelande och rättar det vi kan, och det hjälper om du säger vad som hindrar dig mest.",
+        "Vill du rapportera missbruk eller ett säkerhetsproblem, se [Rapportera ett problem](report).",
+      ],
+    },
+  ],
+};
+
 const en = {
   htmlLang: "en",
   dateLocale: "en-GB",
@@ -402,7 +722,7 @@ const en = {
     demoUser: "Demo user",
     demoSignedOut: "Signed out",
   },
-  footer: { builtBy: "Built by", about: "About TheCord", source: "Source on GitHub", privacy: "Privacy policy", terms: "Terms of use" },
+  footer: { builtBy: "Built by", about: "About TheCord", source: "Source on GitHub", privacy: "Privacy policy", terms: "Terms of use", guidelines: "Community guidelines", report: "Report a problem", accessibility: "Accessibility" },
   notFound: {
     title: "Page not found",
     text: "The address is wrong, or the page was removed.",
@@ -575,6 +895,9 @@ const en = {
   },
   privacy: privacyEn,
   terms: termsEn,
+  guidelines: guidelinesEn,
+  report: reportEn,
+  accessibility: accessibilityEn,
 };
 
 export type Dict = typeof en;
@@ -601,7 +924,7 @@ const sv: Dict = {
     demoUser: "Demoanvändare",
     demoSignedOut: "Utloggad",
   },
-  footer: { builtBy: "Byggd av", about: "Om TheCord", source: "Källkod på GitHub", privacy: "Integritetspolicy", terms: "Användarvillkor" },
+  footer: { builtBy: "Byggd av", about: "Om TheCord", source: "Källkod på GitHub", privacy: "Integritetspolicy", terms: "Användarvillkor", guidelines: "Riktlinjer", report: "Rapportera ett problem", accessibility: "Tillgänglighet" },
   notFound: {
     title: "Sidan hittades inte",
     text: "Adressen är fel, eller så har sidan tagits bort.",
@@ -774,6 +1097,9 @@ const sv: Dict = {
   },
   privacy: privacySv,
   terms: termsSv,
+  guidelines: guidelinesSv,
+  report: reportSv,
+  accessibility: accessibilitySv,
 };
 
 export const dictionary: Record<Lang, Dict> = { en, sv };

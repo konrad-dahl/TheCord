@@ -35,6 +35,7 @@ model User {
 
   memberships Member[]
   servers     Server[] @relation("ServerOwner")
+  mentions    Mention[]
 
   // Global DMs: Decoupled from servers
   conversationsInitiated Conversation[]  @relation("UserOne")
@@ -73,6 +74,7 @@ model Channel {
   server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
 
   messages Message[]
+  reads    ChannelRead[]
 
   createdAt DateTime @default(now())
 
@@ -90,11 +92,45 @@ model Member {
   server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
 
   messages Message[]
+  reads    ChannelRead[]
 
   createdAt DateTime @default(now())
 
   @@index([userId])
   @@index([serverId])
+}
+
+// How far a member has read a channel: the server-set createdAt of the newest message they have seen. A message is
+// unread for the member when it is newer than lastReadAt and someone else wrote it. A member with no row for a channel
+// has read nothing older than their own membership (Member.createdAt), so joining never shows the history as unread.
+// The row belongs to the membership: it goes with the member, the channel and (through the member) the account.
+model ChannelRead {
+  id String @id @default(uuid())
+
+  memberId String
+  member   Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  channelId String
+  channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  lastReadAt DateTime
+  updatedAt  DateTime @updatedAt
+
+  @@unique([memberId, channelId])
+  @@index([channelId])
+}
+
+// A message that mentions a member of its server. The text keeps the mention as the token <@userId>; this row is what
+// the unread counts read. It goes with the message and with the account that was mentioned.
+model Mention {
+  messageId String
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, userId])
+  @@index([userId])
 }
 
 model Message {
@@ -116,10 +152,13 @@ model Message {
   channelId String
   channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
+  mentions Mention[]
+
   createdAt DateTime @default(now())
 
   @@index([serverId, sentAt, sequence])
   @@index([channelId, sequence])
+  @@index([channelId, createdAt])
   @@index([clientId])
 }
 

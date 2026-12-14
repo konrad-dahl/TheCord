@@ -54,14 +54,21 @@ export async function searchRows(db: Pick<PrismaClient, "$queryRaw">, filters: S
   const options = `StartSel=${MARK_START}, StopSel=${MARK_END}, MaxFragments=1, MaxWords=24, MinWords=8, ShortWord=1`;
   const cleaned = Prisma.sql`btrim(regexp_replace(regexp_replace(regexp_replace(h.content, '<@[A-Za-z0-9_-]{1,64}>', '', 'g'), '[\\x01\\x02]', '', 'g'), '\\s+', ' ', 'g'))`;
 
+  // The matches are found first and sorted after (MATERIALIZED): left to itself the planner walks the server's messages
+  // newest first and filters each one for the words, which reads the whole server when the words are rare. Asked for
+  // the matches alone, it reads them from the GIN index.
   return db.$queryRaw<SearchRow[]>`
-    SELECT h.id, h."sentAt", h.sequence,
-           ts_headline('simple', ${cleaned}, ${tsquery}, ${options}) AS snippet
-    FROM (
+    WITH found AS MATERIALIZED (
       SELECT m.id, m."sentAt", m.sequence, m.content
       FROM "Message" m
       WHERE ${Prisma.join(where, " AND ")}
-      ORDER BY m."sentAt" DESC, m.sequence DESC, m.id DESC
+    )
+    SELECT h.id, h."sentAt", h.sequence,
+           ts_headline('simple', ${cleaned}, ${tsquery}, ${options}) AS snippet
+    FROM (
+      SELECT f.id, f."sentAt", f.sequence, f.content
+      FROM found f
+      ORDER BY f."sentAt" DESC, f.sequence DESC, f.id DESC
       LIMIT ${SEARCH_PAGE_SIZE + 1}
     ) h
     ORDER BY h."sentAt" DESC, h.sequence DESC, h.id DESC`;

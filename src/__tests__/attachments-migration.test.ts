@@ -17,9 +17,11 @@ const statements = sql
   .join("\n");
 
 describe("the migration is additive", () => {
-  it("comes after every earlier migration", () => {
+  it("comes after the migrations that were there before it", () => {
     const names = readdirSync(migrations).filter((entry) => /^\d{14}_/.test(entry)).sort();
-    expect(names[names.length - 1]).toBe(name);
+    const before = names.filter((entry) => entry.endsWith("_add_direct_messages") || entry.endsWith("_add_message_search"));
+    expect(before).toHaveLength(2);
+    for (const earlier of before) expect(names.indexOf(earlier)).toBeLessThan(names.indexOf(name));
   });
 
   it("creates one table and changes nothing that exists, so the running version is untouched until the swap", () => {

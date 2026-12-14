@@ -3,6 +3,7 @@ import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import GdprActions from "@/components/settings/GdprActions";
+import NotificationSettings from "@/components/settings/NotificationSettings";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
@@ -39,6 +40,9 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
 
   const owned = userData.servers.length;
   const joined = userData.memberships.length;
+  const servers = userData.memberships
+    .map((m) => ({ id: m.server.id, name: m.server.name }))
+    .sort((a, b) => a.name.localeCompare(b.name, t.dateLocale));
 
   return (
     <div className="page">
@@ -75,6 +79,8 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
           </div>
         </dl>
       </section>
+
+      <NotificationSettings servers={servers} />
 
       <GdprActions />
     </div>

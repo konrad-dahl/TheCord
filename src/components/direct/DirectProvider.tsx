@@ -42,14 +42,14 @@ const RECONNECTING_NOTE_AFTER_MS = 3_000;
 const RETRY_MIN_MS = 3_000;
 const RETRY_MAX_MS = 30_000;
 
-const EVENT_TYPES = ["dm.created", "dm.updated", "dm.deleted", "dm.read"] as const satisfies readonly DirectEvent["type"][];
+const EVENT_TYPES = ["dm.created", "dm.updated", "dm.deleted", "dm.read", "mention.created"] as const satisfies readonly DirectEvent["type"][];
 
 /**
- * The person's one live connection to GET /api/me/stream, shared by the header (the unread total) and the messages
- * pages (the list and the open conversation). Everything is driven by the stream's events: a message, a read or a
- * delete asks the server for the unread total, and each (re)connect asks again, so what
- * happened while the connection was down is counted. Mounted only for a person who has accepted the terms, so the
- * stream is never opened to be refused.
+ * The person's one live connection to GET /api/me/stream, shared by the header (the unread total), the messages
+ * pages (the list and the open conversation) and the browser notifications (direct messages and mentions). Everything
+ * is driven by the stream's events: a message, a read or a delete asks the server for the unread total, and each
+ * (re)connect asks again, so what happened while the connection was down is counted. Mounted only for a person who
+ * has accepted the terms, so the stream is never opened to be refused.
  */
 export default function DirectProvider({ initialUnread, children }: { initialUnread: number; children: ReactNode }) {
   const [unreadTotal, setUnreadTotal] = useState(initialUnread);
@@ -96,7 +96,7 @@ export default function DirectProvider({ initialUnread, children }: { initialUnr
       if (event.type === "dm.created") {
         // A message in the conversation on screen is read as it arrives; anywhere else the server says what is unread now
         if (seeing.current !== event.message.conversationId) void refresh();
-      } else if (event.type !== "dm.updated") {
+      } else if (event.type === "dm.read" || event.type === "dm.deleted") {
         // A read or a delete can change the count, and only the server knows by how much
         void refresh();
       }

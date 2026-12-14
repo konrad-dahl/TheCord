@@ -12,6 +12,7 @@ import Header from "@/components/Header";
 import ConditionalFooter from "@/components/ConditionalFooter";
 import { DebugProvider } from "@/contexts/DebugContext";
 import DirectProvider from "@/components/direct/DirectProvider";
+import NotificationBridge from "@/components/notifications/NotificationBridge";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { unreadTotal } from "@/lib/direct";
 import { hasAcceptedTerms } from "@/lib/terms";
@@ -31,13 +32,22 @@ export default async function AppShell({ lang, children }: { lang: Lang; childre
       <ConditionalFooter signedIn={Boolean(user)} />
     </DebugProvider>
   );
-  // A person who has accepted the terms has one live connection for their direct messages, shared by the header's
-  // count and the messages pages. Without acceptance the stream would be refused, so none is opened.
+  // A person who has accepted the terms has one live connection for their direct messages and mentions, shared by the
+  // header's count, the messages pages and the browser notifications. Without acceptance the stream would be refused,
+  // so none is opened.
   const unread = user && hasAcceptedTerms(user) ? await unreadTotal(user.id).catch((error) => {
         console.error("Unread direct messages:", error);
         return 0;
       }) : null;
-  const page = unread === null ? frame : <DirectProvider initialUnread={unread}>{frame}</DirectProvider>;
+  const page =
+    user && unread !== null ? (
+      <DirectProvider initialUnread={unread}>
+        {frame}
+        <NotificationBridge userId={user.id} />
+      </DirectProvider>
+    ) : (
+      frame
+    );
 
   return (
     <html lang={lang} className={fontClasses}>

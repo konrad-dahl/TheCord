@@ -7,6 +7,8 @@ import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
 import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
+import { applyRealtimeEvent, compareMessages, mergeSnapshot } from "@/lib/realtime/merge";
+import { useMessageStream } from "./useMessageStream";
 
 interface MessageListProps {
   serverId: string;
@@ -52,52 +54,34 @@ export default function MessageList({
     container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
   };
 
-  const fetchMessages = async () => {
-    try {
-      const res = await fetch(`/api/servers/${serverId}/messages`, {
-        credentials: "include",
-      });
+  // The recent page, exactly as the list has always fetched it. The stream hook calls this on mount and on every (re)connect.
+  const loadPage = async (): Promise<ClientMessage[]> => {
+    const res = await fetch(`/api/servers/${serverId}/messages`, {
+      credentials: "include",
+    });
 
-      if (!res.ok) {
-        throw new Error("Failed to fetch messages");
-      }
-
-      const data = await res.json();
-      const serverMessages: ClientMessage[] = data.messages || [];
-
-      // Initial load: Check if we got less than 100 messages (no more to load)
-      if (isInitialLoad) {
-        setHasMoreMessages(serverMessages.length >= 100);
-        setIsInitialLoad(false);
-      }
-
-      setMessages((prev) => {
-        // Get pending/failed messages
-        const localMessages = prev.filter(
-          (m) => m.status === "PENDING" || m.status === "FAILED"
-        );
-        const localClientIds = new Set(localMessages.map((m) => m.clientId));
-
-        // Filter server messages (exclude duplicates)
-        const newServerMessages = serverMessages
-          .filter((m) => !localClientIds.has(m.clientId))
-          .map((m) => ({ ...m, status: "SENT" as const }));
-
-        // Merge and sort
-        const merged = [...localMessages, ...newServerMessages];
-
-        return merged.sort((a, b) => {
-          const timeA = new Date(a.sentAt).getTime();
-          const timeB = new Date(b.sentAt).getTime();
-          if (timeA !== timeB) return timeA - timeB;
-          if (a.sequence !== b.sequence) return a.sequence - b.sequence;
-          return a.clientId.localeCompare(b.clientId);
-        });
-      });
-    } catch (err) {
-      console.error("Failed to fetch messages:", err);
+    if (!res.ok) {
+      throw new Error("Failed to fetch messages");
     }
+
+    const data = await res.json();
+    return data.messages || [];
   };
+
+  // The page replaces the list (see mergeSnapshot), so "load older" starts over from it.
+  const applyPage = (page: ClientMessage[]) => {
+    setHasMoreMessages(page.length >= 100);
+    setIsInitialLoad(false);
+    setMessages((prev) => mergeSnapshot(prev, page));
+  };
+
+  const { reconnecting } = useMessageStream({
+    serverId,
+    userId: currentMember.user.id,
+    loadPage,
+    onPage: applyPage,
+    onEvent: (event) => setMessages((prev) => applyRealtimeEvent(prev, event)),
+  });
 
   const loadOlderMessages = async () => {
     if (loadingOlder || !hasMoreMessages) return;
@@ -131,13 +115,7 @@ export default function MessageList({
             .filter((m) => !existingIds.has(m.clientId))
             .map((m) => ({ ...m, status: "SENT" as const }));
 
-          return [...newMessages, ...prev].sort((a, b) => {
-            const timeA = new Date(a.sentAt).getTime();
-            const timeB = new Date(b.sentAt).getTime();
-            if (timeA !== timeB) return timeA - timeB;
-            if (a.sequence !== b.sequence) return a.sequence - b.sequence;
-            return a.clientId.localeCompare(b.clientId);
-          });
+          return [...newMessages, ...prev].sort(compareMessages);
         });
       }
     } catch (err) {
@@ -239,22 +217,6 @@ export default function MessageList({
     setEditContent("");
   };
 
-  // Initial fetch
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void fetchMessages();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverId]);
-
-  // Auto-refresh every 2 seconds
-  useEffect(() => {
-    const interval = setInterval(() => {
-      void fetchMessages();
-    }, 2000);
-    return () => clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverId]);
-
   // Check if user is at bottom
   const isUserAtBottom = () => {
     const container = scrollContainerRef.current;
@@ -331,14 +293,24 @@ export default function MessageList({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadingOlder, hasMoreMessages, messages]);
 
+  // Shown only after the live connection has been gone for a few seconds. It floats over the list, so it moves nothing.
+  const reconnectingNote = reconnecting ? (
+    <div className="connection-note" role="status">
+      {t.chat.reconnecting}
+    </div>
+  ) : null;
+
   // Show loading state during initial fetch
   if (isInitialLoad && messages.length === 0) {
     return (
-      <div className="chat-state" role="status">
-        <span className="state-icon state-icon-pulse">
-          <Icon name="message" size={22} />
-        </span>
-        <p className="state-text">{t.chat.loading}</p>
+      <div className="relative h-full">
+        {reconnectingNote}
+        <div className="chat-state" role="status">
+          <span className="state-icon state-icon-pulse">
+            <Icon name="message" size={22} />
+          </span>
+          <p className="state-text">{t.chat.loading}</p>
+        </div>
       </div>
     );
   }
@@ -346,14 +318,17 @@ export default function MessageList({
   // Show empty state only after initial load completes
   if (messages.length === 0) {
     return (
-      <div className="chat-state">
-        <span className="state-icon">
-          <Icon name="message" size={22} />
-        </span>
-        <h3 className="state-title">{t.chat.emptyTitle}</h3>
-        <p className="state-text">
-          {t.chat.emptyText}
-        </p>
+      <div className="relative h-full">
+        {reconnectingNote}
+        <div className="chat-state">
+          <span className="state-icon">
+            <Icon name="message" size={22} />
+          </span>
+          <h3 className="state-title">{t.chat.emptyTitle}</h3>
+          <p className="state-text">
+            {t.chat.emptyText}
+          </p>
+        </div>
       </div>
     );
   }
@@ -376,6 +351,7 @@ export default function MessageList({
 
   return (
     <div className="relative h-full">
+      {reconnectingNote}
       <div ref={scrollContainerRef} className="message-list-container">
       {/* Top indicator */}
       {!hasMoreMessages && messages.length > 0 && (
@@ -391,27 +367,28 @@ export default function MessageList({
 
       {messages.map((message) => {
         // Handle deleted users (member is null when user account deleted)
-        const isDeletedUser = !message.member;
+        const author = message.member;
+        const isDeletedUser = !author;
 
         const roleColor = isDeletedUser
           ? "var(--color-text-tertiary)"
-          : message.member.role === "OWNER"
+          : author.role === "OWNER"
           ? "var(--color-accent)"
-          : message.member.role === "MODERATOR"
+          : author.role === "MODERATOR"
           ? "var(--color-signal)"
           : "var(--color-text-secondary)";
 
         // Delete permission logic (matches RBAC matrix)
-        const isOwnMessage = !isDeletedUser && message.member.user.id === currentMember.user.id;
+        const isOwnMessage = !isDeletedUser && author.user.id === currentMember.user.id;
         const isOwner = currentMember.role === MemberRole.OWNER;
         const isModerator = currentMember.role === MemberRole.MODERATOR;
 
         const canDelete = isDeletedUser
           ? false // Cannot delete messages from deleted users
           : isOwnMessage || // Anyone can delete own messages
-            (isOwner || isModerator) && message.member.role === "GUEST" || // Owner/Mod can delete guest messages
-            (isOwner || isModerator) && message.member.role === "MODERATOR" || // Owner/Mod can delete mod messages
-            isOwner && message.member.role === "OWNER"; // Only owner can delete owner messages
+            (isOwner || isModerator) && author.role === "GUEST" || // Owner/Mod can delete guest messages
+            (isOwner || isModerator) && author.role === "MODERATOR" || // Owner/Mod can delete mod messages
+            isOwner && author.role === "OWNER"; // Only owner can delete owner messages
 
         // In debug mode, show delete button on all messages
         const showDeleteButton = canDelete || isDebug;
@@ -461,12 +438,12 @@ export default function MessageList({
               className="avatar avatar-sm bg-tertiary message-avatar"
               style={{ borderColor: roleColor }}
             >
-              {isDeletedUser ? "?" : message.member.user.name[0].toUpperCase()}
+              {isDeletedUser ? "?" : author.user.name[0].toUpperCase()}
             </div>
             <div className="message-content">
               <div className="message-header">
                 <span className="message-author" style={{ color: roleColor }}>
-                  {isDeletedUser ? t.chat.deletedUser : message.member.user.name}
+                  {isDeletedUser ? t.chat.deletedUser : author.user.name}
                 </span>
                 <span className="message-timestamp">
                   {new Date(message.sentAt).toLocaleTimeString(t.dateLocale, {

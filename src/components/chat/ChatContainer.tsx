@@ -19,11 +19,12 @@ export interface ClientMessage {
   sequence: number;
   status: MessageStatus;
   serverId: string;
+  // null once the author's account or membership is gone
   member: {
     id: string;
     role: string;
     user: PublicUser;
-  };
+  } | null;
   createdAt?: string;
   error?: string;
   retryCount?: number;

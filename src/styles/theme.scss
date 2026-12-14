@@ -3654,7 +3654,7 @@ input[type="radio"] {
   font-style: italic;
 }
 
-// The message a quote was clicked for. A fade on the background, not a keyframe, so it also shows with reduced motion
+// The message a quote was clicked for. A fade on the background (a transition, with no keyframes), so it also shows with reduced motion
 .message-item.message-own.is-flash,
 .message-item.message-other.is-flash {
   background: rgba(230, 159, 12, 0.2);

@@ -24,8 +24,8 @@ function emojiOf(segment: string): string | null {
 /**
  * DELETE /api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions/[emoji]
  * Take back one's own reaction. It is always the caller's own: the route removes the row of this person, this message
- * and this emoji and no other, and it asks only for membership, not for the right to post, so a guest of a server that
- * became read only can still remove what they put there. Answers 200 `{ removed }`; reaction.removed reaches every open
+ * and this emoji and no other, and it asks only for membership (the right to post is not needed), so a guest of a server
+ * that became read only can still remove what they put there. Answers 200 `{ removed }`; reaction.removed reaches every open
  * client when a row went.
  */
 export async function DELETE(req: NextRequest, context: RouteContext) {

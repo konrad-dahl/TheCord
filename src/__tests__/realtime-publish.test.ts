@@ -32,6 +32,7 @@ vi.mock("@/lib/prisma", () => ({
     member: { delete: vi.fn(), findMany: vi.fn() },
     server: { delete: vi.fn() },
     user: { delete: vi.fn() },
+    conversation: { deleteMany: vi.fn() },
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
   },

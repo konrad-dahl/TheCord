@@ -15,6 +15,7 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     user: { findUnique: vi.fn() },
+    directMessage: { findMany: vi.fn(async () => []) },
     member: { findMany: vi.fn() },
     message: { update: vi.fn() },
   },

@@ -38,6 +38,8 @@ vi.mock("@/lib/rbac-message-edit", () => ({ canEditMessage: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     user: { update: vi.fn(), findUnique: vi.fn(), delete: vi.fn() },
+    directMessage: { findMany: vi.fn(async () => []) },
+    conversation: { deleteMany: vi.fn() },
     member: { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), delete: vi.fn() },
     server: { findUnique: vi.fn(), create: vi.fn() },
     channel: { findMany: vi.fn(), findFirst: vi.fn(), count: vi.fn(), aggregate: vi.fn() },

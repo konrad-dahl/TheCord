@@ -15,7 +15,7 @@ function files(dir: string): string[] {
 }
 
 // A string, template or JSX attribute that starts with one of the app's page paths, or is the bare root.
-const PAGE_PATH = /["'`]\/(?:en(?![\w-])|servers|settings|invite|demo)|["'`]\/["'`]/;
+const PAGE_PATH = /["'`]\/(?:en(?![\w-])|servers|settings|invite|demo|meddelanden|messages)|["'`]\/["'`]/;
 // The demo cookie is scoped to the whole site; it is no page address.
 const ALLOWED = /path:\s*"\/"/;
 

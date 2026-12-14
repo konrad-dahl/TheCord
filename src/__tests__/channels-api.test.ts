@@ -28,6 +28,7 @@ vi.mock("@/lib/prisma", () => ({
     message: { findMany: vi.fn(), findFirst: vi.fn() },
     server: { create: vi.fn() },
     user: { findUnique: vi.fn() },
+    directMessage: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
   },

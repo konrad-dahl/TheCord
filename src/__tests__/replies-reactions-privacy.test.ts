@@ -16,7 +16,7 @@ vi.mock("@/lib/auth", () => ({
   getAcceptedUser: async () => ({ user: { id: "u-me" }, refusal: null }),
 }));
 vi.mock("@/lib/rbac", () => ({ getServerMember: vi.fn(async () => ({ id: "member-me" })) }));
-vi.mock("@/lib/prisma", () => ({ prisma: { user: { findUnique: vi.fn() } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { user: { findUnique: vi.fn() }, directMessage: { findMany: vi.fn(async () => []) } } }));
 
 import { getAuthenticatedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";

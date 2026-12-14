@@ -26,3 +26,24 @@ export function nearestPanel(scrollLeft: number, offsets: PanelOffsets): PanelNa
   }
   return best;
 }
+
+/** How long a tap on the rail stays valid while the page it leads to loads. A tap that never arrived must not open a drawer minutes later. */
+const ARRIVAL_WINDOW_MS = 10_000;
+
+let drawerRequestedAt: number | null = null;
+
+/**
+ * A tap on a server (or on the messages) in the rail opens that page on its drawer, not on its chat. The page is a new
+ * one, so the request is carried in the module, which outlives a client-side navigation, and the page's row of panels
+ * takes it when it mounts.
+ */
+export function requestDrawerOnArrival(now: number = Date.now()): void {
+  drawerRequestedAt = now;
+}
+
+/** Whether the page that just mounted was asked for by a tap on the rail. Asking again answers no: one request opens one page. */
+export function takeDrawerOnArrival(now: number = Date.now()): boolean {
+  const requestedAt = drawerRequestedAt;
+  drawerRequestedAt = null;
+  return requestedAt !== null && now - requestedAt <= ARRIVAL_WINDOW_MS;
+}

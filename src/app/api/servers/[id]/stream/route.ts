@@ -3,6 +3,8 @@ import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { getServerMember } from "@/lib/rbac";
 import { isFor, subscribe, toWire, type RealtimeEvent } from "@/lib/realtime/bus";
+import { memberUserIds, presence } from "@/lib/realtime/presence";
+import { TAB_ID_PATTERN } from "@/lib/realtime/tab";
 
 // A long-lived response held in this process: it needs Node, and it must never be cached or prerendered.
 export const runtime = "nodejs";
@@ -34,6 +36,10 @@ function frame(event: RealtimeEvent): string {
  * channel created, updated or deleted, and every member removed (requires membership), plus the caller's own
  * channel.read events (a read marker moved by that person on another device); another member's never arrive. There is one stream per
  * server, whatever channel a client shows: the client keeps the messages of its channel and the whole channel list.
+ * It also carries presence.changed (a member went online, idle or offline) and typing (a member is typing in a channel);
+ * a new connection first receives one presence.changed for every member of the server, so its list starts true. The
+ * connection counts as the caller being online (see lib/realtime/presence.ts) until it closes; the address may carry
+ * `?tab=<id>`, the tab it belongs to, which POST /api/presence refers to.
  * The stream ends when the caller's own membership is removed. It carries no history: a client fetches the channels
  * and the recent page of its channel (GET /api/servers/[id]/channels and .../channels/[channelId]/messages)
  * whenever it (re)connects, then applies these events on top.
@@ -71,6 +77,20 @@ export async function GET(req: NextRequest, context: RouteContext) {
       );
     }
 
+    let memberIds: string[];
+    try {
+      memberIds = await memberUserIds(serverId);
+    } catch (error) {
+      unsubscribe();
+      throw error;
+    }
+
+    // The connection is the person being here: it is counted before the snapshot is taken, so their own dot is in it.
+    const connectionId = crypto.randomUUID();
+    const tab = req.nextUrl.searchParams.get("tab");
+    presence.connect(user.id, connectionId, tab && TAB_ID_PATTERN.test(tab) ? tab : connectionId);
+    const snapshot = presence.snapshot(memberIds);
+
     const encoder = new TextEncoder();
     let finish = () => {};
 
@@ -84,6 +104,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
           finished = true;
           clearInterval(heartbeat);
           unsubscribe();
+          presence.disconnect(user.id, connectionId);
           req.signal.removeEventListener("abort", finish);
           try {
             controller.close();
@@ -116,6 +137,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
         // `retry` is how long the browser waits before it reconnects by itself. The comment makes the first bytes
         // leave at once, so the client's `open` fires without waiting for the first event.
         send("retry: 3000\n\n: connected\n\n");
+        for (const { userId, state } of snapshot) send(frame({ type: "presence.changed", userId, state }));
 
         req.signal.addEventListener("abort", finish);
 

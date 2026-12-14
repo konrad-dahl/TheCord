@@ -1,0 +1,62 @@
+import { NextRequest, NextResponse } from "next/server";
+import { headers } from "next/headers";
+import { getAcceptedUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { getServerMember, canPost } from "@/lib/rbac";
+import { publish } from "@/lib/realtime/bus";
+import { takeTypingSlot } from "@/lib/realtime/typing-limit";
+
+interface RouteContext {
+  params: Promise<{ id: string; channelId: string }>;
+}
+
+/**
+ * POST /api/servers/[id]/channels/[channelId]/typing
+ * Tell the server's members that the caller is typing in this channel (requires the permission to post there). A
+ * member may send one signal every three seconds; a faster one answers 429 with Retry-After. The signal is published
+ * as typing { channelId, userId } and not stored.
+ */
+export async function POST(req: NextRequest, context: RouteContext) {
+  try {
+    const headersList = await headers();
+    const { user, refusal } = await getAcceptedUser(headersList);
+    if (refusal) return refusal;
+
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { id: serverId, channelId } = await context.params;
+
+    const member = await getServerMember(user.id, serverId);
+    if (!member) {
+      return NextResponse.json({ error: "You are not a member of this server" }, { status: 403 });
+    }
+
+    // Someone who may not write here has nothing to announce (a guest in a read-only server)
+    if (!(await canPost(user.id, serverId))) {
+      return NextResponse.json({ error: "You do not have permission to post in this server" }, { status: 403 });
+    }
+
+    // The channel has to be one of this server's
+    const channel = await prisma.channel.findFirst({ where: { id: channelId, serverId }, select: { id: true } });
+    if (!channel) {
+      return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+    }
+
+    const slot = takeTypingSlot(member.id);
+    if (!slot.ok) {
+      return NextResponse.json(
+        { error: "Too many typing signals" },
+        { status: 429, headers: { "Retry-After": String(Math.ceil(slot.retryAfterMs / 1000)) } },
+      );
+    }
+
+    publish(serverId, { type: "typing", channelId, userId: user.id });
+
+    return new NextResponse(null, { status: 204 });
+  } catch (error) {
+    console.error("POST /api/servers/[id]/channels/[channelId]/typing error:", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}

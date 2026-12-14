@@ -10,6 +10,14 @@ export default function Footer({ signedIn }: { signedIn: boolean }) {
   return (
     <footer className="footer">
       <div className="footer-container">
+        <div className="footer-legal">
+          <Link className="footer-link" href={pathTo(lang, "privacy")}>
+            {t.footer.privacy}
+          </Link>
+          <Link className="footer-link" href={pathTo(lang, "terms")}>
+            {t.footer.terms}
+          </Link>
+        </div>
         <div className="footer-bottom">
           <p className="footer-text">
             {t.footer.builtBy}{" "}

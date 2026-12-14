@@ -4,6 +4,7 @@ import Link from "next/link";
 import Icon from "@/components/Icon";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
+import RichText from "@/site/RichText";
 
 // The steps and the table of who may do what live in the dictionary (src/i18n/dictionary.ts). The table is
 // read from src/lib/rbac.ts, columns in this order: owner, moderator, guest.
@@ -33,7 +34,12 @@ export default function Landing({ lang, signedIn, refused }: { lang: Lang; signe
             ) : refused ? (
               <RefusedSignIn />
             ) : (
-              <LoginButton />
+              <div className="landing-signin">
+                <LoginButton />
+                <p className="landing-consent">
+                  <RichText lang={lang} text={t.landing.consent} />
+                </p>
+              </div>
             )}
             <p className="landing-note">
               {t.landing.note}

@@ -10,7 +10,26 @@ describe("sitemap", () => {
     expect(entries.length).toBe(pages.reduce((n, p) => n + Number(Boolean(p.en)) + Number(Boolean(p.sv)), 0));
   });
   it("lists the Swedish home page at the root and the English one under /en", () => {
-    expect(entries.map((e) => e.url).sort()).toEqual([SITE, `${SITE}/en`].sort());
+    expect(entries.map((e) => e.url)).toContain(SITE);
+    expect(entries.map((e) => e.url)).toContain(`${SITE}/en`);
+  });
+  it("lists the privacy policy and the terms in both languages, each naming the other", () => {
+    expect(entries.map((e) => e.url).sort()).toEqual(
+      [SITE, `${SITE}/en`, `${SITE}/integritet`, `${SITE}/en/privacy`, `${SITE}/villkor`, `${SITE}/en/terms`].sort(),
+    );
+    for (const [sv, en] of [
+      ["/integritet", "/en/privacy"],
+      ["/villkor", "/en/terms"],
+    ]) {
+      for (const url of [`${SITE}${sv}`, `${SITE}${en}`]) {
+        const entry = entries.find((e) => e.url === url);
+        expect(entry?.alternates?.languages).toEqual({
+          "en-GB": `${SITE}${en}`,
+          "sv-SE": `${SITE}${sv}`,
+          "x-default": `${SITE}${sv}`,
+        });
+      }
+    }
   });
   it("gives every entry the en-GB, sv-SE and x-default alternates", () => {
     for (const e of entries) {

@@ -39,6 +39,15 @@ describe("routes", () => {
     for (const p of pages) expect([p.en, p.sv]).not.toContain(routes.en.about);
     for (const p of pages) expect([p.en, p.sv]).not.toContain(routes.sv.about);
   });
+  it("gives the privacy policy and the terms an address of their own in each language and lists both", () => {
+    expect(routes.sv.privacy).toBe("/integritet");
+    expect(routes.en.privacy).toBe("/en/privacy");
+    expect(routes.sv.terms).toBe("/villkor");
+    expect(routes.en.terms).toBe("/en/terms");
+    for (const key of ["privacy", "terms"] as const) {
+      expect(pages).toContainEqual({ en: routes.en[key], sv: routes.sv[key] });
+    }
+  });
   it("lists only addresses that exist in routes", () => {
     const all = new Set<string>([...Object.values(routes.en), ...Object.values(routes.sv)]);
     for (const p of pages) for (const path of [p.en, p.sv]) expect(all.has(path as string)).toBe(true);
@@ -86,6 +95,8 @@ describe("otherLang", () => {
     settings: undefined,
     invite: { code: "c1" },
     demo: undefined,
+    privacy: undefined,
+    terms: undefined,
   };
   const at = (lang: "en" | "sv", key: RouteKey) =>
     (pathTo as (l: "en" | "sv", k: RouteKey, p?: Record<string, string>) => string)(lang, key, sample[key]);

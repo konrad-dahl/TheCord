@@ -1216,6 +1216,14 @@ input[type="radio"] {
   gap: var(--space-xs) var(--space-lg);
 }
 
+// The row of legal links above the bottom line
+.footer-legal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-lg);
+  margin-bottom: var(--space-md);
+}
+
 // Landing page
 .landing-hero {
   display: grid;
@@ -1342,6 +1350,33 @@ input[type="radio"] {
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
   color: var(--color-text-tertiary);
+}
+
+// The sign-in button with the line about the terms under it
+.landing-signin {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+}
+
+.landing-consent {
+  max-width: 24rem;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  color: var(--color-text-tertiary);
+
+  a {
+    color: var(--color-text-secondary);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+
+    &:hover {
+      color: var(--color-accent);
+    }
+  }
 }
 
 .landing-section {
@@ -1650,6 +1685,53 @@ input[type="radio"] {
   margin: 0 0 var(--space-sm);
   font-weight: var(--font-weight-bold);
   color: var(--color-error);
+}
+
+// Legal pages (privacy policy, terms of use): the settings sections' layout around running text
+.legal-applies {
+  margin: var(--space-sm) 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
+}
+
+.legal .page-title {
+  overflow-wrap: break-word;
+}
+
+.legal-body {
+  p,
+  ul {
+    max-width: 40rem;
+    margin: 0;
+    font-size: var(--font-size-base);
+    line-height: var(--line-height-relaxed);
+    text-wrap: pretty;
+    overflow-wrap: break-word;
+    color: var(--color-text-secondary);
+  }
+
+  ul {
+    padding-left: var(--space-lg);
+  }
+
+  li + li {
+    margin-top: var(--space-sm);
+  }
+
+  strong {
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-text-primary);
+  }
+
+  a {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  code {
+    overflow-wrap: anywhere;
+  }
 }
 
 // Server Chat Page Layout

@@ -10,7 +10,7 @@ TheCord är en social plattform för slutna användargrupper. Den började som p
 
 Användare skapar servrar (uppgiftens "circles"), bjuder in medlemmar via delningslänkar och chattar med rollbaserade begränsningar. Rollhierarkin har tre steg: Owner har full kontroll, Moderator kan moderera innehåll och Guest har begränsad åtkomst. Appen har inga direktmeddelanden och inga vänner: allt sker i servrar. (Tabellerna `Conversation` och `DirectMessage` finns kvar i schemat från den ursprungliga uppgiften och inget i gränssnittet använder dem.)
 
-Den som är inloggad är redan inne: hens startsida är appen. `/` och `/en` leder en inloggad person vidare till serverlistan (`/servers`, `/en/servers`), och sidhuvudets logotyp pekar dit. Presentationen (vad TheCord är, vem som får göra vad) är för besökare som inte är inloggade och finns för de inloggade kvar under Om TheCord (`/om`, `/en/about`) i sidfoten.
+Den som är inloggad är redan inne: hens startsida är appen. `/` och `/en` leder en inloggad person vidare till serverlistan (`/servers`, `/en/servers`), och sidhuvudets logotyp pekar dit. Presentationen (vad TheCord är, vem som får göra vad) är för besökare som inte är inloggade och finns för de inloggade kvar under Om TheCord (`/om`, `/en/about`) i sidfoten. Sidfoten har också länkar till integritetspolicyn och användarvillkoren (se Integritetspolicy och villkor).
 
 ### Terminologi: "Circles" och "Servers"
 
@@ -30,9 +30,9 @@ Styling ligger i en enda global SCSS-fil (`src/styles/theme.scss`) med design to
 
 ### Språk
 
-Gränssnittet finns på svenska och engelska, med samma upplägg som portföljen (mallen står i `docs/public-site-language.md` i den delade dokumentationen). Språket ligger i adressen: svenska sidor ligger i roten (`/`, `/om`, `/servers`, `/settings`, `/invite/<kod>`) och engelska under `/en` (`/en`, `/en/about`, `/en/servers`, `/en/settings`, `/en/invite/<kod>`). Om-sidan är den enda vars adress skiljer sig mellan språken (`/om` och `/en/about`). Varje sida har alltså en adress per språk, och ingen av dem skickar vidare till den andra. Servern läser inget språk ur cookies eller rubriker; den som öppnar en adress får adressens språk. De svenska adresserna är de som alltid funnits, så delade inbjudningslänkar och bokmärken fortsätter fungera (ett gammalt engelskt bokmärke på `/servers` öppnar nu den svenska sidan).
+Gränssnittet finns på svenska och engelska, med samma upplägg som portföljen (mallen står i `docs/public-site-language.md` i den delade dokumentationen). Språket ligger i adressen: svenska sidor ligger i roten (`/`, `/om`, `/integritet`, `/villkor`, `/servers`, `/settings`, `/invite/<kod>`) och engelska under `/en` (`/en`, `/en/about`, `/en/privacy`, `/en/terms`, `/en/servers`, `/en/settings`, `/en/invite/<kod>`). Tre sidor har olika adress på de två språken: Om-sidan (`/om` och `/en/about`), integritetspolicyn (`/integritet` och `/en/privacy`) och användarvillkoren (`/villkor` och `/en/terms`). Varje sida har alltså en adress per språk, och ingen av dem skickar vidare till den andra. Servern läser inget språk ur cookies eller rubriker; den som öppnar en adress får adressens språk. De svenska adresserna är de som alltid funnits, så delade inbjudningslänkar och bokmärken fortsätter fungera (ett gammalt engelskt bokmärke på `/servers` öppnar nu den svenska sidan).
 
-Alla sidadresser står på ett ställe, `src/site/routes.ts`, med `routes`, `pathTo` (bygger en adress, även för `/servers/<id>` och `/invite/<kod>`), `langOf` och `otherLang`. Strängarna ligger i den typade ordlistan `src/i18n/dictionary.ts`, där den svenska delen måste ha samma form som den engelska. Klientkomponenter läser språket ur `I18nProvider`, som varje språks rotlayout ger ett fast värde; serverkomponenter får `lang` av sidan. Språkknappen i sidhuvudet (SV eller EN) är en vanlig länk till samma sida på det andra språket. Publika sidor (startsidan) har kanonisk adress, `hreflang`-länkar till båda språken (`en-GB`, `sv-SE`, `x-default` är svenska) och poster i `/sitemap.xml`; sidorna bakom inloggningen är `noindex`. Om-sidan upprepar startsidans text, har startsidan som kanonisk adress och står inte i sitemapen. En adress som inte finns visar en tvåspråkig 404-sida (engelska först, svenska under). Felmeddelanden från servern och från Zod-scheman kommer på engelska och visas på svenska när de finns i ordlistan. Clerks inloggningsruta och kontomeny får sitt språk av `ClerkProvider` (`@clerk/localizations`, `svSE` på de svenska sidorna, genom kitets `withSwedishGaps`, som fyller de strängar Clerks svenska paket lämnar på engelska).
+Alla sidadresser står på ett ställe, `src/site/routes.ts`, med `routes`, `pathTo` (bygger en adress, även för `/servers/<id>` och `/invite/<kod>`), `langOf` och `otherLang`. Strängarna ligger i den typade ordlistan `src/i18n/dictionary.ts`, där den svenska delen måste ha samma form som den engelska. Klientkomponenter läser språket ur `I18nProvider`, som varje språks rotlayout ger ett fast värde; serverkomponenter får `lang` av sidan. Språkknappen i sidhuvudet (SV eller EN) är en vanlig länk till samma sida på det andra språket. Publika sidor (startsidan, integritetspolicyn och användarvillkoren) har kanonisk adress, `hreflang`-länkar till båda språken (`en-GB`, `sv-SE`, `x-default` är svenska) och poster i `/sitemap.xml`; sidorna bakom inloggningen är `noindex`. Om-sidan upprepar startsidans text, har startsidan som kanonisk adress och står inte i sitemapen. En adress som inte finns visar en tvåspråkig 404-sida (engelska först, svenska under). Felmeddelanden från servern och från Zod-scheman kommer på engelska och visas på svenska när de finns i ordlistan. Clerks inloggningsruta och kontomeny får sitt språk av `ClerkProvider` (`@clerk/localizations`, `svSE` på de svenska sidorna, genom kitets `withSwedishGaps`, som fyller de strängar Clerks svenska paket lämnar på engelska).
 
 ## Navigation
 
@@ -53,13 +53,14 @@ Alla sidadresser står på ett ställe, `src/site/routes.ts`, med `routes`, `pat
 #### Frontend-struktur
 
 - **`/src/app/(site-sv)`** och **`/src/app/(site)/en`** - Sidorna på svenska (roten) och engelska (`/en`): två rotlayouter och en tunn `page.tsx` per sida som skickar språket vidare
-- **`/src/site/pages`** - Sidornas innehåll, delat av båda språken: startsidan (`HomePage`, som leder en inloggad person vidare till serverlistan och annars visar `Landing`, landningssidan med inloggning), Om-sidan med samma innehåll för inloggade (`AboutPage`), appens hemvy med serverlistan (`ServersPage`, med `ServersList` som visar servrarna med senaste meddelandet först, eller första-gången-vyn för den som saknar servrar), server-chatt med två kolumner (`ServerChatPage`), automatisk serverinbjudan via delningslänk (`InvitePage`) och kontoinställningar med GDPR-funktioner (`SettingsPage`)
+- **`/src/site/pages`** - Sidornas innehåll, delat av båda språken: startsidan (`HomePage`, som leder en inloggad person vidare till serverlistan och annars visar `Landing`, landningssidan med inloggning), Om-sidan med samma innehåll för inloggade (`AboutPage`), appens hemvy med serverlistan (`ServersPage`, med `ServersList` som visar servrarna med senaste meddelandet först, eller första-gången-vyn för den som saknar servrar), server-chatt med två kolumner (`ServerChatPage`), automatisk serverinbjudan via delningslänk (`InvitePage`) kontoinställningar med GDPR-funktioner (`SettingsPage`) och de två juridiska sidorna, integritetspolicyn och användarvillkoren (`PrivacyPage` och `TermsPage`, som båda lägger ut sin text med `LegalDocument`)
 - **`/src/components/JoinInvite.tsx`**, **`CopyInviteButton.tsx`** - Att gå med genom att klistra in en inbjudningslänk eller kod (koden plockas ut av `src/site/invite.ts`) och att kopiera en servers inbjudningslänk, både i serverlistan och i chattens sidopanel
-- **`/src/site`** - `routes.ts` (alla adresser), `seo.ts` (metadata och alternativa språk), `AppShell.tsx` (sidans ram: `<html lang>`, Clerk, sidhuvud och sidfot), `NotFound.tsx`
+- **`/src/site`** - `routes.ts` (alla adresser), `seo.ts` (metadata och alternativa språk), `AppShell.tsx` (sidans ram: `<html lang>`, Clerk, sidhuvud och sidfot), `RichText.tsx` (läser den lilla inline-markeringen i de juridiska texterna och i raden under inloggningsknappen: **fetstil**, `kod` och `[text](länknamn)`, där länknamnet är villkoren, integritetspolicyn, Om-sidan eller en fast utgående adress), `NotFound.tsx`
 - **`/src/app/global-not-found.tsx`** och **`/src/app/sitemap.ts`** - Den tvåspråkiga 404-sidan och sitemap med språkalternativ
 - **`/src/components/chat`** - Chattkomponenter (MessageList, MessageInput, ChatContainer, MembersList)
 - **`/src/components/settings`** - GdprActions för export och radering
 - **`/src/i18n`** - Ordlistan på engelska och svenska (`dictionary.ts`, med `getT` för serverkomponenter), providern för klientkomponenter och språkknappen i sidhuvudet
+- **`/src/components/Footer.tsx`** - Sidfoten. Överst en rad med länkar till integritetspolicyn och användarvillkoren, under den raden "Byggd av" med länken till källkoden på GitHub (och Om TheCord för den som är inloggad). Sidfoten visas inte i chattvyn.
 - **`/src/components/Header.tsx`** - Sidhuvudet. Logotypen pekar på serverlistan för en inloggad person och på startsidan för en besökare. Kontokontrollen längst till höger (inloggningsknappen, och efter inloggning avataren med Clerks meny) är kitets `AccountControl`; dess färger kommer från `--account-*` i `theme.scss`, och Clerks ruta får samma färger genom `accountAppearance()` i `src/site/AppShell.tsx`. I demoläge rymmer kontrollen användarväxlaren, som också har valet Utloggad.
 - **`/src/styles/theme.scss`** - All styling
 - **`/src/app/favicon.ico`**, **`/src/app/icon.svg`** och **`/src/app/apple-icon.png`** - Webbläsarikonen i flikar, bokmärken och på hemskärmen: sidhuvudets T med den senapsgula pricken på sidans kolgrå bakgrund. Den är ritad på ett 16 px-rutnät, så T:ets kanter ligger på hela pixlar vid 16, 32 och 48 px (ikonfilen rymmer just de tre storlekarna). Next.js läser filerna i `src/app` och lägger länkarna i sidhuvudet själv.
@@ -111,9 +112,9 @@ Matrisen implementeras av funktioner som `canKickMember`, `canDeleteMessage` och
 
 ### Data Minimization och GDPR
 
-Endast nödvändig persondata lagras (`email`, `clerkId`, `name`). Inga IP-adresser, platsdata eller enhetsavtryck sparas.
+Endast nödvändig persondata lagras (`email`, `clerkId`, `name`, och servrarnas, medlemskapens och meddelandenas egna fält). Appen och databasen sparar inga IP-adresser, platsdata eller enhetsavtryck. Serverns kantnod (Caddy) loggar däremot varje anrop med tid, IP-adress, metod, sökväg utan frågedel, svarskod, storlek och svarstid, utan rubriker och cookies, i högst 14 dagar.
 
-Vid kontoradering raderas först personen hos Clerk; misslyckas det avbryts raderingen, så att inget halvfärdigt konto blir kvar. Sedan anonymiseras användarens meddelanden, så att konversationen finns kvar för andra medlemmar. Raderade användare visas som "Deleted user". Användarens servrar, medlemskap och personuppgifter raderas helt med cascade delete.
+Vid kontoradering raderas först personen hos Clerk; misslyckas det avbryts raderingen, så att inget halvfärdigt konto blir kvar. Sedan anonymiseras användarens meddelanden, så att konversationen finns kvar för andra medlemmar. Raderade användare visas som "Raderad användare" ("Deleted user" på engelska). Meddelanden som blivit kvar efter en radering kan sedan inte raderas ett och ett; de försvinner först när servern raderas. Användarens servrar, medlemskap och personuppgifter raderas helt med cascade delete.
 
 ### Skydd mot attacker
 
@@ -135,6 +136,10 @@ Användare exporterar sin persondata från inställningssidan (`/settings`) som 
 
 Kontoradering sker på samma sida och raderar profilen och alla personuppgifter. Meddelanden anonymiseras genom att länken till användarkontot tas bort, och visas som "Deleted user". Användarens egna servrar raderas helt, med alla medlemmar och meddelanden.
 
+### Integritetspolicy och villkor
+
+Integritetspolicyn (`/integritet`, `/en/privacy`) och användarvillkoren (`/villkor`, `/en/terms`) är publika sidor på båda språken, med gäller-från-datum 2026-12-14. Konrad Dahl är personuppgiftsansvarig som privatperson och kontakten är contact@konradsystems.se. Texterna ligger i ordlistan (`privacy` och `terms` i `src/i18n/dictionary.ts`), skrivna var för sig på svenska och engelska men med samma avsnitt, och visas av `LegalDocument` med samma layout som inställningssidan. Policyn beskriver det som står ovan: vilka uppgifter som sparas, vem som ser vad, hur länge de sparas, export och radering, Clerk som personuppgiftsbiträde med delat ansvar (Clerk håller inloggningen, TheCord appens uppgifter och länken till Clerk-personen), hostingen och serverloggen, och vilka cookies och vilken lagring i webbläsaren som sätts (Clerks inloggningscookies och Clerks lagring, och inställningen `debug-mode` som sparas när omkopplaren "Visa blockerade åtgärder" används). Säkerhetskopiorna (nattlig databaskopia och Hetzners dagliga serveravbild, båda 7 dagar) styrs av serverns drift och står i dess driftsdokumentation. En ändring av vad appen sparar, hur länge eller hos vem ändrar texterna i samma commit.
+
 ## Drift & Miljö
 
 #### Produktionsmiljö
@@ -153,21 +158,22 @@ Databasen `thecord` ligger i serverns PostgreSQL. `DATABASE_URL` och `DIRECT_URL
 
 ## Testning
 
-Projektet har 98 enhetstester i Vitest, fördelade på sju områden:
+Projektet har 110 enhetstester i Vitest, fördelade på åtta områden:
 
 - **RBAC-funktioner** (18 tester): alla behörighetsregler för meddelande-, medlems- och rollhantering enligt BDD-scenarion
 - **Zod-validering** (25 tester): korrekt indatavalidering och skydd mot injection
 - **Invite-systemet** (13 tester): kodgenerering, join-flöde och säkerhetslogik
 - **Sanity-tester** (3 tester): grundläggande smoke tests
-- **Språk och adresser** (31 tester): `langOf`, `otherLang` och `pathTo` för varje sida, samma nycklar i båda ordlistorna, metadata och sitemap med språkalternativ, och ett test som ser till att ingen sidadress skrivs för hand utanför `routes.ts`
+- **Språk och adresser** (33 tester): `langOf`, `otherLang` och `pathTo` för varje sida, samma nycklar i båda ordlistorna, metadata och sitemap med språkalternativ (integritetspolicyn och villkoren med), och ett test som ser till att ingen sidadress skrivs för hand utanför `routes.ts`
 - **Inbjudningslänkar** (4 tester): koden plockas ur en inklistrad länk på båda språken eller tas som den är, och text som inte är en inbjudan nekas
 - **Relativ tid** (4 tester): "nu", minuter, timmar, dagar och datum i serverlistans senaste-meddelande-rad, på båda språken
+- **Juridiska sidor** (10 tester): integritetspolicyn och villkoren har samma avsnitt, block och listlängder på båda språken och gäller från 2026-12-14, varje länk i texterna pekar på ett känt namn och ingen markering blir kvar i den renderade sidan, båda sidorna renderas på båda språken, och sidfotens länkrad ligger ovanför raden "Byggd av"
 
 Testsviten körs i CI och stoppar driftsättningen vid fel.
 
 ## Användarscenarier
 
-En ny besökare landar på startsidan. Är hen inte inloggad finns en knapp som startar inloggningen hos Clerk (Google). Efter inloggningen kommer personen till serverlistan, appens hemvy. Den som redan är inloggad hamnar där direkt, också när hen öppnar `/` eller `/en`.
+En ny besökare landar på startsidan. Är hen inte inloggad finns en knapp som startar inloggningen hos Clerk (Google), och under knappen en rad om att man genom att logga in godkänner villkoren och integritetspolicyn (båda länkade). Efter inloggningen kommer personen till serverlistan, appens hemvy. Den som redan är inloggad hamnar där direkt, också när hen öppnar `/` eller `/en`.
 
 Den som inte är med i någon server ser en första-gången-vy med två vägar in: starta en server, eller gå med via en inbjudan genom att klistra in länken eller koden. Den som har servrar ser dem med den med senaste meddelandet först (avsändare, början av meddelandet och tid), och kan skapa en ny server eller gå med via en inbjudan från sidhuvudet i listan.
 

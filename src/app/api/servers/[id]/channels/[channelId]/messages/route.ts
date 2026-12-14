@@ -14,9 +14,35 @@ interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
 }
 
+/** The messages before and after a message in the channel's order: sent time, then sequence, then id. */
+function olderThan(at: { sentAt: Date; sequence: number; id: string }): Prisma.MessageWhereInput {
+  return {
+    OR: [
+      { sentAt: { lt: at.sentAt } },
+      { sentAt: at.sentAt, sequence: { lt: at.sequence } },
+      { sentAt: at.sentAt, sequence: at.sequence, id: { lt: at.id } },
+    ],
+  };
+}
+
+function newerThan(at: { sentAt: Date; sequence: number; id: string }): Prisma.MessageWhereInput {
+  return {
+    OR: [
+      { sentAt: { gt: at.sentAt } },
+      { sentAt: at.sentAt, sequence: { gt: at.sequence } },
+      { sentAt: at.sentAt, sequence: at.sequence, id: { gt: at.id } },
+    ],
+  };
+}
+
 /**
  * GET /api/servers/[id]/channels/[channelId]/messages
  * List the messages of one channel (requires membership). The cursor and the page size work inside the channel.
+ *
+ * With `around=<messageId>` the answer is the window around that message instead of the newest page: up to half of
+ * `limit` (default 50) older messages, the message itself and up to half newer ones, oldest first, as
+ * `{ messages, hasOlder, hasNewer }`. A message that is not in this channel answers 404. This is how a search hit
+ * opens in its place.
  */
 export async function GET(req: NextRequest, context: RouteContext) {
   try {
@@ -51,6 +77,42 @@ export async function GET(req: NextRequest, context: RouteContext) {
     // Cursor pagination: Get 'before' and 'limit' from query params
     const { searchParams } = new URL(req.url);
     const before = searchParams.get("before");
+    const around = searchParams.get("around");
+
+    if (around) {
+      const half = Math.max(1, Math.floor(Math.min(parseInt(searchParams.get("limit") || "50") || 50, 100) / 2));
+      const target = await prisma.message.findFirst({
+        where: { id: around, channelId },
+        include: messageWithAuthor,
+      });
+      if (!target) {
+        return NextResponse.json({ error: "Message not found" }, { status: 404 });
+      }
+
+      // One more than half on each side tells whether there is more beyond the window
+      const [older, newer] = await Promise.all([
+        prisma.message.findMany({
+          where: { channelId, ...olderThan(target) },
+          include: messageWithAuthor,
+          orderBy: [{ sentAt: "desc" }, { sequence: "desc" }, { id: "desc" }],
+          take: half + 1,
+        }),
+        prisma.message.findMany({
+          where: { channelId, ...newerThan(target) },
+          include: messageWithAuthor,
+          orderBy: [{ sentAt: "asc" }, { sequence: "asc" }, { id: "asc" }],
+          take: half + 1,
+        }),
+      ]);
+
+      const window = [...older.slice(0, half).reverse(), target, ...newer.slice(0, half)];
+      return NextResponse.json({
+        messages: window.map(toPublicMessage),
+        hasOlder: older.length > half,
+        hasNewer: newer.length > half,
+      });
+    }
+
     const limit = Math.min(parseInt(searchParams.get("limit") || "100"), 100);
 
     // Build where clause for cursor
@@ -65,18 +127,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
 
       if (cursorMessage) {
         // Fetch messages before this cursor (older messages)
-        where.OR = [
-          { sentAt: { lt: cursorMessage.sentAt } },
-          {
-            sentAt: cursorMessage.sentAt,
-            sequence: { lt: cursorMessage.sequence },
-          },
-          {
-            sentAt: cursorMessage.sentAt,
-            sequence: cursorMessage.sequence,
-            id: { lt: cursorMessage.id },
-          },
-        ];
+        Object.assign(where, olderThan(cursorMessage));
       }
     }
 

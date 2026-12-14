@@ -1,0 +1,77 @@
+import type { MemberRole } from "@prisma/client";
+
+/**
+ * The real-time bus: what a write route publishes after its database write commits, and what the stream route
+ * (GET /api/servers/[id]/stream) forwards to every open client of that server.
+ *
+ * This file is the whole interface. The bus lives in this one process, so it reaches every client connected to
+ * this instance and no other. If the app ever runs as more than one instance, publish and subscribe are the only
+ * two functions to reimplement (on Postgres LISTEN/NOTIFY, say); no route and no component changes.
+ */
+
+/** A message as the clients see it: the shape the messages routes return, with dates as ISO strings. */
+export interface RealtimeMessage {
+  id: string;
+  clientId: string;
+  content: string;
+  status: "SENT";
+  sentAt: string;
+  sequence: number;
+  serverId: string;
+  createdAt: string;
+  /** The author's membership; null once the account or the membership is gone (the message then reads "Deleted user"). */
+  member: {
+    id: string;
+    role: MemberRole;
+    user: { id: string; name: string | null; email: string };
+  } | null;
+}
+
+export type RealtimeEvent =
+  | { type: "message.created"; message: RealtimeMessage }
+  | { type: "message.updated"; message: RealtimeMessage }
+  | { type: "message.deleted"; message: RealtimeMessage }
+  /** A membership ended (kick, deleted account, deleted server). The messages of that member lose their author. */
+  | { type: "member.removed"; userId: string; memberId: string };
+
+export type RealtimeHandler = (event: RealtimeEvent) => void;
+
+type Subscribers = Map<string, Set<RealtimeHandler>>;
+
+// Held on globalThis, like the Prisma client in ./prisma.ts, so every route bundle shares one bus.
+// Unlike the Prisma client it is kept in production too: a bus per bundle would reach nobody.
+const globalForBus = globalThis as unknown as { thecordRealtimeBus?: Subscribers };
+const subscribers: Subscribers = (globalForBus.thecordRealtimeBus ??= new Map());
+
+/** Deliver an event to every subscriber of one server. Subscribers of other servers never see it. */
+export function publish(serverId: string, event: RealtimeEvent): void {
+  const handlers = subscribers.get(serverId);
+  if (!handlers) return;
+  // A copy, so a handler that unsubscribes while we deliver does not change who is left to hear it.
+  for (const handler of [...handlers]) {
+    // The write has already committed; one broken subscriber must not fail it or starve the others.
+    try {
+      handler(event);
+    } catch (error) {
+      console.error("Realtime subscriber failed:", error);
+    }
+  }
+}
+
+/** Listen to one server's events. Returns the function that stops the listening. */
+export function subscribe(serverId: string, handler: RealtimeHandler): () => void {
+  let handlers = subscribers.get(serverId);
+  if (!handlers) {
+    handlers = new Set();
+    subscribers.set(serverId, handlers);
+  }
+  handlers.add(handler);
+
+  return () => {
+    const current = subscribers.get(serverId);
+    if (!current) return;
+    current.delete(handler);
+    // An empty set per server would otherwise stay for the life of the process.
+    if (current.size === 0) subscribers.delete(serverId);
+  };
+}

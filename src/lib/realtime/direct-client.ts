@@ -29,6 +29,7 @@ export function toClientMessage(message: DirectMessageWire): ClientMessage {
     replyToDeleted: false,
     editedAt: message.editedAt,
     reactions: [],
+    attachments: message.attachments ?? [],
   };
 }
 

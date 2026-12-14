@@ -12,6 +12,7 @@ import type { ReactionGroup } from "@/lib/reactions";
 import type { ReplyQuote } from "@/lib/reply";
 import { TYPING_INTERVAL_MS } from "@/lib/realtime/typing";
 import type { DirectMessageWire } from "@/lib/realtime/direct";
+import type { AttachmentWire } from "@/lib/attachments";
 
 export type MessageStatus = "PENDING" | "SENT" | "FAILED";
 
@@ -38,6 +39,8 @@ export interface ClientMessage {
   /** When the author last edited it; absent or null for a message never edited. */
   editedAt?: string | null;
   reactions?: ReactionGroup[];
+  /** The files on the message. Absent or empty for a message with none. */
+  attachments?: AttachmentWire[];
   error?: string;
   retryCount?: number;
 }
@@ -75,6 +78,8 @@ interface ChatContainerProps {
    */
   direct?: {
     messagesPath: string;
+    /** Where a file picked in the composer is uploaded. */
+    attachmentsPath: string;
     toClient: (raw: DirectMessageWire) => ClientMessage;
     empty: { title: string; text: string };
     hint: string;
@@ -108,6 +113,7 @@ export default function ChatContainer({
   const { isDebug, logAction } = useDebug();
   const { t, err } = useI18n();
   const messagesPath = direct?.messagesPath ?? `/api/servers/${serverId}/channels/${channelId}/messages`;
+  const attachmentsPath = direct?.attachmentsPath ?? `/api/servers/${serverId}/channels/${channelId}/attachments`;
 
   // Tell the server this person is typing, at most once per interval; the server refuses a faster one anyway
   const lastTypingSignal = useRef(0);
@@ -122,7 +128,7 @@ export default function ChatContainer({
 
   // Add optimistic message and sync in background
   const sendMessage = useCallback(
-    async (content: string) => {
+    async (content: string, attachments: AttachmentWire[] = []) => {
       // The reply the message answers is taken now, so a later change of mind does not alter a message already on its way
       const reply = replyingTo;
       setReplyingTo(null);
@@ -149,6 +155,7 @@ export default function ChatContainer({
         replyToDeleted: false,
         editedAt: null,
         reactions: [],
+        attachments,
       };
 
       // Add to state instantly
@@ -166,6 +173,7 @@ export default function ChatContainer({
             sentAt,
             sequence,
             ...(reply && { replyToId: reply.id }),
+            ...(attachments.length > 0 && { attachmentIds: attachments.map((file) => file.id) }),
           }),
         });
 
@@ -241,6 +249,7 @@ export default function ChatContainer({
             sentAt: message.sentAt,
             sequence: message.sequence,
             ...(message.replyToId && { replyToId: message.replyToId }),
+            ...(message.attachments && message.attachments.length > 0 && { attachmentIds: message.attachments.map((file) => file.id) }),
           }),
         });
 
@@ -311,6 +320,7 @@ export default function ChatContainer({
           userRole={currentMember.role}
           isRestricted={isRestricted}
           onSendMessage={sendMessage}
+          attachmentsPath={attachmentsPath}
           members={members}
           typingNames={typingNames}
           onTyping={canPost && !direct ? signalTyping : undefined}

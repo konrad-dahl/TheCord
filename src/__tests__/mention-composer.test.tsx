@@ -18,7 +18,7 @@ const members = [
 describe("MessageInput mentions", () => {
   let container: HTMLDivElement;
   let root: Root;
-  let send: ReturnType<typeof vi.fn<(content: string) => Promise<void>>>;
+  let send: ReturnType<typeof vi.fn<(content: string, attachments: unknown[]) => Promise<void>>>;
 
   beforeEach(async () => {
     container = document.createElement("div");
@@ -29,7 +29,7 @@ describe("MessageInput mentions", () => {
       root.render(
         <I18nProvider lang="en">
           <DebugProvider>
-            <MessageInput userRole="GUEST" isRestricted={false} onSendMessage={send} members={members} />
+            <MessageInput userRole="GUEST" isRestricted={false} onSendMessage={send} attachmentsPath="/api/servers/s1/channels/c1/attachments" members={members} />
           </DebugProvider>
         </I18nProvider>,
       ),
@@ -100,7 +100,7 @@ describe("MessageInput mentions", () => {
 
     await type("hi @Albin look");
     await key("Enter");
-    expect(send).toHaveBeenCalledWith("hi <@u-albin> look");
+    expect(send).toHaveBeenCalledWith("hi <@u-albin> look", []);
   });
 
   it("picks with Tab too, and puts the caret behind the name", async () => {
@@ -118,14 +118,14 @@ describe("MessageInput mentions", () => {
     expect(options()).toHaveLength(0);
 
     await key("Enter");
-    expect(send).toHaveBeenCalledWith("hello @al");
+    expect(send).toHaveBeenCalledWith("hello @al", []);
   });
 
   it("sends a typed name that was never picked as plain text", async () => {
     await type("@Alice are you there");
     await key("Escape");
     await key("Enter");
-    expect(send).toHaveBeenCalledWith("@Alice are you there");
+    expect(send).toHaveBeenCalledWith("@Alice are you there", []);
   });
 
   it("picks with the mouse without losing the focus", async () => {
@@ -141,7 +141,7 @@ describe("MessageInput mentions", () => {
     await key("Enter", { shiftKey: true });
     expect(send).not.toHaveBeenCalled();
     await key("Enter");
-    expect(send).toHaveBeenCalledWith("plain message");
+    expect(send).toHaveBeenCalledWith("plain message", []);
     expect(field().value).toBe("");
   });
 });

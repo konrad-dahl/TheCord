@@ -9,11 +9,16 @@ import { filterMembers, mentionQueryAt, mentionsAsText, toTokens, type MentionPi
 import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
 import { typingLine } from "@/lib/realtime/typing";
+import { formatBytes, MAX_FILES_PER_MESSAGE, splitName, type AttachmentWire } from "@/lib/attachments";
+import { useAttachments, type ComposerFile } from "./useAttachments";
 
 interface MessageInputProps {
   userRole: MemberRole;
   isRestricted: boolean;
-  onSendMessage: (content: string) => Promise<void>;
+  /** Send the text with the files already uploaded for it (the ids go with the message). */
+  onSendMessage: (content: string, attachments: AttachmentWire[]) => Promise<void>;
+  /** Where a picked file is uploaded: the channel's or the conversation's attachments route. */
+  attachmentsPath: string;
   /** The server's members, offered when the person types @. */
   members: PublicUser[];
   /** The names of the people typing in this channel, the viewer left out: shown as a line under the box. */
@@ -44,6 +49,7 @@ export default function MessageInput({
   userRole,
   isRestricted,
   onSendMessage,
+  attachmentsPath,
   members,
   typingNames = [],
   onTyping,
@@ -59,8 +65,10 @@ export default function MessageInput({
   // The "@" the person closed the list at with Escape: the list stays shut until they start a new one
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
   const { isDebug } = useDebug();
-  const { t } = useI18n();
+  const { t, err } = useI18n();
   const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const pickerRef = useRef<HTMLInputElement>(null);
+  const uploads = useAttachments(attachmentsPath);
   const caretRef = useRef<number | null>(null);
   const listId = useId();
 
@@ -113,18 +121,21 @@ export default function MessageInput({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!content.trim()) return;
+    // A message is text, files or both; files still on their way hold it back until they are there
+    if (!content.trim() && uploads.attachments.length === 0) return;
+    if (uploads.busy) return;
 
     // In debug mode, allow submission even if user can't post (to test API rejection)
     if (!canPost && !isDebug) return;
 
     // Send message (optimistic - doesn't wait): the mentions go as tokens
-    void onSendMessage(toTokens(content.trim(), picks));
+    void onSendMessage(toTokens(content.trim(), picks), uploads.attachments);
 
     // Clear input immediately
     setContent("");
     setPicks([]);
     setTyping(null);
+    uploads.clear();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -200,7 +211,7 @@ export default function MessageInput({
             <span className="reply-bar-author">
               {t.chat.replyingTo(replyingTo.author?.name ?? t.chat.deletedUser)}
             </span>
-            <span className="reply-bar-excerpt">{mentionsAsText(replyingTo.excerpt, new Map(members.map((m) => [m.id, m.name])), t.chat.deletedUser)}</span>
+            <span className="reply-bar-excerpt">{mentionsAsText(replyingTo.excerpt, new Map(members.map((m) => [m.id, m.name])), t.chat.deletedUser) || t.chat.attachmentFallback}</span>
           </span>
           <span className="reply-bar-hint" aria-hidden="true">
             {t.chat.cancelReplyHint}
@@ -219,7 +230,42 @@ export default function MessageInput({
           </button>
         </div>
       )}
+      {uploads.items.length > 0 && (
+        <ul className="composer-files" aria-label={t.chat.filesToSend}>
+          {uploads.items.map((item) => (
+            <ComposerFileChip key={item.key} item={item} onRemove={() => uploads.remove(item.key)} />
+          ))}
+        </ul>
+      )}
+      {uploads.notice && (
+        <p className="composer-files-notice" role="status">
+          {err(uploads.notice)}
+        </p>
+      )}
       <div className="message-input-row">
+        <input
+          ref={pickerRef}
+          type="file"
+          multiple
+          className="composer-file-input"
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(e) => {
+            uploads.add([...(e.target.files ?? [])]);
+            // The same file can be picked again after it was taken out
+            e.target.value = "";
+          }}
+        />
+        <button
+          type="button"
+          className="btn btn-ghost btn-icon composer-attach"
+          onClick={() => pickerRef.current?.click()}
+          disabled={uploads.taken >= MAX_FILES_PER_MESSAGE}
+          title={t.chat.attach}
+          aria-label={t.chat.attach}
+        >
+          <Icon name="paperclip" size={20} />
+        </button>
         <div className="message-input-box">
           {open && (
             <ul id={listId} className="mention-menu" role="listbox" aria-label={t.chat.mentionListLabel}>
@@ -278,7 +324,7 @@ export default function MessageInput({
         <button
           type="submit"
           className="btn message-send"
-          disabled={!content.trim()}
+          disabled={(!content.trim() && uploads.attachments.length === 0) || uploads.busy}
         >
           <Icon name="send" /> {t.chat.send}
         </button>
@@ -315,5 +361,56 @@ function TypingLine({ names }: { names: string[] }) {
         </span>
       )}
     </p>
+  );
+}
+
+/**
+ * One file waiting in the composer: a thumbnail for a picture or a file icon, the name (its end, with the extension,
+ * always shown), the size or the state, a bar while it uploads, and a button that takes it out. The button is 44 px tall
+ * on a phone through its padding, so it is a target a thumb finds; the chip itself stays slim.
+ */
+function ComposerFileChip({ item, onRemove }: { item: ComposerFile; onRemove: () => void }) {
+  const { t, err } = useI18n();
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const name = splitName(item.name);
+  // The server decides what a file is: a picked file it did not find to be a picture shows the icon
+  const showThumb = item.preview && !thumbFailed && (!item.attachment || /^image\/(png|jpeg|gif|webp)$/.test(item.attachment.type));
+  const percent = Math.round(item.progress * 100);
+  const state =
+    item.status === "error"
+      ? `${t.chat.uploadFailed}: ${err(item.error ?? "Failed to upload the file")}`
+      : item.status === "uploading"
+        ? t.chat.uploading(percent)
+        : item.status === "queued"
+          ? t.chat.uploadWaiting
+          : formatBytes(item.size);
+
+  return (
+    <li className={`composer-file is-${item.status}`}>
+      <span className="composer-file-thumb" aria-hidden="true">
+        {showThumb ? (
+          // A thumbnail of the picked file, from an object URL in this browser: nothing for Next's image loader to do
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={item.preview!} alt="" draggable={false} onError={() => setThumbFailed(true)} />
+        ) : (
+          <Icon name="file" size={20} />
+        )}
+      </span>
+      <span className="composer-file-text">
+        <span className="file-name" title={item.name}>
+          <span className="file-name-start">{name.start}</span>
+          {name.end && <span className="file-name-end">{name.end}</span>}
+        </span>
+        <span className="composer-file-state">{state}</span>
+      </span>
+      <button type="button" className="btn btn-ghost btn-icon composer-file-remove" onClick={onRemove} title={t.chat.removeFile(item.name)} aria-label={t.chat.removeFile(item.name)}>
+        <Icon name="x" size={16} />
+      </button>
+      {item.status === "uploading" && (
+        <span className="composer-file-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={t.chat.uploading(percent)}>
+          <span style={{ transform: `scaleX(${item.progress})` }} />
+        </span>
+      )}
+    </li>
   );
 }

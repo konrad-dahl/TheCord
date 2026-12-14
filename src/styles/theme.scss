@@ -4977,3 +4977,437 @@ input[type="search"].search-input {
   color: var(--color-text-secondary);
 }
 
+
+// ----------------------------------------------------------------------------
+// 16. FILES ON MESSAGES: the composer's list, the thumbnails and rows in a message, and the viewer
+// ----------------------------------------------------------------------------
+
+// The name of a file: the start gives way to an ellipsis and the end (the extension with it) always shows, so two files
+// with long names in common still tell apart
+.file-name {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  font-weight: var(--font-weight-semibold);
+}
+
+.file-name-start {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-name-end {
+  flex: none;
+  white-space: nowrap;
+}
+
+// The composer: an attach button as tall as the box beside it, then the files picked, in a row that scrolls sideways so
+// five files take one line and not five
+.composer-file-input {
+  display: none;
+}
+
+.btn.composer-attach {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  color: var(--color-text-secondary);
+  touch-action: manipulation;
+}
+
+.composer-files {
+  display: flex;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0 0 2px;
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.composer-file {
+  position: relative;
+  display: flex;
+  flex: 0 0 13rem;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  max-width: 80%;
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-xs);
+  overflow: hidden;
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+
+  &.is-error {
+    border-color: rgba(255, 143, 132, 0.5);
+  }
+}
+
+.composer-file-thumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-input);
+  border-radius: var(--radius-sm);
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+
+.composer-file-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--font-size-sm);
+}
+
+.composer-file-state {
+  overflow: hidden;
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-tertiary);
+
+  .composer-file.is-error & {
+    color: var(--color-error);
+  }
+}
+
+// The remove button is 32 px to look at and 44 px to press: the extra is its hit area, drawn outside it
+.btn.composer-file-remove {
+  position: relative;
+  flex: none;
+  touch-action: manipulation;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+}
+
+.composer-file-bar {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  overflow: hidden;
+  background: var(--color-border);
+
+  > span {
+    display: block;
+    height: 100%;
+    background: var(--color-accent);
+    transform-origin: left;
+    // Progress is constant motion: linear
+    transition: transform 150ms linear;
+  }
+}
+
+.composer-files-notice {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-warning);
+}
+
+// In a message: a column under the text. The width is fixed (and capped by the room there is), so a picture that arrives
+// late changes nothing around it.
+.message-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+  margin-top: var(--space-xs);
+}
+
+.message-text + .message-attachments {
+  margin-top: var(--space-sm);
+}
+
+.attachment-images {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  width: 20rem;
+  max-width: 100%;
+
+  &.is-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+button.attachment-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 15rem;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-input);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: zoom-in;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+
+  img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+  }
+
+  // Several pictures are squares that crop to fill; the viewer shows each whole
+  .attachment-images.is-grid & {
+    height: auto;
+    aspect-ratio: 1;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+
+  &:hover,
+  &:active {
+    background: var(--color-bg-input);
+  }
+
+  &:active {
+    transform: scale(0.98);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      border-color: var(--color-edge);
+    }
+  }
+}
+
+a.attachment-file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 20rem;
+  max-width: 100%;
+  min-height: 44px;
+  padding: var(--space-xs) var(--space-sm);
+  color: var(--color-text-primary);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  text-decoration: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color var(--transition-fast), transform 160ms var(--ease-out);
+
+  &:hover {
+    color: var(--color-text-primary);
+    text-decoration: none;
+  }
+
+  &:active {
+    transform: scale(0.98);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      border-color: var(--color-edge);
+    }
+  }
+}
+
+.attachment-file-icon,
+.attachment-file-action {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--color-text-secondary);
+}
+
+.attachment-file-action {
+  color: var(--color-text-tertiary);
+}
+
+.attachment-file-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: var(--font-size-sm);
+}
+
+.attachment-file-size {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}
+
+// The viewer: the picture on a dark backdrop that fills the screen, over everything. It comes in with a short fade and
+// a small scale (a viewer is opened now and then, so it animates), and it leaves in script, on a tap, a button or a swipe.
+.viewer {
+  --viewer-top: calc(56px + env(safe-area-inset-top, 0px));
+  --viewer-gap: var(--space-md);
+
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+}
+
+.viewer-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(8 7 6 / 0.92);
+  opacity: 1;
+  transition: opacity 180ms var(--ease-out);
+}
+
+.viewer-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding:
+    var(--viewer-top)
+    calc(var(--viewer-gap) + env(safe-area-inset-right, 0px))
+    calc(var(--viewer-gap) + env(safe-area-inset-bottom, 0px))
+    calc(var(--viewer-gap) + env(safe-area-inset-left, 0px));
+  // The swipe is ours (up and down); a pinch stays the browser's. No scrolling of the page behind.
+  touch-action: pinch-zoom;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.viewer-figure {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  opacity: 1;
+  transform: none;
+  transition: opacity 180ms var(--ease-out), transform 220ms var(--ease-out);
+
+  img {
+    display: block;
+    max-width: calc(100vw - 2 * var(--viewer-gap) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    max-height: calc(100dvh - var(--viewer-top) - var(--viewer-gap) - env(safe-area-inset-bottom, 0px));
+    object-fit: contain;
+    border-radius: var(--radius-md);
+    -webkit-user-drag: none;
+  }
+}
+
+@starting-style {
+  .viewer-backdrop {
+    opacity: 0;
+  }
+
+  .viewer-figure {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.viewer-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding:
+    calc(var(--space-xs) + env(safe-area-inset-top, 0px))
+    calc(var(--space-sm) + env(safe-area-inset-right, 0px))
+    var(--space-xs)
+    calc(var(--space-md) + env(safe-area-inset-left, 0px));
+  // The bar is only as wide as its buttons and its title for the pointer: a tap beside them is a tap on the backdrop
+  pointer-events: none;
+
+  > * {
+    pointer-events: auto;
+  }
+}
+
+.viewer-title {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--space-sm);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+}
+
+.viewer-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.viewer-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  color: var(--color-text-primary);
+  background: rgb(20 19 18 / 0.7);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  text-decoration: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+
+  &:hover,
+  &:active {
+    color: var(--color-text-primary);
+    background: rgb(20 19 18 / 0.7);
+    text-decoration: none;
+  }
+
+  &:active {
+    transform: scale(0.95);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: var(--color-bg-tertiary);
+    }
+  }
+}
+
+.viewer-step {
+  position: absolute;
+  top: calc(50% - 22px);
+}
+
+.viewer-prev {
+  left: calc(var(--space-sm) + env(safe-area-inset-left, 0px));
+}
+
+.viewer-next {
+  right: calc(var(--space-sm) + env(safe-area-inset-right, 0px));
+}

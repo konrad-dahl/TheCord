@@ -202,6 +202,7 @@ export default function DirectWorkspace({
       active
         ? {
             messagesPath: `/api/conversations/${active.id}/messages`,
+            attachmentsPath: `/api/conversations/${active.id}/attachments`,
             toClient: toClientMessage,
             empty: { title: t.direct.chatEmptyTitle, text: t.direct.chatEmptyText(otherName) },
             hint: t.direct.hint,

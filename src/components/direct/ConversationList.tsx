@@ -42,7 +42,8 @@ export default function ConversationList({
             const name = conversation.other?.name ?? t.chat.deletedUser;
             const names = new Map<string, string>([[viewer.id, viewer.name]]);
             if (conversation.other) names.set(conversation.other.id, conversation.other.name);
-            const text = conversation.last ? mentionsAsText(conversation.last.excerpt, names, t.chat.deletedUser) : "";
+            // A message of files alone has no text to show: the row says it is an attachment
+            const text = conversation.last ? mentionsAsText(conversation.last.excerpt, names, t.chat.deletedUser) || t.chat.attachmentFallback : "";
             const mine = conversation.last?.authorId === viewer.id;
             const isActive = conversation.id === activeId;
             const isUnread = conversation.unread > 0 && !isActive;

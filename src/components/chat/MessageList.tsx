@@ -15,6 +15,9 @@ import { excerpt as excerptOf, type ReplyQuote } from "@/lib/reply";
 import MessageText from "./MessageText";
 import ReactionChips from "./ReactionChips";
 import EmojiPicker from "./EmojiPicker";
+import MessageAttachments from "./MessageAttachments";
+import ImageViewer from "./ImageViewer";
+import { isImageAttachment } from "@/lib/attachments";
 
 /** How long the message a quote was clicked for stays highlighted. */
 const FLASH_MS = 1400;
@@ -99,6 +102,8 @@ export default function MessageList({
   const [editPicks, setEditPicks] = useState<MentionPick[]>([]);
   // The reaction picker: which message it is for, and the button it hangs from
   const [picker, setPicker] = useState<{ messageId: string; anchor: HTMLElement } | null>(null);
+  // The picture on show in the viewer: the message it is on, the picture and the thumbnail that opened it
+  const [viewer, setViewer] = useState<{ messageId: string; imageId: string; opener: HTMLElement } | null>(null);
   // The message that has the keyboard (arrows move between messages, R replies) and the one with focus inside it
   const [rovingId, setRovingId] = useState<string | null>(null);
   const [focusWithinId, setFocusWithinId] = useState<string | null>(null);
@@ -498,6 +503,9 @@ export default function MessageList({
     return currentIndex > lastReadIndex;
   }).length;
 
+  // The pictures of the message the viewer is on (none once that message is gone, which closes the viewer)
+  const viewerImages = viewer ? (messages.find((m) => m.id === viewer.messageId)?.attachments ?? []).filter(isImageAttachment) : [];
+
   const handleScrollToBottom = () => {
     scrollToBottom();
     setShowNewMessagesPopup(false);
@@ -575,7 +583,7 @@ export default function MessageList({
         const buttonTab = showActions ? 0 : -1;
         const quote = message.replyTo;
         const quoteAuthor = quote ? (quote.author?.name ?? t.chat.deletedUser) : "";
-        const quoteText = quote ? mentionsAsText(quote.excerpt, names, t.chat.deletedUser) : "";
+        const quoteText = quote ? mentionsAsText(quote.excerpt, names, t.chat.deletedUser) || t.chat.attachmentFallback : "";
 
         return (
           <div
@@ -799,14 +807,22 @@ export default function MessageList({
                   </div>
                 </div>
               ) : (
-                <div className="message-text">
-                  <MessageText
-                    content={message.content}
-                    names={names}
-                    deletedLabel={t.chat.deletedUser}
-                    viewerId={currentMember.user.id}
-                  />
-                </div>
+                message.content && (
+                  <div className="message-text">
+                    <MessageText
+                      content={message.content}
+                      names={names}
+                      deletedLabel={t.chat.deletedUser}
+                      viewerId={currentMember.user.id}
+                    />
+                  </div>
+                )
+              )}
+              {!isEditing && message.attachments && message.attachments.length > 0 && (
+                <MessageAttachments
+                  attachments={message.attachments}
+                  onOpenImage={(imageId, opener) => setViewer({ messageId: message.id, imageId, opener })}
+                />
               )}
               {isSent && !direct && (
                 <ReactionChips
@@ -822,6 +838,10 @@ export default function MessageList({
       })}
         <div ref={messagesEndRef} />
       </div>
+
+      {viewer && viewerImages.length > 0 && (
+        <ImageViewer images={viewerImages} startId={viewer.imageId} opener={viewer.opener} onClose={() => setViewer(null)} />
+      )}
 
       {picker && (
         <EmojiPicker

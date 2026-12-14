@@ -13,7 +13,7 @@ flowchart LR
   B -.->|sign-in box| K
 ```
 
-- **Browser.** Pages render on the server for the first load and React takes over in the browser. The chat view fetches new messages by polling every two seconds.
+- **Browser.** Pages render on the server for the first load and React takes over in the browser. The chat view loads the latest messages once, then keeps them live from a Server-Sent Events stream (`GET /api/servers/[id]/stream`) fed by an in-process event bus (`src/lib/realtime/bus.ts`); a dropped connection reloads the latest page and carries on.
 - **Caddy.** The server's edge, in front of the app. It sets HSTS.
 - **Next.js monolith.** Pages (`src/app`, with the content in `src/site/pages`), the REST API (`src/app/api`) and the Clerk proxy (`src/proxy.ts`) are built and run as one unit, in a container started from the standalone bundle (`output: "standalone"` in `next.config.ts`). The proxy runs on every path except Next's own assets and never touches the database.
 - **Prisma and PostgreSQL.** All database access goes through Prisma against PostgreSQL 16. `DATABASE_URL` and `DIRECT_URL` point at the same instance.

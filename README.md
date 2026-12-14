@@ -163,7 +163,7 @@ Databasen `thecord` ligger i serverns PostgreSQL. `DATABASE_URL` och `DIRECT_URL
 
 ## Testning
 
-Projektet har TESTCOUNT enhetstester i Vitest, fördelade på tio områden:
+Projektet har 213 enhetstester i Vitest, fördelade på tio områden:
 
 - **RBAC-funktioner** (18 tester): alla behörighetsregler för meddelande-, medlems- och rollhantering enligt BDD-scenarion
 - **Zod-validering** (25 tester): korrekt indatavalidering och skydd mot injection
@@ -202,7 +202,7 @@ Autentisering är Clerks problem, auktorisering är min kod. Att inte bygga OAut
 
 Appen är en monolit med frontend och backend i samma bygge. Next.js API-routes ligger i samma bygge som frontend-koden, vilket förenklar driftsättningen och minskar antalet rörliga delar.
 
-Meddelanden skickas till klienterna med Server-Sent Events, inte genom att klienten frågar om och om igen. Appen hade först polling var 2:a sekund, eftersom WebSockets föll bort när den låg på Azure Static Web Apps, som kräver SignalR som separat tjänst för dem. Nu när appen kör på egen server räcker en envägsström över vanlig HTTP: webbläsarens `EventSource` återansluter av sig själv och inget nytt beroende behövs. Varje skrivande route (skapa, redigera, radera, kicka) publicerar en händelse på bussen i `src/lib/realtime/bus.ts` när databasen har sparat, och `GET /api/servers/[id]/stream` skickar händelserna vidare till varje öppen klient i den servern (med `Cache-Control: no-cache, no-transform` och `X-Accel-Buffering: no`, och en kommentarsrad var 25:e sekund så att ingen mellanhand stänger en tyst förbindelse).
+Meddelanden når klienterna med Server-Sent Events i samma ögonblick som de sparas. Appen hade först polling var 2:a sekund, eftersom WebSockets föll bort när den låg på Azure Static Web Apps, som kräver SignalR som separat tjänst för dem. Nu när appen kör på egen server räcker en envägsström över vanlig HTTP: webbläsarens `EventSource` återansluter av sig själv och inget nytt beroende behövs. Varje skrivande route (skapa, redigera, radera, kicka) publicerar en händelse på bussen i `src/lib/realtime/bus.ts` när databasen har sparat, och `GET /api/servers/[id]/stream` skickar händelserna vidare till varje öppen klient i den servern (med `Cache-Control: no-cache, no-transform` och `X-Accel-Buffering: no`, och en kommentarsrad var 25:e sekund så att ingen mellanhand stänger en tyst förbindelse).
 
 Strömmen har ingen historik. När klienten startar och varje gång förbindelsen kommer tillbaka hämtar den de senaste meddelandena precis som förut och lägger sedan händelserna ovanpå, per meddelande-id, så ett avbrott lämnar inget hål och ingen dubblett. Händelser som kommer medan sidan hämtas väntar och läggs på efter den. Är strömmen borta i 30 sekunder hämtar klienten sidan var 5:e sekund tills den är tillbaka. Misslyckas en hämtning medan strömmen är uppe försöker klienten igen efter 3 sekunder, med längre väntan för varje misslyckande (högst 30). Det är det enda som liknar polling kvar.
 

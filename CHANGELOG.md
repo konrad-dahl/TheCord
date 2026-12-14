@@ -7,6 +7,7 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 ### Added
 
 - A privacy policy (`/integritet`, `/en/privacy`) and terms of use (`/villkor`, `/en/terms`) in Swedish and English, linked from a new footer row and from the sign-in on the start page.
+- Live chat: new, edited and deleted messages reach everyone in the server within a fraction of a second over Server-Sent Events, and the chat no longer asks the server every two seconds. A dropped connection reconnects by itself and fills any gap.
 
 ### Security
 

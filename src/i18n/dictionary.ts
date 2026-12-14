@@ -34,7 +34,8 @@ const privacyEn: LegalDoc = {
           "**Servers:** the server's name, its invite code, whether guests may post and when it was created.",
           "**Memberships:** which servers you belong to, your role in each (owner, moderator or guest) and when you joined.",
           "**Messages:** the text of the message, the time it was sent and which server and membership it belongs to. When a message mentions someone, the text holds the mention with that person's id and we store a link from the message to the person.",
-          "**Read markers:** for each channel you have read in, the time you have read up to. We keep them to show what is new to you: which channels have unread messages, and how many mention you.",
+          "**Direct messages:** the text of each message you send to another member, the time it was sent, the time of your last edit if you edit it, and the conversation it belongs to. A conversation links exactly two people. Direct messages are stored like other messages.",
+          "**Read markers:** for each channel and each direct conversation you have read in, the time you have read up to. We keep them to show what is new to you: which channels and conversations have unread messages, and how many mention you.",
           "**Replies, reactions and edits:** a message you write as a reply carries a link to the message it answers. A reaction is the emoji, the message and the time, with a link to you; the other members of the server see the emoji with the names of the people who used it. A message you edit carries the time of the last edit.",
         ],
         "We store no password. The app and its database hold no IP addresses, location data or device fingerprints. Whether you are online, idle or typing is kept in the memory of the running server while you are connected and is never written to the database or the backups. The web server keeps a log, described under Hosting and logs.",
@@ -53,6 +54,7 @@ const privacyEn: LegalDoc = {
         [
           "**Members of a server** see its messages, with the sender's name and the time, and its member list with names and roles. Whoever joins through the invite link also sees the messages already in the server.",
           "**Roles** decide what members may do: owners and moderators can delete other people's messages and remove members according to their role, and the owner can change roles and delete the server. The full list is under [About TheCord](about).",
+          "**Direct messages** are visible to the two people in the conversation and to nobody else in the service: not to the owners and moderators of the servers you share, and not to other members. You can start a conversation with a member of a server you share, and you can send new messages only while you still share at least one server with the other person. The history stays readable to both of you either way.",
           "**Presence and typing:** while you are connected, the members of your servers see whether you are online, idle or offline, and when you are typing in a channel. None of it is stored: it exists only while you are connected and is gone a few seconds after you close the last tab.",
           "**Your email address** is shown to no other user, neither in the interface nor in the data the server sends to members' browsers. Other members see your name. If you have no name, they see the part of the address before the @.",
           "**Outside the server** nobody sees your messages in the service. They are not end-to-end encrypted, and Konrad Dahl, who runs the service, can reach the database as its administrator.",
@@ -68,10 +70,11 @@ const privacyEn: LegalDoc = {
           "**Account:** until you delete it under Settings.",
           "**Acceptance of the terms:** as long as the account exists.",
           "**Membership:** until you are removed from the server or delete the account.",
-          "**Read markers:** until you are removed from the server, the channel is deleted or you delete the account.",
+          "**Read markers:** until you are removed from the server, the channel is deleted or you delete the account. A conversation's read marker goes with the conversation or with the account.",
           "**Presence and typing:** not stored. They exist while you are connected, and a few seconds after you close the last tab nothing is left.",
           "**Reactions:** until you take them back, the message is deleted or you delete the account.",
           "**Messages:** until you, a moderator or an owner deletes them, or until the server is deleted. When you edit a message the old text is overwritten and no earlier version is kept. If you are removed from a server or delete your account, your messages stay there without any link to you.",
+          "**Direct messages:** until the author deletes them or the conversation is deleted. If you delete your account, your direct messages stay in the other person's conversation without any link to you and show as Deleted user. A conversation is deleted, with all its messages, when both people's accounts are gone.",
           "**Servers:** until the owner deletes them or deletes their account.",
           "**Server log:** at most 14 days.",
           "**Backups:** at most 7 days. What you delete disappears from the copies within 7 days.",
@@ -81,13 +84,14 @@ const privacyEn: LegalDoc = {
     {
       title: "Export and deletion",
       blocks: [
-        "Under Settings you download your data as a JSON file: your profile (with the version of the terms you accepted and when), your memberships, your read markers (the channel and the time), your reactions (the emoji, the message and the time), the messages that mention you (where and when), the servers you own and your messages (with the message each one answers).",
+        "Under Settings you download your data as a JSON file: your profile (with the version of the terms you accepted and when), your memberships, your read markers (the channel and the time), your reactions (the emoji, the message and the time), the messages that mention you (where and when), the servers you own and your messages (with the message each one answers). The file also holds the direct messages you have written, each with its conversation id and the display name of the other person; it holds nothing the other person wrote.",
         "You can also delete your account there. This happens in this order:",
         [
           "We delete you at Clerk. If that fails the deletion stops and nothing has been removed here, so you can try again.",
           "We delete your account, your memberships, your read markers, your reactions and the links that record who a message mentions.",
           "Servers you own are deleted with all their members and messages, other people's included.",
           "Your messages in other servers stay with their text but without any link to you, and show as Deleted user. After that nobody can delete them one by one; they go when the server is deleted. If you want any of them gone, delete it first.",
+          "Your direct messages stay in the other person's conversation in the same way, as Deleted user. Your side of each conversation and your read markers are deleted, and a conversation whose two people are both gone is deleted with its messages.",
         ],
         "The same Clerk account serves the other services at konradsystems.se that Konrad Dahl runs, so deleting your account here ends the sign-in there too.",
       ],
@@ -287,6 +291,18 @@ const reportEn: LegalDoc = {
       ],
     },
     {
+      title: "Report a direct message",
+      blocks: [
+        "Only the two people in a direct message can read it, so the owners and moderators of a server cannot act on one. Write to [contact@konradsystems.se](mail) and include:",
+        [
+          "the display name of the other person, and the name of a server you both belong to",
+          "roughly when the message was sent and what it said",
+          "a description of what happened and why you think it breaks the [community guidelines](guidelines) or the [terms](terms)",
+        ],
+        "A screenshot helps most here, because we do not open a conversation to look for it. We look at a direct message in the conversation only to handle a report about it. You can also stop the messages yourself: leave the servers you share with the person, and they can no longer send you new ones.",
+      ],
+    },
+    {
       title: "Report a security problem",
       blocks: [
         "A weakness in TheCord itself, for example a way to read other people's messages or to act with a role you do not have, goes through the repository's private vulnerability reporting: open the [Security tab on GitHub](security) and choose Report a vulnerability. You can also write to [contact@konradsystems.se](mail).",
@@ -386,7 +402,8 @@ const privacySv: LegalDoc = {
           "**Servrar:** serverns namn, dess inbjudningskod, om gäster får skriva och när den skapades.",
           "**Medlemskap:** vilka servrar du är med i, din roll i varje (ägare, moderator eller gäst) och när du gick med.",
           "**Meddelanden:** meddelandets text, tidpunkten då det skickades och vilken server och vilket medlemskap det hör till. När ett meddelande nämner någon innehåller texten omnämnandet med personens id, och vi sparar en koppling från meddelandet till personen.",
-          "**Läsmarkörer:** för varje kanal du har läst i, tidpunkten du har läst fram till. Vi sparar dem för att visa vad som är nytt för dig: vilka kanaler som har olästa meddelanden och hur många av dem som nämner dig.",
+          "**Direktmeddelanden:** texten i varje meddelande du skickar till en annan medlem, tidpunkten då det skickades, tidpunkten för din senaste redigering om du redigerar det och konversationen det hör till. En konversation kopplar ihop exakt två personer. Direktmeddelanden sparas som andra meddelanden.",
+          "**Läsmarkörer:** för varje kanal och varje direktkonversation du har läst i, tidpunkten du har läst fram till. Vi sparar dem för att visa vad som är nytt för dig: vilka kanaler och konversationer som har olästa meddelanden och hur många av dem som nämner dig.",
           "**Svar, reaktioner och redigeringar:** ett meddelande du skriver som svar har en länk till meddelandet det svarar på. En reaktion är emojin, meddelandet och tidpunkten, med en länk till dig; de andra medlemmarna i servern ser emojin med namnen på dem som har använt den. Ett meddelande du redigerar får tidpunkten för den senaste redigeringen.",
         ],
         "Vi sparar inget lösenord. Appen och databasen innehåller inga IP-adresser, positionsuppgifter eller enhetsavtryck. Uppgiften om du är online, inaktiv eller håller på att skriva finns bara i den körande serverns minne medan du är ansluten och skrivs aldrig till databasen eller säkerhetskopiorna. Webbservern för en logg, som beskrivs under Drift och loggar.",
@@ -405,6 +422,7 @@ const privacySv: LegalDoc = {
         [
           "**Medlemmar i en server** ser serverns meddelanden, med avsändarens namn och tid, och serverns medlemslista med namn och roller. Den som går med via inbjudningslänken ser också de meddelanden som redan finns i servern.",
           "**Rollerna** avgör vad medlemmarna får göra: ägare och moderatorer kan radera andras meddelanden och ta bort medlemmar enligt sin roll, och ägaren kan ändra roller och radera servern. Hela listan finns under [Om TheCord](about).",
+          "**Direktmeddelanden** syns för de två personerna i konversationen och för ingen annan i tjänsten: inte för ägarna och moderatorerna i de servrar ni delar, och inte för andra medlemmar. Du kan starta en konversation med en medlem i en server ni delar, och du kan skicka nya meddelanden bara så länge du fortfarande delar minst en server med den andra personen. Historiken går att läsa för er båda i vilket fall.",
           "**Närvaro och skrivning:** medan du är ansluten ser medlemmarna i dina servrar om du är online, inaktiv eller offline, och när du skriver i en kanal. Inget av det sparas: det finns bara medan du är ansluten och är borta några sekunder efter att du stängt den sista fliken.",
           "**Din e-postadress** visas för ingen annan användare, varken i gränssnittet eller i de uppgifter servern skickar till medlemmarnas webbläsare. Andra medlemmar ser ditt namn. Har du inget namn ser de delen av adressen före @.",
           "**Utanför servern** ser ingen dina meddelanden i tjänsten. De är inte end-to-end-krypterade, och Konrad Dahl, som driver tjänsten, når databasen som administratör.",
@@ -420,10 +438,11 @@ const privacySv: LegalDoc = {
           "**Konto:** tills du raderar det under Inställningar.",
           "**Godkännande av villkoren:** så länge kontot finns.",
           "**Medlemskap:** tills du tas bort ur servern eller raderar kontot.",
-          "**Läsmarkörer:** tills du tas bort ur servern, kanalen raderas eller du raderar kontot.",
+          "**Läsmarkörer:** tills du tas bort ur servern, kanalen raderas eller du raderar kontot. En konversations läsmarkör försvinner med konversationen eller med kontot.",
           "**Närvaro och skrivning:** sparas inte. De finns medan du är ansluten, och några sekunder efter att du stängt den sista fliken finns inget kvar.",
           "**Reaktioner:** tills du tar tillbaka dem, meddelandet raderas eller du raderar kontot.",
           "**Meddelanden:** tills du, en moderator eller en ägare raderar dem, eller tills servern raderas. Redigerar du ett meddelande skrivs den gamla texten över, och ingen tidigare version sparas. Tas du bort ur en server, eller raderar du kontot, ligger dina meddelanden kvar där utan koppling till dig.",
+          "**Direktmeddelanden:** tills författaren raderar dem eller konversationen raderas. Raderar du kontot ligger dina direktmeddelanden kvar i den andra personens konversation utan koppling till dig och visas som Raderad användare. En konversation raderas, med alla sina meddelanden, när båda personernas konton är borta.",
           "**Servrar:** tills ägaren raderar dem eller raderar sitt konto.",
           "**Serverlogg:** högst 14 dagar.",
           "**Säkerhetskopior:** högst 7 dagar. Det du raderar försvinner ur kopiorna inom 7 dagar.",
@@ -433,13 +452,14 @@ const privacySv: LegalDoc = {
     {
       title: "Exportera och radera",
       blocks: [
-        "Under Inställningar laddar du ned dina uppgifter som en JSON-fil: din profil (med versionen av villkoren du godkände och när), dina medlemskap, dina läsmarkörer (kanalen och tidpunkten), dina reaktioner (emojin, meddelandet och tidpunkten), de meddelanden som nämner dig (var och när), servrarna du äger och dina meddelanden (med meddelandet var och ett svarar på).",
+        "Under Inställningar laddar du ned dina uppgifter som en JSON-fil: din profil (med versionen av villkoren du godkände och när), dina medlemskap, dina läsmarkörer (kanalen och tidpunkten), dina reaktioner (emojin, meddelandet och tidpunkten), de meddelanden som nämner dig (var och när), servrarna du äger och dina meddelanden (med meddelandet var och ett svarar på). Filen har också de direktmeddelanden du har skrivit, vart och ett med konversationens id och den andra personens visningsnamn; den innehåller inget som den andra personen har skrivit.",
         "Där raderar du också kontot. Det sker i den här ordningen:",
         [
           "Vi raderar dig hos Clerk. Misslyckas det stoppas raderingen och inget har tagits bort hos oss, så du kan försöka igen.",
           "Vi raderar ditt konto, dina medlemskap, dina läsmarkörer, dina reaktioner och kopplingarna som visar vem ett meddelande nämner.",
           "Servrar du äger raderas med alla sina medlemmar och meddelanden, även andras.",
           "Dina meddelanden i andra servrar blir kvar med sin text men utan koppling till dig, och visas som Raderad användare. Därefter kan ingen radera dem ett och ett; de försvinner när servern raderas. Vill du bli av med något av dem, radera det först.",
+          "Dina direktmeddelanden ligger kvar i den andra personens konversation på samma sätt, som Raderad användare. Din sida av varje konversation och dina läsmarkörer raderas, och en konversation där båda personerna är borta raderas med sina meddelanden.",
         ],
         "Samma Clerk-konto används av de andra tjänsterna på konradsystems.se som drivs av Konrad Dahl, så när du raderar kontot här upphör inloggningen också där.",
       ],
@@ -636,6 +656,18 @@ const reportSv: LegalDoc = {
           "en beskrivning av vad som hände och varför du tycker att det bryter mot [riktlinjerna för gemenskapen](guidelines) eller [villkoren](terms)",
         ],
         "En skärmbild hjälper.",
+      ],
+    },
+    {
+      title: "Rapportera ett direktmeddelande",
+      blocks: [
+        "Bara de två personerna i ett direktmeddelande kan läsa det, så en servers ägare och moderatorer kan inte agera på ett. Skriv till [contact@konradsystems.se](mail) och ta med:",
+        [
+          "den andra personens visningsnamn, och namnet på en server ni båda tillhör",
+          "ungefär när meddelandet skickades och vad det sa",
+          "en beskrivning av vad som hände och varför du tycker att det bryter mot [riktlinjerna för gemenskapen](guidelines) eller [villkoren](terms)",
+        ],
+        "En skärmbild hjälper mest här, eftersom vi inte öppnar en konversation för att leta. Vi tittar på ett direktmeddelande i konversationen bara för att hantera en rapport om det. Du kan också stoppa meddelandena själv: lämna de servrar du delar med personen, så kan den inte längre skicka nya till dig.",
       ],
     },
     {

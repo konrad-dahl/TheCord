@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MemberRole } from "@prisma/client";
 import { useDebug } from "@/contexts/DebugContext";
@@ -10,6 +10,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { onlineFirst, stateOf } from "@/lib/realtime/presence-state";
 import { usePresence } from "./PresenceContext";
 import { pathTo } from "@/site/routes";
+import { outranks, REASON_MAX, TIMEOUT_PRESET_SECONDS } from "@/lib/moderation";
 
 interface Member {
   id: string;
@@ -17,11 +18,16 @@ interface Member {
   user: PublicUser;
 }
 
+/** The moderation form that is open on a member: what it will do. */
+type ModerationKind = "kick" | "timeout" | "ban";
+
 interface MembersListProps {
   members: Member[];
   currentUserId: string;
   currentUserRole: MemberRole;
   serverId: string;
+  /** Who is timed out and until when (person id to an ISO time), for an owner or a moderator; the list keeps it current after their own actions. */
+  timeouts?: Record<string, string>;
 }
 
 export default function MembersList({
@@ -29,13 +35,35 @@ export default function MembersList({
   currentUserId,
   currentUserRole,
   serverId,
+  timeouts = {},
 }: MembersListProps) {
   const [membersList, setMembersList] = useState<Member[]>(members);
   const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
   const [kickingMemberId, setKickingMemberId] = useState<string | null>(null);
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
-  const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
+  // The moderation form open on one member (a kick, a time-out or a ban), what has been typed in it and the length chosen
+  const [form, setForm] = useState<{ memberId: string; kind: ModerationKind } | null>(null);
+  const [reason, setReason] = useState("");
+  const [duration, setDuration] = useState<number>(TIMEOUT_PRESET_SECONDS[3]);
+  const [timeoutUntil, setTimeoutUntil] = useState<Record<string, string>>(timeouts);
+  const [liftingId, setLiftingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const formId = useId();
+
+  // A time-out ends at its time: one timer is set for the soonest end, and the entries that are over are dropped. Nothing
+  // checks again and again; a new time-out or a lifted one sets the timer anew.
+  useEffect(() => {
+    const ends = Object.values(timeoutUntil).map((until) => Date.parse(until));
+    if (ends.length === 0) return;
+    const timer = setTimeout(() => {
+      const now = Date.now();
+      setTimeoutUntil((prev) => {
+        const kept = Object.entries(prev).filter(([, until]) => Date.parse(until) > now);
+        return kept.length === Object.keys(prev).length ? prev : Object.fromEntries(kept);
+      });
+    }, Math.max(0, Math.min(...ends) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [timeoutUntil]);
   const { isDebug, logAction } = useDebug();
   const { lang, t, err } = useI18n();
   const presence = usePresence();
@@ -43,7 +71,6 @@ export default function MembersList({
   const [openingUserId, setOpeningUserId] = useState<string | null>(null);
 
   const isOwner = currentUserRole === MemberRole.OWNER;
-  const isModerator = currentUserRole === MemberRole.MODERATOR;
 
   const handleRoleChange = async (memberId: string, newRole: MemberRole) => {
     setUpdatingMemberId(memberId);
@@ -111,38 +138,87 @@ export default function MembersList({
     }
   };
 
-  const handleKickMember = async (member: Member) => {
-    setConfirmKickId(null);
+  const openForm = (memberId: string, kind: ModerationKind) => {
+    setActionError(null);
+    setReason("");
+    setForm({ memberId, kind });
+  };
+
+  /** Send the open form: a kick, a ban or a time-out, each with its reason. The route checks the ladder again. */
+  const submitForm = async (member: Member) => {
+    if (!form || form.memberId !== member.id) return;
+    const text = reason.trim();
+    // A ban and a time-out are given with a reason, which the member sees; a kick may go without
+    if (form.kind !== "kick" && !text) {
+      setActionError(t.moderation.reasonRequired);
+      return;
+    }
+
+    const base = `/api/servers/${serverId}/members/${member.id}`;
+    const request =
+      form.kind === "kick"
+        ? { path: base, method: "DELETE", body: text ? { reason: text } : null, fallback: "Failed to kick member", done: t.members.kicked }
+        : form.kind === "ban"
+          ? { path: `${base}/ban`, method: "POST", body: { reason: text }, fallback: "Failed to ban member", done: t.moderation.didBan }
+          : {
+              path: `${base}/timeout`,
+              method: "PUT",
+              body: { durationSeconds: duration, reason: text },
+              fallback: "Failed to time out member",
+              done: t.moderation.didTimeout,
+            };
+
     setActionError(null);
     setKickingMemberId(member.id);
     try {
-      const res = await fetch(`/api/servers/${serverId}/members/${member.id}`, {
-        method: "DELETE",
+      const res = await fetch(request.path, {
+        method: request.method,
         credentials: "include",
+        ...(request.body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(request.body) }),
       });
-
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        // Log debug action for failed kick
-        if (isDebug) {
-          logAction("DELETE", `/api/servers/${serverId}/members/${member.id}`, res.status, err(data.error || "Failed to kick member"));
-        }
-        throw new Error(data.error || "Failed to kick member");
+        if (isDebug) logAction(request.method, request.path, res.status, err(data.error || request.fallback));
+        throw new Error(data.error || request.fallback);
       }
+      if (isDebug) logAction(request.method, request.path, res.status, request.done);
 
-      // Log debug action for successful kick
-      if (isDebug) {
-        logAction("DELETE", `/api/servers/${serverId}/members/${member.id}`, res.status, t.members.kicked);
+      setForm(null);
+      setReason("");
+      if (form.kind === "timeout") {
+        setTimeoutUntil((prev) => ({ ...prev, [member.user.id]: data.timeout.until }));
+      } else {
+        // Removed or banned: the person is no longer in the list
+        setMembersList((prev) => prev.filter((m) => m.id !== member.id));
       }
-
-      // Remove from local state
-      setMembersList((prev) => prev.filter((m) => m.id !== member.id));
     } catch (error) {
-      console.error("Failed to kick member:", error);
-      setActionError(err(error instanceof Error ? error.message : "Failed to kick member"));
+      console.error("Moderation action failed:", error);
+      setActionError(err(error instanceof Error ? error.message : request.fallback));
     } finally {
       setKickingMemberId(null);
+    }
+  };
+
+  /** End a time-out before its time. */
+  const liftTimeout = async (member: Member) => {
+    const path = `/api/servers/${serverId}/members/${member.id}/timeout`;
+    setActionError(null);
+    setLiftingId(member.id);
+    try {
+      const res = await fetch(path, { method: "DELETE", credentials: "include" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (isDebug) logAction("DELETE", path, res.status, err(data.error || "Failed to lift the time-out"));
+        throw new Error(data.error || "Failed to lift the time-out");
+      }
+      if (isDebug) logAction("DELETE", path, res.status, t.moderation.didLift);
+      setTimeoutUntil((prev) => Object.fromEntries(Object.entries(prev).filter(([userId]) => userId !== member.user.id)));
+    } catch (error) {
+      console.error("Failed to lift the time-out:", error);
+      setActionError(err(error instanceof Error ? error.message : "Failed to lift the time-out"));
+    } finally {
+      setLiftingId(null);
     }
   };
 
@@ -172,12 +248,12 @@ export default function MembersList({
       isOwner && member.role !== MemberRole.OWNER && !isCurrentUser;
     const isUpdating = updatingMemberId === member.id;
 
-    // Kick permissions: Owner can kick anyone (except self), Mod can kick guests
-    const canKick =
-      !isCurrentUser &&
-      member.role !== MemberRole.OWNER &&
-      (isOwner || (isModerator && member.role === MemberRole.GUEST));
+    // Kick, ban and time-out follow one ladder (canKickMember): a role acts only on a role below its own, never on itself
+    const canKick = !isCurrentUser && outranks(currentUserRole, member.role);
     const isKicking = kickingMemberId === member.id;
+    const timedOutUntil = timeoutUntil[member.user.id];
+    const isTimedOut = timedOutUntil !== undefined;
+    const openKind = form?.memberId === member.id ? form.kind : null;
     const presenceState = stateOf(presence, member.user.id);
     const presenceLabel = t.members.presence[presenceState];
 
@@ -185,6 +261,10 @@ export default function MembersList({
     const showManageRole = canManageRole || (isDebug && !isCurrentUser);
     const showKick = canKick || (isDebug && !isCurrentUser);
     const hasActions = showManageRole || showKick;
+    const confirmLabel =
+      openKind === "ban" ? t.moderation.confirmBan(member.user.name)
+      : openKind === "timeout" ? t.moderation.confirmTimeout(member.user.name)
+      : t.members.removeName(member.user.name);
 
     const toggleExpand = () => {
       if (!hasActions) return;
@@ -278,43 +358,125 @@ export default function MembersList({
               </div>
             )}
 
-            {/* Kick Button (Owner/Moderator, or debug mode) */}
+            {/* Moderation (Owner/Moderator, or debug mode): the ladder of the kick decides who may act on whom */}
             {showKick && (
-              confirmKickId === member.id ? (
-                <span className="member-confirm">
+              <div className="member-moderation">
+                {isTimedOut && (
+                  <span className="member-timeout-badge">
+                    <Icon name="clock" size={12} />{" "}
+                    {t.moderation.timedOutBadge(
+                      new Date(timedOutUntil).toLocaleString(t.dateLocale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
+                    )}
+                  </span>
+                )}
+                {isTimedOut && (
                   <button
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      setConfirmKickId(null);
+                      void liftTimeout(member);
                     }}
+                    disabled={liftingId === member.id}
                     className="btn btn-ghost btn-sm"
+                    title={t.moderation.liftTitle}
                   >
-                    {t.members.keep}
+                    {liftingId === member.id ? t.moderation.working : t.moderation.liftTimeout}
                   </button>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleKickMember(member);
-                    }}
-                    disabled={isKicking}
-                    className="btn btn-sm btn-danger"
-                  >
-                    {t.members.removeName(member.user.name)}
-                  </button>
-                </span>
-              ) : (
+                )}
                 <button
+                  type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setConfirmKickId(member.id);
+                    openForm(member.id, "timeout");
                   }}
                   disabled={isKicking || isUpdating}
+                  aria-expanded={openKind === "timeout"}
+                  className="btn btn-ghost btn-sm"
+                  title={isDebug && !canKick ? t.members.blocked : t.moderation.timeoutTitle}
+                >
+                  <Icon name="clock" size={14} /> {t.moderation.timeout}
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openForm(member.id, "ban");
+                  }}
+                  disabled={isKicking || isUpdating}
+                  aria-expanded={openKind === "ban"}
+                  className="btn btn-ghost btn-sm btn-danger-quiet"
+                  title={isDebug && !canKick ? t.members.blocked : t.moderation.banTitle}
+                >
+                  <Icon name="ban" size={14} /> {t.moderation.ban}
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openForm(member.id, "kick");
+                  }}
+                  disabled={isKicking || isUpdating}
+                  aria-expanded={openKind === "kick"}
                   className="btn btn-ghost btn-sm btn-danger-quiet"
                   title={isDebug && !canKick ? t.members.blocked : t.members.removeTitle}
                 >
-                  {isKicking ? t.members.removing : t.members.remove}
+                  {isKicking && openKind === "kick" ? t.members.removing : t.members.remove}
                 </button>
-              )
+              </div>
+            )}
+
+            {/* The form of the action that was chosen: a length (time-out), a reason, and the button that sends it */}
+            {showKick && openKind && (
+              <form
+                className="member-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void submitForm(member);
+                }}
+              >
+                {openKind === "timeout" && (
+                  <div className="member-form-field">
+                    <label htmlFor={`${formId}-length-${member.id}`}>{t.moderation.lengthLabel}</label>
+                    <select
+                      id={`${formId}-length-${member.id}`}
+                      value={duration}
+                      onChange={(e) => setDuration(Number(e.target.value))}
+                    >
+                      {TIMEOUT_PRESET_SECONDS.map((seconds) => (
+                        <option key={seconds} value={seconds}>
+                          {t.moderation.duration(seconds)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="member-form-field">
+                  <label htmlFor={`${formId}-reason-${member.id}`}>
+                    {openKind === "kick" ? t.moderation.reasonOptionalLabel : t.moderation.reasonLabel}
+                  </label>
+                  <input
+                    id={`${formId}-reason-${member.id}`}
+                    type="text"
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    maxLength={REASON_MAX}
+                    placeholder={t.moderation.reasonPlaceholder}
+                    autoComplete="off"
+                    autoFocus
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setForm(null);
+                    }}
+                  />
+                </div>
+                <div className="member-form-actions">
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setForm(null)}>
+                    {t.common.cancel}
+                  </button>
+                  <button type="submit" className="btn btn-sm btn-danger" disabled={isKicking}>
+                    {isKicking ? t.moderation.working : confirmLabel}
+                  </button>
+                </div>
+              </form>
             )}
           </div>
         )}

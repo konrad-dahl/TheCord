@@ -18,6 +18,7 @@ import EmojiPicker from "./EmojiPicker";
 import MessageAttachments from "./MessageAttachments";
 import ImageViewer from "./ImageViewer";
 import { isImageAttachment } from "@/lib/attachments";
+import { outranks, REASON_MAX } from "@/lib/moderation";
 
 /** How long the message a quote was clicked for stays highlighted. */
 const FLASH_MS = 1400;
@@ -95,6 +96,9 @@ export default function MessageList({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showNewMessagesPopup, setShowNewMessagesPopup] = useState(false);
   const [deletingMessageId, setDeletingMessageId] = useState<string | null>(null);
+  // Removing someone else's message asks for a reason first: the message it is for, and what has been typed
+  const [removingMessageId, setRemovingMessageId] = useState<string | null>(null);
+  const [removeReason, setRemoveReason] = useState("");
   const [hoveredMessageId, setHoveredMessageId] = useState<string | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
@@ -281,8 +285,9 @@ export default function MessageList({
     });
   };
 
-  const handleDeleteMessage = async (messageId: string) => {
-    if (!confirm(t.chat.confirmDelete)) {
+  /** Delete a message. A moderator's removal of another person's message carries the reason the moderation log keeps. */
+  const handleDeleteMessage = async (messageId: string, reason?: string) => {
+    if (reason === undefined && !confirm(t.chat.confirmDelete)) {
       return;
     }
 
@@ -291,6 +296,7 @@ export default function MessageList({
       const res = await fetch(`${messagesPath}/${messageId}`, {
         method: "DELETE",
         credentials: "include",
+        ...(reason !== undefined && { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) }),
       });
 
       const data = await res.json();
@@ -309,6 +315,7 @@ export default function MessageList({
       }
 
       // Remove from local state (the replies to it keep their place and read "Original message deleted")
+      setRemovingMessageId(null);
       setMessages((prev) => withoutMessage(prev, messageId));
     } catch (error) {
       console.error("Failed to delete message:", error);
@@ -555,17 +562,17 @@ export default function MessageList({
           ? "var(--color-signal)"
           : "var(--color-text-secondary)";
 
-        // Delete permission logic (matches RBAC matrix)
+        // Delete permission logic (matches RBAC matrix: the ladder of canKickMember)
         const isOwnMessage = !isDeletedUser && author.user.id === currentMember.user.id;
         const isOwner = currentMember.role === MemberRole.OWNER;
         const isModerator = currentMember.role === MemberRole.MODERATOR;
 
         const canDelete = isDeletedUser
-          ? false // Cannot delete messages from deleted users
+          ? isOwner || isModerator // A message whose author has left: an owner or a moderator removes it
           : isOwnMessage || // Anyone can delete own messages
-            (isOwner || isModerator) && author.role === "GUEST" || // Owner/Mod can delete guest messages
-            (isOwner || isModerator) && author.role === "MODERATOR" || // Owner/Mod can delete mod messages
-            isOwner && author.role === "OWNER"; // Only owner can delete owner messages
+            outranks(currentMember.role, author.role as MemberRole); // Owner: moderators' and guests'; Moderator: guests'
+        // Someone else's message goes with a reason, for the moderation log (a direct conversation has no moderation)
+        const needsReason = !direct && !isOwnMessage;
 
         // In debug mode, show delete button on all messages (a direct conversation has no roles to try)
         const showDeleteButton = canDelete || (isDebug && !direct);
@@ -677,7 +684,12 @@ export default function MessageList({
                     tabIndex={buttonTab}
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleDeleteMessage(message.id);
+                      if (needsReason) {
+                        setRemoveReason("");
+                        setRemovingMessageId(message.id);
+                      } else {
+                        handleDeleteMessage(message.id);
+                      }
                     }}
                     disabled={isDeleting}
                     className="btn btn-ghost btn-icon btn-danger-quiet"
@@ -817,6 +829,38 @@ export default function MessageList({
                     />
                   </div>
                 )
+              )}
+              {removingMessageId === message.id && (
+                <form
+                  className="message-remove-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (removeReason.trim()) void handleDeleteMessage(message.id, removeReason.trim());
+                  }}
+                >
+                  <label htmlFor={`remove-reason-${message.id}`}>{t.moderation.removeMessageLabel}</label>
+                  <input
+                    id={`remove-reason-${message.id}`}
+                    type="text"
+                    value={removeReason}
+                    onChange={(e) => setRemoveReason(e.target.value)}
+                    maxLength={REASON_MAX}
+                    placeholder={t.moderation.removeMessagePlaceholder}
+                    autoComplete="off"
+                    autoFocus
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setRemovingMessageId(null);
+                    }}
+                  />
+                  <div className="message-remove-actions">
+                    <button type="submit" className="btn btn-sm btn-danger" disabled={isDeleting || !removeReason.trim()}>
+                      {t.moderation.removeMessageConfirm}
+                    </button>
+                    <button type="button" className="btn btn-sm btn-secondary" onClick={() => setRemovingMessageId(null)}>
+                      {t.chat.cancel}
+                    </button>
+                  </div>
+                </form>
               )}
               {!isEditing && message.attachments && message.attachments.length > 0 && (
                 <MessageAttachments

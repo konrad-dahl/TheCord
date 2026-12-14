@@ -2237,6 +2237,115 @@ input[type="radio"] {
   cursor: pointer;
 }
 
+// The moderation actions of a member: a row of buttons, and under it the form of the one that was chosen
+.member-moderation {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.member-timeout-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex: 1 1 100%;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.04em;
+  color: var(--color-signal);
+}
+
+.member-form {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.member-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+
+  label {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-xs);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-text-tertiary);
+  }
+
+  input,
+  select {
+    width: 100%;
+    min-width: 0;
+    min-height: 32px;
+    padding: var(--space-xs) var(--space-sm);
+    background-color: var(--color-bg-input);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    font-size: var(--font-size-sm);
+
+    &:focus {
+      outline: none;
+      border-color: var(--color-border-focus);
+    }
+  }
+}
+
+.member-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-xs);
+}
+
+// Removing someone else's message: the reason is asked under the message
+.message-remove-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  width: 100%;
+  min-width: 14rem;
+  margin-top: var(--space-xs);
+
+  label {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-xs);
+    letter-spacing: 0.06em;
+    color: var(--color-text-tertiary);
+  }
+
+  input {
+    min-height: 32px;
+    padding: var(--space-xs) var(--space-sm);
+    background: var(--color-bg-input);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    font-size: var(--font-size-sm);
+
+    &:focus {
+      outline: none;
+      border-color: var(--color-border-focus);
+    }
+  }
+}
+
+.message-remove-actions {
+  display: flex;
+  gap: var(--space-sm);
+  justify-content: flex-end;
+}
+
 // New Messages Popup
 .new-messages-popup {
   position: absolute;
@@ -2732,12 +2841,6 @@ input[type="radio"] {
   color: var(--color-error);
   border: 1px solid rgba(255, 143, 132, 0.45);
   border-radius: var(--radius-md);
-}
-
-.member-confirm {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
 }
 
 // ----------------------------------------------------------------------------
@@ -3650,6 +3753,41 @@ input[type="search"].search-input {
     overflow-y: auto;
     overscroll-behavior: contain;
     border-top: 0;
+  }
+
+  // The moderation actions in the member sheet (the members panel, 390 px wide on a phone): they start at the sheet's own
+  // edge instead of under the name, each button and field is 44 px tall, the length and the reason take the full width,
+  // and the fields are 16 px so the browser does not zoom the page when one takes the focus
+  .has-panels .member-actions {
+    padding: 0 var(--space-sm) var(--space-md);
+  }
+
+  .has-panels .member-actions :is(button, input, select) {
+    min-height: 44px;
+  }
+
+  .has-panels .member-actions :is(input, select) {
+    font-size: 16px;
+  }
+
+  .has-panels .member-moderation > .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .has-panels .member-form-actions > .btn {
+    flex: 1 1 8rem;
+    justify-content: center;
+  }
+
+  .has-panels .message-remove-form input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .has-panels .message-remove-actions > .btn {
+    flex: 1 1 8rem;
+    min-height: 44px;
   }
 
   .has-panels .debug-toggle-container {

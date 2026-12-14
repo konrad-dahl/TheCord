@@ -7,14 +7,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemberRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, isServerMember } from "@/lib/auth";
-import { canEditServer, canPost, getServerMember, isServerOwner } from "@/lib/rbac";
+import { canCreateChannel, canEditServer, canPost, canRenameChannel, getServerMember, isServerOwner } from "@/lib/rbac";
 import { canEditMessage } from "@/lib/rbac-message-edit";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     member: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
-    message: { findMany: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+    message: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
     server: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+    channel: { findMany: vi.fn(), findFirst: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
 vi.mock("@/lib/auth", () => ({
@@ -30,14 +32,20 @@ vi.mock("@/lib/rbac", () => ({
   canDeleteServer: vi.fn(),
   canKickMember: vi.fn(),
   canDeleteMessage: vi.fn(),
+  canCreateChannel: vi.fn(),
+  canRenameChannel: vi.fn(),
+  canReorderChannels: vi.fn(),
+  canDeleteChannel: vi.fn(),
 }));
 vi.mock("@/lib/rbac-message-edit", () => ({ canEditMessage: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
 import { GET as getMembers } from "@/app/api/servers/[id]/members/route";
 import { PATCH as patchMember } from "@/app/api/servers/[id]/members/[memberId]/route";
-import { GET as getMessages, POST as postMessage } from "@/app/api/servers/[id]/messages/route";
-import { PATCH as patchMessage } from "@/app/api/servers/[id]/messages/[messageId]/route";
+import { GET as getChannels, POST as postChannel } from "@/app/api/servers/[id]/channels/route";
+import { PATCH as patchChannel } from "@/app/api/servers/[id]/channels/[channelId]/route";
+import { GET as getMessages, POST as postMessage } from "@/app/api/servers/[id]/channels/[channelId]/messages/route";
+import { PATCH as patchMessage } from "@/app/api/servers/[id]/channels/[channelId]/messages/[messageId]/route";
 import { GET as getServer, PATCH as patchServer } from "@/app/api/servers/[id]/route";
 import { POST as postServer } from "@/app/api/servers/route";
 import ServerChatPage from "@/site/pages/ServerChatPage";
@@ -65,9 +73,11 @@ const messageRow = (id: string, member: ReturnType<typeof memberRow> | null) => 
   sequence: 1,
   memberId: member?.id ?? null,
   serverId: "s1",
+  channelId: "c1",
   createdAt: at,
   member,
 });
+const channelRow = (id: string, name: string, position: number) => ({ id, name, position, serverId: "s1", createdAt: at });
 const members = [memberRow("m-alice", MemberRole.OWNER, alice), memberRow("m-bo", MemberRole.GUEST, bo)];
 
 /** Every key in the value, at any depth. */
@@ -142,13 +152,17 @@ describe("members routes", () => {
 });
 
 describe("messages routes", () => {
+  beforeEach(() => {
+    vi.mocked(prisma.channel.findFirst).mockResolvedValue({ id: "c1" } as never);
+  });
+
   const withAuthor = messageRow("msg-1", members[0]);
   const fromBo = messageRow("msg-22", members[1]);
   const fromDeletedUser = messageRow("msg-333", null);
 
   it("GET /messages sends each author as id and name, and a deleted author as no member", async () => {
     vi.mocked(prisma.message.findMany).mockResolvedValue([fromDeletedUser, fromBo, withAuthor] as never);
-    const res = await getMessages(request("GET"), params({ id: "s1" }));
+    const res = await getMessages(request("GET"), params({ id: "s1", channelId: "c1" }));
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body.messages).toHaveLength(3);
@@ -163,7 +177,7 @@ describe("messages routes", () => {
   it("POST /messages answers with the new message and no address", async () => {
     vi.mocked(prisma.message.findUnique).mockResolvedValue(null);
     vi.mocked(prisma.message.create).mockResolvedValue(fromBo as never);
-    const res = await postMessage(request("POST", send), params({ id: "s1" }));
+    const res = await postMessage(request("POST", send), params({ id: "s1", channelId: "c1" }));
     const body = await res.json();
     expect(res.status).toBe(201);
     expect(body.member.user).toEqual({ id: "u-bo", name: "bo.secret" });
@@ -172,7 +186,7 @@ describe("messages routes", () => {
 
   it("POST /messages answers a repeated clientId with the stored message and no address", async () => {
     vi.mocked(prisma.message.findUnique).mockResolvedValue({ ...fromBo, content: send.content, sequence: send.sequence } as never);
-    const res = await postMessage(request("POST", send), params({ id: "s1" }));
+    const res = await postMessage(request("POST", send), params({ id: "s1", channelId: "c1" }));
     const body = await res.json();
     expect(res.status).toBe(201);
     expectNoEmail(body);
@@ -180,10 +194,46 @@ describe("messages routes", () => {
 
   it("PATCH /messages/[messageId] answers with the edited message and no address", async () => {
     vi.mocked(prisma.message.update).mockResolvedValue(fromBo as never);
-    const res = await patchMessage(request("PATCH", { content: "edited" }), params({ id: "s1", messageId: "msg-22" }));
+    const res = await patchMessage(request("PATCH", { content: "edited" }), params({ id: "s1", channelId: "c1", messageId: "msg-22" }));
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body.message.member.user).toEqual({ id: "u-bo", name: "bo.secret" });
+    expectNoEmail(body);
+  });
+});
+
+describe("channels routes", () => {
+  const channels = [channelRow("c1", "general", 0), channelRow("c2", "critique", 1)];
+
+  it("GET /channels lists the channels and nothing about people", async () => {
+    vi.mocked(prisma.channel.findMany).mockResolvedValue(channels as never);
+    const res = await getChannels(request("GET"), params({ id: "s1" }));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.channels.map((c: { name: string }) => c.name)).toEqual(["general", "critique"]);
+    expectNoEmail(body);
+  });
+
+  it("POST /channels answers with the new channel and no address", async () => {
+    vi.mocked(canCreateChannel).mockResolvedValue(true);
+    vi.mocked(prisma.channel.aggregate).mockResolvedValue({ _max: { position: 1 } } as never);
+    vi.mocked(prisma.channel.create).mockResolvedValue(channelRow("c3", "gear", 2) as never);
+    const res = await postChannel(request("POST", { name: "gear" }), params({ id: "s1" }));
+    const body = await res.json();
+    expect(res.status).toBe(201);
+    expect(body.channel).toMatchObject({ id: "c3", name: "gear", position: 2, serverId: "s1" });
+    expectNoEmail(body);
+  });
+
+  it("PATCH /channels/[channelId] answers with the renamed channel and no address", async () => {
+    vi.mocked(canRenameChannel).mockResolvedValue(true);
+    vi.mocked(prisma.channel.findMany).mockResolvedValue(channels as never);
+    vi.mocked(prisma.channel.update).mockResolvedValue(channelRow("c2", "reviews", 1) as never);
+    vi.mocked(prisma.$transaction).mockImplementation((async (writes: Promise<unknown>[]) => Promise.all(writes)) as never);
+    const res = await patchChannel(request("PATCH", { name: "reviews" }), params({ id: "s1", channelId: "c2" }));
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.channel).toMatchObject({ id: "c2", name: "reviews", position: 1 });
     expectNoEmail(body);
   });
 });
@@ -197,6 +247,7 @@ describe("server routes", () => {
     createdAt: at,
     owner: alice,
     members,
+    channels: [channelRow("c1", "general", 0)],
   };
 
   it("GET /servers/[id] names the owner and the members by id and name", async () => {
@@ -225,6 +276,7 @@ describe("server routes", () => {
     const body = await res.json();
     expect(res.status).toBe(201);
     expect(body.owner).toEqual({ id: "u-me", name: "Me Myself" });
+    expect(body.channels.map((c: { name: string }) => c.name)).toEqual(["general"]);
     expectNoEmail(body);
   });
 });
@@ -239,8 +291,9 @@ describe("the server-rendered chat page", () => {
       isRestricted: false,
       createdAt: at,
       members: [...members, memberRow("m-me", MemberRole.GUEST, me)],
+      channels: [channelRow("c1", "general", 0), channelRow("c2", "critique", 1)],
     } as never);
-    const tree = await ServerChatPage({ lang: "en", params: Promise.resolve({ id: "s1" }) });
+    const tree = await ServerChatPage({ lang: "en", params: Promise.resolve({ id: "s1", channelId: "c2" }) });
     const props = propsOf(tree);
     expect(JSON.stringify(props)).toContain("Alice Berg");
     expect(JSON.stringify(props)).toContain("bo.secret");

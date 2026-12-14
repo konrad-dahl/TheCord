@@ -83,9 +83,12 @@ describe("useMessageStream", () => {
   let log: string[];
   let onPage: (page: string[]) => void;
   let onEvent: (event: RealtimeEvent) => void;
+  let reload: () => void;
 
   function Probe({ serverId = "server-a" }: { serverId?: string }) {
-    const { reconnecting } = useMessageStream({ serverId, userId: "user-me", loadPage, onPage, onEvent });
+    const stream = useMessageStream({ serverId, userId: "user-me", loadPage, onPage, onEvent });
+    const { reconnecting } = stream;
+    reload = stream.reload;
     return <span data-reconnecting={String(reconnecting)} />;
   }
 
@@ -123,6 +126,50 @@ describe("useMessageStream", () => {
     expect(FakeEventSource.latest.url).toBe("/api/servers/server-a/stream");
     expect(loadPage).toHaveBeenCalledTimes(1);
     expect(log).toEqual(["page:page"]);
+  });
+
+  it("hands the channel events of the server to the list, whichever channel the viewer shows", async () => {
+    await mount();
+    await act(async () => FakeEventSource.latest.open());
+    await settle();
+    log.length = 0;
+    const channel = { id: "c2", name: "critique", position: 1, serverId: "server-a", createdAt: "2026-12-14T09:00:00.000Z" };
+
+    await act(async () => {
+      FakeEventSource.latest.emit({ type: "channel.created", channel });
+      FakeEventSource.latest.emit({ type: "channel.updated", channel: { ...channel, name: "reviews" } });
+      FakeEventSource.latest.emit({ type: "channel.deleted", channel });
+    });
+
+    expect(log).toEqual(["event:channel.created", "event:channel.updated", "event:channel.deleted"]);
+  });
+
+  it("reload fetches the page again over the open connection: the same stream, no new one", async () => {
+    await mount();
+    await act(async () => FakeEventSource.latest.open());
+    await settle();
+    expect(loadPage).toHaveBeenCalledTimes(2);
+    log.length = 0;
+
+    await act(async () => reload());
+    await settle();
+
+    expect(loadPage).toHaveBeenCalledTimes(3);
+    expect(log).toEqual(["page:page"]);
+    expect(FakeEventSource.instances).toHaveLength(1);
+    expect(FakeEventSource.latest.readyState).toBe(FakeEventSource.OPEN);
+  });
+
+  it("reload does nothing once the hook is gone", async () => {
+    await mount();
+    await act(async () => FakeEventSource.latest.open());
+    const stale = reload;
+    await act(async () => root.render(<span />));
+    const calls = loadPage.mock.calls.length;
+
+    stale();
+
+    expect(loadPage).toHaveBeenCalledTimes(calls);
   });
 
   it("fetches the page again each time the stream connects, so a reconnect leaves no gap", async () => {

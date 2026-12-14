@@ -35,6 +35,7 @@ export async function GET(request: NextRequest) {
                 content: true,
                 sentAt: true,
                 createdAt: true,
+                channel: { select: { name: true } },
               },
             },
           },
@@ -85,6 +86,7 @@ export async function GET(request: NextRequest) {
         m.messages.map((msg) => ({
           serverId: m.server.id,
           serverName: m.server.name,
+          channelName: msg.channel.name,
           content: msg.content,
           sentAt: msg.sentAt,
         }))

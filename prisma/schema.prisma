@@ -51,9 +51,26 @@ model Server {
   owner   User   @relation("ServerOwner", fields: [ownerId], references: [id], onDelete: Cascade)
 
   members  Member[]
+  channels Channel[]
   messages Message[]
 
   createdAt DateTime @default(now())
+}
+
+// A text channel inside a server. Every message belongs to one. position orders the channels in the list, counted from 0.
+model Channel {
+  id       String @id @default(uuid())
+  name     String
+  position Int
+
+  serverId String
+  server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  messages Message[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([serverId, name])
 }
 
 model Member {
@@ -89,9 +106,14 @@ model Message {
   serverId String
   server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
 
+  // The channel the message was written in; sequence orders the messages inside it.
+  channelId String
+  channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
   createdAt DateTime @default(now())
 
   @@index([serverId, sentAt, sequence])
+  @@index([channelId, sequence])
   @@index([clientId])
 }
 

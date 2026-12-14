@@ -30,8 +30,13 @@ describe("routes", () => {
     expect(routes.sv.home).toBe("/");
     expect(routes.sv.servers).toBe("/servers");
     expect(routes.sv.server).toBe("/servers/[id]");
+    expect(routes.sv.channel).toBe("/servers/[id]/[channelId]");
     expect(routes.sv.settings).toBe("/settings");
     expect(routes.sv.invite).toBe("/invite/[code]");
+  });
+  it("puts a channel under its server in each language", () => {
+    expect(routes.sv.channel).toBe(`${routes.sv.server}/[channelId]`);
+    expect(routes.en.channel).toBe(`${routes.en.server}/[channelId]`);
   });
   it("gives About its own slug in each language and keeps it out of the sitemap list", () => {
     expect(routes.sv.about).toBe("/om");
@@ -74,11 +79,14 @@ describe("pathTo", () => {
   it("fills the dynamic segments", () => {
     expect(pathTo("sv", "server", { id: "abc123" })).toBe("/servers/abc123");
     expect(pathTo("en", "server", { id: "abc123" })).toBe("/en/servers/abc123");
+    expect(pathTo("sv", "channel", { id: "abc123", channelId: "c-9" })).toBe("/servers/abc123/c-9");
+    expect(pathTo("en", "channel", { id: "abc123", channelId: "c-9" })).toBe("/en/servers/abc123/c-9");
     expect(pathTo("sv", "invite", { code: "x_Y-9" })).toBe("/invite/x_Y-9");
     expect(pathTo("en", "invite", { code: "x_Y-9" })).toBe("/en/invite/x_Y-9");
   });
   it("encodes a value that is not URL safe", () => {
     expect(pathTo("sv", "server", { id: "a b/c" })).toBe("/servers/a%20b%2Fc");
+    expect(pathTo("en", "channel", { id: "s", channelId: "a/b" })).toBe("/en/servers/s/a%2Fb");
   });
 });
 
@@ -100,6 +108,8 @@ describe("the new public pages", () => {
 describe("matchRoute", () => {
   it("finds the page of an address and its dynamic values", () => {
     expect(matchRoute("sv", "/servers/abc")).toEqual({ key: "server", params: { id: "abc" } });
+    expect(matchRoute("sv", "/servers/abc/c1")).toEqual({ key: "channel", params: { id: "abc", channelId: "c1" } });
+    expect(matchRoute("en", "/en/servers/abc/c1")).toEqual({ key: "channel", params: { id: "abc", channelId: "c1" } });
     expect(matchRoute("en", "/en/invite/abc")).toEqual({ key: "invite", params: { code: "abc" } });
     expect(matchRoute("sv", "/")?.key).toBe("home");
     expect(matchRoute("en", "/en")?.key).toBe("home");
@@ -107,7 +117,9 @@ describe("matchRoute", () => {
   it("finds nothing for an address that is not a page", () => {
     expect(matchRoute("sv", "/nope")).toBeNull();
     expect(matchRoute("sv", "/servers/")).toBeNull();
-    expect(matchRoute("sv", "/servers/a/b")).toBeNull();
+    expect(matchRoute("sv", "/servers/a/b/c")).toBeNull();
+    expect(matchRoute("sv", "/servers/a/")).toBeNull();
+    expect(matchRoute("en", "/en/servers/a/b/c")).toBeNull();
     expect(matchRoute("en", "/servers")).toBeNull();
   });
 });
@@ -118,6 +130,7 @@ describe("otherLang", () => {
     about: undefined,
     servers: undefined,
     server: { id: "s1" },
+    channel: { id: "s1", channelId: "c1" },
     settings: undefined,
     invite: { code: "c1" },
     demo: undefined,
@@ -139,6 +152,10 @@ describe("otherLang", () => {
   it("keeps a server and an invite code when the language changes", () => {
     expect(otherLang("sv", "/servers/cmabc123")).toBe("/en/servers/cmabc123");
     expect(otherLang("en", "/en/invite/Zq_-1")).toBe("/invite/Zq_-1");
+  });
+  it("keeps a channel when the language changes", () => {
+    expect(otherLang("sv", "/servers/s1/c1")).toBe("/en/servers/s1/c1");
+    expect(otherLang("en", "/en/servers/s1/c1")).toBe("/servers/s1/c1");
   });
   it("leads an address without a counterpart to the other language's home page", () => {
     expect(otherLang("en", "/en/unknown")).toBe(routes.sv.home);

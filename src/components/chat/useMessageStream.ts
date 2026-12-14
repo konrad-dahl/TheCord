@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeEvent } from "@/lib/realtime/bus";
 
 /** How long the connection has to be gone before the list says so. A blink of a reconnect shows nothing. */
@@ -17,6 +17,9 @@ const EVENT_TYPES = [
   "message.created",
   "message.updated",
   "message.deleted",
+  "channel.created",
+  "channel.updated",
+  "channel.deleted",
   "member.removed",
 ] as const satisfies readonly RealtimeEvent["type"][];
 
@@ -43,10 +46,15 @@ interface Options<Page> {
  *
  * EventSource gives up on its own for good on an answer that is not an event stream (a 502 from the proxy while a
  * new version starts, an expired session). Then a new EventSource is made, with a growing wait.
+ *
+ * The connection belongs to the server, so it stays open when the viewer moves to another channel of it; `reload`
+ * fetches the page again for the channel now on show, through the same path as a reconnect.
  */
-export function useMessageStream<Page>(options: Options<Page>): { reconnecting: boolean } {
+export function useMessageStream<Page>(options: Options<Page>): { reconnecting: boolean; reload: () => void } {
   const { serverId } = options;
   const [reconnecting, setReconnecting] = useState(false);
+  const reloadRef = useRef<() => void>(() => {});
+  const reload = useCallback(() => reloadRef.current(), []);
 
   // The handlers change on every render; the connection must not. It reads the latest ones from here.
   const latest = useRef(options);
@@ -175,9 +183,11 @@ export function useMessageStream<Page>(options: Options<Page>): { reconnecting: 
 
     connect();
     void load();
+    reloadRef.current = () => void load();
 
     return () => {
       disposed = true;
+      reloadRef.current = () => {};
       source?.close();
       clearTimeout(noteTimer);
       clearTimeout(pollStartTimer);
@@ -187,5 +197,5 @@ export function useMessageStream<Page>(options: Options<Page>): { reconnecting: 
     };
   }, [serverId]);
 
-  return { reconnecting };
+  return { reconnecting, reload };
 }

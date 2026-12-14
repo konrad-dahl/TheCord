@@ -7,13 +7,18 @@ import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
 import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
-import { applyRealtimeEvent, compareMessages, mergeSnapshot } from "@/lib/realtime/merge";
-import { useMessageStream } from "./useMessageStream";
+import { compareMessages } from "@/lib/realtime/merge";
 
 interface MessageListProps {
   serverId: string;
+  channelId: string;
   messages: ClientMessage[];
   setMessages: Dispatch<SetStateAction<ClientMessage[]>>;
+  /** The first page of the channel has arrived (the workspace holds the stream and fetches it). */
+  loaded: boolean;
+  hasMoreMessages: boolean;
+  setHasMoreMessages: Dispatch<SetStateAction<boolean>>;
+  reconnecting: boolean;
   onRetry: (message: ClientMessage) => Promise<void>;
   lastReadMessageId: string | null;
   setLastReadMessageId: (id: string) => void;
@@ -26,8 +31,13 @@ interface MessageListProps {
 
 export default function MessageList({
   serverId,
+  channelId,
   messages,
   setMessages,
+  loaded,
+  hasMoreMessages,
+  setHasMoreMessages,
+  reconnecting,
   onRetry,
   lastReadMessageId,
   setLastReadMessageId,
@@ -36,8 +46,6 @@ export default function MessageList({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const [hasMoreMessages, setHasMoreMessages] = useState(true);
-  const [isInitialLoad, setIsInitialLoad] = useState(true);
   const [showNewMessagesPopup, setShowNewMessagesPopup] = useState(false);
   const [deletingMessageId, setDeletingMessageId] = useState<string | null>(null);
   const [hoveredMessageId, setHoveredMessageId] = useState<string | null>(null);
@@ -54,34 +62,7 @@ export default function MessageList({
     container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
   };
 
-  // The recent page, exactly as the list has always fetched it. The stream hook calls this on mount and on every (re)connect.
-  const loadPage = async (): Promise<ClientMessage[]> => {
-    const res = await fetch(`/api/servers/${serverId}/messages`, {
-      credentials: "include",
-    });
-
-    if (!res.ok) {
-      throw new Error("Failed to fetch messages");
-    }
-
-    const data = await res.json();
-    return data.messages || [];
-  };
-
-  // The page replaces the list (see mergeSnapshot), so "load older" starts over from it.
-  const applyPage = (page: ClientMessage[]) => {
-    setHasMoreMessages(page.length >= 100);
-    setIsInitialLoad(false);
-    setMessages((prev) => mergeSnapshot(prev, page));
-  };
-
-  const { reconnecting } = useMessageStream({
-    serverId,
-    userId: currentMember.user.id,
-    loadPage,
-    onPage: applyPage,
-    onEvent: (event) => setMessages((prev) => applyRealtimeEvent(prev, event)),
-  });
+  const messagesPath = `/api/servers/${serverId}/channels/${channelId}/messages`;
 
   const loadOlderMessages = async () => {
     if (loadingOlder || !hasMoreMessages) return;
@@ -93,10 +74,9 @@ export default function MessageList({
     setLoadingOlder(true);
 
     try {
-      const res = await fetch(
-        `/api/servers/${serverId}/messages?before=${oldestMessage.id}&limit=50`,
-        { credentials: "include" }
-      );
+      const res = await fetch(`${messagesPath}?before=${oldestMessage.id}&limit=50`, {
+        credentials: "include",
+      });
 
       if (!res.ok) throw new Error("Failed to load older messages");
 
@@ -132,7 +112,7 @@ export default function MessageList({
 
     setDeletingMessageId(messageId);
     try {
-      const res = await fetch(`/api/servers/${serverId}/messages/${messageId}`, {
+      const res = await fetch(`${messagesPath}/${messageId}`, {
         method: "DELETE",
         credentials: "include",
       });
@@ -142,14 +122,14 @@ export default function MessageList({
       if (!res.ok) {
         // Log debug action for failed delete
         if (isDebug) {
-          logAction("DELETE", `/api/servers/${serverId}/messages/${messageId}`, res.status, err(data.error || "Failed to delete message"));
+          logAction("DELETE", `${messagesPath}/${messageId}`, res.status, err(data.error || "Failed to delete message"));
         }
         throw new Error(data.error || "Failed to delete message");
       }
 
       // Log debug action for successful delete
       if (isDebug) {
-        logAction("DELETE", `/api/servers/${serverId}/messages/${messageId}`, res.status, t.chat.messageDeleted);
+        logAction("DELETE", `${messagesPath}/${messageId}`, res.status, t.chat.messageDeleted);
       }
 
       // Remove from local state
@@ -171,7 +151,7 @@ export default function MessageList({
     }
 
     try {
-      const res = await fetch(`/api/servers/${serverId}/messages/${messageId}`, {
+      const res = await fetch(`${messagesPath}/${messageId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -183,14 +163,14 @@ export default function MessageList({
       if (!res.ok) {
         // Log debug action for failed edit
         if (isDebug) {
-          logAction("PATCH", `/api/servers/${serverId}/messages/${messageId}`, res.status, err(data.error || "Failed to edit message"));
+          logAction("PATCH", `${messagesPath}/${messageId}`, res.status, err(data.error || "Failed to edit message"));
         }
         throw new Error(data.error || "Failed to edit message");
       }
 
       // Log debug action for successful edit
       if (isDebug) {
-        logAction("PATCH", `/api/servers/${serverId}/messages/${messageId}`, res.status, t.chat.messageEdited);
+        logAction("PATCH", `${messagesPath}/${messageId}`, res.status, t.chat.messageEdited);
       }
 
       // Update local state
@@ -301,7 +281,7 @@ export default function MessageList({
   ) : null;
 
   // Show loading state during initial fetch
-  if (isInitialLoad && messages.length === 0) {
+  if (!loaded && messages.length === 0) {
     return (
       <div className="relative h-full">
         {reconnectingNote}

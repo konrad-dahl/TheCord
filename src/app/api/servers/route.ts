@@ -4,12 +4,14 @@ import { prisma } from "@/lib/prisma";
 import { MemberRole } from "@prisma/client";
 import { nanoid } from "nanoid";
 import { createServerSchema } from "@/lib/validations/server";
+import { DEFAULT_CHANNEL_NAME } from "@/lib/validations/channel";
 import { ZodError } from "zod";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
+import { channelOrder, toRealtimeChannel } from "@/lib/realtime/channel";
 
 /**
  * POST /api/servers
- * Creates a new server with the authenticated user as owner
+ * Creates a new server with the authenticated user as owner, and its first channel, general
  */
 export async function POST(request: NextRequest) {
   const user = await getAuthenticatedUser(request.headers);
@@ -38,6 +40,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // One nested write is one transaction: the server, its owner's membership and its general channel are created
+  // together or not at all, so a server never exists without a channel.
   const server = await prisma.server.create({
     data: {
       name: validatedData.name,
@@ -50,12 +54,19 @@ export async function POST(request: NextRequest) {
           role: MemberRole.OWNER,
         },
       },
+      channels: {
+        create: {
+          name: DEFAULT_CHANNEL_NAME,
+          position: 0,
+        },
+      },
     },
     include: {
       owner: { select: PUBLIC_USER_SELECT },
       members: {
         include: { user: { select: PUBLIC_USER_SELECT } },
       },
+      channels: { orderBy: channelOrder },
     },
   });
 
@@ -74,6 +85,7 @@ export async function POST(request: NextRequest) {
         role: m.role,
         createdAt: m.createdAt,
       })),
+      channels: server.channels.map(toRealtimeChannel),
       createdAt: server.createdAt,
     },
     { status: 201 }, // 201 Created

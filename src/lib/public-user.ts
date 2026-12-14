@@ -29,6 +29,7 @@ export interface PublicMessage {
   sequence: number;
   memberId: string | null;
   serverId: string;
+  channelId: string;
   createdAt: Date;
   member: PublicMember | null;
 }
@@ -71,6 +72,7 @@ export function toPublicMessage(message: MessageRow): PublicMessage {
     sequence: message.sequence,
     memberId: message.memberId,
     serverId: message.serverId,
+    channelId: message.channelId,
     createdAt: message.createdAt,
     member: message.member ? toPublicMember(message.member) : null,
   };

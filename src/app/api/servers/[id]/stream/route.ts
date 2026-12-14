@@ -29,9 +29,12 @@ function frame(event: RealtimeEvent): string {
 
 /**
  * GET /api/servers/[id]/stream
- * Server-sent events for one server: every message created, edited or deleted, and every member removed (requires
- * membership). The stream ends when the caller's own membership is removed. It carries no history: a client fetches
- * the recent page from GET /api/servers/[id]/messages whenever it (re)connects, then applies these events on top.
+ * Server-sent events for one server: every message created, edited or deleted (each carries its channelId), every
+ * channel created, updated or deleted, and every member removed (requires membership). There is one stream per
+ * server, whatever channel a client shows: the client keeps the messages of its channel and the whole channel list.
+ * The stream ends when the caller's own membership is removed. It carries no history: a client fetches the channels
+ * and the recent page of its channel (GET /api/servers/[id]/channels and .../channels/[channelId]/messages)
+ * whenever it (re)connects, then applies these events on top.
  */
 export async function GET(req: NextRequest, context: RouteContext) {
   try {

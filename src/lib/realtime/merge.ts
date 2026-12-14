@@ -52,6 +52,10 @@ export function applyRealtimeEvent(list: ClientMessage[], event: RealtimeEvent):
       return list.some((m) => m.member?.id === event.memberId)
         ? list.map((m) => (m.member?.id === event.memberId ? { ...m, member: null } : m))
         : list;
+
+    default:
+      // A channel event changes the list of channels (see channel.ts), never the messages of one.
+      return list;
   }
 }
 

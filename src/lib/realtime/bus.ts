@@ -10,6 +10,16 @@ import type { PublicUser } from "@/lib/public-user";
  * two functions to reimplement (on Postgres LISTEN/NOTIFY, say); no route and no component changes.
  */
 
+/** A channel as the clients see it: the shape the channels routes return, with the date as an ISO string. */
+export interface RealtimeChannel {
+  id: string;
+  name: string;
+  /** The place in the server's list, counted from 0. The list is sorted by it, then by createdAt. */
+  position: number;
+  serverId: string;
+  createdAt: string;
+}
+
 /** A message as the clients see it: the shape the messages routes return, with dates as ISO strings. */
 export interface RealtimeMessage {
   id: string;
@@ -19,6 +29,8 @@ export interface RealtimeMessage {
   sentAt: string;
   sequence: number;
   serverId: string;
+  /** The channel it belongs to. The stream is one per server, so a client keeps the messages of the channel it shows. */
+  channelId: string;
   createdAt: string;
   /** The author's membership; null once the account or the membership is gone (the message then reads "Deleted user"). */
   member: {
@@ -33,6 +45,12 @@ export type RealtimeEvent =
   | { type: "message.created"; message: RealtimeMessage }
   | { type: "message.updated"; message: RealtimeMessage }
   | { type: "message.deleted"; message: RealtimeMessage }
+  /** A channel was added. */
+  | { type: "channel.created"; channel: RealtimeChannel }
+  /** A channel was renamed or moved. A move that shifts other channels sends one of these for each channel that changed place. */
+  | { type: "channel.updated"; channel: RealtimeChannel }
+  /** A channel and its messages are gone. */
+  | { type: "channel.deleted"; channel: RealtimeChannel }
   /** A membership ended (kick, deleted account, deleted server). The messages of that member lose their author. */
   | { type: "member.removed"; userId: string; memberId: string };
 

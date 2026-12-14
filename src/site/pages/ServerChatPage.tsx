@@ -1,8 +1,9 @@
 import { headers } from "next/headers";
+import { notFound, redirect } from "next/navigation";
 import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getServerMember } from "@/lib/rbac";
-import ChatContainer from "@/components/chat/ChatContainer";
+import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import MembersList from "@/components/chat/MembersList";
 import Link from "next/link";
 import CopyInviteButton from "@/components/CopyInviteButton";
@@ -11,21 +12,25 @@ import DebugToggle from "@/components/DebugToggle";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 import { PUBLIC_USER_SELECT, toPublicMember, toPublicUser } from "@/lib/public-user";
+import { channelOrder, toRealtimeChannel } from "@/lib/realtime/channel";
 
 interface ServerChatPageProps {
   lang: Lang;
-  params: Promise<{ id: string }>;
+  /** The address of a channel has both values; the server's own address has only the id and shows its first channel. */
+  params: Promise<{ id: string; channelId?: string }>;
 }
 
 export default async function ServerChatPage({ lang, params }: ServerChatPageProps) {
-  const { id: serverId } = await params;
+  const { id: serverId, channelId } = await params;
   const { t } = getT(lang);
   const serversPath = pathTo(lang, "servers");
   const headersList = await headers();
   const user = await getAuthenticatedUser(headersList);
 
   if (!user) {
-    await redirectToSignIn(pathTo(lang, "server", { id: serverId }));
+    await redirectToSignIn(
+      channelId ? pathTo(lang, "channel", { id: serverId, channelId }) : pathTo(lang, "server", { id: serverId }),
+    );
     return null;
   }
 
@@ -61,6 +66,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
           { createdAt: "asc" },
         ],
       },
+      channels: { orderBy: channelOrder },
     },
   });
 
@@ -83,45 +89,58 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
     );
   }
 
+  const channels = server.channels.map(toRealtimeChannel);
+
+  if (!channelId) {
+    // The server's own address shows its first channel, at that channel's address.
+    if (channels[0]) redirect(pathTo(lang, "channel", { id: serverId, channelId: channels[0].id }));
+  } else if (!channels.some((c) => c.id === channelId)) {
+    // A channel id the server does not have, or one that belongs to another server
+    notFound();
+  }
+
+  // The server's name and actions sit on top of the channel column.
+  const header = (
+    <div className="server-info-header">
+      <div className="server-info-text">
+        <p className="eyebrow">{t.server.eyebrow}</p>
+        <h1 className="server-info-title">{server.name}</h1>
+        <p className="server-info-meta">
+          <span className={`role-label role-${member.role.toLowerCase()}`}>{t.common.roles[member.role] ?? member.role}</span>
+          {server.isRestricted && (
+            <span className="chip">
+              <Icon name="lock" size={12} /> {t.server.restricted}
+            </span>
+          )}
+        </p>
+      </div>
+      <div className="server-info-actions">
+        <Link href={serversPath} className="btn btn-secondary btn-sm">
+          <Icon name="arrow-left" /> {t.server.back}
+        </Link>
+        <CopyInviteButton inviteCode={server.inviteCode} />
+      </div>
+    </div>
+  );
+
   return (
     <div className="server-chat-page">
-      {/* Main Chat Area */}
-      <div className="chat-main-area">
-        <ChatContainer
-          serverId={serverId}
-          currentMember={{
-            id: member.id,
-            role: member.role,
-            user: toPublicUser(user),
-          }}
-          isRestricted={server.isRestricted}
-        />
-      </div>
+      {/* Channel column (server name on top) and the chat; the workspace holds the live connection for both */}
+      <ServerWorkspace
+        serverId={serverId}
+        header={header}
+        initialChannels={channels}
+        channelId={channelId ?? null}
+        currentMember={{
+          id: member.id,
+          role: member.role,
+          user: toPublicUser(user),
+        }}
+        isRestricted={server.isRestricted}
+      />
 
-      {/* Sidebar: Server Info + Members */}
+      {/* Sidebar: Members */}
       <div className="chat-sidebar">
-        {/* Server Info Header */}
-        <div className="server-info-header">
-          <div className="server-info-text">
-            <p className="eyebrow">{t.server.eyebrow}</p>
-            <h1 className="server-info-title">{server.name}</h1>
-            <p className="server-info-meta">
-              <span className={`role-label role-${member.role.toLowerCase()}`}>{t.common.roles[member.role] ?? member.role}</span>
-              {server.isRestricted && (
-                <span className="chip">
-                  <Icon name="lock" size={12} /> {t.server.restricted}
-                </span>
-              )}
-            </p>
-          </div>
-          <div className="server-info-actions">
-            <Link href={serversPath} className="btn btn-secondary btn-sm">
-              <Icon name="arrow-left" /> {t.server.back}
-            </Link>
-            <CopyInviteButton inviteCode={server.inviteCode} />
-          </div>
-        </div>
-
         {/* Members List */}
         <MembersList
           members={server.members.map(toPublicMember)}

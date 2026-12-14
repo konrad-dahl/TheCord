@@ -23,6 +23,7 @@ export function toRealtimeMessage(message: MessageWithAuthor): RealtimeMessage {
     sentAt: message.sentAt.toISOString(),
     sequence: message.sequence,
     serverId: message.serverId,
+    channelId: message.channelId,
     createdAt: message.createdAt.toISOString(),
     member: message.member
       ? {

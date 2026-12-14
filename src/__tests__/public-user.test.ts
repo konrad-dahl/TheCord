@@ -47,6 +47,7 @@ describe("toPublicMember and toPublicMessage", () => {
     sequence: 1,
     memberId: "m1",
     serverId: "s1",
+    channelId: "c1",
     createdAt: at,
     member,
   };
@@ -60,6 +61,10 @@ describe("toPublicMember and toPublicMessage", () => {
     const text = JSON.stringify([toPublicMember(member), toPublicMessage(message)]);
     expect(text).not.toContain("email");
     expect(text).not.toContain("@");
+  });
+
+  it("name the channel a message was written in", () => {
+    expect(toPublicMessage(message).channelId).toBe("c1");
   });
 
   it("keep a message from a deleted account, with no member", () => {

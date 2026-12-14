@@ -1,0 +1,474 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import Icon from "@/components/Icon";
+import { useDebug } from "@/contexts/DebugContext";
+import { useI18n } from "@/i18n/I18nProvider";
+import { createChannelSchema, typedChannelName } from "@/lib/validations/channel";
+import { moveChannel, sortChannels } from "@/lib/realtime/channel";
+import type { RealtimeChannel } from "@/lib/realtime/bus";
+import { pathTo } from "@/site/routes";
+
+interface ChannelListProps {
+  serverId: string;
+  channels: RealtimeChannel[];
+  /** The channel on show, marked in the list; null when the server has none. */
+  activeId: string | null;
+  isOwner: boolean;
+  /** The list after a change this person made. The stream carries the same change to everyone else. */
+  onChange: (channels: RealtimeChannel[]) => void;
+}
+
+/**
+ * The channels of a server as "# name", the one on show marked. Arrow keys move between them and Enter opens one.
+ * The Owner has a + to add a channel and a small menu on each channel (rename, move up, move down, delete); in
+ * "Show blocked actions" mode everyone sees them, and the server refuses what the role may not do.
+ * The list itself is live: the workspace above feeds it the stream's channel events.
+ */
+export default function ChannelList({ serverId, channels, activeId, isOwner, onChange }: ChannelListProps) {
+  const router = useRouter();
+  const { lang, t, err } = useI18n();
+  const { isDebug, logAction } = useDebug();
+
+  const [adding, setAdding] = useState(false);
+  const [addName, setAddName] = useState("");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameName, setRenameName] = useState("");
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  // The one channel link the Tab key stops at. Arrow keys move it, and it goes back to the open channel on leaving.
+  const [stopId, setStopId] = useState<string | null>(null);
+
+  const listRef = useRef<HTMLUListElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+
+  const showControls = isOwner || isDebug;
+  const tabStopId = channels.some((c) => c.id === stopId) ? stopId : (activeId ?? channels[0]?.id ?? null);
+
+  // An open menu closes on a click or a tap outside it.
+  useEffect(() => {
+    if (!menuId) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!menuRef.current?.parentElement?.contains(event.target as Node)) {
+        setMenuId(null);
+        setConfirmDeleteId(null);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [menuId]);
+
+  // A menu opens with its first item focused, so the keyboard can carry on from there.
+  useEffect(() => {
+    if (menuId) menuRef.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+  }, [menuId, confirmDeleteId]);
+
+  function closeMenu(returnFocus = false) {
+    const id = menuId;
+    setMenuId(null);
+    setConfirmDeleteId(null);
+    if (returnFocus && id) {
+      listRef.current?.querySelector<HTMLElement>(`[data-channel-menu-trigger="${id}"]`)?.focus();
+    }
+  }
+
+  /** One request to the channels API: logged for the debug console, refused with the server's own words. */
+  async function request<T>(method: string, path: string, body: unknown, done: string, failed: string): Promise<T> {
+    const res = await fetch(path, {
+      method,
+      headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+      credentials: "include",
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      if (isDebug) logAction(method, path, res.status, err(data.error || failed));
+      throw new Error(data.error || failed);
+    }
+    if (isDebug) logAction(method, path, res.status, done);
+    return data as T;
+  }
+
+  const channelsPath = `/api/servers/${serverId}/channels`;
+
+  const handleCreate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setActionError(null);
+
+    const validation = createChannelSchema.safeParse({ name: addName });
+    if (!validation.success) {
+      setActionError(err(validation.error.issues[0].message));
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const { channel } = await request<{ channel: RealtimeChannel }>(
+        "POST",
+        channelsPath,
+        { name: validation.data.name },
+        t.channels.created,
+        "Failed to create channel",
+      );
+      onChange(sortChannels([...channels.filter((c) => c.id !== channel.id), channel]));
+      setAdding(false);
+      setAddName("");
+      router.push(pathTo(lang, "channel", { id: serverId, channelId: channel.id }));
+    } catch (error) {
+      setActionError(err(error instanceof Error ? error.message : "Failed to create channel"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRename = async (event: React.FormEvent, channel: RealtimeChannel) => {
+    event.preventDefault();
+    setActionError(null);
+
+    const validation = createChannelSchema.safeParse({ name: renameName });
+    if (!validation.success) {
+      setActionError(err(validation.error.issues[0].message));
+      return;
+    }
+    if (validation.data.name === channel.name) {
+      setRenamingId(null);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const { channel: renamed } = await request<{ channel: RealtimeChannel }>(
+        "PATCH",
+        `${channelsPath}/${channel.id}`,
+        { name: validation.data.name },
+        t.channels.renamed,
+        "Failed to rename channel",
+      );
+      onChange(channels.map((c) => (c.id === renamed.id ? renamed : c)));
+      setRenamingId(null);
+    } catch (error) {
+      setActionError(err(error instanceof Error ? error.message : "Failed to rename channel"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMove = async (channel: RealtimeChannel, place: number) => {
+    closeMenu(true);
+    setActionError(null);
+    setBusy(true);
+    try {
+      await request<{ channel: RealtimeChannel }>(
+        "PATCH",
+        `${channelsPath}/${channel.id}`,
+        { position: place },
+        t.channels.moved,
+        "Failed to move channel",
+      );
+      onChange(moveChannel(channels, channel.id, place));
+    } catch (error) {
+      setActionError(err(error instanceof Error ? error.message : "Failed to move channel"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async (channel: RealtimeChannel) => {
+    closeMenu();
+    setActionError(null);
+    setBusy(true);
+    try {
+      await request<{ success: boolean }>(
+        "DELETE",
+        `${channelsPath}/${channel.id}`,
+        undefined,
+        t.channels.deleted,
+        "Failed to delete channel",
+      );
+      onChange(channels.filter((c) => c.id !== channel.id));
+    } catch (error) {
+      setActionError(err(error instanceof Error ? error.message : "Failed to delete channel"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Up and down move the focus between the channels, Home and End go to the ends. Alt is the workspace's own: it opens one. */
+  const handleListKeys = (event: React.KeyboardEvent<HTMLUListElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const target = event.target as HTMLElement;
+    if (!target.matches("a[data-channel-link]")) return;
+    const links = [...event.currentTarget.querySelectorAll<HTMLElement>("a[data-channel-link]")];
+    const at = links.indexOf(target);
+    const to =
+      event.key === "ArrowDown" ? at + 1 : event.key === "ArrowUp" ? at - 1 : event.key === "Home" ? 0 : event.key === "End" ? links.length - 1 : null;
+    if (to === null) return;
+    event.preventDefault();
+    links[Math.max(0, Math.min(to, links.length - 1))]?.focus();
+  };
+
+  /** Up and down walk the menu's items, Escape closes it and gives the focus back to the button that opened it. */
+  const handleMenuKeys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu(true);
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const items = [...event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled)")];
+    const at = items.indexOf(event.target as HTMLElement);
+    const to = event.key === "ArrowDown" ? (at + 1) % items.length : (at - 1 + items.length) % items.length;
+    items[to]?.focus();
+  };
+
+  const blocked = (allowed: boolean) => (isDebug && !isOwner && !allowed ? t.members.blocked : undefined);
+
+  return (
+    <nav className="channel-nav" aria-label={t.channels.title}>
+      <div className="channel-nav-head">
+        <h2 className="channel-nav-title">
+          {t.channels.title} <span className="count">{channels.length}</span>
+        </h2>
+        {showControls && (
+          <button
+            ref={addButtonRef}
+            type="button"
+            className="btn btn-ghost btn-icon"
+            onClick={() => {
+              setAdding((open) => !open);
+              setActionError(null);
+              setAddName("");
+            }}
+            aria-expanded={adding}
+            aria-label={t.channels.add}
+            title={blocked(false) ?? t.channels.add}
+          >
+            <Icon name="plus" />
+          </button>
+        )}
+      </div>
+
+      {actionError && (
+        <p className="inline-error" role="alert">
+          {actionError}
+        </p>
+      )}
+
+      {adding && (
+        <form className="channel-form" onSubmit={handleCreate}>
+          <label className="sr-only" htmlFor="new-channel-name">
+            {t.channels.nameLabel}
+          </label>
+          <div className="channel-field">
+            <span className="channel-hash" aria-hidden="true">
+              #
+            </span>
+            <input
+              id="new-channel-name"
+              type="text"
+              className="input-sm"
+              data-channel-field
+              value={addName}
+              onChange={(e) => setAddName(typedChannelName(e.target.value))}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setAdding(false);
+                  setActionError(null);
+                  addButtonRef.current?.focus();
+                }
+              }}
+              placeholder={t.channels.namePlaceholder}
+              maxLength={40}
+              autoComplete="off"
+              autoFocus
+              aria-describedby="new-channel-hint"
+            />
+          </div>
+          <p className="channel-hint" id="new-channel-hint">
+            {t.channels.nameHint}
+          </p>
+          <div className="channel-form-actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAdding(false)}>
+              {t.channels.cancel}
+            </button>
+            <button type="submit" className="btn btn-sm" disabled={busy || !addName.trim()}>
+              {busy ? t.channels.creating : t.channels.create}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <ul
+        ref={listRef}
+        className="channel-list"
+        onKeyDown={handleListKeys}
+        onBlur={(event) => {
+          // Leaving the list puts the Tab stop back on the open channel.
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setStopId(null);
+        }}
+      >
+        {channels.map((channel, index) => {
+          const isActive = channel.id === activeId;
+          const isRenaming = renamingId === channel.id;
+          const isMenuOpen = menuId === channel.id;
+          const isStop = channel.id === tabStopId;
+          const isFirst = index === 0;
+          const isLast = index === channels.length - 1;
+          const isOnly = channels.length === 1;
+
+          return (
+            <li
+              key={channel.id}
+              className={`channel-item${isActive ? " is-active" : ""}${isMenuOpen ? " menu-open" : ""}`}
+              onFocus={() => setStopId(channel.id)}
+            >
+              {isRenaming ? (
+                <form
+                  className="channel-rename"
+                  onSubmit={(e) => handleRename(e, channel)}
+                  onBlur={(e) => {
+                    // Clicking or tabbing away from the form gives the rename up.
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setRenamingId(null);
+                  }}
+                >
+                  <span className="channel-hash" aria-hidden="true">
+                    #
+                  </span>
+                  <input
+                    type="text"
+                    className="input-sm"
+                    data-channel-field
+                    aria-label={t.channels.renameLabel(channel.name)}
+                    value={renameName}
+                    onChange={(e) => setRenameName(typedChannelName(e.target.value))}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        setRenamingId(null);
+                        setActionError(null);
+                      }
+                    }}
+                    maxLength={40}
+                    autoComplete="off"
+                    autoFocus
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
+                  <button type="submit" className="btn btn-sm" disabled={busy || !renameName.trim()}>
+                    {t.channels.save}
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <Link
+                    href={pathTo(lang, "channel", { id: serverId, channelId: channel.id })}
+                    prefetch={false}
+                    className="channel-link"
+                    aria-current={isActive ? "page" : undefined}
+                    tabIndex={isStop ? 0 : -1}
+                    data-channel-link
+                  >
+                    <span className="channel-hash" aria-hidden="true">
+                      #
+                    </span>
+                    <span className="channel-name">{channel.name}</span>
+                  </Link>
+
+                  {showControls && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon channel-menu-trigger"
+                      onClick={() => (isMenuOpen ? closeMenu() : (setMenuId(channel.id), setConfirmDeleteId(null)))}
+                      aria-haspopup="menu"
+                      aria-expanded={isMenuOpen}
+                      aria-label={t.channels.menu(channel.name)}
+                      title={blocked(false)}
+                      tabIndex={isStop ? 0 : -1}
+                      data-channel-menu-trigger={channel.id}
+                    >
+                      <Icon name="more" />
+                    </button>
+                  )}
+
+                  {isMenuOpen && (
+                    <div ref={menuRef} className="channel-menu" role="menu" aria-label={t.channels.menu(channel.name)} onKeyDown={handleMenuKeys}>
+                      {confirmDeleteId === channel.id ? (
+                        <div className="channel-menu-confirm">
+                          <button type="button" role="menuitem" className="btn btn-ghost btn-sm" onClick={() => setConfirmDeleteId(null)}>
+                            {t.channels.keep}
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="btn btn-sm btn-danger"
+                            onClick={() => handleDelete(channel)}
+                            disabled={busy}
+                          >
+                            {t.channels.deleteName(channel.name)}
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="channel-menu-item"
+                            onClick={() => {
+                              closeMenu();
+                              setActionError(null);
+                              setRenamingId(channel.id);
+                              setRenameName(channel.name);
+                            }}
+                          >
+                            {t.channels.rename}
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="channel-menu-item"
+                            disabled={isFirst && !isDebug}
+                            onClick={() => handleMove(channel, index - 1)}
+                          >
+                            {t.channels.moveUp}
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="channel-menu-item"
+                            disabled={isLast && !isDebug}
+                            onClick={() => handleMove(channel, index + 1)}
+                          >
+                            {t.channels.moveDown}
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="channel-menu-item is-danger"
+                            disabled={isOnly && !isDebug}
+                            title={isOnly ? t.channels.onlyChannel : undefined}
+                            onClick={() => setConfirmDeleteId(channel.id)}
+                          >
+                            {t.channels.delete}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+
+      <p className="channel-shortcut">{t.channels.moveHint}</p>
+    </nav>
+  );
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, type Dispatch, type SetStateAction } from "react";
 import { MemberRole } from "@prisma/client";
 import MessageList from "./MessageList";
 import MessageInput from "./MessageInput";
@@ -19,6 +19,7 @@ export interface ClientMessage {
   sequence: number;
   status: MessageStatus;
   serverId: string;
+  channelId: string;
   // null once the author's account or membership is gone
   member: {
     id: string;
@@ -32,24 +33,41 @@ export interface ClientMessage {
 
 interface ChatContainerProps {
   serverId: string;
+  /** The channel on show. The workspace above keeps the list for it and keys this component by it, so a channel starts fresh. */
+  channelId: string;
   currentMember: {
     id: string;
     role: MemberRole;
     user: PublicUser;
   };
   isRestricted: boolean;
+  messages: ClientMessage[];
+  setMessages: Dispatch<SetStateAction<ClientMessage[]>>;
+  /** The first page of the channel has arrived. */
+  loaded: boolean;
+  hasMoreMessages: boolean;
+  setHasMoreMessages: Dispatch<SetStateAction<boolean>>;
+  /** The live connection has been gone for a few seconds. */
+  reconnecting: boolean;
 }
 
 export default function ChatContainer({
   serverId,
+  channelId,
   currentMember,
   isRestricted,
+  messages,
+  setMessages,
+  loaded,
+  hasMoreMessages,
+  setHasMoreMessages,
+  reconnecting,
 }: ChatContainerProps) {
-  const [messages, setMessages] = useState<ClientMessage[]>([]);
   const [lastReadMessageId, setLastReadMessageId] = useState<string | null>(null);
   const messageSequenceRef = useRef(0);
   const { isDebug, logAction } = useDebug();
   const { t, err } = useI18n();
+  const messagesPath = `/api/servers/${serverId}/channels/${channelId}/messages`;
 
   // Add optimistic message and sync in background
   const sendMessage = useCallback(
@@ -69,6 +87,7 @@ export default function ChatContainer({
         sequence,
         status: "PENDING",
         serverId,
+        channelId,
         member: currentMember,
       };
 
@@ -77,7 +96,7 @@ export default function ChatContainer({
 
       // Background sync
       try {
-        const res = await fetch(`/api/servers/${serverId}/messages`, {
+        const res = await fetch(messagesPath, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
@@ -94,14 +113,14 @@ export default function ChatContainer({
         if (!res.ok) {
           // Log debug action for failed message
           if (isDebug) {
-            logAction("POST", `/api/servers/${serverId}/messages`, res.status, err(data.error || "Failed to send message"));
+            logAction("POST", messagesPath, res.status, err(data.error || "Failed to send message"));
           }
           throw new Error(data.error || "Failed to send message");
         }
 
         // Log debug action for successful message
         if (isDebug) {
-          logAction("POST", `/api/servers/${serverId}/messages`, res.status, t.chat.messageSent);
+          logAction("POST", messagesPath, res.status, t.chat.messageSent);
         }
 
         const serverMessage = data;
@@ -129,7 +148,7 @@ export default function ChatContainer({
         );
       }
     },
-    [serverId, currentMember, isDebug, logAction, t, err]
+    [serverId, channelId, messagesPath, currentMember, isDebug, logAction, t, err, setMessages]
   );
 
   // Retry failed message
@@ -151,7 +170,7 @@ export default function ChatContainer({
 
       // Retry sync
       try {
-        const res = await fetch(`/api/servers/${serverId}/messages`, {
+        const res = await fetch(messagesPath, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
@@ -194,7 +213,7 @@ export default function ChatContainer({
         );
       }
     },
-    [serverId]
+    [messagesPath, setMessages]
   );
 
   return (
@@ -202,8 +221,13 @@ export default function ChatContainer({
       <div className="chat-feed">
         <MessageList
           serverId={serverId}
+          channelId={channelId}
           messages={messages}
           setMessages={setMessages}
+          loaded={loaded}
+          hasMoreMessages={hasMoreMessages}
+          setHasMoreMessages={setHasMoreMessages}
+          reconnecting={reconnecting}
           onRetry={retryMessage}
           lastReadMessageId={lastReadMessageId}
           setLastReadMessageId={setLastReadMessageId}

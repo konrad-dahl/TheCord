@@ -107,11 +107,13 @@ export async function canKickMember(
  * - Owner/Mod can delete guest messages
  * - Owner/Mod can delete moderator messages
  * - Only Owner can delete owner messages
+ * When channelId is given, the message has to be in that channel too.
  */
 export async function canDeleteMessage(
   actorId: string,
   messageId: string,
-  serverId: string
+  serverId: string,
+  channelId?: string
 ): Promise<boolean> {
   const actor = await getServerMember(actorId, serverId);
   const message = await prisma.message.findUnique({
@@ -125,6 +127,7 @@ export async function canDeleteMessage(
 
   if (!actor || !message) return false;
   if (message.serverId !== serverId) return false; // Message not in this server
+  if (channelId !== undefined && message.channelId !== channelId) return false; // Message not in this channel
   if (!message.member) return false; // Deleted user messages cannot be deleted
 
   // Rule 1: Anyone can delete their own messages
@@ -176,4 +179,52 @@ export async function canEditServer(userId: string, serverId: string): Promise<b
  */
 export async function canDeleteServer(userId: string, serverId: string): Promise<boolean> {
   return await isServerOwner(userId, serverId);
+}
+
+/**
+ * Check if user can create a channel
+ * Rule: Owner only
+ */
+export async function canCreateChannel(userId: string, serverId: string): Promise<boolean> {
+  return await isServerOwner(userId, serverId);
+}
+
+/**
+ * Check if user can rename a channel
+ * Rule: Owner only
+ */
+export async function canRenameChannel(userId: string, serverId: string): Promise<boolean> {
+  return await isServerOwner(userId, serverId);
+}
+
+/**
+ * Check if user can change the order of the channels
+ * Rule: Owner only
+ */
+export async function canReorderChannels(userId: string, serverId: string): Promise<boolean> {
+  return await isServerOwner(userId, serverId);
+}
+
+/**
+ * Check if user can delete a channel
+ * Rules:
+ * - Owner only
+ * - The channel has to belong to the server
+ * - Never the last channel of a server: a server always keeps one
+ */
+export async function canDeleteChannel(
+  userId: string,
+  channelId: string,
+  serverId: string
+): Promise<boolean> {
+  if (!(await isServerOwner(userId, serverId))) return false;
+
+  const channel = await prisma.channel.findUnique({
+    where: { id: channelId },
+    select: { serverId: true },
+  });
+  if (!channel || channel.serverId !== serverId) return false;
+
+  const channelCount = await prisma.channel.count({ where: { serverId } });
+  return channelCount > 1;
 }

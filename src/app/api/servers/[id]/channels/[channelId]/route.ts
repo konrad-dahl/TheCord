@@ -1,0 +1,207 @@
+import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
+import { ZodError } from "zod";
+import { getAuthenticatedUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { canRenameChannel, canReorderChannels, canDeleteChannel, isServerOwner } from "@/lib/rbac";
+import { updateChannelSchema } from "@/lib/validations/channel";
+import { publish } from "@/lib/realtime/bus";
+import { channelOrder, moveChannel, toRealtimeChannel } from "@/lib/realtime/channel";
+
+interface RouteContext {
+  params: Promise<{ id: string; channelId: string }>;
+}
+
+/**
+ * PATCH /api/servers/[id]/channels/[channelId]
+ * Rename a channel (name) and move it in the list (position, counted from 0). The channels around it are renumbered,
+ * and every channel that changed gets its own channel.updated event.
+ * Authorization: Owner only
+ */
+export async function PATCH(request: NextRequest, context: RouteContext) {
+  try {
+    const { id: serverId, channelId } = await context.params;
+
+    // Step 1: Authenticate user
+    const user = await getAuthenticatedUser(request.headers);
+
+    if (!user) {
+      return NextResponse.json(
+        { error: "Unauthorized: No valid session" },
+        { status: 401 }
+      );
+    }
+
+    // Step 2: Parse and validate request body with Zod
+    let validatedData;
+    try {
+      validatedData = updateChannelSchema.parse(await request.json());
+    } catch (error) {
+      if (error instanceof ZodError) {
+        return NextResponse.json({ error: error.issues[0].message }, { status: 400 });
+      }
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+
+    // Step 3: Check ownership (RBAC), for each thing the request changes
+    if (validatedData.name !== undefined && !(await canRenameChannel(user.id, serverId))) {
+      return NextResponse.json(
+        { error: "Forbidden: Only the server owner can rename channels" },
+        { status: 403 }
+      );
+    }
+    if (validatedData.position !== undefined && !(await canReorderChannels(user.id, serverId))) {
+      return NextResponse.json(
+        { error: "Forbidden: Only the server owner can reorder channels" },
+        { status: 403 }
+      );
+    }
+
+    // Step 4: Find the channel among its server's channels
+    const channels = await prisma.channel.findMany({
+      where: { serverId },
+      orderBy: channelOrder,
+    });
+    const channel = channels.find((c) => c.id === channelId);
+    if (!channel) {
+      return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+    }
+
+    // Step 5: Work out what changes. A move puts the channel at its place and numbers the list 0, 1, 2, ... again;
+    // a channel that is only renamed keeps its stored position.
+    const wire = channels.map(toRealtimeChannel);
+    const target = wire.find((c) => c.id === channelId)!;
+    const after =
+      validatedData.position === undefined ? wire : moveChannel(wire, channelId, validatedData.position);
+
+    const changes = after
+      .map((c) => ({
+        id: c.id,
+        data: {
+          ...(c.id === channelId && validatedData.name !== undefined && validatedData.name !== c.name
+            ? { name: validatedData.name }
+            : {}),
+          ...(c.position !== wire.find((w) => w.id === c.id)!.position ? { position: c.position } : {}),
+        },
+      }))
+      .filter((change) => Object.keys(change.data).length > 0);
+
+    if (changes.length === 0) {
+      return NextResponse.json({ channel: target });
+    }
+
+    // Step 6: Update, all or none
+    let updated;
+    try {
+      updated = await prisma.$transaction(
+        changes.map((change) => prisma.channel.update({ where: { id: change.id }, data: change.data }))
+      );
+    } catch (error) {
+      // The name is unique inside a server
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        return NextResponse.json(
+          { error: "A channel with that name already exists" },
+          { status: 409 }
+        );
+      }
+      throw error;
+    }
+
+    // Step 7: The writes have committed: tell every open client of this server, then return the channel
+    const changed = updated.map(toRealtimeChannel);
+    for (const channelNow of changed) publish(serverId, { type: "channel.updated", channel: channelNow });
+
+    return NextResponse.json({ channel: changed.find((c) => c.id === channelId) ?? target });
+  } catch (error) {
+    console.error("PATCH /api/servers/[id]/channels/[channelId] error:", error);
+    return NextResponse.json(
+      { error: "Internal server error" },
+      { status: 500 }
+    );
+  }
+}
+
+/**
+ * DELETE /api/servers/[id]/channels/[channelId]
+ * Delete a channel and its messages. A server always keeps at least one channel, so the last one is refused.
+ * Authorization: Owner only
+ */
+export async function DELETE(request: NextRequest, context: RouteContext) {
+  try {
+    const { id: serverId, channelId } = await context.params;
+
+    // Step 1: Authenticate user
+    const user = await getAuthenticatedUser(request.headers);
+
+    if (!user) {
+      return NextResponse.json(
+        { error: "Unauthorized: No valid session" },
+        { status: 401 }
+      );
+    }
+
+    // Step 2: Check if user can delete this channel (RBAC)
+    const canDelete = await canDeleteChannel(user.id, channelId, serverId);
+
+    if (!canDelete) {
+      // Say which rule said no: the person is not the owner, the channel is not here, or it is the last one.
+      if (!(await isServerOwner(user.id, serverId))) {
+        return NextResponse.json(
+          { error: "Forbidden: Only the server owner can delete channels" },
+          { status: 403 }
+        );
+      }
+      const channel = await prisma.channel.findFirst({
+        where: { id: channelId, serverId },
+        select: { id: true },
+      });
+      if (!channel) {
+        return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+      }
+      return NextResponse.json(
+        { error: "A server must keep at least one channel" },
+        { status: 409 }
+      );
+    }
+
+    // Step 3: Delete the channel (the database removes its messages; the deleted row comes back, for the event). The
+    // server's row is locked while the channels are counted, so two deletes at once cannot both leave the server
+    // with none: the second one waits, counts again and is refused.
+    let deleted;
+    try {
+      deleted = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "Server" WHERE "id" = ${serverId} FOR UPDATE`;
+        const remaining = await tx.channel.count({ where: { serverId } });
+        if (remaining <= 1) return null;
+        return tx.channel.delete({ where: { id: channelId } });
+      });
+    } catch (error) {
+      // The same channel was deleted by another request a moment ago
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+      }
+      throw error;
+    }
+    if (!deleted) {
+      return NextResponse.json(
+        { error: "A server must keep at least one channel" },
+        { status: 409 }
+      );
+    }
+
+    // Step 4: Tell every open client of this server
+    publish(serverId, { type: "channel.deleted", channel: toRealtimeChannel(deleted) });
+
+    // Step 5: Return success
+    return NextResponse.json({
+      success: true,
+      message: "Channel deleted successfully",
+    });
+  } catch (error) {
+    console.error("DELETE /api/servers/[id]/channels/[channelId] error:", error);
+    return NextResponse.json(
+      { error: "Internal server error" },
+      { status: 500 }
+    );
+  }
+}

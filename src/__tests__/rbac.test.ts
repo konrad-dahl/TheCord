@@ -8,7 +8,12 @@ import {
   canGenerateInvite,
   canEditServer,
   canDeleteServer,
+  canCreateChannel,
+  canRenameChannel,
+  canReorderChannels,
+  canDeleteChannel,
 } from '@/lib/rbac';
+import { canEditMessage } from '@/lib/rbac-message-edit';
 import { prisma } from '@/lib/prisma';
 
 // Mock Prisma
@@ -23,6 +28,10 @@ vi.mock('@/lib/prisma', () => ({
     },
     message: {
       findUnique: vi.fn(),
+    },
+    channel: {
+      findUnique: vi.fn(),
+      count: vi.fn(),
     },
   },
 }));
@@ -640,6 +649,137 @@ describe('RBAC Authorization Matrix', () => {
 
       const result = await canPost(modId, serverId);
       expect(result).toBe(true);
+    });
+  });
+  describe('Channel Management', () => {
+    const serverId = 'server-1';
+    const ownerId = 'owner-1';
+
+    /** The server row the owner check reads: ownerId decides who the Owner is. */
+    const serverOwnedBy = (id: string) =>
+      vi.mocked(prisma.server.findUnique).mockResolvedValue({ ownerId: id } as never);
+
+    describe('create, rename and reorder: Owner only', () => {
+      const actions = [
+        ['create', canCreateChannel],
+        ['rename', canRenameChannel],
+        ['reorder', canReorderChannels],
+      ] as const;
+
+      for (const [action, can] of actions) {
+        it(`BDD: Owner can ${action} channels`, async () => {
+          serverOwnedBy(ownerId);
+          expect(await can(ownerId, serverId)).toBe(true);
+        });
+
+        it(`BDD: MODERATOR cannot ${action} channels`, async () => {
+          serverOwnedBy(ownerId);
+          expect(await can('moderator-1', serverId)).toBe(false);
+        });
+
+        it(`BDD: GUEST cannot ${action} channels`, async () => {
+          serverOwnedBy(ownerId);
+          expect(await can('guest-1', serverId)).toBe(false);
+        });
+
+        it(`BDD: someone outside the server cannot ${action} channels`, async () => {
+          serverOwnedBy(ownerId);
+          expect(await can('stranger-1', serverId)).toBe(false);
+        });
+
+        it(`BDD: nobody can ${action} channels of a server that does not exist`, async () => {
+          vi.mocked(prisma.server.findUnique).mockResolvedValue(null);
+          expect(await can(ownerId, serverId)).toBe(false);
+        });
+      }
+    });
+
+    describe('delete (canDeleteChannel)', () => {
+      const channelId = 'channel-2';
+      const inServer = (id: string) =>
+        vi.mocked(prisma.channel.findUnique).mockResolvedValue({ serverId: id } as never);
+
+      it('BDD: Owner can delete a channel while the server keeps another', async () => {
+        serverOwnedBy(ownerId);
+        inServer(serverId);
+        vi.mocked(prisma.channel.count).mockResolvedValue(2);
+        expect(await canDeleteChannel(ownerId, channelId, serverId)).toBe(true);
+      });
+
+      it('BDD: Owner cannot delete the last channel of a server', async () => {
+        serverOwnedBy(ownerId);
+        inServer(serverId);
+        vi.mocked(prisma.channel.count).mockResolvedValue(1);
+        expect(await canDeleteChannel(ownerId, channelId, serverId)).toBe(false);
+      });
+
+      it('BDD: MODERATOR cannot delete a channel', async () => {
+        serverOwnedBy(ownerId);
+        inServer(serverId);
+        vi.mocked(prisma.channel.count).mockResolvedValue(3);
+        expect(await canDeleteChannel('moderator-1', channelId, serverId)).toBe(false);
+      });
+
+      it('BDD: GUEST cannot delete a channel', async () => {
+        serverOwnedBy(ownerId);
+        inServer(serverId);
+        vi.mocked(prisma.channel.count).mockResolvedValue(3);
+        expect(await canDeleteChannel('guest-1', channelId, serverId)).toBe(false);
+      });
+
+      it('BDD: Owner cannot delete a channel that belongs to another server', async () => {
+        serverOwnedBy(ownerId);
+        inServer('server-2');
+        vi.mocked(prisma.channel.count).mockResolvedValue(3);
+        expect(await canDeleteChannel(ownerId, channelId, serverId)).toBe(false);
+      });
+
+      it('BDD: Owner cannot delete a channel that does not exist', async () => {
+        serverOwnedBy(ownerId);
+        vi.mocked(prisma.channel.findUnique).mockResolvedValue(null);
+        expect(await canDeleteChannel(ownerId, channelId, serverId)).toBe(false);
+      });
+
+      it('BDD: the channel count is not read for a person who may not delete', async () => {
+        serverOwnedBy(ownerId);
+        await canDeleteChannel('guest-1', channelId, serverId);
+        expect(prisma.channel.count).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('messages and channels (canDeleteMessage, canEditMessage)', () => {
+      const messageRow = (channelId: string) => ({
+        id: 'msg-1',
+        serverId,
+        channelId,
+        memberId: 'member-1',
+        member: {
+          id: 'member-1',
+          userId: 'author-1',
+          serverId,
+          role: MemberRole.GUEST,
+          createdAt: new Date(),
+          user: { id: 'author-1' },
+        },
+      });
+
+      it('BDD: an author deletes their message through the channel it is in', async () => {
+        vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: 'member-1', userId: 'author-1', serverId, role: MemberRole.GUEST } as never);
+        vi.mocked(prisma.message.findUnique).mockResolvedValue(messageRow('channel-1') as never);
+        expect(await canDeleteMessage('author-1', 'msg-1', serverId, 'channel-1')).toBe(true);
+      });
+
+      it('BDD: a message is not reachable through another channel of the same server', async () => {
+        vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: 'member-1', userId: 'author-1', serverId, role: MemberRole.GUEST } as never);
+        vi.mocked(prisma.message.findUnique).mockResolvedValue(messageRow('channel-1') as never);
+        expect(await canDeleteMessage('author-1', 'msg-1', serverId, 'channel-2')).toBe(false);
+      });
+
+      it('BDD: an author edits their message through its own channel and through no other', async () => {
+        vi.mocked(prisma.message.findUnique).mockResolvedValue(messageRow('channel-1') as never);
+        expect(await canEditMessage('author-1', 'msg-1', serverId, 'channel-1')).toBe(true);
+        expect(await canEditMessage('author-1', 'msg-1', serverId, 'channel-2')).toBe(false);
+      });
     });
   });
 });

@@ -13,16 +13,16 @@ const editMessageSchema = z.object({
 });
 
 /**
- * PATCH /api/servers/[id]/messages/[messageId]
+ * PATCH /api/servers/[id]/channels/[channelId]/messages/[messageId]
  * Edit a message
  * Authorization: Only message author can edit
  */
 export async function PATCH(
   request: NextRequest,
-  context: { params: Promise<{ id: string; messageId: string }> }
+  context: { params: Promise<{ id: string; channelId: string; messageId: string }> }
 ) {
   try {
-    const { id: serverId, messageId } = await context.params;
+    const { id: serverId, channelId, messageId } = await context.params;
 
     // Step 1: Authenticate user
     const user = await getAuthenticatedUser(request.headers);
@@ -48,7 +48,7 @@ export async function PATCH(
     const { content } = validation.data;
 
     // Step 3: Check if user can edit this message
-    const canEdit = await canEditMessage(user.id, messageId, serverId);
+    const canEdit = await canEditMessage(user.id, messageId, serverId, channelId);
 
     if (!canEdit) {
       return NextResponse.json(
@@ -80,6 +80,7 @@ export async function PATCH(
         sequence: updatedMessage.sequence,
         status: updatedMessage.status,
         serverId: updatedMessage.serverId,
+        channelId: updatedMessage.channelId,
         member: updatedMessage.member
           ? {
               id: updatedMessage.member.id,
@@ -91,7 +92,7 @@ export async function PATCH(
       },
     });
   } catch (error) {
-    console.error("PATCH /api/servers/[id]/messages/[messageId] error:", error);
+    console.error("PATCH /api/servers/[id]/channels/[channelId]/messages/[messageId] error:", error);
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 }
@@ -100,7 +101,7 @@ export async function PATCH(
 }
 
 /**
- * DELETE /api/servers/[id]/messages/[messageId]
+ * DELETE /api/servers/[id]/channels/[channelId]/messages/[messageId]
  * Delete a message
  * Authorization: RBAC matrix
  * - Anyone can delete their own messages
@@ -110,10 +111,10 @@ export async function PATCH(
  */
 export async function DELETE(
   request: NextRequest,
-  context: { params: Promise<{ id: string; messageId: string }> }
+  context: { params: Promise<{ id: string; channelId: string; messageId: string }> }
 ) {
   try {
-    const { id: serverId, messageId } = await context.params;
+    const { id: serverId, channelId, messageId } = await context.params;
 
     // Step 1: Authenticate user
     const user = await getAuthenticatedUser(request.headers);
@@ -126,7 +127,7 @@ export async function DELETE(
     }
 
     // Step 2: Check if user can delete this message (RBAC)
-    const canDelete = await canDeleteMessage(user.id, messageId, serverId);
+    const canDelete = await canDeleteMessage(user.id, messageId, serverId, channelId);
 
     if (!canDelete) {
       return NextResponse.json(
@@ -150,7 +151,7 @@ export async function DELETE(
       message: "Message deleted successfully",
     });
   } catch (error) {
-    console.error("DELETE /api/servers/[id]/messages/[messageId] error:", error);
+    console.error("DELETE /api/servers/[id]/channels/[channelId]/messages/[messageId] error:", error);
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 }

@@ -15,6 +15,7 @@ function wire(id: string, minute: number, overrides: Partial<RealtimeMessage> = 
     sentAt: new Date(Date.UTC(2026, 11, 14, 10, minute)).toISOString(),
     sequence: 1,
     serverId: "server-a",
+    channelId: "channel-1",
     createdAt: new Date(Date.UTC(2026, 11, 14, 10, minute)).toISOString(),
     member: author,
     ...overrides,
@@ -191,5 +192,16 @@ describe("Taking in the recent page on (re)connect", () => {
     const pending = listed("temp", 2, { id: "client-b", clientId: "client-b", status: "PENDING" });
     const result = mergeSnapshot([pending], [listed("b", 2, { clientId: "client-b" })]);
     expect(result).toHaveLength(1);
+  });
+
+  describe("channel events", () => {
+    const channel = { id: "channel-2", name: "critique", position: 1, serverId: "server-a", createdAt: "2026-12-14T09:00:00.000Z" };
+
+    it("leave the messages as they are, and give back the very same list", () => {
+      const list = [listed("a", 1)];
+      for (const type of ["channel.created", "channel.updated", "channel.deleted"] as const) {
+        expect(applyRealtimeEvent(list, { type, channel })).toBe(list);
+      }
+    });
   });
 });

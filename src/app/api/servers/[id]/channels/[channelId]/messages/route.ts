@@ -10,12 +10,12 @@ import { publish } from "@/lib/realtime/bus";
 import { toRealtimeMessage } from "@/lib/realtime/message";
 
 interface RouteContext {
-  params: Promise<{ id: string }>;
+  params: Promise<{ id: string; channelId: string }>;
 }
 
 /**
- * GET /api/servers/[id]/messages
- * List all messages in a server (requires membership)
+ * GET /api/servers/[id]/channels/[channelId]/messages
+ * List the messages of one channel (requires membership). The cursor and the page size work inside the channel.
  */
 export async function GET(req: NextRequest, context: RouteContext) {
   try {
@@ -26,7 +26,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { id: serverId } = await context.params;
+    const { id: serverId, channelId } = await context.params;
 
     // Check membership
     const member = await getServerMember(user.id, serverId);
@@ -37,18 +37,27 @@ export async function GET(req: NextRequest, context: RouteContext) {
       );
     }
 
+    // The channel has to be one of this server's
+    const channel = await prisma.channel.findFirst({
+      where: { id: channelId, serverId },
+      select: { id: true },
+    });
+    if (!channel) {
+      return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+    }
+
     // Cursor pagination: Get 'before' and 'limit' from query params
     const { searchParams } = new URL(req.url);
     const before = searchParams.get("before");
     const limit = Math.min(parseInt(searchParams.get("limit") || "100"), 100);
 
     // Build where clause for cursor
-    const where: Prisma.MessageWhereInput = { serverId };
+    const where: Prisma.MessageWhereInput = { channelId };
 
     if (before) {
-      // Get the cursor message to compare against
-      const cursorMessage = await prisma.message.findUnique({
-        where: { id: before },
+      // Get the cursor message to compare against; a message of another channel is no cursor here
+      const cursorMessage = await prisma.message.findFirst({
+        where: { id: before, channelId },
         select: { sentAt: true, sequence: true, id: true },
       });
 
@@ -88,7 +97,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
 
     return NextResponse.json({ messages: orderedMessages.map(toPublicMessage) });
   } catch (error) {
-    console.error("GET /api/servers/[id]/messages error:", error);
+    console.error("GET /api/servers/[id]/channels/[channelId]/messages error:", error);
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 }
@@ -97,8 +106,8 @@ export async function GET(req: NextRequest, context: RouteContext) {
 }
 
 /**
- * POST /api/servers/[id]/messages
- * Create a new message in a server (requires post permission)
+ * POST /api/servers/[id]/channels/[channelId]/messages
+ * Create a new message in a channel (requires post permission)
  */
 export async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -109,7 +118,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { id: serverId } = await context.params;
+    const { id: serverId, channelId } = await context.params;
 
     // Check membership and get member record
     const member = await getServerMember(user.id, serverId);
@@ -127,6 +136,15 @@ export async function POST(req: NextRequest, context: RouteContext) {
         { error: "You do not have permission to post in this server" },
         { status: 403 }
       );
+    }
+
+    // The channel has to be one of this server's
+    const channel = await prisma.channel.findFirst({
+      where: { id: channelId, serverId },
+      select: { id: true },
+    });
+    if (!channel) {
+      return NextResponse.json({ error: "Channel not found" }, { status: 404 });
     }
 
     // Validate input
@@ -161,10 +179,11 @@ export async function POST(req: NextRequest, context: RouteContext) {
     });
 
     if (existing) {
-      // Idempotent: Verify content and sequence match
+      // Idempotent: Verify content, sequence and channel match
       if (
         existing.content !== validation.data.content ||
-        existing.sequence !== validation.data.sequence
+        existing.sequence !== validation.data.sequence ||
+        existing.channelId !== channelId
       ) {
         return NextResponse.json(
           { error: "Duplicate clientId with different content/sequence" },
@@ -184,18 +203,19 @@ export async function POST(req: NextRequest, context: RouteContext) {
         sequence: validation.data.sequence,
         memberId: member.id,
         serverId,
+        channelId,
       },
       include: {
         member: { include: { user: { select: PUBLIC_USER_SELECT } } },
       },
     });
 
-    // The write has committed: tell every open client of this server.
+    // The write has committed: tell every open client of this server (the message carries its channel).
     publish(serverId, { type: "message.created", message: toRealtimeMessage(message) });
 
     return NextResponse.json(toPublicMessage(message), { status: 201 });
   } catch (error) {
-    console.error("POST /api/servers/[id]/messages error:", error);
+    console.error("POST /api/servers/[id]/channels/[channelId]/messages error:", error);
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 }

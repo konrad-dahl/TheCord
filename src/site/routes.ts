@@ -12,11 +12,13 @@ export const SITE = "https://thecord.konradsystems.se"; // the site's public add
 // The privacy policy, the terms, the community guidelines, the report page and the accessibility statement have a slug of
 // their own in each language (/integritet and /en/privacy, /villkor and /en/terms, /riktlinjer and /en/guidelines,
 // /rapportera and /en/report, /tillganglighet and /en/accessibility).
+// A server's address shows its first channel; a channel has its own address under the server's (/servers/<id>/<channelId>).
 const en = {
   home: "/en",
   about: "/en/about",
   servers: "/en/servers",
   server: "/en/servers/[id]",
+  channel: "/en/servers/[id]/[channelId]",
   settings: "/en/settings",
   invite: "/en/invite/[code]",
   demo: "/en/demo",
@@ -35,6 +37,7 @@ const sv: Record<RouteKey, string> = {
   about: "/om",
   servers: "/servers",
   server: "/servers/[id]",
+  channel: "/servers/[id]/[channelId]",
   settings: "/settings",
   invite: "/invite/[code]",
   demo: "/demo",
@@ -50,7 +53,7 @@ export const routes = { en, sv };
 type Pair = { en?: string; sv?: string };
 
 // The pages the sitemap and the alternate links list: the public ones. The app pages (servers, a server, settings,
-// invite) sit behind the sign-in and carry noindex; /demo is a redirect and holds no content; `about` repeats the
+// invite, a channel) sit behind the sign-in and carry noindex; /demo is a redirect and holds no content; `about` repeats the
 // home page's text and names the home page as its canonical address, so the home page stands for both. The privacy
 // policy, the terms, the guidelines, the report page and the accessibility statement are public pages of their own.
 export const pages: Pair[] = [
@@ -62,7 +65,7 @@ export const pages: Pair[] = [
   { en: en.accessibility, sv: sv.accessibility },
 ];
 
-type Params = { server: { id: string }; invite: { code: string } };
+type Params = { server: { id: string }; channel: { id: string; channelId: string }; invite: { code: string } };
 
 const ROUTE_KEYS = Object.keys(en) as RouteKey[];
 

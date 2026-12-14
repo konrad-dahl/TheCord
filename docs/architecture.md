@@ -56,7 +56,7 @@ The channels migration (`20261214090000_add_channels`) is written by hand, becau
 There are three roles, set per server:
 
 - **Owner** has full control of the server: edits and deletes it, promotes and demotes members, kicks anyone except themselves, deletes any message, and creates, renames, reorders and deletes channels.
-- **Moderator** moderates: kicks guests and deletes messages from guests and from other moderators. Channels are read and written in, and left to the owner to manage.
+- **Moderator** moderates: kicks guests, deletes messages from guests and from other moderators, and shares the server's invite link. Channels are read and written in, and left to the owner to manage.
 - **Guest** has minimal access: writes in servers that are not restricted and deletes their own messages.
 
 | Action | Owner | Moderator | Guest |
@@ -69,16 +69,18 @@ There are three roles, set per server:
 | Kick a guest | Yes | Yes | No |
 | Kick a moderator | Yes | No | No |
 | Kick the owner or yourself | No | No | No |
-| Copy the server's invite link | Yes | Yes | Yes (`canGenerateInvite` in `src/lib/rbac.ts` limits it to owners and moderators, and no route calls it yet) |
+| Copy the server's invite link | Yes | Yes | No |
 | Edit server settings | Yes | No | No |
 | Delete the server | Yes | No | No |
 | Edit a message | Only its author | Only its author | Only its author |
 | Create, rename or reorder channels | Yes | No | No |
 | Delete a channel | Yes, unless it is the server's last one | No | No |
 
-The rules live in `src/lib/rbac.ts` (`isServerOwner`, `canModerate`, `canPost`, `canKickMember`, `canDeleteMessage`, `canGenerateInvite`, `canEditServer`, `canDeleteServer`, `canCreateChannel`, `canRenameChannel`, `canReorderChannels`, `canDeleteChannel`, and the helper `getServerMember`), and the author-only edit rule in `src/lib/rbac-message-edit.ts`. Each function takes ids, checks the role in the database through Prisma, and returns a boolean. The matrix lives in code and is versioned with it; it is not a database table. The tests in `src/__tests__/rbac.test.ts` cover the rules with a mocked Prisma client.
+The rules live in `src/lib/rbac.ts` (`isServerOwner`, `canModerate`, `canPost`, `canKickMember`, `canDeleteMessage`, `canGenerateInvite`, `roleCanShareInvite`, `canEditServer`, `canDeleteServer`, `canCreateChannel`, `canRenameChannel`, `canReorderChannels`, `canDeleteChannel`, and the helper `getServerMember`), and the author-only edit rule in `src/lib/rbac-message-edit.ts`. Each function takes ids, checks the role in the database through Prisma, and returns a boolean. The matrix lives in code and is versioned with it; it is not a database table. The tests in `src/__tests__/rbac.test.ts` cover the rules with a mocked Prisma client.
 
 A message is only reachable through its own channel: `canDeleteMessage` and `canEditMessage` refuse a message that sits in another channel than the route names. The channel delete route counts the server's channels again under a lock on the server's row, so two deletes at once cannot leave a server with none.
+
+The invite code follows the same rule: `GET`, `PATCH` and `POST` on `/api/servers` leave the `inviteCode` key out of the response for a guest (`canGenerateInvite`), the server list gives a guest's row no code, and the chat page and the list show the copy button only to owners and moderators. Joining with a code is unchanged, so anyone with a link still joins as a guest.
 
 The API routes call these functions before they act, so the server refuses an action the role lacks permission for even when the interface offers the button (the "Show blocked actions" switch in the chat shows exactly that).
 

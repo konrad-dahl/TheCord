@@ -16,10 +16,10 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 - Existing messages move into a channel named `general`, which every existing server gets in the same migration, and a new server starts with one.
 - The README is in English and written for someone new to the project: screenshots, the features, a quick start with the demo login, self-hosting steps with every environment variable, and the test areas with their counts. CONTRIBUTING.md points to its quick start.
-- docs/architecture.md says who can copy a server's invite link today: every member, because no route calls `canGenerateInvite` yet.
 
 ### Security
 
+- Only owners and moderators see and share a server's invite link. The server routes leave `inviteCode` out of the response for a guest, a guest's row in the server list carries no code, and the Copy invite link button shows only to owners and moderators. Joining with a link works as before and gives the Guest role.
 - Members no longer receive each other's email addresses. Every response and page that describes another person carries only their id and display name; a person's email reaches only their own settings and their own data export.
 
 ## [1.0.0] - 2026-12-14

@@ -1,0 +1,41 @@
+/**
+ * Every cookie and browser storage key TheCord sets itself.
+ *
+ * A non-essential entry (statistics, analytics, advertising, anything the person did not ask for by using a
+ * feature) needs a consent step before it is set and a line in the privacy policy's Cookies section
+ * (`privacy` in src/i18n/dictionary.ts) before it may be added here. Today every entry is functional, so
+ * TheCord shows no cookie banner.
+ *
+ * src/__tests__/storage.test.ts scans src/ for every use of document.cookie, localStorage, sessionStorage,
+ * indexedDB and cookie-setting calls, and fails when a key is missing from this list. The same test checks
+ * that the privacy policy names every entry that is set in production.
+ *
+ * Cookies and storage that Clerk sets for sign-in are not listed here; the policy names them separately.
+ */
+export type StorageEntry = {
+  /** The cookie name or storage key, exactly as written in the code. */
+  key: string;
+  where: "cookie" | "localStorage" | "sessionStorage" | "indexedDB";
+  purpose: string;
+  /** True when the feature cannot work without it, or the person asked for it by using the feature. */
+  essential: boolean;
+  /** False for entries that only exist in demo mode. Those are left out of the privacy policy. */
+  inProduction: boolean;
+};
+
+export const storageAllowlist: StorageEntry[] = [
+  {
+    key: "debug-mode",
+    where: "localStorage",
+    purpose: "Remembers the Show blocked actions switch. Functional: set only when the person flips the switch.",
+    essential: true,
+    inProduction: true,
+  },
+  {
+    key: "demo_user",
+    where: "cookie",
+    purpose: "Picks the demo user in demo mode. Never set in production.",
+    essential: true,
+    inProduction: false,
+  },
+];

@@ -58,7 +58,7 @@ Alla sidadresser står på ett ställe, `src/site/routes.ts`, med `routes`, `pat
 - **`/src/app/(site-sv)`** och **`/src/app/(site)/en`** - Sidorna på svenska (roten) och engelska (`/en`): två rotlayouter och en tunn `page.tsx` per sida som skickar språket vidare
 - **`/src/site/pages`** - Sidornas innehåll, delat av båda språken: startsidan (`HomePage`, som leder en inloggad person vidare till serverlistan och annars visar `Landing`, landningssidan med inloggning), Om-sidan med samma innehåll för inloggade (`AboutPage`), appens hemvy med serverlistan (`ServersPage`, med `ServersList` som visar servrarna med senaste meddelandet först, eller första-gången-vyn för den som saknar servrar), server-chatt med två kolumner (`ServerChatPage`), automatisk serverinbjudan via delningslänk (`InvitePage`) kontoinställningar med GDPR-funktioner (`SettingsPage`) och de två juridiska sidorna, integritetspolicyn och användarvillkoren (`PrivacyPage` och `TermsPage`, som båda lägger ut sin text med `LegalDocument`)
 - **`/src/components/JoinInvite.tsx`**, **`CopyInviteButton.tsx`** - Att gå med genom att klistra in en inbjudningslänk eller kod (koden plockas ut av `src/site/invite.ts`) och att kopiera en servers inbjudningslänk, både i serverlistan och i chattens sidopanel
-- **`/src/site`** - `routes.ts` (alla adresser), `seo.ts` (metadata och alternativa språk), `AppShell.tsx` (sidans ram: `<html lang>`, Clerk, sidhuvud och sidfot), `RichText.tsx` (läser den lilla inline-markeringen i de juridiska texterna och i raden under inloggningsknappen: **fetstil**, `kod` och `[text](länknamn)`, där länknamnet är villkoren, integritetspolicyn, Om-sidan eller en fast utgående adress), `NotFound.tsx`
+- **`/src/site`** - `routes.ts` (alla adresser), `storage.ts` (listan över de cookies och lagringsnycklar TheCord själv sätter; en icke-nödvändig post kräver samtycke och en rad i policyn först), `seo.ts` (metadata och alternativa språk), `AppShell.tsx` (sidans ram: `<html lang>`, Clerk, sidhuvud och sidfot), `RichText.tsx` (läser den lilla inline-markeringen i de juridiska texterna och i raden under inloggningsknappen: **fetstil**, `kod` och `[text](länknamn)`, där länknamnet är villkoren, integritetspolicyn, Om-sidan eller en fast utgående adress), `NotFound.tsx`
 - **`/src/app/global-not-found.tsx`** och **`/src/app/sitemap.ts`** - Den tvåspråkiga 404-sidan och sitemap med språkalternativ
 - **`/src/components/chat`** - Chattkomponenter (MessageList, MessageInput, ChatContainer, MembersList) och `useMessageStream`, kroken som håller meddelandelistan levande genom strömmen
 - **`/src/components/settings`** - GdprActions för export och radering
@@ -163,7 +163,7 @@ Databasen `thecord` ligger i serverns PostgreSQL. `DATABASE_URL` och `DIRECT_URL
 
 ## Testning
 
-Projektet har 213 enhetstester i Vitest, fördelade på tio områden:
+Projektet har 218 enhetstester i Vitest, fördelade på elva områden:
 
 - **RBAC-funktioner** (18 tester): alla behörighetsregler för meddelande-, medlems- och rollhantering enligt BDD-scenarion
 - **Zod-validering** (25 tester): korrekt indatavalidering och skydd mot injection
@@ -174,6 +174,7 @@ Projektet har 213 enhetstester i Vitest, fördelade på tio områden:
 - **Relativ tid** (4 tester): "nu", minuter, timmar, dagar och datum i serverlistans senaste-meddelande-rad, på båda språken
 - **Personuppgifter i svaren** (18 tester): `toPublicUser`, `toPublicMember` och `toPublicMessage` släpper aldrig igenom en e-postadress, och svaren från medlems-, meddelande- och serverroutes (med falska databasrader som bär adresser) och propsen i den serverrenderade chattsidan saknar både nyckeln `email` och varje adress
 - **Juridiska sidor** (10 tester): integritetspolicyn och villkoren har samma avsnitt, block och listlängder på båda språken och gäller från 2026-12-14, varje länk i texterna pekar på ett känt namn och ingen markering blir kvar i den renderade sidan, båda sidorna renderas på båda språken, och sidfotens länkrad ligger ovanför raden "Byggd av"
+- **Cookies och lagring** (5 tester): varje användning av `document.cookie`, `localStorage`, `sessionStorage`, `indexedDB` och cookie-sättande anrop i `src/` måste stå i listan i `src/site/storage.ts`, ingen post är icke-nödvändig, och integritetspolicyns avsnitt om cookies nämner exakt de poster som sätts i produktion, på båda språken
 - **Realtid** (84 tester): bussen (leverans bara till den servern, avanmälan, en delad instans på `globalThis`) och händelsernas form (13), sammanslagningen av händelser och hämtade sidor i meddelandelistan (25), skrivrouternas publicering efter att databasen har sparat (14), strömmens route med behörighet, rubriker, heartbeat och stängning (15) samt kroken som återansluter, väntar tre sekunder med raden "Återansluter…" och efter trettio faller tillbaka på att hämta var femte sekund (17)
 
 Testsviten körs i CI och stoppar driftsättningen vid fel.

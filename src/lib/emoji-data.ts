@@ -77,7 +77,7 @@ const LINES: Record<EmojiGroup, string[]> = {
     "💩|poop|bajs",
     "🤡|clown|clown",
     "👻|ghost|spöke",
-    "🤖|robot|robot",
+    "\u{1F916}|robot|robot",
     "🙈|see no evil monkey|apa ser inget ont",
   ],
   gestures: [

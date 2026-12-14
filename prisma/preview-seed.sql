@@ -156,14 +156,20 @@ INSERT INTO "Reaction" (id, "messageId", "userId", emoji) VALUES
   (gen_random_uuid(), (SELECT id FROM "Message" WHERE "clientId" = 'seed-wh-04'), '00000000-0000-4000-8000-0000000000a1', '☕'),
   (gen_random_uuid(), (SELECT id FROM "Message" WHERE "clientId" = 'seed-bg-05'), '00000000-0000-4000-8000-0000000000a1', '✅');
 
--- Direct messages: Dev User with Alice and with Bob (the pair is stored with the smaller id first)
-INSERT INTO "Conversation" (id, "userOneId", "userTwoId") VALUES
-  ('00000000-0000-4000-8000-00000000d101', '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2'),
-  ('00000000-0000-4000-8000-00000000d102', '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a3');
+-- Direct messages: Dev User with Alice and with Bob (the pair is stored with the smaller id first). Dev User has read
+-- the thread with Bob and everything but Alice's last message in the thread with Alice, so the thread with Alice shows
+-- as unread. Alice and Bob have no thread yet: they share Design Review, so either can open one from its member list.
+INSERT INTO "Conversation" (id, "userOneId", "userTwoId", "createdAt") VALUES
+  ('00000000-0000-4000-8000-00000000d101', '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a2', now() - interval '1 day 12 hours'),
+  ('00000000-0000-4000-8000-00000000d102', '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000a3', now() - interval '2 days');
 
-INSERT INTO "DirectMessage" (id, content, "userId", "conversationId", "createdAt") VALUES
-  (gen_random_uuid(), 'Did you get a chance to look at the stroke weights?', '00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-00000000d101', now() - interval '1 day 12 hours'),
-  (gen_random_uuid(), 'Yes, I left notes in Design Review. Flat caps look better.', '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-00000000d101', now() - interval '1 day 11 hours'),
-  (gen_random_uuid(), 'Perfect, thanks. See you Thursday.', '00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-00000000d101', now() - interval '1 day 10 hours'),
-  (gen_random_uuid(), 'Can I borrow your stove on Sunday?', '00000000-0000-4000-8000-0000000000a3', '00000000-0000-4000-8000-00000000d102', now() - interval '2 days'),
-  (gen_random_uuid(), 'Already packed.', '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-00000000d102', now() - interval '1 day 23 hours');
+INSERT INTO "DirectMessage" (id, "clientId", content, "authorId", "conversationId", "sentAt", sequence, "createdAt") VALUES
+  (gen_random_uuid(), 'seed-dm-01', 'Did you get a chance to look at the stroke weights?', '00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-00000000d101', now() - interval '1 day 12 hours', 1, now() - interval '1 day 12 hours'),
+  (gen_random_uuid(), 'seed-dm-02', 'Yes, I left notes in Design Review. **Flat caps** look better.', '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-00000000d101', now() - interval '1 day 11 hours', 1, now() - interval '1 day 11 hours'),
+  (gen_random_uuid(), 'seed-dm-03', 'Perfect, thanks. See you Thursday.', '00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-00000000d101', now() - interval '1 day 10 hours', 2, now() - interval '1 day 10 hours'),
+  (gen_random_uuid(), 'seed-dm-04', 'Can I borrow your stove on Sunday?', '00000000-0000-4000-8000-0000000000a3', '00000000-0000-4000-8000-00000000d102', now() - interval '2 days', 1, now() - interval '2 days'),
+  (gen_random_uuid(), 'seed-dm-05', 'Already packed.', '00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-00000000d102', now() - interval '1 day 23 hours', 1, now() - interval '1 day 23 hours');
+
+INSERT INTO "ConversationRead" (id, "conversationId", "userId", "lastReadAt", "updatedAt") VALUES
+  (gen_random_uuid(), '00000000-0000-4000-8000-00000000d101', '00000000-0000-4000-8000-0000000000a1', now() - interval '1 day 11 hours', now()),
+  (gen_random_uuid(), '00000000-0000-4000-8000-00000000d102', '00000000-0000-4000-8000-0000000000a1', now() - interval '1 day 23 hours', now());

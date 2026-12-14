@@ -38,10 +38,11 @@ model User {
   mentions    Mention[]
   reactions   Reaction[]
 
-  // Global DMs: Decoupled from servers
-  conversationsInitiated Conversation[]  @relation("UserOne")
-  conversationsReceived  Conversation[]  @relation("UserTwo")
-  directMessages         DirectMessage[]
+  // Direct messages: a conversation between two people, outside any server
+  conversationsAsFirst  Conversation[]     @relation("ConversationFirst")
+  conversationsAsSecond Conversation[]     @relation("ConversationSecond")
+  directMessages        DirectMessage[]
+  conversationReads     ConversationRead[]
 
   createdAt DateTime @default(now())
 }
@@ -200,29 +201,70 @@ model Reaction {
   @@index([userId])
 }
 
+// A conversation between exactly two people. The pair is stored in order (userOneId sorts before userTwoId; the
+// migration adds the CHECK, and src/lib/direct.ts orders the pair), so the unique index makes two people share one
+// conversation, whoever opened it. When an account is deleted its side is set to null: the other person keeps the
+// conversation, and the delete route removes it once both sides are null.
 model Conversation {
   id String @id @default(uuid())
 
-  userOneId String
-  userOne   User   @relation("UserOne", fields: [userOneId], references: [id], onDelete: Cascade)
+  userOneId String?
+  userOne   User?   @relation("ConversationFirst", fields: [userOneId], references: [id], onDelete: SetNull)
 
-  userTwoId String
-  userTwo   User   @relation("UserTwo", fields: [userTwoId], references: [id], onDelete: Cascade)
+  userTwoId String?
+  userTwo   User?   @relation("ConversationSecond", fields: [userTwoId], references: [id], onDelete: SetNull)
 
-  directMessages DirectMessage[]
+  messages DirectMessage[]
+  reads    ConversationRead[]
+
+  createdAt DateTime @default(now())
 
   @@unique([userOneId, userTwoId])
+  @@index([userTwoId])
 }
 
+// A message in a conversation, ordered like a channel's: sentAt (the sender's clock, checked to within five minutes),
+// then sequence, then id. The author is set to null when the account is deleted, and the message then reads
+// "Deleted user". clientId makes a send safe to repeat.
 model DirectMessage {
-  id      String @id @default(uuid())
-  content String @db.Text
+  id       String @id @default(uuid())
+  clientId String @unique
+  content  String @db.Text
 
-  userId String
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sentAt   DateTime
+  sequence Int
+
+  authorId String?
+  author   User?   @relation(fields: [authorId], references: [id], onDelete: SetNull)
 
   conversationId String
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
+  // When the author last changed the text; null for a message never edited.
+  editedAt DateTime?
+
   createdAt DateTime @default(now())
+
+  @@index([conversationId, sentAt, sequence])
+  @@index([conversationId, createdAt])
+  @@index([authorId])
+}
+
+// How far a participant has read a conversation: the server-set createdAt of the newest message they have seen. A
+// message is unread for a participant when it is newer than lastReadAt and someone else wrote it; a participant with no
+// row has read nothing. The row goes with the conversation and with the account.
+model ConversationRead {
+  id String @id @default(uuid())
+
+  conversationId String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  lastReadAt DateTime
+  updatedAt  DateTime @updatedAt
+
+  @@unique([conversationId, userId])
+  @@index([userId])
 }

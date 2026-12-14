@@ -6,6 +6,7 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- Text channels: a server holds channels, shown as `# name` in a column left of the chat with the server's name on top. The owner adds, renames, reorders and deletes channels (the last one stays), every client sees the change live, and Alt + Up and Alt + Down move between channels. A channel has its own address in both languages (`/servers/<id>/<channelId>`, `/en/servers/<id>/<channelId>`), and a server's own address opens its first channel. Messages live in a channel and the API serves them under `/api/servers/[id]/channels/[channelId]/messages`; the data export names each message's channel.
 - Community guidelines (`/riktlinjer`, `/en/guidelines`), a page on how to report a problem (`/rapportera`, `/en/report`) and an accessibility statement (`/tillganglighet`, `/en/accessibility`) in Swedish and English, linked from the footer row, with sitemap entries and hreflang alternates.
 - A privacy policy (`/integritet`, `/en/privacy`) and terms of use (`/villkor`, `/en/terms`) in Swedish and English, linked from a new footer row and from the sign-in on the start page.
 - Live chat: new, edited and deleted messages reach everyone in the server within a fraction of a second over Server-Sent Events, and the chat no longer asks the server every two seconds. A dropped connection reconnects by itself and fills any gap.
@@ -13,6 +14,7 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 ### Changed
 
+- Existing messages move into a channel named `general`, which every existing server gets in the same migration, and a new server starts with one.
 - The README is in English and written for someone new to the project: screenshots, the features, a quick start with the demo login, self-hosting steps with every environment variable, and the test areas with their counts. CONTRIBUTING.md points to its quick start.
 - docs/architecture.md says who can copy a server's invite link today: every member, because no route calls `canGenerateInvite` yet.
 

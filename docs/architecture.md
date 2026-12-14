@@ -13,7 +13,7 @@ flowchart LR
   B -.->|sign-in box| K
 ```
 
-- **Browser.** Pages render on the server for the first load and React takes over in the browser. The chat view loads the latest messages once, then keeps them live from a Server-Sent Events stream (`GET /api/servers/[id]/stream`) fed by an in-process event bus (`src/lib/realtime/bus.ts`); a dropped connection reloads the latest page and carries on.
+- **Browser.** Pages render on the server for the first load and React takes over in the browser. The chat view loads the server's channels and the latest messages of the channel on show once, then keeps both live from a Server-Sent Events stream (`GET /api/servers/[id]/stream`) fed by an in-process event bus (`src/lib/realtime/bus.ts`). The stream is one per server: it carries every channel's events, and the browser keeps the channel list and the messages of the channel it shows. Opening another channel keeps the connection and fetches that channel's page; a dropped connection reloads the page and carries on.
 - **Caddy.** The server's edge, in front of the app. It sets HSTS.
 - **Next.js monolith.** Pages (`src/app`, with the content in `src/site/pages`), the REST API (`src/app/api`) and the Clerk proxy (`src/proxy.ts`) are built and run as one unit, in a container started from the standalone bundle (`output: "standalone"` in `next.config.ts`). The proxy runs on every path except Next's own assets and never touches the database.
 - **Prisma and PostgreSQL.** All database access goes through Prisma against PostgreSQL 16. `DATABASE_URL` and `DIRECT_URL` point at the same instance.
@@ -23,7 +23,7 @@ The shared module `@konrad-dahl/clerk-kit` wraps Clerk for this and other projec
 
 ## Languages and addresses
 
-The language is part of the address: Swedish pages sit at the root and English pages under `/en`. Every page address is defined in `src/site/routes.ts`, and every visible string is in `src/i18n/dictionary.ts`, where the Swedish part has the same shape as the English part.
+The language is part of the address: Swedish pages sit at the root and English pages under `/en`. A channel's address sits under its server's (`/servers/<id>/<channelId>` and `/en/servers/<id>/<channelId>`), and the server's own address opens its first channel. Every page address is defined in `src/site/routes.ts`, and every visible string is in `src/i18n/dictionary.ts`, where the Swedish part has the same shape as the English part.
 
 ## Data model
 
@@ -33,8 +33,9 @@ The schema is in [`prisma/schema.prisma`](../prisma/schema.prisma). The tables:
 | ----- | ----- | ----- |
 | `User` | `id`, `clerkId`, `email`, `name`, `createdAt` | `clerkId` is stored in the column `azureId` (`@map("azureId")`), which keeps its first name so a deploy changes no table. `clerkId` and `email` are unique. |
 | `Server` | `id`, `name`, `inviteCode`, `isRestricted`, `ownerId`, `createdAt` | `inviteCode` is unique. When `isRestricted` is true, guests can read but not write. Deleting the owner deletes the server. |
+| `Channel` | `id`, `name`, `position`, `serverId`, `createdAt` | A text channel of a server. `(serverId, name)` is unique. `position` orders the list, counted from 0. Every server has at least one channel, and a new server starts with `general`. Deleting the server deletes its channels. |
 | `Member` | `id`, `role`, `userId`, `serverId`, `createdAt` | Joins a user to a server with a role: `OWNER`, `MODERATOR` or `GUEST` (default). Deleting the user or the server deletes the membership. |
-| `Message` | `id`, `clientId`, `content`, `status`, `sentAt`, `sequence`, `memberId`, `serverId`, `createdAt` | `clientId` is unique, which makes sending idempotent. Messages are ordered by `sentAt` and `sequence` (indexed with `serverId`). `memberId` is optional and set to null when the member goes away, which anonymises the message. Deleting the server deletes its messages. |
+| `Message` | `id`, `clientId`, `content`, `status`, `sentAt`, `sequence`, `memberId`, `serverId`, `channelId`, `createdAt` | `clientId` is unique, which makes sending idempotent. Messages are ordered by `sentAt` and `sequence`, and `sequence` counts inside a channel (indexed with `channelId`). `memberId` is optional and set to null when the member goes away, which anonymises the message. Deleting the channel or the server deletes its messages. |
 | `Conversation`, `DirectMessage` | Direct-message threads between two users | Left in the schema from the original course assignment. Nothing in the interface or the API uses them. |
 
 Relations at a glance:
@@ -42,17 +43,20 @@ Relations at a glance:
 ```
 User 1 ── * Member * ── 1 Server
 User 1 ── * Server        (as owner)
+Server 1 ── * Channel 1 ── * Message
 Member 1 ── * Message * ── 1 Server
 ```
 
 Migrations are in `prisma/migrations` and are applied with `prisma migrate deploy`.
 
+The channels migration (`20261214090000_add_channels`) is written by hand, because Prisma cannot fill a new required column for rows that exist. It creates `Channel`, gives every existing server a channel named `general` at position 0, adds `Message.channelId` as an optional column, points every existing message at the `general` channel of its server, and only then makes the column required and adds its foreign key and its index. The steps run in the one transaction a multi-statement migration gets, so a failure anywhere leaves the database as it was and the deploy stops before the container is replaced.
+
 ## Roles and permissions (RBAC)
 
 There are three roles, set per server:
 
-- **Owner** has full control of the server: edits and deletes it, promotes and demotes members, kicks anyone except themselves, and deletes any message.
-- **Moderator** moderates: kicks guests and deletes messages from guests and from other moderators.
+- **Owner** has full control of the server: edits and deletes it, promotes and demotes members, kicks anyone except themselves, deletes any message, and creates, renames, reorders and deletes channels.
+- **Moderator** moderates: kicks guests and deletes messages from guests and from other moderators. Channels are read and written in, and left to the owner to manage.
 - **Guest** has minimal access: writes in servers that are not restricted and deletes their own messages.
 
 | Action | Owner | Moderator | Guest |
@@ -69,8 +73,12 @@ There are three roles, set per server:
 | Edit server settings | Yes | No | No |
 | Delete the server | Yes | No | No |
 | Edit a message | Only its author | Only its author | Only its author |
+| Create, rename or reorder channels | Yes | No | No |
+| Delete a channel | Yes, unless it is the server's last one | No | No |
 
-The rules live in `src/lib/rbac.ts` (`isServerOwner`, `canModerate`, `canPost`, `canKickMember`, `canDeleteMessage`, `canGenerateInvite`, `canEditServer`, `canDeleteServer`, and the helper `getServerMember`), and the author-only edit rule in `src/lib/rbac-message-edit.ts`. Each function takes ids, checks the role in the database through Prisma, and returns a boolean. The matrix lives in code and is versioned with it; it is not a database table. The tests in `src/__tests__/rbac.test.ts` cover the rules with a mocked Prisma client.
+The rules live in `src/lib/rbac.ts` (`isServerOwner`, `canModerate`, `canPost`, `canKickMember`, `canDeleteMessage`, `canGenerateInvite`, `canEditServer`, `canDeleteServer`, `canCreateChannel`, `canRenameChannel`, `canReorderChannels`, `canDeleteChannel`, and the helper `getServerMember`), and the author-only edit rule in `src/lib/rbac-message-edit.ts`. Each function takes ids, checks the role in the database through Prisma, and returns a boolean. The matrix lives in code and is versioned with it; it is not a database table. The tests in `src/__tests__/rbac.test.ts` cover the rules with a mocked Prisma client.
+
+A message is only reachable through its own channel: `canDeleteMessage` and `canEditMessage` refuse a message that sits in another channel than the route names. The channel delete route counts the server's channels again under a lock on the server's row, so two deletes at once cannot leave a server with none.
 
 The API routes call these functions before they act, so the server refuses an action the role lacks permission for even when the interface offers the button (the "Show blocked actions" switch in the chat shows exactly that).
 
@@ -88,7 +96,7 @@ No single mechanism carries the security. The layers:
 8. **Network.** Every application has its own Docker network. Outgoing traffic is blocked except to Cloudflare's address ranges, where Clerk is reached, and the server's other services are closed to the container.
 9. **Supply chain.** The image build runs `pnpm audit --prod --audit-level high`, so a dependency tree with a known severe vulnerability does not become an image. Dependabot keeps the pinned GitHub Actions current.
 
-Personal data is limited to `email`, `clerkId` and `name`. No IP addresses, location data or device fingerprints are stored. `GET /api/user/export` returns a user's data as JSON. `DELETE /api/user/delete` removes the person at Clerk first and stops if that fails, so no half-deleted account remains; it then anonymises the person's messages and deletes the account, with the user's servers and memberships going through cascade deletes.
+Personal data is limited to `email`, `clerkId` and `name`. No IP addresses, location data or device fingerprints are stored. `GET /api/user/export` returns a user's data as JSON, with the name of the channel each message was written in. `DELETE /api/user/delete` removes the person at Clerk first and stops if that fails, so no half-deleted account remains; it then anonymises the person's messages and deletes the account, with the user's servers and memberships going through cascade deletes.
 
 `GET /api/health` reports the authentication mode and whether Clerk is reachable with the key pair (200 or 503).
 

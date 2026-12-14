@@ -8,6 +8,7 @@ import CopyInviteButton from "@/components/CopyInviteButton";
 import Icon from "@/components/Icon";
 import JoinInvite from "@/components/JoinInvite";
 import { useI18n } from "@/i18n/I18nProvider";
+import { useMentionTitle } from "@/components/useMentionTitle";
 import { pathTo } from "@/site/routes";
 
 export interface ServerSummary {
@@ -18,6 +19,10 @@ export interface ServerSummary {
   isRestricted: boolean;
   memberCount: number;
   role: string;
+  /** Some channel of the server has messages this person has not read. */
+  unread: boolean;
+  /** The unread messages across the server's channels that mention this person. */
+  mentions: number;
   /** The newest message, with its time already worded in the page's language; null when nobody has written yet. */
   last: { author: string; text: string; ago: string } | null;
 }
@@ -43,6 +48,9 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
   const [createError, setCreateError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // The tab's title carries the mentions waiting in every server: (3) TheCord
+  useMentionTitle(servers.reduce((sum, server) => sum + server.mentions, 0));
 
   // Escape closes a dialog
   useEffect(() => {
@@ -215,6 +223,19 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                         <Link href={pathTo(lang, "server", { id: server.id })} className="server-row-link">
                           {server.name}
                         </Link>
+                        {(server.unread || server.mentions > 0) && (
+                          <>
+                            {server.unread && <span className="unread-dot" aria-hidden="true" />}
+                            {server.mentions > 0 && (
+                              <span className="mention-badge" aria-hidden="true">
+                                {server.mentions}
+                              </span>
+                            )}
+                            <span className="sr-only">
+                              {server.mentions > 0 ? t.unread.serverMentions(server.mentions) : t.unread.server}
+                            </span>
+                          </>
+                        )}
                       </h2>
                       <p className="server-row-meta">
                         <span className={`role-label role-${server.role.toLowerCase()}`}>

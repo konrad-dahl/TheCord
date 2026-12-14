@@ -8,6 +8,9 @@ import Icon from "@/components/Icon";
 import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
 import { compareMessages } from "@/lib/realtime/merge";
+import { toEditable, toTokens, type MentionPick } from "@/lib/mentions";
+import { mentionsUser } from "@/lib/realtime/unread";
+import MessageText from "./MessageText";
 
 interface MessageListProps {
   serverId: string;
@@ -27,6 +30,10 @@ interface MessageListProps {
     role: MemberRole;
     user: PublicUser;
   };
+  /** The server's current members, user id to name: what a mention token reads as. */
+  names: ReadonlyMap<string, string>;
+  /** The list moved to or from its newest message; the workspace reads a channel as read while it is there. */
+  onAtBottomChange: (atBottom: boolean) => void;
 }
 
 export default function MessageList({
@@ -42,6 +49,8 @@ export default function MessageList({
   lastReadMessageId,
   setLastReadMessageId,
   currentMember,
+  names,
+  onAtBottomChange,
 }: MessageListProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -51,6 +60,8 @@ export default function MessageList({
   const [hoveredMessageId, setHoveredMessageId] = useState<string | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
+  // The members picked from the mentions of the message being edited, to write its tokens back on save
+  const [editPicks, setEditPicks] = useState<MentionPick[]>([]);
   const wasAtBottomRef = useRef(true);
   const { isDebug, logAction } = useDebug();
   const { t, err } = useI18n();
@@ -155,7 +166,7 @@ export default function MessageList({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ content: editContent }),
+        body: JSON.stringify({ content: toTokens(editContent, editPicks) }),
       });
 
       const data = await res.json();
@@ -174,9 +185,10 @@ export default function MessageList({
       }
 
       // Update local state
+      const savedContent: string = data.message?.content ?? toTokens(editContent, editPicks);
       setMessages((prev) =>
         prev.map((m) =>
-          m.id === messageId ? { ...m, content: editContent } : m
+          m.id === messageId ? { ...m, content: savedContent } : m
         )
       );
       setEditingMessageId(null);
@@ -188,8 +200,10 @@ export default function MessageList({
   };
 
   const startEdit = (message: ClientMessage) => {
+    const editable = toEditable(message.content, names, t.chat.deletedUser);
     setEditingMessageId(message.id);
-    setEditContent(message.content);
+    setEditContent(editable.text);
+    setEditPicks(editable.picks);
   };
 
   const cancelEdit = () => {
@@ -213,6 +227,7 @@ export default function MessageList({
 
     const handleScroll = () => {
       const atBottom = isUserAtBottom();
+      if (atBottom !== wasAtBottomRef.current) onAtBottomChange(atBottom);
       wasAtBottomRef.current = atBottom;
 
       if (atBottom) {
@@ -227,7 +242,7 @@ export default function MessageList({
 
     container.addEventListener("scroll", handleScroll);
     return () => container.removeEventListener("scroll", handleScroll);
-  }, [messages, setLastReadMessageId]);
+  }, [messages, setLastReadMessageId, onAtBottomChange]);
 
   // Scroll to bottom when messages update (only if user WAS at bottom)
   useEffect(() => {
@@ -373,13 +388,14 @@ export default function MessageList({
         // In debug mode, show delete button on all messages
         const showDeleteButton = canDelete || isDebug;
 
+        const mentionsViewer = !isOwnMessage && mentionsUser(message.content, currentMember.user.id);
         const isDeleting = deletingMessageId === message.id;
         const isEditing = editingMessageId === message.id;
 
         return (
           <div
             key={message.id}
-            className={`message-item ${isOwnMessage ? "message-own" : "message-other"}${isEditing ? " message-editing" : ""}`}
+            className={`message-item ${isOwnMessage ? "message-own" : "message-other"}${isEditing ? " message-editing" : ""}${mentionsViewer ? " message-mentions-you" : ""}`}
             onMouseEnter={() => setHoveredMessageId(message.id)}
             onMouseLeave={() => setHoveredMessageId(null)}
           >
@@ -495,7 +511,12 @@ export default function MessageList({
                 </div>
               ) : (
                 <p className="message-text">
-                  {message.content}
+                  <MessageText
+                    content={message.content}
+                    names={names}
+                    deletedLabel={t.chat.deletedUser}
+                    viewerId={currentMember.user.id}
+                  />
                 </p>
               )}
             </div>

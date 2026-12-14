@@ -9,7 +9,9 @@ import { useMessageStream } from "./useMessageStream";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { PublicUser } from "@/lib/public-user";
-import type { RealtimeChannel, RealtimeEvent } from "@/lib/realtime/bus";
+import type { RealtimeChannel, WireEvent } from "@/lib/realtime/bus";
+import { applyUnreadEvent, clearChannel, totalMentions, type UnreadMap } from "@/lib/realtime/unread";
+import { useMentionTitle } from "@/components/useMentionTitle";
 import { applyChannelEvent, sortChannels } from "@/lib/realtime/channel";
 import { applyRealtimeEvent, mergeSnapshot } from "@/lib/realtime/merge";
 import { pathTo } from "@/site/routes";
@@ -27,13 +29,26 @@ interface ServerWorkspaceProps {
     user: PublicUser;
   };
   isRestricted: boolean;
+  /** The server's members when the page was made; the workspace keeps them current on every (re)connect. */
+  initialMembers: PublicUser[];
+  /** What is unread in each channel when the page was made. */
+  initialUnread: UnreadMap;
+  /** The mentions waiting in the person's other servers: they count in the tab's title with this server's own. */
+  otherMentions: number;
 }
 
-/** What a (re)connect fetches: the server's channels and the recent messages of the channel on show. */
+/** What a (re)connect fetches: the server's channels, its members, what is unread and the recent messages of the channel on show. */
 interface Page {
   channels: RealtimeChannel[];
   messages: ClientMessage[];
+  /** Null when the members could not be fetched: the list the workspace has stays. */
+  members: PublicUser[] | null;
+  /** Null when the unread state could not be fetched: the picture the workspace has stays. */
+  unread: UnreadMap | null;
 }
+
+/** How long the newest message has to stay in view before the read is posted. A run of messages posts once. */
+const READ_DEBOUNCE_MS = 400;
 
 /**
  * The channel column and the chat beside it, on one live connection. The stream is one per server (GET
@@ -50,6 +65,9 @@ export default function ServerWorkspace({
   channelId,
   currentMember,
   isRestricted,
+  initialMembers,
+  initialUnread,
+  otherMentions,
 }: ServerWorkspaceProps) {
   const router = useRouter();
   const { lang, t } = useI18n();
@@ -60,6 +78,20 @@ export default function ServerWorkspace({
   const [messages, setMessages] = useState<ClientMessage[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
+  const [members, setMembers] = useState(initialMembers);
+  const [unread, setUnread] = useState(initialUnread);
+  // Whether the open channel is scrolled to its newest message, and whether the tab is visible: only then is it read
+  const [atBottom, setAtBottom] = useState(true);
+  const [visible, setVisible] = useState(true);
+  // What the stream's handlers need between two renders
+  const seen = useRef({ channelId, atBottom, visible });
+  useEffect(() => {
+    seen.current = { channelId, atBottom, visible };
+  });
+  // The messages already counted as unread, so the same event twice counts once
+  const counted = useRef(new Set<string>());
+  // The newest message each channel's read was posted for
+  const posted = useRef(new Map<string, string>());
 
   // Another channel on show: its messages start from nothing until its first page arrives.
   const [shownChannelId, setShownChannelId] = useState(channelId);
@@ -68,6 +100,7 @@ export default function ServerWorkspace({
     setMessages([]);
     setLoaded(false);
     setHasMoreMessages(true);
+    setAtBottom(true);
   }
 
   const channelPath = (id: string) => pathTo(lang, "channel", { id: serverId, channelId: id });
@@ -90,11 +123,19 @@ export default function ServerWorkspace({
   };
 
   const loadPage = async (): Promise<Page> => {
-    const [channelsRes, messagesRes] = await Promise.all([
+    // The members and the unread state improve the page and are not what it is made of: a failure leaves what there is
+    const optional = (path: string) =>
+      fetch(path, { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null);
+
+    const [channelsRes, messagesRes, membersData, unreadData] = await Promise.all([
       fetch(`/api/servers/${serverId}/channels`, { credentials: "include" }),
       channelId
         ? fetch(`/api/servers/${serverId}/channels/${channelId}/messages`, { credentials: "include" })
         : Promise.resolve(null),
+      optional(`/api/servers/${serverId}/members`),
+      optional(`/api/servers/${serverId}/unread`),
     ]);
 
     if (!channelsRes.ok) throw new Error("Failed to fetch channels");
@@ -103,7 +144,23 @@ export default function ServerWorkspace({
 
     const channelsData = await channelsRes.json();
     const messagesData = messagesRes?.ok ? await messagesRes.json() : null;
-    return { channels: channelsData.channels || [], messages: messagesData?.messages || [] };
+    return {
+      channels: channelsData.channels || [],
+      messages: messagesData?.messages || [],
+      members: membersData?.members ? membersData.members.map((m: { user: PublicUser }) => m.user) : null,
+      // Only the answer's own shape is taken: a map of channel ids
+      unread: unreadData?.channels && typeof unreadData.channels === "object" && !Array.isArray(unreadData.channels) ? unreadData.channels : null,
+    };
+  };
+
+  /** Ask the server what is unread: its answer is the truth, and the picture takes it whole. */
+  const refreshUnread = async () => {
+    try {
+      const res = await fetch(`/api/servers/${serverId}/unread`, { credentials: "include" });
+      if (res.ok) setUnread((await res.json()).channels);
+    } catch {
+      // The next (re)connect fetches it again.
+    }
   };
 
   // The page replaces the list (see mergeSnapshot), so "load older" starts over from it.
@@ -112,16 +169,40 @@ export default function ServerWorkspace({
     setHasMoreMessages(page.messages.length >= 100);
     setLoaded(true);
     setMessages((prev) => mergeSnapshot(prev, page.messages));
+    if (page.members) setMembers(page.members);
+    if (page.unread) setUnread(page.unread);
   };
 
-  const applyEvent = (event: RealtimeEvent) => {
+  const applyEvent = (event: WireEvent) => {
+    // What is unread follows the same events as the lists do
+    if (event.type === "message.created") {
+      if (!counted.current.has(event.message.id)) {
+        counted.current.add(event.message.id);
+        const viewing = {
+          userId: currentMember.user.id,
+          isSeen: (id: string) => seen.current.channelId === id && seen.current.atBottom && seen.current.visible,
+        };
+        setUnread((prev) => applyUnreadEvent(prev, event, viewing));
+      }
+    } else if (event.type === "channel.deleted") {
+      setUnread((prev) => applyUnreadEvent(prev, event, { userId: currentMember.user.id, isSeen: () => false }));
+    } else if (event.type === "message.deleted" && event.message.member?.user.id !== currentMember.user.id) {
+      // A deleted message may have been one of the unread; only the server knows which
+      void refreshUnread();
+    }
+
     switch (event.type) {
+      case "channel.read":
+        // Read on another device (or this one): the answer says what is still unread behind it
+        void refreshUnread();
+        return;
       case "channel.created":
       case "channel.updated":
       case "channel.deleted":
         updateChannels(applyChannelEvent(channelsRef.current, event));
         return;
       case "member.removed":
+        setMembers((prev) => prev.filter((m) => m.id !== event.userId));
         setMessages((prev) => applyRealtimeEvent(prev, event));
         return;
       default:
@@ -166,6 +247,45 @@ export default function ServerWorkspace({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [channelId, lang, router, serverId]);
 
+  // A tab that is not in front reads nothing. The browser says when that changes.
+  useEffect(() => {
+    const onVisibility = () => setVisible(document.visibilityState === "visible");
+    onVisibility();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
+  // The open channel counts as read once its newest message has been in view, in a visible tab, for a moment.
+  const newestId = useMemo(
+    () => messages.findLast((m) => m.channelId === channelId && m.status === "SENT")?.id ?? null,
+    [messages, channelId],
+  );
+  useEffect(() => {
+    if (!channelId || !loaded || !atBottom || !visible || !newestId) return;
+    if (posted.current.get(channelId) === newestId) return;
+
+    const timer = setTimeout(() => {
+      fetch(`/api/servers/${serverId}/channels/${channelId}/read`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ upTo: newestId }),
+      })
+        .then((res) => {
+          if (!res.ok) return;
+          posted.current.set(channelId, newestId);
+          setUnread((prev) => clearChannel(prev, channelId));
+        })
+        .catch(() => {
+          // Posted again the next time something changes; the server's state is not touched by a failed read.
+        });
+    }, READ_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [serverId, channelId, loaded, atBottom, visible, newestId]);
+
+  // The tab's title carries the mentions waiting in every server: (3) TheCord
+  useMentionTitle(totalMentions(unread) + otherMentions, [channelId]);
+
   const active = channels.find((c) => c.id === channelId);
   // Whatever order things arrive in, the chat is handed only the messages that carry its channel's id.
   const shownMessages = useMemo(() => messages.filter((m) => m.channelId === channelId), [messages, channelId]);
@@ -181,6 +301,7 @@ export default function ServerWorkspace({
           activeId={channelId}
           isOwner={isOwner}
           onChange={updateChannels}
+          unread={unread}
         />
       </div>
 
@@ -207,6 +328,8 @@ export default function ServerWorkspace({
               hasMoreMessages={hasMoreMessages}
               setHasMoreMessages={setHasMoreMessages}
               reconnecting={reconnecting}
+              members={members}
+              onAtBottomChange={setAtBottom}
             />
           </>
         ) : !channelId ? (

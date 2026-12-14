@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { RealtimeEvent } from "@/lib/realtime/bus";
+import type { RealtimeEvent, WireEvent } from "@/lib/realtime/bus";
 
 /** How long the connection has to be gone before the list says so. A blink of a reconnect shows nothing. */
 export const RECONNECTING_NOTE_AFTER_MS = 3_000;
@@ -21,6 +21,7 @@ const EVENT_TYPES = [
   "channel.updated",
   "channel.deleted",
   "member.removed",
+  "channel.read",
 ] as const satisfies readonly RealtimeEvent["type"][];
 
 interface Options<Page> {
@@ -32,7 +33,7 @@ interface Options<Page> {
   /** Put a fetched page into the list. */
   onPage: (page: Page) => void;
   /** Apply one event from the stream to the list. */
-  onEvent: (event: RealtimeEvent) => void;
+  onEvent: (event: WireEvent) => void;
 }
 
 /**
@@ -71,7 +72,7 @@ export function useMessageStream<Page>(options: Options<Page>): { reconnecting: 
     let loadFailures = 0;
     let latestLoad = 0;
     let loading = 0;
-    let held: RealtimeEvent[] = [];
+    let held: WireEvent[] = [];
 
     let noteTimer: ReturnType<typeof setTimeout> | undefined;
     let pollStartTimer: ReturnType<typeof setTimeout> | undefined;
@@ -132,7 +133,7 @@ export function useMessageStream<Page>(options: Options<Page>): { reconnecting: 
       setReconnecting(false);
     };
 
-    const handleEvent = (event: RealtimeEvent) => {
+    const handleEvent = (event: WireEvent) => {
       if (loading > 0) held.push(event);
       else latest.current.onEvent(event);
 
@@ -159,7 +160,7 @@ export function useMessageStream<Page>(options: Options<Page>): { reconnecting: 
       for (const type of EVENT_TYPES) {
         stream.addEventListener(type, (message) => {
           try {
-            handleEvent(JSON.parse((message as MessageEvent<string>).data) as RealtimeEvent);
+            handleEvent(JSON.parse((message as MessageEvent<string>).data) as WireEvent);
           } catch (error) {
             console.error("Unreadable stream event:", error);
           }

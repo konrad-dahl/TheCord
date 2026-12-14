@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback, type Dispatch, type SetStateAction } from "react";
+import { useState, useRef, useCallback, useMemo, type Dispatch, type SetStateAction } from "react";
 import { MemberRole } from "@prisma/client";
 import MessageList from "./MessageList";
 import MessageInput from "./MessageInput";
@@ -49,6 +49,10 @@ interface ChatContainerProps {
   setHasMoreMessages: Dispatch<SetStateAction<boolean>>;
   /** The live connection has been gone for a few seconds. */
   reconnecting: boolean;
+  /** The server's current members: what the composer offers after @, and what a mention token in a message reads as. */
+  members: PublicUser[];
+  /** The list moved to or from its newest message (the workspace reads the channel as read while it is there). */
+  onAtBottomChange: (atBottom: boolean) => void;
 }
 
 export default function ChatContainer({
@@ -62,7 +66,10 @@ export default function ChatContainer({
   hasMoreMessages,
   setHasMoreMessages,
   reconnecting,
+  members,
+  onAtBottomChange,
 }: ChatContainerProps) {
+  const names = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
   const [lastReadMessageId, setLastReadMessageId] = useState<string | null>(null);
   const messageSequenceRef = useRef(0);
   const { isDebug, logAction } = useDebug();
@@ -232,6 +239,8 @@ export default function ChatContainer({
           lastReadMessageId={lastReadMessageId}
           setLastReadMessageId={setLastReadMessageId}
           currentMember={currentMember}
+          names={names}
+          onAtBottomChange={onAtBottomChange}
         />
       </div>
 
@@ -240,6 +249,7 @@ export default function ChatContainer({
           userRole={currentMember.role}
           isRestricted={isRestricted}
           onSendMessage={sendMessage}
+          members={members}
         />
       </div>
 

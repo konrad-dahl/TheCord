@@ -15,6 +15,7 @@ import { hasAcceptedTerms } from "@/lib/terms";
 import TermsGate from "@/site/pages/TermsGate";
 import { PUBLIC_USER_SELECT, toPublicMember, toPublicUser } from "@/lib/public-user";
 import { channelOrder, toRealtimeChannel } from "@/lib/realtime/channel";
+import { membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
 
 interface ServerChatPageProps {
   lang: Lang;
@@ -102,6 +103,15 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
     notFound();
   }
 
+  // What is unread in every channel of every server of this person: this server's channels get their own marks, and
+  // the mentions waiting elsewhere count in the tab's title with this server's
+  const memberships = await prisma.member.findMany({ where: { userId: user.id }, select: membershipForUnread });
+  const unreadMap = await unreadByChannel(memberships);
+  const initialUnread = Object.fromEntries(channels.map((c) => [c.id, unreadMap.get(c.id) ?? { unread: false, mentions: 0 }]));
+  const otherMentions = memberships
+    .filter((m) => m.serverId !== serverId)
+    .reduce((sum, m) => sum + serverUnread(m.server.channels, unreadMap).mentions, 0);
+
   // Only an owner or a moderator sees the invite link
   const showInvite = await canGenerateInvite(user.id, serverId);
 
@@ -143,6 +153,9 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
           user: toPublicUser(user),
         }}
         isRestricted={server.isRestricted}
+        initialMembers={server.members.map((m) => toPublicUser(m.user))}
+        initialUnread={initialUnread}
+        otherMentions={otherMentions}
       />
 
       {/* Sidebar: Members */}

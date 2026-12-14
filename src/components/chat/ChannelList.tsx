@@ -9,6 +9,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { createChannelSchema, typedChannelName } from "@/lib/validations/channel";
 import { moveChannel, sortChannels } from "@/lib/realtime/channel";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
+import type { UnreadMap } from "@/lib/realtime/unread";
 import { pathTo } from "@/site/routes";
 
 interface ChannelListProps {
@@ -19,6 +20,8 @@ interface ChannelListProps {
   isOwner: boolean;
   /** The list after a change this person made. The stream carries the same change to everyone else. */
   onChange: (channels: RealtimeChannel[]) => void;
+  /** What is unread in each channel: a channel with unread messages shows a dot, and its mentions a mustard count. */
+  unread?: UnreadMap;
 }
 
 /**
@@ -27,7 +30,7 @@ interface ChannelListProps {
  * "Show blocked actions" mode everyone sees them, and the server refuses what the role may not do.
  * The list itself is live: the workspace above feeds it the stream's channel events.
  */
-export default function ChannelList({ serverId, channels, activeId, isOwner, onChange }: ChannelListProps) {
+export default function ChannelList({ serverId, channels, activeId, isOwner, onChange, unread = {} }: ChannelListProps) {
   const router = useRouter();
   const { lang, t, err } = useI18n();
   const { isDebug, logAction } = useDebug();
@@ -323,11 +326,13 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
           const isFirst = index === 0;
           const isLast = index === channels.length - 1;
           const isOnly = channels.length === 1;
+          const state = unread[channel.id];
+          const isUnread = !!state && (state.unread || state.mentions > 0);
 
           return (
             <li
               key={channel.id}
-              className={`channel-item${isActive ? " is-active" : ""}${isMenuOpen ? " menu-open" : ""}`}
+              className={`channel-item${isActive ? " is-active" : ""}${isMenuOpen ? " menu-open" : ""}${isUnread ? " is-unread" : ""}`}
               onFocus={() => setStopId(channel.id)}
             >
               {isRenaming ? (
@@ -379,6 +384,21 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
                       #
                     </span>
                     <span className="channel-name">{channel.name}</span>
+                    {isUnread && (
+                      <>
+                        {state.unread && <span className="unread-dot" aria-hidden="true" />}
+                        {state.mentions > 0 && (
+                          <span className="mention-badge" aria-hidden="true">
+                            {state.mentions}
+                          </span>
+                        )}
+                        <span className="sr-only">
+                          {state.unread ? t.unread.channel : ""}
+                          {state.unread && state.mentions > 0 ? ", " : ""}
+                          {state.mentions > 0 ? t.unread.mentions(state.mentions) : ""}
+                        </span>
+                      </>
+                    )}
                   </Link>
 
                   {showControls && (

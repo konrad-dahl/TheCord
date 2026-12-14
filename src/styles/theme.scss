@@ -3439,3 +3439,164 @@ input[type="radio"] {
   text-wrap: pretty;
   color: var(--color-text-secondary);
 }
+
+// ----------------------------------------------------------------------------
+// Unread and mentions: the dot, the mustard count, the @name in a message and the composer's list
+// ----------------------------------------------------------------------------
+
+// A dot says "something new here"; it is in the page's text colour, so the mustard stays for the count of mentions
+.unread-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-text-primary);
+}
+
+.mention-badge {
+  flex-shrink: 0;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.375rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold, 600);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  // It arrives with a short settle, so a new mention catches the eye
+  animation: mention-badge-in 160ms var(--ease-out);
+}
+
+@keyframes mention-badge-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+// A channel with unread messages: its name in full colour and heavier, a dot behind it
+.channel-item.is-unread:not(.is-active) {
+  color: var(--color-text-primary);
+
+  .channel-name {
+    font-weight: 700;
+  }
+}
+
+.channel-link .unread-dot,
+.channel-link .mention-badge {
+  margin-left: auto;
+}
+
+.channel-link .unread-dot + .mention-badge {
+  margin-left: 0;
+}
+
+// Servers on the list
+.server-row-name .unread-dot {
+  display: inline-block;
+  margin-left: var(--space-sm);
+  vertical-align: middle;
+}
+
+.server-row-name .mention-badge {
+  margin-left: var(--space-sm);
+  vertical-align: middle;
+}
+
+// A mention inside a message
+.mention {
+  padding: 0 0.2em;
+  border-radius: var(--radius-sm, 4px);
+  background: rgba(230, 159, 12, 0.16);
+  color: var(--color-accent-hover);
+  font-weight: 600;
+
+  &.mention-self {
+    background: rgba(230, 159, 12, 0.3);
+    color: var(--color-text-primary);
+  }
+
+  &.mention-removed {
+    background: transparent;
+    color: var(--color-text-tertiary);
+    font-weight: 500;
+  }
+}
+
+.message-item.message-mentions-you {
+  border-left-color: var(--color-accent);
+  background: rgba(230, 159, 12, 0.07);
+}
+
+// The composer and its list of members. The list opens above the box, at the caret's row: no motion, since typing @
+// is a keyboard action repeated all day.
+.message-input-box {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+
+  .message-input-field {
+    width: 100%;
+  }
+}
+
+.mention-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + var(--space-xs));
+  z-index: 20;
+  width: min(18rem, 100%);
+  max-height: 14rem;
+  margin: 0;
+  padding: var(--space-xs);
+  overflow-y: auto;
+  list-style: none;
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.mention-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 36px;
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-sm, 4px);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+
+  &.is-active {
+    background: var(--color-bg-secondary);
+    color: var(--color-text-primary);
+  }
+}
+
+.mention-option-initial {
+  flex-shrink: 0;
+  width: 1.5rem;
+  height: 1.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+}
+
+.mention-option-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

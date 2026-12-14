@@ -14,7 +14,7 @@ import type { PublicUser } from "@/lib/public-user";
 export interface RealtimeChannel {
   id: string;
   name: string;
-  /** The place in the server's list, counted from 0. The list is sorted by it, then by createdAt. */
+  /** Orders the server's list: sorted by it, then by createdAt. A move numbers the list from 0; a delete leaves a gap. */
   position: number;
   serverId: string;
   createdAt: string;

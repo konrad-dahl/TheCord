@@ -57,7 +57,8 @@ model Server {
   createdAt DateTime @default(now())
 }
 
-// A text channel inside a server. Every message belongs to one. position orders the channels in the list, counted from 0.
+// A text channel inside a server. Every message belongs to one. The list is ordered by position; a move numbers the
+// list 0, 1, 2 again, and a delete leaves a gap, which changes nothing in the order.
 model Channel {
   id       String @id @default(uuid())
   name     String

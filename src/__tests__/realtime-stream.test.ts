@@ -4,7 +4,11 @@ import { NextRequest } from "next/server";
 import { publish, type RealtimeEvent } from "@/lib/realtime/bus";
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("@/lib/auth", () => ({ getAuthenticatedUser: vi.fn() }));
+// getAcceptedUser is the terms gate over getAuthenticatedUser; these tests are about the stream behind it, so it lets the mocked user through.
+vi.mock("@/lib/auth", () => {
+  const getAuthenticatedUser = vi.fn();
+  return { getAuthenticatedUser, getAcceptedUser: async (headers: Headers) => ({ user: await getAuthenticatedUser(headers), refusal: null }), };
+});
 vi.mock("@/lib/rbac", () => ({ getServerMember: vi.fn() }));
 
 import { getAuthenticatedUser } from "@/lib/auth";

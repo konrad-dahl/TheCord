@@ -5,7 +5,11 @@ import { Prisma } from "@prisma/client";
 import { subscribe, type RealtimeEvent } from "@/lib/realtime/bus";
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("@/lib/auth", () => ({ getAuthenticatedUser: vi.fn(), isServerMember: vi.fn() }));
+// getAcceptedUser is the terms gate over getAuthenticatedUser; these tests are about the routes behind it, so it lets the mocked user through.
+vi.mock("@/lib/auth", () => {
+  const getAuthenticatedUser = vi.fn();
+  return { getAuthenticatedUser, getAcceptedUser: async (headers: Headers) => ({ user: await getAuthenticatedUser(headers), refusal: null }), isServerMember: vi.fn() };
+});
 vi.mock("@/lib/rbac-message-edit", () => ({ canEditMessage: vi.fn() }));
 vi.mock("@konrad-dahl/clerk-kit/next", () => ({ deleteClerkUser: vi.fn() }));
 vi.mock("@/lib/rbac", () => ({

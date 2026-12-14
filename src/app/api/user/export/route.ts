@@ -6,7 +6,8 @@ import { prisma } from "@/lib/prisma";
  * GET /api/user/export
  * GDPR Compliance: Export all user data.
  * The file holds the person's own email address and nobody else's: other members of the person's servers
- * appear only as counts.
+ * appear only as counts. It carries the version of the terms the person accepted and when (null before they accept),
+ * and stays open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
  */
 export async function GET(request: NextRequest) {
   const user = await getAuthenticatedUser(request.headers);
@@ -66,6 +67,8 @@ export async function GET(request: NextRequest) {
         email: userData.email,
         name: userData.name,
         createdAt: userData.createdAt,
+        termsVersion: userData.termsVersion,
+        termsAcceptedAt: userData.termsAcceptedAt,
       },
       memberships: userData.memberships.map((m) => ({
         serverId: m.server.id,

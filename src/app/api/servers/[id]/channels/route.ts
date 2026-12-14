@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { Prisma } from "@prisma/client";
 import { ZodError } from "zod";
-import { getAuthenticatedUser } from "@/lib/auth";
+import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getServerMember, canCreateChannel } from "@/lib/rbac";
 import { createChannelSchema } from "@/lib/validations/channel";
@@ -20,7 +20,8 @@ interface RouteContext {
 export async function GET(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
-    const user = await getAuthenticatedUser(headersList);
+    const { user, refusal } = await getAcceptedUser(headersList);
+    if (refusal) return refusal;
 
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -60,7 +61,8 @@ export async function GET(req: NextRequest, context: RouteContext) {
 export async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
-    const user = await getAuthenticatedUser(headersList);
+    const { user, refusal } = await getAcceptedUser(headersList);
+    if (refusal) return refusal;
 
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

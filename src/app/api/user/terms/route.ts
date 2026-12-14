@@ -1,0 +1,50 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getAuthenticatedUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { TERMS_VERSION } from "@/lib/terms";
+import { acceptTermsSchema } from "@/lib/validations/terms";
+
+/**
+ * POST /api/user/terms
+ * Records that the signed-in person accepted the terms and the privacy policy and confirmed they are at least 13:
+ * the version and the time go on the user row. This is one of the routes the terms gate leaves open (it is how a
+ * person gets through it), so it reads the user with getAuthenticatedUser.
+ *
+ * Body: { version, terms: true, age: true }
+ * 400 when either tick is missing, 409 when the version is not the current one (the person saw an older text and
+ * reloads to see the current one), 401 without a session.
+ */
+export async function POST(request: NextRequest) {
+  const user = await getAuthenticatedUser(request.headers);
+
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  let input;
+  try {
+    input = acceptTermsSchema.parse(await request.json());
+  } catch (error) {
+    const issues = (error as { issues?: { message: string }[] }).issues;
+    return NextResponse.json({ error: issues?.[0]?.message ?? "Invalid request body" }, { status: 400 });
+  }
+
+  if (input.version !== TERMS_VERSION) {
+    return NextResponse.json(
+      { error: "The terms have changed. Reload to read the current version.", version: TERMS_VERSION },
+      { status: 409 },
+    );
+  }
+
+  try {
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data: { termsVersion: TERMS_VERSION, termsAcceptedAt: new Date() },
+      select: { termsVersion: true, termsAcceptedAt: true },
+    });
+    return NextResponse.json(updated);
+  } catch (error) {
+    console.error("Terms acceptance error:", error);
+    return NextResponse.json({ error: "Failed to record acceptance" }, { status: 500 });
+  }
+}

@@ -19,11 +19,16 @@ vi.mock("@/lib/prisma", () => ({
     $transaction: vi.fn(),
   },
 }));
-vi.mock("@/lib/auth", () => ({
-  getAuthenticatedUser: vi.fn(),
-  isServerMember: vi.fn(),
-  redirectToSignIn: vi.fn(),
-}));
+// getAcceptedUser is the terms gate over getAuthenticatedUser; these tests are about the responses behind it, so it lets the mocked user through.
+vi.mock("@/lib/auth", () => {
+  const getAuthenticatedUser = vi.fn();
+  return {
+    getAuthenticatedUser,
+    getAcceptedUser: async (headers: Headers) => ({ user: await getAuthenticatedUser(headers), refusal: null }),
+    isServerMember: vi.fn(),
+    redirectToSignIn: vi.fn(),
+  };
+});
 vi.mock("@/lib/rbac", () => ({
   getServerMember: vi.fn(),
   canPost: vi.fn(),
@@ -50,9 +55,10 @@ import { PATCH as patchMessage } from "@/app/api/servers/[id]/channels/[channelI
 import { GET as getServer, PATCH as patchServer } from "@/app/api/servers/[id]/route";
 import { POST as postServer } from "@/app/api/servers/route";
 import ServerChatPage from "@/site/pages/ServerChatPage";
+import { TERMS_VERSION } from "@/lib/terms";
 
 const at = new Date("2026-12-14T10:00:00Z");
-const me = { id: "u-me", clerkId: "user_me", name: "Me Myself", email: "me.myself@example.test", createdAt: at };
+const me = { id: "u-me", clerkId: "user_me", name: "Me Myself", email: "me.myself@example.test", createdAt: at, termsVersion: TERMS_VERSION };
 const alice = { id: "u-alice", name: "Alice Berg", email: "alice.berg@example.test" };
 const bo = { id: "u-bo", name: null, email: "bo.secret@example.test" };
 const ADDRESSES = [me.email, alice.email, bo.email];

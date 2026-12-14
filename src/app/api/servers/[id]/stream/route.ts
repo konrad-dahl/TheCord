@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
-import { getAuthenticatedUser } from "@/lib/auth";
+import { getAcceptedUser } from "@/lib/auth";
 import { getServerMember } from "@/lib/rbac";
 import { subscribe, type RealtimeEvent } from "@/lib/realtime/bus";
 
@@ -39,7 +39,8 @@ function frame(event: RealtimeEvent): string {
 export async function GET(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
-    const user = await getAuthenticatedUser(headersList);
+    const { user, refusal } = await getAcceptedUser(headersList);
+    if (refusal) return refusal;
 
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

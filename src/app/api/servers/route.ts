@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUser } from "@/lib/auth";
+import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { canGenerateInvite } from "@/lib/rbac";
 import { MemberRole } from "@prisma/client";
@@ -15,7 +15,8 @@ import { channelOrder, toRealtimeChannel } from "@/lib/realtime/channel";
  * Creates a new server with the authenticated user as owner, and its first channel, general
  */
 export async function POST(request: NextRequest) {
-  const user = await getAuthenticatedUser(request.headers);
+  const { user, refusal } = await getAcceptedUser(request.headers);
+  if (refusal) return refusal;
 
   if (!user) {
     return NextResponse.json(

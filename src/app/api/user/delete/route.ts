@@ -17,6 +17,8 @@ import { publish } from "@/lib/realtime/bus";
  * lets them sign in. If Clerk delete fails, DB delete is skipped and the
  * caller can retry. (Direction 2: Clerk → DB via webhook on `user.deleted`,
  * not yet implemented.)
+ *
+ * Open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
  */
 export async function DELETE(request: NextRequest) {
   const user = await getAuthenticatedUser(request.headers);

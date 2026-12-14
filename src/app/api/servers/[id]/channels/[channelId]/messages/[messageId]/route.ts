@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUser } from "@/lib/auth";
+import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { canDeleteMessage } from "@/lib/rbac";
 import { canEditMessage } from "@/lib/rbac-message-edit";
@@ -25,7 +25,8 @@ export async function PATCH(
     const { id: serverId, channelId, messageId } = await context.params;
 
     // Step 1: Authenticate user
-    const user = await getAuthenticatedUser(request.headers);
+    const { user, refusal } = await getAcceptedUser(request.headers);
+    if (refusal) return refusal;
 
     if (!user) {
       return NextResponse.json(
@@ -117,7 +118,8 @@ export async function DELETE(
     const { id: serverId, channelId, messageId } = await context.params;
 
     // Step 1: Authenticate user
-    const user = await getAuthenticatedUser(request.headers);
+    const { user, refusal } = await getAcceptedUser(request.headers);
+    if (refusal) return refusal;
 
     if (!user) {
       return NextResponse.json(

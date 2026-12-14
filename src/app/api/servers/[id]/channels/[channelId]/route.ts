@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { ZodError } from "zod";
-import { getAuthenticatedUser } from "@/lib/auth";
+import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { canRenameChannel, canReorderChannels, canDeleteChannel, isServerOwner } from "@/lib/rbac";
 import { updateChannelSchema } from "@/lib/validations/channel";
@@ -23,7 +23,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     const { id: serverId, channelId } = await context.params;
 
     // Step 1: Authenticate user
-    const user = await getAuthenticatedUser(request.headers);
+    const { user, refusal } = await getAcceptedUser(request.headers);
+    if (refusal) return refusal;
 
     if (!user) {
       return NextResponse.json(
@@ -131,7 +132,8 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     const { id: serverId, channelId } = await context.params;
 
     // Step 1: Authenticate user
-    const user = await getAuthenticatedUser(request.headers);
+    const { user, refusal } = await getAcceptedUser(request.headers);
+    if (refusal) return refusal;
 
     if (!user) {
       return NextResponse.json(

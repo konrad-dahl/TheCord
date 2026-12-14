@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUser, isServerMember } from "@/lib/auth";
+import { getAcceptedUser, isServerMember } from "@/lib/auth";
 import { canEditServer, canDeleteServer, canGenerateInvite } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { updateServerSchema } from "@/lib/validations/server";
@@ -16,7 +16,8 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id: serverId } = await context.params;
-  const user = await getAuthenticatedUser(request.headers);
+  const { user, refusal } = await getAcceptedUser(request.headers);
+  if (refusal) return refusal;
 
   if (!user) {
     return NextResponse.json(
@@ -80,7 +81,8 @@ export async function PATCH(
   const { id: serverId } = await context.params;
 
   // Step 1: Authenticate user
-  const user = await getAuthenticatedUser(request.headers);
+  const { user, refusal } = await getAcceptedUser(request.headers);
+  if (refusal) return refusal;
 
   if (!user) {
     return NextResponse.json(
@@ -150,7 +152,8 @@ export async function DELETE(
   const { id: serverId } = await context.params;
 
   // Step 1: Authenticate user
-  const user = await getAuthenticatedUser(request.headers);
+  const { user, refusal } = await getAcceptedUser(request.headers);
+  if (refusal) return refusal;
 
   if (!user) {
     return NextResponse.json(

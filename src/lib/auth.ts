@@ -3,8 +3,10 @@ import type { User } from "@prisma/client";
 import { createClerkAuth, type AppUserStore, type DemoIdentity } from "@konrad-dahl/clerk-kit/next";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
+import { NextResponse } from "next/server";
 import { DEMO_SIGNED_OUT, isDemoAuth } from "./auth-mode";
 import { langOf, pathTo } from "@/site/routes";
+import { hasAcceptedTerms } from "./terms";
 
 /**
  * Sign-in goes through the shared Clerk kit (contract: docs/CONTRACT.md in the kit, pattern:
@@ -55,6 +57,31 @@ export const appAuth = createClerkAuth<User>({ store, demo });
  */
 export function getAuthenticatedUser(headers: Headers): Promise<User | null> {
   return appAuth.getAppUser(headers);
+}
+
+/** What an API route gets from getAcceptedUser: the user to act for, or the answer to send. */
+export type AcceptedUser =
+  | { user: User; refusal: null }
+  | { user: null; refusal: NextResponse | null };
+
+/**
+ * The terms gate for the API. Every route that acts for a signed-in person reads the person through this and not
+ * through getAuthenticatedUser: a person who has not accepted the current terms version (TERMS_VERSION) gets
+ * `refusal`, a 403 { error: "terms_required" }, and no `user`. No session gives `user` null and no refusal, so
+ * the route keeps its own 401. Only the routes that must stay open to a person who has not accepted call
+ * getAuthenticatedUser directly: POST /api/user/terms (the way through the gate), GET /api/user/export and
+ * DELETE /api/user/delete (the person's data stays theirs to take or erase). src/__tests__/terms-gate.test.ts
+ * fails when a route under src/app/api is on neither side of that line.
+ *
+ * @param headers - Request headers
+ */
+export async function getAcceptedUser(headers: Headers): Promise<AcceptedUser> {
+  const user = await getAuthenticatedUser(headers);
+  if (!user) return { user: null, refusal: null };
+  if (!hasAcceptedTerms(user)) {
+    return { user: null, refusal: NextResponse.json({ error: "terms_required" }, { status: 403 }) };
+  }
+  return { user, refusal: null };
 }
 
 /**

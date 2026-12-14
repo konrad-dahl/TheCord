@@ -17,6 +17,7 @@
   --color-bg-secondary: #242321;      // Card/panel background
   --color-bg-tertiary: #2e2c29;       // Hover states, elevated surfaces
   --color-bg-input: #2a2825;          // Form inputs
+  --color-bg-rail: #141312;           // The phone's server rail, a step darker than the page
 
   --color-text-primary: #ede7dc;      // Main text (14.1:1 on the background)
   --color-text-secondary: #b3aa9b;    // Secondary text (7.6:1)
@@ -3269,6 +3270,409 @@ input[type="search"].search-input {
   background: var(--color-bg-tertiary);
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
+}
+
+// ----------------------------------------------------------------------------
+// The server page on a phone: a row of three panels (the drawer with the server rail and the channels, the chat, and
+// the members) that the person swipes between. On a wide screen the same markup is the three columns of the page:
+// the panel wrappers add no box of their own and the phone-only parts are hidden. The row is a native scroll
+// container with scroll snapping (see Panels.tsx), so a swipe tracks the finger and a fling settles like the
+// platform's own. The width below is the one PHONE_QUERY in src/lib/panels.ts names.
+// ----------------------------------------------------------------------------
+
+.panel,
+.panel-body {
+  display: contents;
+}
+
+.panel-scrim,
+.server-rail,
+.chat-channel-bar .chat-bar-button,
+.chat-channel-bar.is-bare {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  // The page is the app: no site header over it (the rail leads to the messages and to the server list), and the
+  // page is as tall as the visible screen, so the message box is not under the browser's own bar
+  .layout-body:has(.has-panels) {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+
+    .header {
+      display: none;
+    }
+  }
+
+  html:has(.has-panels) {
+    overscroll-behavior: none;
+  }
+
+  .server-chat-page.has-panels {
+    --panel-width: min(calc(100% - 56px), 400px); // a strip of the chat stays visible beside an open drawer
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    -webkit-tap-highlight-color: transparent;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    // Until the row has been put on the chat it is not shown, so the drawer that comes first is never seen
+    &:not([data-ready]) {
+      visibility: hidden;
+    }
+
+    a,
+    button {
+      touch-action: manipulation;
+    }
+
+    // A form field under 16px makes iOS zoom the page when it is focused
+    :is(input, textarea, select) {
+      font-size: 16px;
+    }
+
+    > .panel {
+      display: block;
+      position: relative;
+      flex: none;
+      height: 100%;
+      min-width: 0;
+      scroll-snap-align: start;
+    }
+
+    > .panel-drawer {
+      width: var(--panel-width);
+    }
+
+    // A fling from the drawer lands on the chat, not past it on the members
+    > .panel-chat {
+      width: 100%;
+      scroll-snap-stop: always;
+    }
+
+    > .panel-members {
+      width: var(--panel-width);
+      scroll-snap-align: end;
+    }
+
+    .panel-body {
+      display: flex;
+      height: 100%;
+      min-width: 0;
+
+      &:focus {
+        outline: none; // it takes the focus only to hold the place; the controls inside show theirs
+      }
+    }
+  }
+
+  // The strip of chat beside an open drawer dims, and a tap on it brings the chat back
+  .has-panels .panel-scrim {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: rgba(0, 0, 0, 0.55);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 200ms var(--ease-out);
+
+    &:hover,
+    &:active {
+      background: rgba(0, 0, 0, 0.55);
+      transform: none;
+    }
+
+    &.is-shown {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+
+  // The drawer: the rail, and the channel column beside it
+  .has-panels .channel-column {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border-right: 0;
+    border-bottom: 0;
+  }
+
+  .has-panels .channel-nav {
+    flex: 1;
+    max-height: none;
+  }
+
+  .has-panels .server-info-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-sm);
+    padding: var(--space-md) var(--space-md) var(--space-sm);
+
+    .eyebrow {
+      display: none;
+    }
+
+    .server-info-title {
+      margin: 0 0 var(--space-xs);
+    }
+
+    // The two buttons take a row each, the width of the drawer
+    .server-info-actions {
+      flex-direction: column;
+
+      .btn {
+        width: 100%;
+      }
+    }
+  }
+
+  .has-panels .server-rail {
+    position: relative; // the open server's tile measures its place from here
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-sm);
+    flex: none;
+    width: 64px;
+    height: 100%;
+    padding: var(--space-md) 0;
+    background: var(--color-bg-rail);
+    border-right: 1px solid var(--color-border);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  .rail-tile {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-full);
+    background: var(--color-bg-secondary);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-bold);
+    text-decoration: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    transition: border-radius 200ms var(--ease-out), background-color 150ms, transform 160ms var(--ease-out);
+
+    &:active {
+      transform: scale(0.94);
+    }
+  }
+
+  .rail-messages {
+    color: var(--color-text-secondary);
+  }
+
+  .rail-add {
+    background: transparent;
+    border: 1px dashed var(--color-edge);
+    color: var(--color-text-secondary);
+  }
+
+  .rail-divider {
+    flex: none;
+    width: 32px;
+    height: 2px;
+    margin: 0;
+    border: 0;
+    border-radius: 1px;
+    background: var(--color-border);
+  }
+
+  .rail-list {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-sm);
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .rail-item {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    width: 100%;
+
+    // The bar on the rail's edge: tall for the server that is open, a short one for a server with something unread
+    &.is-active::before,
+    &.is-unread::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 50%;
+      width: 4px;
+      border-radius: 0 4px 4px 0;
+      background: var(--color-text-primary);
+      transform: translateY(-50%);
+    }
+
+    &.is-unread::before {
+      height: 8px;
+    }
+
+    &.is-active::before {
+      height: 32px;
+      background: var(--color-accent);
+    }
+
+    &.is-active .rail-tile {
+      border-radius: 16px;
+      background: var(--color-accent);
+      color: var(--color-accent-ink);
+    }
+  }
+
+  // A count on the corner of a tile, cut out of the rail's colour so it reads as sitting on the tile
+  .rail-badge {
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    box-shadow: 0 0 0 3px var(--color-bg-rail);
+  }
+
+  // The bar over the messages: the way to the drawer, the channel's name and the way to the members
+  .has-panels .chat-channel-bar {
+    display: flex;
+    gap: var(--space-xs);
+    padding: 0 var(--space-xs);
+    min-height: 52px;
+
+    .chat-bar-button {
+      position: relative;
+      display: inline-grid;
+      place-items: center;
+      flex: none;
+      width: 44px;
+      height: 44px;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .chat-channel-title {
+      flex: 1;
+      min-width: 0;
+      align-items: center;
+    }
+
+    // At the far end also when there is no title (a server without a channel)
+    .chat-bar-members {
+      margin-left: auto;
+    }
+  }
+
+  .chat-bar-badge {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    min-width: 1rem;
+    height: 1rem;
+    padding: 0 0.25rem;
+    font-size: 0.625rem;
+    box-shadow: 0 0 0 2px var(--color-bg-secondary);
+  }
+
+  .chat-bar-dot {
+    position: absolute;
+    top: 9px;
+    right: 8px;
+    box-shadow: 0 0 0 2px var(--color-bg-secondary);
+  }
+
+  .has-panels .chat-main-area {
+    height: 100%;
+    min-height: 0;
+    border-right: 1px solid var(--color-border);
+    border-left: 1px solid var(--color-border);
+  }
+
+  .has-panels .chat-input-wrapper {
+    padding-bottom: calc(var(--space-sm) + env(safe-area-inset-bottom, 0px));
+  }
+
+  // The members take the third panel, with their own scroll
+  .has-panels .chat-sidebar {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+  }
+
+  .has-panels .members-sidebar {
+    order: 0;
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-top: 0;
+  }
+
+  .has-panels .debug-toggle-container {
+    order: 0;
+    margin-top: auto;
+  }
+
+  // The search takes the whole screen: the box moves to the top of it, over the results
+  .has-panels .search-box.is-open {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 140;
+    margin: 0;
+    padding: var(--space-sm);
+    background: var(--color-bg-secondary);
+  }
+
+  .has-panels .search-panel {
+    position: fixed;
+    inset: 0;
+    z-index: 130;
+    padding-top: 3.5rem;
+  }
+
+  .has-panels .search-panel-bar,
+  .has-panels .search-results {
+    padding-left: var(--space-md);
+    padding-right: var(--space-md);
+  }
+
+  // A hit is a button, and a button centres and does not wrap: here it reads as a left-aligned block of text
+  .has-panels .search-hit {
+    align-items: stretch;
+    justify-content: flex-start;
+    min-height: 0;
+    white-space: normal;
+  }
 }
 
 // ----------------------------------------------------------------------------

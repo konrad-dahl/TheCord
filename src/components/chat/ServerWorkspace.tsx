@@ -16,6 +16,7 @@ import type { PublicUser } from "@/lib/public-user";
 import type { RealtimeChannel, WireEvent } from "@/lib/realtime/bus";
 import { applyUnreadEvent, clearChannel, totalMentions, type UnreadMap } from "@/lib/realtime/unread";
 import { useMentionTitle } from "@/components/useMentionTitle";
+import { Panel, usePanels } from "./Panels";
 import { applyChannelEvent, sortChannels } from "@/lib/realtime/channel";
 import { applyRealtimeEvent, mergeSnapshot } from "@/lib/realtime/merge";
 import { pathTo } from "@/site/routes";
@@ -24,6 +25,8 @@ interface ServerWorkspaceProps {
   serverId: string;
   /** The server's name and its actions, built by the page; they sit on top of the channel column. */
   header: ReactNode;
+  /** The person's servers as a strip beside the channel column; shown on a phone, where the drawer holds both. */
+  rail?: ReactNode;
   initialChannels: RealtimeChannel[];
   /** The channel on show; null only for a server that has no channel at all. */
   channelId: string | null;
@@ -66,10 +69,14 @@ const READ_DEBOUNCE_MS = 400;
  * the viewer opens another channel of the server, so the connection and the focus stay where they are; only the
  * messages start over. A channel that disappears under the viewer moves them to the first one left. Alt + Up and
  * Alt + Down open the channel above and below.
+ *
+ * On a phone the channel column (with the rail beside it) is a drawer on the left of the chat; see Panels.tsx. Opening
+ * a channel or a search hit slides the chat back into place.
  */
 export default function ServerWorkspace({
   serverId,
   header,
+  rail,
   initialChannels,
   channelId,
   currentMember,
@@ -80,6 +87,7 @@ export default function ServerWorkspace({
 }: ServerWorkspaceProps) {
   const router = useRouter();
   const { lang, t } = useI18n();
+  const panels = usePanels();
 
   const [channels, setChannels] = useState(initialChannels);
   // The newest list, readable by the stream's handlers and the key handler between two renders.
@@ -381,6 +389,32 @@ export default function ServerWorkspace({
   // The tab's title carries the mentions waiting in every server: (3) TheCord
   useMentionTitle(totalMentions(unread) + otherMentions, [channelId]);
 
+  // Another channel opened, from the drawer, a search hit or a channel just made: the drawer gives way to the chat.
+  const openedChannel = useRef(channelId);
+  const { show } = panels;
+  useEffect(() => {
+    if (openedChannel.current === channelId) return;
+    openedChannel.current = channelId;
+    show("chat");
+  }, [channelId, show]);
+
+  // On a phone the search box is in the drawer, and a panel that is out of view cannot take the focus: the shortcut
+  // slides the drawer in and the focus follows once it is there.
+  const panelsRef = useRef(panels);
+  useEffect(() => {
+    panelsRef.current = panels;
+  });
+  const focusSearchOnceShown = useRef(false);
+  const focusSearch = () => {
+    searchInputRef.current?.focus();
+    searchInputRef.current?.select();
+  };
+  useEffect(() => {
+    if (panels.view !== "drawer" || !focusSearchOnceShown.current) return;
+    focusSearchOnceShown.current = false;
+    focusSearch();
+  }, [panels.view]);
+
   // Ctrl + K and / move to the search box. A / typed into a field is a character, so it is left alone there.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -391,8 +425,13 @@ export default function ServerWorkspace({
       const slash = event.key === SLASH_KEY && !event.ctrlKey && !event.metaKey && !event.altKey && !typing;
       if (!ctrlK && !slash) return;
       event.preventDefault();
-      searchInputRef.current?.focus();
-      searchInputRef.current?.select();
+      const { phone, view, show: showPanel } = panelsRef.current;
+      if (phone && view !== "drawer") {
+        focusSearchOnceShown.current = true;
+        showPanel("drawer");
+        return;
+      }
+      focusSearch();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -404,6 +443,7 @@ export default function ServerWorkspace({
     const target = hit.channel.id;
     setSearch((prev) => ({ ...prev, open: false }));
     setAnchor((prev) => ({ id, channelId: target, n: (prev?.n ?? 0) + 1 }));
+    panels.show("chat");
     if (target === channelId && loaded && messages.some((m) => m.id === id)) return;
 
     aroundRef.current = { messageId: id, channelId: target };
@@ -442,90 +482,123 @@ export default function ServerWorkspace({
     .map((id) => members.find((m) => m.id === id)?.name)
     .filter((name): name is string => Boolean(name));
 
+  // What the menu button on the chat's bar says about the drawer behind it: the mentions waiting anywhere, else a dot
+  // when another channel of this server has something unread.
+  const mentionsElsewhere = totalMentions(unread) + otherMentions;
+  const unreadElsewhere = channels.some((c) => c.id !== channelId && unread[c.id]?.unread);
+
   return (
     <>
-      <div className="channel-column">
-        {header}
-        <SearchBox
-          value={search.q}
-          open={search.open}
-          panelId={searchPanelId}
-          inputRef={searchInputRef}
-          onChange={(q) => setSearch((prev) => ({ ...prev, q }))}
-          onOpen={() => setSearch((prev) => (prev.open ? prev : { ...prev, open: true }))}
-          onClose={() => setSearch((prev) => ({ ...prev, open: false }))}
-          onFirstHit={() => document.getElementById(searchPanelId)?.querySelector<HTMLElement>("[data-search-hit]")?.focus()}
-        />
-        <ChannelList
-          serverId={serverId}
-          channels={channels}
-          activeId={channelId}
-          isOwner={isOwner}
-          onChange={updateChannels}
-          unread={unread}
-        />
-      </div>
-
-      <div className="chat-main-area">
-        {search.open && (
-          <SearchPanel
-            id={searchPanelId}
-            serverId={serverId}
-            state={search}
-            members={members}
-            channels={channels}
+      <Panel name="drawer">
+        {rail}
+        {/* A tap on a channel closes the drawer at once; the navigation behind it follows */}
+        <div
+          className="channel-column"
+          onClick={(event) => {
+            if ((event.target as HTMLElement).closest("[data-channel-link]")) panels.show("chat");
+          }}
+        >
+          {header}
+          <SearchBox
+            value={search.q}
+            open={search.open}
+            panelId={searchPanelId}
             inputRef={searchInputRef}
-            onChange={(next) => setSearch((prev) => ({ ...prev, ...next }))}
+            onChange={(q) => setSearch((prev) => ({ ...prev, q }))}
+            onOpen={() => setSearch((prev) => (prev.open ? prev : { ...prev, open: true }))}
             onClose={() => setSearch((prev) => ({ ...prev, open: false }))}
-            onPick={openHit}
+            onFirstHit={() => document.getElementById(searchPanelId)?.querySelector<HTMLElement>("[data-search-hit]")?.focus()}
           />
-        )}
-        {active ? (
-          <>
-            <div className="chat-channel-bar">
+          <ChannelList
+            serverId={serverId}
+            channels={channels}
+            activeId={channelId}
+            isOwner={isOwner}
+            onChange={updateChannels}
+            unread={unread}
+          />
+        </div>
+      </Panel>
+
+      {/* The results fill a phone's screen, so the chat, which holds them, stays live while they are open */}
+      <Panel name="chat" keepInteractive={search.open}>
+        <div className="chat-main-area">
+          {search.open && (
+            <SearchPanel
+              id={searchPanelId}
+              serverId={serverId}
+              state={search}
+              members={members}
+              channels={channels}
+              inputRef={searchInputRef}
+              onChange={(next) => setSearch((prev) => ({ ...prev, ...next }))}
+              onClose={() => setSearch((prev) => ({ ...prev, open: false }))}
+              onPick={openHit}
+            />
+          )}
+          {/* The bar over the messages: on a phone it holds the way to the drawer and to the members */}
+          <div className={`chat-channel-bar${active ? "" : " is-bare"}`}>
+            <button type="button" className="btn btn-ghost btn-icon chat-bar-button chat-bar-menu" aria-label={t.panels.openChannels} onClick={() => panels.show("drawer")}>
+              <Icon name="menu" size={22} />
+              {mentionsElsewhere > 0 ? (
+                <span className="mention-badge chat-bar-badge" aria-hidden="true">
+                  {mentionsElsewhere > 99 ? "99+" : mentionsElsewhere}
+                </span>
+              ) : (
+                unreadElsewhere && <span className="unread-dot chat-bar-dot" aria-hidden="true" />
+              )}
+            </button>
+            {active && (
               <h2 className="chat-channel-title">
                 <span className="channel-hash" aria-hidden="true">
                   #
                 </span>
                 <span className="chat-channel-name">{active.name}</span>
               </h2>
-            </div>
-            {hasNewer && (
-              <div className="chat-around-bar" role="status">
-                <span>{t.search.viewingOlder}</span>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={jumpToLatest}>
-                  {t.search.jumpToLatest}
-                </button>
-              </div>
             )}
-            <ChatContainer
-              key={`${active.id}:${epoch}`}
-              serverId={serverId}
-              channelId={active.id}
-              currentMember={currentMember}
-              isRestricted={isRestricted}
-              messages={shownMessages}
-              setMessages={setMessages}
-              loaded={loaded}
-              hasMoreMessages={hasMoreMessages}
-              setHasMoreMessages={setHasMoreMessages}
-              reconnecting={reconnecting}
-              members={members}
-              typingNames={typingNames}
-              onAtBottomChange={setAtBottom}
-              anchor={anchor && anchor.channelId === active.id ? { id: anchor.id, n: anchor.n } : null}
-            />
-          </>
-        ) : !channelId ? (
-          <div className="chat-state">
-            <span className="state-icon">
-              <Icon name="message" size={22} />
-            </span>
-            <h3 className="state-title">{t.channels.emptyTitle}</h3>
-            <p className="state-text">{isOwner ? t.channels.emptyTextOwner : t.channels.emptyText}</p>
+            <button type="button" className="btn btn-ghost btn-icon chat-bar-button chat-bar-members" aria-label={t.panels.openMembers} onClick={() => panels.show("members")}>
+              <Icon name="users" size={22} />
+            </button>
           </div>
-        ) : null}
-      </div>
+          {active ? (
+            <>
+              {hasNewer && (
+                <div className="chat-around-bar" role="status">
+                  <span>{t.search.viewingOlder}</span>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={jumpToLatest}>
+                    {t.search.jumpToLatest}
+                  </button>
+                </div>
+              )}
+              <ChatContainer
+                key={`${active.id}:${epoch}`}
+                serverId={serverId}
+                channelId={active.id}
+                currentMember={currentMember}
+                isRestricted={isRestricted}
+                messages={shownMessages}
+                setMessages={setMessages}
+                loaded={loaded}
+                hasMoreMessages={hasMoreMessages}
+                setHasMoreMessages={setHasMoreMessages}
+                reconnecting={reconnecting}
+                members={members}
+                typingNames={typingNames}
+                onAtBottomChange={setAtBottom}
+                anchor={anchor && anchor.channelId === active.id ? { id: anchor.id, n: anchor.n } : null}
+              />
+            </>
+          ) : !channelId ? (
+            <div className="chat-state">
+              <span className="state-icon">
+                <Icon name="message" size={22} />
+              </span>
+              <h3 className="state-title">{t.channels.emptyTitle}</h3>
+              <p className="state-text">{isOwner ? t.channels.emptyTextOwner : t.channels.emptyText}</p>
+            </div>
+          ) : null}
+        </div>
+      </Panel>
     </>
   );
 }

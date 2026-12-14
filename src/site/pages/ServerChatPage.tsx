@@ -4,6 +4,8 @@ import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { canGenerateInvite, getServerMember } from "@/lib/rbac";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
+import ServerRail from "@/components/chat/ServerRail";
+import { Panel, PanelTrack } from "@/components/chat/Panels";
 import MembersList from "@/components/chat/MembersList";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
 import Link from "next/link";
@@ -106,12 +108,19 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
 
   // What is unread in every channel of every server of this person: this server's channels get their own marks, and
   // the mentions waiting elsewhere count in the tab's title with this server's
-  const memberships = await prisma.member.findMany({ where: { userId: user.id }, select: membershipForUnread });
+  const memberships = await prisma.member.findMany({
+    where: { userId: user.id },
+    orderBy: { createdAt: "asc" }, // the rail keeps the order the person joined in, so its tiles stay where they are
+    select: { ...membershipForUnread, server: { select: { name: true, channels: { select: { id: true } } } } },
+  });
   const unreadMap = await unreadByChannel(memberships);
   const initialUnread = Object.fromEntries(channels.map((c) => [c.id, unreadMap.get(c.id) ?? { unread: false, mentions: 0 }]));
   const otherMentions = memberships
     .filter((m) => m.serverId !== serverId)
     .reduce((sum, m) => sum + serverUnread(m.server.channels, unreadMap).mentions, 0);
+
+  // The person's servers for the phone's rail, each with what is unread in it
+  const railServers = memberships.map((m) => ({ id: m.serverId, name: m.server.name, ...serverUnread(m.server.channels, unreadMap) }));
 
   // Only an owner or a moderator sees the invite link
   const showInvite = await canGenerateInvite(user.id, serverId);
@@ -142,11 +151,13 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
 
   return (
     <PresenceProvider>
-      <div className="server-chat-page">
+      {/* Three columns on a wide screen; on a phone a row of panels to swipe between: drawer, chat, members */}
+      <PanelTrack className="server-chat-page has-panels">
         {/* Channel column (server name on top) and the chat; the workspace holds the live connection for both */}
         <ServerWorkspace
           serverId={serverId}
           header={header}
+          rail={<ServerRail servers={railServers} activeId={serverId} />}
           initialChannels={channels}
           channelId={channelId ?? null}
           currentMember={{
@@ -161,18 +172,20 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
         />
 
         {/* Sidebar: Members */}
-        <div className="chat-sidebar">
-          {/* Members List */}
-          <MembersList
-            members={server.members.map(toPublicMember)}
-            currentUserId={user.id}
-            currentUserRole={member.role}
-            serverId={serverId}
-          />
+        <Panel name="members">
+          <div className="chat-sidebar">
+            {/* Members List */}
+            <MembersList
+              members={server.members.map(toPublicMember)}
+              currentUserId={user.id}
+              currentUserRole={member.role}
+              serverId={serverId}
+            />
 
-          <DebugToggle />
-        </div>
-      </div>
+            <DebugToggle />
+          </div>
+        </Panel>
+      </PanelTrack>
     </PresenceProvider>
   );
 }

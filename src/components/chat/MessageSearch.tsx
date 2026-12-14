@@ -81,7 +81,7 @@ export function SearchBox({ value, open, panelId, inputRef, onChange, onOpen, on
   };
 
   return (
-    <div className="search-box" role="search">
+    <div className={`search-box${open ? " is-open" : ""}`} role="search">
       <span className="search-box-icon" aria-hidden="true">
         <Icon name="search" size={14} />
       </span>

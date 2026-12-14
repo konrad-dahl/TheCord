@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemberRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, isServerMember } from "@/lib/auth";
+import { TERMS_VERSION } from "@/lib/terms";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -14,11 +15,15 @@ vi.mock("@/lib/prisma", () => ({
     server: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
   },
 }));
-vi.mock("@/lib/auth", () => ({
-  getAuthenticatedUser: vi.fn(),
-  isServerMember: vi.fn(),
-  redirectToSignIn: vi.fn(),
-}));
+vi.mock("@/lib/auth", () => {
+  const getAuthenticatedUser = vi.fn();
+  return {
+    getAuthenticatedUser,
+    getAcceptedUser: async (headers: Headers) => ({ user: await getAuthenticatedUser(headers), refusal: null }),
+    isServerMember: vi.fn(),
+    redirectToSignIn: vi.fn(),
+  };
+});
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 
 import { GET as getServer, PATCH as patchServer } from "@/app/api/servers/[id]/route";
@@ -28,7 +33,8 @@ import ServersPage from "@/site/pages/ServersPage";
 
 const at = new Date("2026-12-14T10:00:00Z");
 const CODE = "secret-code";
-const me = { id: "u-me", clerkId: "user_me", name: "Me Myself", email: "me.myself@example.test", createdAt: at };
+// The viewer has accepted the current terms, so the pages render past the terms gate.
+const me = { id: "u-me", clerkId: "user_me", name: "Me Myself", email: "me.myself@example.test", createdAt: at, termsVersion: TERMS_VERSION, termsAcceptedAt: at };
 const alice = { id: "u-alice", name: "Alice Berg", email: "alice.berg@example.test" };
 
 const memberRow = (id: string, role: MemberRole, user: { id: string; name: string | null; email: string }) => ({

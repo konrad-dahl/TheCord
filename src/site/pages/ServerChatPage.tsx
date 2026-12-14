@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getServerMember } from "@/lib/rbac";
+import { canGenerateInvite, getServerMember } from "@/lib/rbac";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import MembersList from "@/components/chat/MembersList";
 import Link from "next/link";
@@ -99,6 +99,9 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
     notFound();
   }
 
+  // Only an owner or a moderator sees the invite link
+  const showInvite = await canGenerateInvite(user.id, serverId);
+
   // The server's name and actions sit on top of the channel column.
   const header = (
     <div className="server-info-header">
@@ -118,7 +121,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
         <Link href={serversPath} className="btn btn-secondary btn-sm">
           <Icon name="arrow-left" /> {t.server.back}
         </Link>
-        <CopyInviteButton inviteCode={server.inviteCode} />
+        {showInvite && <CopyInviteButton inviteCode={server.inviteCode} />}
       </div>
     </div>
   );

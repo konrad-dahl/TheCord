@@ -13,7 +13,8 @@ import { pathTo } from "@/site/routes";
 export interface ServerSummary {
   id: string;
   name: string;
-  inviteCode: string;
+  /** Present for an owner or a moderator; a guest's row has no code. */
+  inviteCode?: string;
   isRestricted: boolean;
   memberCount: number;
   role: string;
@@ -289,7 +290,7 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                             {t.servers.delete}
                           </button>
                         )}
-                        <CopyInviteButton inviteCode={server.inviteCode} disabled={busy} />
+                        {server.inviteCode && <CopyInviteButton inviteCode={server.inviteCode} disabled={busy} />}
                         <Link href={pathTo(lang, "server", { id: server.id })} className="btn btn-sm">
                           {t.servers.open}
                         </Link>

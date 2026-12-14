@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { canGenerateInvite } from "@/lib/rbac";
 import { MemberRole } from "@prisma/client";
 import { nanoid } from "nanoid";
 import { createServerSchema } from "@/lib/validations/server";
@@ -70,12 +71,13 @@ export async function POST(request: NextRequest) {
     },
   });
 
-  // Step 5: Return created server
+  // Step 5: Return created server, with the invite code for whoever may share it (its creator, the owner)
+  const showInvite = await canGenerateInvite(user.id, server.id);
   return NextResponse.json(
     {
       id: server.id,
       name: server.name,
-      inviteCode: server.inviteCode,
+      ...(showInvite && { inviteCode: server.inviteCode }),
       isRestricted: server.isRestricted,
       owner: toPublicUser(server.owner),
       members: server.members.map((m) => ({

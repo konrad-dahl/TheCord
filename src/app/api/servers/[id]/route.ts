@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUser, isServerMember } from "@/lib/auth";
-import { canEditServer, canDeleteServer } from "@/lib/rbac";
+import { canEditServer, canDeleteServer, canGenerateInvite } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { updateServerSchema } from "@/lib/validations/server";
 import { publish } from "@/lib/realtime/bus";
@@ -48,10 +48,13 @@ export async function GET(
     return NextResponse.json({ error: "Server not found" }, { status: 404 });
   }
 
+  // The invite code goes to owners and moderators; for a guest the key is left out.
+  const showInvite = await canGenerateInvite(user.id, serverId);
+
   return NextResponse.json({
     id: server.id,
     name: server.name,
-    inviteCode: server.inviteCode,
+    ...(showInvite && { inviteCode: server.inviteCode }),
     isRestricted: server.isRestricted,
     owner: toPublicUser(server.owner),
     members: server.members.map((m) => ({
@@ -123,11 +126,12 @@ export async function PATCH(
     },
   });
 
-  // Step 4: Return updated server
+  // Step 5: Return updated server, with the invite code for whoever may share it
+  const showInvite = await canGenerateInvite(user.id, serverId);
   return NextResponse.json({
     id: server.id,
     name: server.name,
-    inviteCode: server.inviteCode,
+    ...(showInvite && { inviteCode: server.inviteCode }),
     isRestricted: server.isRestricted,
     owner: toPublicUser(server.owner),
     createdAt: server.createdAt,

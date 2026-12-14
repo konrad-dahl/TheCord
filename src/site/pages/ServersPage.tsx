@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { roleCanShareInvite } from "@/lib/rbac";
 import ServersList, { type ServerSummary } from "@/components/ServersList";
 import { displayName } from "@/lib/display-name";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
@@ -63,7 +64,7 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
         summary: {
           id: m.server.id,
           name: m.server.name,
-          inviteCode: m.server.inviteCode,
+          ...(roleCanShareInvite(m.role) && { inviteCode: m.server.inviteCode }),
           isRestricted: m.server.isRestricted,
           memberCount: m.server._count.members,
           role: m.role,

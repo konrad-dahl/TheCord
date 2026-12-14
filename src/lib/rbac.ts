@@ -158,7 +158,15 @@ export async function canDeleteMessage(
 }
 
 /**
- * Check if user can generate invite codes
+ * Whether a role may see and share the server's invite code
+ * Rule: Owner and Moderator only
+ */
+export function roleCanShareInvite(role: MemberRole): boolean {
+  return role === MemberRole.OWNER || role === MemberRole.MODERATOR;
+}
+
+/**
+ * Check if user can see and share the server's invite code
  * Rule: Owner and Moderator only
  */
 export async function canGenerateInvite(userId: string, serverId: string): Promise<boolean> {

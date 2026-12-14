@@ -3,6 +3,9 @@ import { notFound, redirect } from "next/navigation";
 import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { canGenerateInvite, getServerMember } from "@/lib/rbac";
+import { getActiveTimeout, getBan, toTimeoutWire } from "@/lib/moderation-db";
+import { roleCanModerate } from "@/lib/moderation";
+import BannedNotice from "@/site/pages/BannedNotice";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import ServerRail from "@/components/chat/ServerRail";
 import { Panel, PanelTrack } from "@/components/chat/Panels";
@@ -44,6 +47,12 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
   // Check membership
   const member = await getServerMember(user.id, serverId);
   if (!member) {
+    // A banned person, and a person who was removed and sees this page again, read why they are out
+    const ban = await getBan(user.id, serverId);
+    if (ban) {
+      const banned = await prisma.server.findUnique({ where: { id: serverId }, select: { name: true } });
+      if (banned) return <BannedNotice lang={lang} serverName={banned.name} reason={ban.reason} />;
+    }
     return (
       <div className="state-page">
         <div className="state-card">
@@ -122,8 +131,19 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
   // The person's servers for the phone's rail, each with what is unread in it
   const railServers = memberships.map((m) => ({ id: m.serverId, name: m.server.name, ...serverUnread(m.server.channels, unreadMap) }));
 
-  // Only an owner or a moderator sees the invite link
+  // Only an owner or a moderator sees the invite link, the moderation log and who is timed out
   const showInvite = await canGenerateInvite(user.id, serverId);
+  const moderates = roleCanModerate(member.role);
+
+  // A time-out the person is under: the composer says so, with the reason, until it ends
+  const ownTimeout = await getActiveTimeout(user.id, serverId);
+  const timeouts = moderates
+    ? Object.fromEntries(
+        (await prisma.timeout.findMany({ where: { serverId, until: { gt: new Date() } }, select: { userId: true, until: true } })).map(
+          (row) => [row.userId, row.until.toISOString()],
+        ),
+      )
+    : {};
 
   // The server's name and actions sit on top of the channel column.
   const header = (
@@ -145,6 +165,15 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
           <Icon name="arrow-left" /> {t.server.back}
         </Link>
         {showInvite && <CopyInviteButton inviteCode={server.inviteCode} />}
+        {moderates && (
+          <Link
+            href={pathTo(lang, "serverSettings", { id: serverId })}
+            className="btn btn-secondary btn-sm"
+            title={t.serverSettings.linkTitle}
+          >
+            <Icon name="lock" /> {t.serverSettings.link}
+          </Link>
+        )}
       </div>
     </div>
   );
@@ -169,6 +198,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
           initialMembers={server.members.map((m) => toPublicUser(m.user))}
           initialUnread={initialUnread}
           otherMentions={otherMentions}
+          initialTimeout={ownTimeout ? toTimeoutWire(ownTimeout) : null}
         />
 
         {/* Sidebar: Members */}
@@ -180,6 +210,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
               currentUserId={user.id}
               currentUserRole={member.role}
               serverId={serverId}
+              timeouts={timeouts}
             />
 
             <DebugToggle />

@@ -9,6 +9,8 @@ import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
 import TermsGate from "@/site/pages/TermsGate";
+import BannedNotice from "@/site/pages/BannedNotice";
+import { getBan } from "@/lib/moderation-db";
 
 interface InvitePageProps {
   lang: Lang;
@@ -64,6 +66,10 @@ export default async function InvitePage({ lang, params }: InvitePageProps) {
   if (server.members.length > 0) {
     redirect(pathTo(lang, "server", { id: server.id }));
   }
+
+  // A banned account is not admitted: it reads that it is banned, and why. A kick leaves no mark, so a kicked person joins again.
+  const ban = await getBan(user.id, server.id);
+  if (ban) return <BannedNotice lang={lang} serverName={server.name} reason={ban.reason} />;
 
   // Join server as GUEST
   await prisma.member.create({

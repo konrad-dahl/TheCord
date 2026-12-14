@@ -15,11 +15,14 @@ export const SITE = "https://thecord.konradsystems.se"; // the site's public add
 // A server's address shows its first channel; a channel has its own address under the server's (/servers/<id>/<channelId>).
 // Direct messages have a slug of their own in each language: the list is /meddelanden and /en/messages, and one
 // conversation sits under it (/meddelanden/<id> and /en/messages/<id>).
+// A server's settings (its moderation log) sit under the server with the slug settings in both languages. The key comes
+// before `channel` in the list below, because matchRoute reads the keys in order and a channel's pattern matches any word.
 const en = {
   home: "/en",
   about: "/en/about",
   servers: "/en/servers",
   server: "/en/servers/[id]",
+  serverSettings: "/en/servers/[id]/settings",
   channel: "/en/servers/[id]/[channelId]",
   messages: "/en/messages",
   conversation: "/en/messages/[id]",
@@ -41,6 +44,7 @@ const sv: Record<RouteKey, string> = {
   about: "/om",
   servers: "/servers",
   server: "/servers/[id]",
+  serverSettings: "/servers/[id]/settings",
   channel: "/servers/[id]/[channelId]",
   messages: "/meddelanden",
   conversation: "/meddelanden/[id]",
@@ -73,6 +77,7 @@ export const pages: Pair[] = [
 
 type Params = {
   server: { id: string };
+  serverSettings: { id: string };
   channel: { id: string; channelId: string };
   conversation: { id: string };
   invite: { code: string };

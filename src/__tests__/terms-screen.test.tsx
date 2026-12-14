@@ -24,6 +24,7 @@ vi.mock("@/lib/prisma", () => ({
     member: { findMany: vi.fn(), create: vi.fn() },
     server: { findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
+    ban: { findUnique: vi.fn(async () => null) },
   },
 }));
 

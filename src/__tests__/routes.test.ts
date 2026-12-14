@@ -143,6 +143,7 @@ describe("otherLang", () => {
     about: undefined,
     servers: undefined,
     server: { id: "s1" },
+    serverSettings: { id: "s1" },
     channel: { id: "s1", channelId: "c1" },
     messages: undefined,
     conversation: { id: "d1" },

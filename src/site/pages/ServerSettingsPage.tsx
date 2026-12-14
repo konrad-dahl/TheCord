@@ -1,0 +1,176 @@
+import { headers } from "next/headers";
+import Link from "next/link";
+import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { getServerMember } from "@/lib/rbac";
+import { loadAuditPage } from "@/lib/audit";
+import { outranks, roleCanModerate } from "@/lib/moderation";
+import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
+import Icon from "@/components/Icon";
+import LocalTime from "@/components/LocalTime";
+import UnbanButton from "@/components/server/UnbanButton";
+import { getT, type Lang } from "@/i18n/dictionary";
+import { pathTo } from "@/site/routes";
+import { hasAcceptedTerms } from "@/lib/terms";
+import TermsGate from "@/site/pages/TermsGate";
+
+interface ServerSettingsPageProps {
+  lang: Lang;
+  params: Promise<{ id: string }>;
+  /** `before` is the id of the last entry of the page before, and asks for the older ones. */
+  searchParams: Promise<{ before?: string }>;
+}
+
+/**
+ * A server's settings: its moderation log (every kick, ban, time-out and removed message, with who did it, to whom, why
+ * and when) and the people who are banned, with the way to lift each ban. Only the server's owner and its moderators open
+ * it; a guest, and anyone who is not a member, gets the same "no access" page, with no entry read for them.
+ */
+export default async function ServerSettingsPage({ lang, params, searchParams }: ServerSettingsPageProps) {
+  const { id: serverId } = await params;
+  const { before } = await searchParams;
+  const { t } = getT(lang);
+  const s = t.serverSettings;
+  const headersList = await headers();
+  const user = await getAuthenticatedUser(headersList);
+
+  if (!user) {
+    await redirectToSignIn(pathTo(lang, "serverSettings", { id: serverId }));
+    return null;
+  }
+  if (!hasAcceptedTerms(user)) return <TermsGate lang={lang} acceptedVersion={user.termsVersion} />;
+
+  const member = await getServerMember(user.id, serverId);
+  if (!member || !roleCanModerate(member.role)) {
+    return (
+      <div className="state-page">
+        <div className="state-card">
+          <span className="state-icon">
+            <Icon name="lock" size={24} />
+          </span>
+          <h1 className="state-title">{s.noAccessTitle}</h1>
+          <p className="state-text">{s.noAccessText}</p>
+          <Link href={pathTo(lang, "servers")} className="btn">
+            {t.common.yourServers}
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const [page, bans] = await Promise.all([
+    loadAuditPage(serverId, before),
+    prisma.ban.findMany({
+      where: { serverId },
+      include: { user: { select: PUBLIC_USER_SELECT } },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
+
+  const nameOf = (person: { name: string } | null) => person?.name ?? s.deletedUser;
+
+  return (
+    <div className="page server-settings">
+      <header className="page-header">
+        <p className="eyebrow">{member.server.name}</p>
+        <h1 className="page-title">{s.title}</h1>
+        <Link href={pathTo(lang, "server", { id: serverId })} className="btn btn-secondary btn-sm">
+          <Icon name="arrow-left" /> {s.back}
+        </Link>
+      </header>
+
+      <section className="settings-section" aria-labelledby="audit-heading">
+        <h2 id="audit-heading" className="settings-heading">
+          {s.logTitle}
+        </h2>
+        <div className="settings-body">
+          <p className="settings-lead">{s.logLead}</p>
+
+          {page.entries.length === 0 ? (
+            <p className="audit-empty">{s.empty}</p>
+          ) : (
+            <ol className="audit-list" aria-label={s.tableLabel}>
+              {page.entries.map((entry) => (
+                <li key={entry.id} className="audit-entry">
+                  <p className="audit-action">
+                    <span className={`audit-badge audit-${entry.action.toLowerCase()}`}>{s.actions[entry.action] ?? entry.action}</span>
+                    {entry.action === "TIMEOUT" && entry.durationSeconds !== null && (
+                      <span className="audit-detail">{s.timedOutFor(t.moderation.duration(entry.durationSeconds))}</span>
+                    )}
+                  </p>
+                  <dl className="audit-fields">
+                    <div>
+                      <dt>{s.actor}</dt>
+                      <dd>{nameOf(entry.actor)}</dd>
+                    </div>
+                    <div>
+                      <dt>{s.target}</dt>
+                      <dd>{nameOf(entry.target)}</dd>
+                    </div>
+                    <div>
+                      <dt>{s.reason}</dt>
+                      <dd>{entry.reason ?? <span className="audit-none">{s.noReason}</span>}</dd>
+                    </div>
+                    <div>
+                      <dt>{s.time}</dt>
+                      <dd>
+                        <LocalTime iso={entry.createdAt} />
+                      </dd>
+                    </div>
+                  </dl>
+                </li>
+              ))}
+            </ol>
+          )}
+
+          <nav className="audit-paging" aria-label={s.logTitle}>
+            {before && (
+              <Link href={pathTo(lang, "serverSettings", { id: serverId })} className="btn btn-secondary btn-sm">
+                {s.newest}
+              </Link>
+            )}
+            {page.nextBefore && (
+              <Link
+                href={`${pathTo(lang, "serverSettings", { id: serverId })}?before=${encodeURIComponent(page.nextBefore)}`}
+                className="btn btn-secondary btn-sm"
+              >
+                {s.older}
+              </Link>
+            )}
+          </nav>
+        </div>
+      </section>
+
+      <section className="settings-section" aria-labelledby="bans-heading">
+        <h2 id="bans-heading" className="settings-heading">
+          {s.bansTitle}
+        </h2>
+        <div className="settings-body">
+          <p className="settings-lead">{s.bansLead}</p>
+
+          {bans.length === 0 ? (
+            <p className="audit-empty">{s.bansEmpty}</p>
+          ) : (
+            <ul className="ban-list">
+              {bans.map((ban) => {
+                const person = toPublicUser(ban.user);
+                return (
+                  <li key={ban.id} className="ban-item">
+                    <div className="ban-text">
+                      <p className="ban-name">{person.name}</p>
+                      <p className="ban-meta">
+                        {s.bannedOn} <LocalTime iso={ban.createdAt.toISOString()} />
+                      </p>
+                      <p className="ban-reason">{ban.reason}</p>
+                    </div>
+                    {outranks(member.role, ban.role) && <UnbanButton serverId={serverId} userId={ban.userId} name={person.name} />}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

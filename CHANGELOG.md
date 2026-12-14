@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to TheCord are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-14
+
+The first tagged release: TheCord as it runs in production at [thecord.konradsystems.se](https://thecord.konradsystems.se).
+
+### Added
+
+- Servers: create a server, choose who may write in it (everyone, or only the owner and moderators), and open it straight away.
+- Roles: owner, moderator and guest, with rules for who may kick members, delete messages, edit or delete a server and create invites. An optional "Show blocked actions" switch shows the buttons a role lacks permission for, and the server refuses them.
+- Invites: every server has a shareable invite link. Paste a link or a code to join as a guest; links work in Swedish and English.
+- Chat: a two-column view with messages and the member list, names coloured by role, inline editing of your own messages and loading of older messages in pages.
+- Servers page as the home of a signed-in person, listing the servers with the latest message first, with a first-run view for someone who is in no server yet.
+- GDPR tools in the settings: export your data as a JSON file, and delete your account. Deleting removes you at Clerk first, anonymises your messages as "Deleted user" and removes your servers, memberships and personal data.
+- Sign-in with Google through Clerk, with the Swedish sign-in box completed where Clerk's own Swedish text falls short.
+- Swedish and English interface, with the language in the address (Swedish at the root, English under `/en`), a language switch in the header, hreflang links and a sitemap.
+- A demo login for trying and developing the app without any Clerk keys, with a switcher between seven invented users.
+- A favicon and app icons drawn from the header's T and mustard dot.
+- A health endpoint, `GET /api/health`, that reports the sign-in mode and whether Clerk can be reached.
+- Self-hosting on a Linux server behind Caddy, after earlier homes on Azure Static Web Apps and Vercel.
+- Continuous integration that runs lint and tests on every push and pull request to `main`. A green run on `main` deploys automatically: database migrations first, then an image build that stops on a known high-severity dependency vulnerability, then the container swap.
+
+### Security
+
+- Input is validated with Zod on the client and on the server.
+- Security headers on every response: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and a strict `Referrer-Policy`.
+- A token is accepted only when it was issued for this app's own origin.
+- The container runs as an unprivileged user with a read-only filesystem, no Linux capabilities and limits on CPU and memory.
+
+[Unreleased]: https://github.com/konrad-dahl/TheCord/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/konrad-dahl/TheCord/releases/tag/v1.0.0

@@ -1,0 +1,103 @@
+# Architecture
+
+TheCord is one Next.js application that serves the pages and the API, stores its data in PostgreSQL through Prisma, and lets Clerk handle sign-in. This page describes how a request travels, what the database holds, who may do what, which layers protect the app, and how a change reaches production.
+
+## Request path
+
+```mermaid
+flowchart LR
+  B[Browser] -->|HTTPS| C[Caddy]
+  C --> N["Next.js monolith<br/>pages, API routes, proxy"]
+  N -->|Prisma| P[(PostgreSQL)]
+  N -->|session check| K[Clerk]
+  B -.->|sign-in box| K
+```
+
+- **Browser.** Pages render on the server for the first load and React takes over in the browser. The chat view fetches new messages by polling every two seconds.
+- **Caddy.** The server's edge, in front of the app. It sets HSTS.
+- **Next.js monolith.** Pages (`src/app`, with the content in `src/site/pages`), the REST API (`src/app/api`) and the Clerk proxy (`src/proxy.ts`) are built and run as one unit, in a container started from the standalone bundle (`output: "standalone"` in `next.config.ts`). The proxy runs on every path except Next's own assets and never touches the database.
+- **Prisma and PostgreSQL.** All database access goes through Prisma against PostgreSQL 16. `DATABASE_URL` and `DIRECT_URL` point at the same instance.
+- **Clerk.** Clerk handles sign-in and the session. `src/lib/auth.ts` maps the signed-in Clerk person to a row in the `User` table: the first sign-in creates the row or links an existing row with the same email address. Clerk is the only external service the app calls.
+
+The shared module `@konrad-dahl/clerk-kit` wraps Clerk for this and other projects, and checks that a token was issued for the app's own origin (`AUTH_ALLOWED_ORIGINS`). With `AUTH_MODE=demo` and `NEXT_PUBLIC_AUTH_MODE=demo` the app uses invented demo users selected by the `demo_user` cookie, and calls no outside service.
+
+## Languages and addresses
+
+The language is part of the address: Swedish pages sit at the root and English pages under `/en`. Every page address is defined in `src/site/routes.ts`, and every visible string is in `src/i18n/dictionary.ts`, where the Swedish part has the same shape as the English part.
+
+## Data model
+
+The schema is in [`prisma/schema.prisma`](../prisma/schema.prisma). The tables:
+
+| Model | Holds | Notes |
+| ----- | ----- | ----- |
+| `User` | `id`, `clerkId`, `email`, `name`, `createdAt` | `clerkId` is stored in the column `azureId` (`@map("azureId")`), which keeps its first name so a deploy changes no table. `clerkId` and `email` are unique. |
+| `Server` | `id`, `name`, `inviteCode`, `isRestricted`, `ownerId`, `createdAt` | `inviteCode` is unique. When `isRestricted` is true, guests can read but not write. Deleting the owner deletes the server. |
+| `Member` | `id`, `role`, `userId`, `serverId`, `createdAt` | Joins a user to a server with a role: `OWNER`, `MODERATOR` or `GUEST` (default). Deleting the user or the server deletes the membership. |
+| `Message` | `id`, `clientId`, `content`, `status`, `sentAt`, `sequence`, `memberId`, `serverId`, `createdAt` | `clientId` is unique, which makes sending idempotent. Messages are ordered by `sentAt` and `sequence` (indexed with `serverId`). `memberId` is optional and set to null when the member goes away, which anonymises the message. Deleting the server deletes its messages. |
+| `Conversation`, `DirectMessage` | Direct-message threads between two users | Left in the schema from the original course assignment. Nothing in the interface or the API uses them. |
+
+Relations at a glance:
+
+```
+User 1 ── * Member * ── 1 Server
+User 1 ── * Server        (as owner)
+Member 1 ── * Message * ── 1 Server
+```
+
+Migrations are in `prisma/migrations` and are applied with `prisma migrate deploy`.
+
+## Roles and permissions (RBAC)
+
+There are three roles, set per server:
+
+- **Owner** has full control of the server: edits and deletes it, promotes and demotes members, kicks anyone except themselves, and deletes any message.
+- **Moderator** moderates: kicks guests, deletes messages from guests and from other moderators, and creates invite links.
+- **Guest** has minimal access: writes in servers that are not restricted and deletes their own messages.
+
+| Action | Owner | Moderator | Guest |
+| ------ | :---: | :-------: | :---: |
+| Write a message | Yes | Yes | Yes, unless the server is restricted |
+| Delete own message | Yes | Yes | Yes |
+| Delete a guest's message | Yes | Yes | No |
+| Delete a moderator's message | Yes | Yes | No |
+| Delete another owner's message | Yes | No | No |
+| Kick a guest | Yes | Yes | No |
+| Kick a moderator | Yes | No | No |
+| Kick the owner or yourself | No | No | No |
+| Create an invite link | Yes | Yes | No |
+| Edit server settings | Yes | No | No |
+| Delete the server | Yes | No | No |
+| Edit a message | Only its author | Only its author | Only its author |
+
+The rules live in `src/lib/rbac.ts` (`isServerOwner`, `canModerate`, `canPost`, `canKickMember`, `canDeleteMessage`, `canGenerateInvite`, `canEditServer`, `canDeleteServer`, and the helper `getServerMember`), and the author-only edit rule in `src/lib/rbac-message-edit.ts`. Each function takes ids, checks the role in the database through Prisma, and returns a boolean. The matrix lives in code and is versioned with it; it is not a database table. The tests in `src/__tests__/rbac.test.ts` cover the rules with a mocked Prisma client.
+
+The API routes call these functions before they act, so the server refuses an action the role lacks permission for even when the interface offers the button (the "Show blocked actions" switch in the chat shows exactly that).
+
+## Security layers
+
+No single mechanism carries the security. The layers:
+
+1. **Sign-in.** Clerk handles sign-in and the session. A token is accepted only when it was issued for the app's own origin. A production process stops at start when the Clerk secret or `AUTH_ALLOWED_ORIGINS` is missing (`src/instrumentation.ts`), and demo mode in production needs `AUTH_DEMO_IN_PRODUCTION=yes`.
+2. **Input validation.** Zod schemas in `src/lib/validations` check every API input on the server, and the same schemas give immediate feedback in the browser.
+3. **SQL injection.** Prisma sends parameters separately from the query text.
+4. **Cross-site scripting.** React escapes what it renders, so a posted `<script>` shows as text.
+5. **Browser hardening.** `next.config.ts` sets `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin` on every response. Caddy sets HSTS.
+6. **Authorisation.** The RBAC functions above, checked on the server.
+7. **Container.** It runs as the user `node` with a read-only filesystem, all Linux capabilities dropped, and limits of 1 CPU and 512 MB of memory. The runtime image has no npm.
+8. **Network.** Every application has its own Docker network. Outgoing traffic is blocked except to Cloudflare's address ranges, where Clerk is reached, and the server's other services are closed to the container.
+9. **Supply chain.** The image build runs `pnpm audit --prod --audit-level high`, so a dependency tree with a known severe vulnerability does not become an image. Dependabot keeps the pinned GitHub Actions current.
+
+Personal data is limited to `email`, `clerkId` and `name`. No IP addresses, location data or device fingerprints are stored. `GET /api/user/export` returns a user's data as JSON. `DELETE /api/user/delete` removes the person at Clerk first and stops if that fails, so no half-deleted account remains; it then anonymises the person's messages and deletes the account, with the user's servers and memberships going through cascade deletes.
+
+`GET /api/health` reports the authentication mode and whether Clerk is reachable with the key pair (200 or 503).
+
+## Deploy flow
+
+1. **Pull request.** A change goes through a branch and a pull request into `main`. [`ci.yml`](../.github/workflows/ci.yml) runs on every push and pull request to `main`: it installs with a frozen lockfile, generates the Prisma client, then runs lint and the tests.
+2. **Deploy workflow.** When CI finishes green on `main`, [`deploy.yml`](../.github/workflows/deploy.yml) starts (a `workflow_run` on CI). It connects to the server over SSH with a key that is restricted to a single forced command. The command the workflow sends is ignored: the server runs its own fixed deploy script for this project, and the key can deploy this project and nothing else. The output streams back, so a failed deployment fails the job.
+3. **Migrations.** The script first applies the database migrations (`prisma migrate deploy`).
+4. **Image build.** It builds the image from `Dockerfile.deploy`. A first stage installs with a frozen lockfile, runs `pnpm audit --prod --audit-level high`, generates the Prisma client and runs `pnpm build`. A second stage copies the standalone bundle into a slim Node 22 image.
+5. **Container swap.** It replaces the running container with the new one.
+
+If the migrations or the build fail, the deployment stops before the container is replaced, and the running version stays up.

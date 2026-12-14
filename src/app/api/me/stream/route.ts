@@ -1,0 +1,100 @@
+import { NextRequest, NextResponse } from "next/server";
+import { headers } from "next/headers";
+import { getAcceptedUser } from "@/lib/auth";
+import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
+
+// A long-lived response held in this process: it needs Node, and it must never be cached or prerendered.
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/** A comment line now and then keeps proxies and the browser from closing a quiet connection. */
+const HEARTBEAT_MS = 25_000;
+
+/** A client that stops reading is closed past this many unread chunks; the browser reconnects and fetches again. */
+const MAX_UNREAD_CHUNKS = 256;
+
+/** One server-sent event: the type is the event name, the whole event is the data. */
+function frame(event: DirectEvent): string {
+  return `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+}
+
+/**
+ * GET /api/me/stream
+ * The caller's own stream, Server-Sent Events. It carries direct-message events (dm.created, dm.updated, dm.deleted) for
+ * the conversations the caller is in, and the caller's own dm.read; the other participant's reads and every other
+ * person's messages never arrive. Messages are in the public shape, an id and a name for the author and no email
+ * address. The stream has no history: a client fetches GET /api/conversations (and the conversation's messages)
+ * whenever it (re)connects, then applies these events on top. The per-server stream is a separate route and is not
+ * touched by this one. The connection does not count as presence.
+ */
+export async function GET(req: NextRequest) {
+  try {
+    const headersList = await headers();
+    const { user, refusal } = await getAcceptedUser(headersList);
+    if (refusal) return refusal;
+
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const encoder = new TextEncoder();
+    let finish = () => {};
+
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        let finished = false;
+        const heartbeat = setInterval(() => send(": heartbeat\n\n"), HEARTBEAT_MS);
+
+        const unsubscribe = subscribeUser(user.id, (event) => send(frame(event)));
+
+        finish = () => {
+          if (finished) return;
+          finished = true;
+          clearInterval(heartbeat);
+          unsubscribe();
+          req.signal.removeEventListener("abort", finish);
+          try {
+            controller.close();
+          } catch {
+            // Already closed by the client going away.
+          }
+        };
+
+        const send = (chunk: string) => {
+          if (finished) return;
+          if (controller.desiredSize !== null && controller.desiredSize < -MAX_UNREAD_CHUNKS) {
+            finish();
+            return;
+          }
+          try {
+            controller.enqueue(encoder.encode(chunk));
+          } catch {
+            finish();
+          }
+        };
+
+        // `retry` is how long the browser waits before it reconnects by itself. The comment makes the first bytes
+        // leave at once, so the client's `open` fires without waiting for the first event.
+        send("retry: 3000\n\n: connected\n\n");
+
+        req.signal.addEventListener("abort", finish);
+        if (req.signal.aborted) finish();
+      },
+      cancel() {
+        finish();
+      },
+    });
+
+    return new Response(body, {
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        // The server's reverse proxy buffers a response unless told not to; an event would then wait for the next heartbeat.
+        "X-Accel-Buffering": "no",
+      },
+    });
+  } catch (error) {
+    console.error("GET /api/me/stream error:", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}

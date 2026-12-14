@@ -1,0 +1,75 @@
+/**
+ * The user-scoped half of the real-time bus: events that belong to people and not to a server. A direct message goes
+ * to its two participants and to nobody else, and a read marker goes to the person who moved it. The server bus in
+ * bus.ts is keyed by server and is left as it was; this one is keyed by user id, and the stream route
+ * (GET /api/me/stream) is its only listener.
+ *
+ * Like bus.ts it lives in this process. If the app ever runs as more than one instance, publishToUsers and
+ * subscribeUser are the two functions to reimplement; no route and no component changes.
+ */
+
+/** A direct message as the clients see it (dates as ISO strings). No email address: the author is `{ id, name }`. */
+export interface DirectMessageWire {
+  id: string;
+  clientId: string;
+  content: string;
+  status: "SENT";
+  sentAt: string;
+  sequence: number;
+  conversationId: string;
+  createdAt: string;
+  /** When the author last edited it; null for a message never edited. */
+  editedAt: string | null;
+  /** The author in the public shape; null once their account is deleted (the message then reads "Deleted user"). */
+  author: { id: string; name: string } | null;
+}
+
+export type DirectEvent =
+  | { type: "dm.created"; message: DirectMessageWire }
+  | { type: "dm.updated"; message: DirectMessageWire }
+  | { type: "dm.deleted"; message: DirectMessageWire }
+  /** One participant read a conversation up to lastReadAt. It goes to that person's own connections only. */
+  | { type: "dm.read"; conversationId: string; lastReadAt: string };
+
+export type DirectHandler = (event: DirectEvent) => void;
+
+type Subscribers = Map<string, Set<DirectHandler>>;
+
+// Held on globalThis, like the server bus, so every route bundle shares one.
+const globalForBus = globalThis as unknown as { thecordUserBus?: Subscribers };
+const subscribers: Subscribers = (globalForBus.thecordUserBus ??= new Map());
+
+/** Deliver an event to every open connection of each of these people. Nobody else hears it. */
+export function publishToUsers(userIds: readonly (string | null)[], event: DirectEvent): void {
+  for (const userId of new Set(userIds)) {
+    if (!userId) continue;
+    const handlers = subscribers.get(userId);
+    if (!handlers) continue;
+    // A copy, so a handler that unsubscribes while we deliver does not change who is left to hear it.
+    for (const handler of [...handlers]) {
+      // The write has already committed; one broken subscriber must not fail it or starve the others.
+      try {
+        handler(event);
+      } catch (error) {
+        console.error("Realtime subscriber failed:", error);
+      }
+    }
+  }
+}
+
+/** Listen to one person's events. Returns the function that stops the listening. */
+export function subscribeUser(userId: string, handler: DirectHandler): () => void {
+  let handlers = subscribers.get(userId);
+  if (!handlers) {
+    handlers = new Set();
+    subscribers.set(userId, handlers);
+  }
+  handlers.add(handler);
+
+  return () => {
+    const current = subscribers.get(userId);
+    if (!current) return;
+    current.delete(handler);
+    if (current.size === 0) subscribers.delete(userId);
+  };
+}

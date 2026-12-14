@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 
 /**
  * GET /api/user/export
@@ -8,7 +9,8 @@ import { prisma } from "@/lib/prisma";
  * The file holds the person's own email address and nobody else's: other members of the person's servers
  * appear only as counts. It carries the person's read markers (the channel, with the time they have read up to) and the
  * mentions of them (the server, the channel and the time), the person's reactions (the emoji, the message id and the time), the
- * id of the message each of their messages answers, and it carries the version of the terms the person accepted and when (null before they accept),
+ * id of the message each of their messages answers, and their own direct messages (the conversation id, the other
+ * participant's display name and nothing else about them, and never the other person's text), and it carries the version of the terms the person accepted and when (null before they accept),
  * and stays open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
  */
 export async function GET(request: NextRequest) {
@@ -75,6 +77,27 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
+    // Only the messages the person wrote. The other participant appears as a display name; the other person's text
+    // and email address are not in the file.
+    const directMessages = await prisma.directMessage.findMany({
+      where: { authorId: user.id },
+      orderBy: [{ sentAt: "asc" }, { sequence: "asc" }],
+      select: {
+        id: true,
+        content: true,
+        sentAt: true,
+        editedAt: true,
+        conversationId: true,
+        conversation: {
+          select: {
+            userOneId: true,
+            userOne: { select: PUBLIC_USER_SELECT },
+            userTwo: { select: PUBLIC_USER_SELECT },
+          },
+        },
+      },
+    });
+
     // Format export data
     const exportData = {
       exportDate: new Date().toISOString(),
@@ -126,6 +149,18 @@ export async function GET(request: NextRequest) {
         messageId: reaction.messageId,
         createdAt: reaction.createdAt,
       })),
+      // The person's own direct messages: the conversation, the other participant's display name (null once that account is gone) and the text
+      directMessages: directMessages.map((message) => {
+        const other = message.conversation.userOneId === user.id ? message.conversation.userTwo : message.conversation.userOne;
+        return {
+          id: message.id,
+          conversationId: message.conversationId,
+          withName: other ? toPublicUser(other).name : null,
+          content: message.content,
+          sentAt: message.sentAt,
+          editedAt: message.editedAt,
+        };
+      }),
       messages: userData.memberships.flatMap((m) =>
         m.messages.map((msg) => ({
           id: msg.id,

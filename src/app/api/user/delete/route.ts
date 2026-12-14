@@ -11,7 +11,9 @@ import { publish } from "@/lib/realtime/bus";
  * Bidirectional deletion (Direction 1):
  *  1. Delete the Clerk identity (a failure is logged and answered with 502, and the database row stays)
  *  2. Delete the local DB row — cascades to memberships (and with them the read markers), owned servers, messages and
- *     the mentions of the person
+ *     the mentions of the person. Their direct messages stay in the other person's conversation with no author (they
+ *     read "Deleted user"), the person's side of each conversation is set to null, and a conversation whose two sides
+ *     are both null is deleted with its messages, in the same transaction.
  *
  * The Clerk-side delete fires first so a transient Clerk failure doesn't
  * leave the user in a state where their DB record is gone but Clerk still
@@ -50,9 +52,11 @@ export async function DELETE(request: NextRequest) {
       where: { OR: [{ userId: user.id }, { server: { ownerId: user.id } }] },
       select: { id: true, userId: true, serverId: true },
     });
-    await prisma.user.delete({
-      where: { id: user.id },
-    });
+    await prisma.$transaction([
+      prisma.user.delete({ where: { id: user.id } }),
+      // The database has set this person's side of each conversation to null; one with both sides gone has no reader left
+      prisma.conversation.deleteMany({ where: { userOneId: null, userTwoId: null } }),
+    ]);
     for (const member of memberships) {
       publish(member.serverId, { type: "member.removed", userId: member.userId, memberId: member.id });
     }

@@ -168,7 +168,7 @@ model Message {
 
   // The words of content for full-text search: a generated column (the migration add_message_search holds its
   // expression), so the database keeps it current. The search route reads it through raw SQL.
-  searchVector Unsupported("tsvector")?
+  searchVector Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, regexp_replace(content, '<@[A-Za-z0-9_-]{1,64}>'::text, ' '::text, 'g'::text))"))
 
   createdAt DateTime @default(now())
 

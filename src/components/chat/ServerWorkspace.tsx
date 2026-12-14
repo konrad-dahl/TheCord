@@ -205,6 +205,11 @@ export default function ServerWorkspace({
         setMembers((prev) => prev.filter((m) => m.id !== event.userId));
         setMessages((prev) => applyRealtimeEvent(prev, event));
         return;
+      case "reaction.added":
+      case "reaction.removed":
+        if (event.channelId !== channelId) return;
+        setMessages((prev) => applyRealtimeEvent(prev, event));
+        return;
       default:
         // The stream carries every channel's messages; this chat shows one.
         if (event.message.channelId !== channelId) return;

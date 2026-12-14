@@ -8,6 +8,8 @@ import DebugConsole from "./DebugConsole";
 import { useDebug } from "@/contexts/DebugContext";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { PublicUser } from "@/lib/public-user";
+import type { ReactionGroup } from "@/lib/reactions";
+import type { ReplyQuote } from "@/lib/reply";
 
 export type MessageStatus = "PENDING" | "SENT" | "FAILED";
 
@@ -27,6 +29,13 @@ export interface ClientMessage {
     user: PublicUser;
   } | null;
   createdAt?: string;
+  /** The message this one answers, the quote above it, and whether that original was deleted. */
+  replyToId?: string | null;
+  replyTo?: ReplyQuote | null;
+  replyToDeleted?: boolean;
+  /** When the author last edited it; absent or null for a message never edited. */
+  editedAt?: string | null;
+  reactions?: ReactionGroup[];
   error?: string;
   retryCount?: number;
 }
@@ -71,6 +80,9 @@ export default function ChatContainer({
 }: ChatContainerProps) {
   const names = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
   const [lastReadMessageId, setLastReadMessageId] = useState<string | null>(null);
+  // The message the composer is answering. It is cleared when the message is sent, or by Escape.
+  const [replyingTo, setReplyingTo] = useState<ReplyQuote | null>(null);
+  const canPost = !isRestricted || currentMember.role !== MemberRole.GUEST;
   const messageSequenceRef = useRef(0);
   const { isDebug, logAction } = useDebug();
   const { t, err } = useI18n();
@@ -79,6 +91,10 @@ export default function ChatContainer({
   // Add optimistic message and sync in background
   const sendMessage = useCallback(
     async (content: string) => {
+      // The reply the message answers is taken now, so a later change of mind does not alter a message already on its way
+      const reply = replyingTo;
+      setReplyingTo(null);
+
       // Increment sequence
       messageSequenceRef.current += 1;
       const sequence = messageSequenceRef.current;
@@ -96,6 +112,11 @@ export default function ChatContainer({
         serverId,
         channelId,
         member: currentMember,
+        replyToId: reply?.id ?? null,
+        replyTo: reply,
+        replyToDeleted: false,
+        editedAt: null,
+        reactions: [],
       };
 
       // Add to state instantly
@@ -112,6 +133,7 @@ export default function ChatContainer({
             content,
             sentAt,
             sequence,
+            ...(reply && { replyToId: reply.id }),
           }),
         });
 
@@ -155,7 +177,7 @@ export default function ChatContainer({
         );
       }
     },
-    [serverId, channelId, messagesPath, currentMember, isDebug, logAction, t, err, setMessages]
+    [serverId, channelId, messagesPath, currentMember, replyingTo, isDebug, logAction, t, err, setMessages]
   );
 
   // Retry failed message
@@ -186,6 +208,7 @@ export default function ChatContainer({
             content: message.content,
             sentAt: message.sentAt,
             sequence: message.sequence,
+            ...(message.replyToId && { replyToId: message.replyToId }),
           }),
         });
 
@@ -241,6 +264,10 @@ export default function ChatContainer({
           currentMember={currentMember}
           names={names}
           onAtBottomChange={onAtBottomChange}
+          canPost={canPost}
+          onReply={setReplyingTo}
+          replyingToId={replyingTo?.id ?? null}
+          onCancelReply={() => setReplyingTo(null)}
         />
       </div>
 
@@ -250,6 +277,8 @@ export default function ChatContainer({
           isRestricted={isRestricted}
           onSendMessage={sendMessage}
           members={members}
+          replyingTo={replyingTo}
+          onCancelReply={() => setReplyingTo(null)}
         />
       </div>
 

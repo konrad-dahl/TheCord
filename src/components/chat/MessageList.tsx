@@ -7,10 +7,17 @@ import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
 import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
-import { compareMessages } from "@/lib/realtime/merge";
-import { toEditable, toTokens, type MentionPick } from "@/lib/mentions";
+import { applyRealtimeEvent, compareMessages, withoutMessage } from "@/lib/realtime/merge";
+import { mentionsAsText, toEditable, toTokens, type MentionPick } from "@/lib/mentions";
 import { mentionsUser } from "@/lib/realtime/unread";
+import { hasReacted } from "@/lib/reactions";
+import { excerpt as excerptOf, type ReplyQuote } from "@/lib/reply";
 import MessageText from "./MessageText";
+import ReactionChips from "./ReactionChips";
+import EmojiPicker from "./EmojiPicker";
+
+/** How long the message a quote was clicked for stays highlighted. */
+const FLASH_MS = 1400;
 
 interface MessageListProps {
   serverId: string;
@@ -34,6 +41,13 @@ interface MessageListProps {
   names: ReadonlyMap<string, string>;
   /** The list moved to or from its newest message; the workspace reads a channel as read while it is there. */
   onAtBottomChange: (atBottom: boolean) => void;
+  /** The viewer may post, so they may reply and add reactions. Taking back their own reaction is always allowed. */
+  canPost: boolean;
+  /** Start a reply to this message: the composer takes over. */
+  onReply: (quote: ReplyQuote) => void;
+  /** The message the composer is replying to now, if any. Escape on a message cancels it. */
+  replyingToId: string | null;
+  onCancelReply: () => void;
 }
 
 export default function MessageList({
@@ -51,6 +65,10 @@ export default function MessageList({
   currentMember,
   names,
   onAtBottomChange,
+  canPost,
+  onReply,
+  replyingToId,
+  onCancelReply,
 }: MessageListProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -62,6 +80,18 @@ export default function MessageList({
   const [editContent, setEditContent] = useState("");
   // The members picked from the mentions of the message being edited, to write its tokens back on save
   const [editPicks, setEditPicks] = useState<MentionPick[]>([]);
+  // The reaction picker: which message it is for, and the button it hangs from
+  const [picker, setPicker] = useState<{ messageId: string; anchor: HTMLElement } | null>(null);
+  // The message that has the keyboard (arrows move between messages, R replies) and the one with focus inside it
+  const [rovingId, setRovingId] = useState<string | null>(null);
+  const [focusWithinId, setFocusWithinId] = useState<string | null>(null);
+  // Jumping to the original of a reply: the id being looked for, whether pages are being loaded for it, the one highlighted
+  const [jumpTarget, setJumpTarget] = useState<string | null>(null);
+  const [finding, setFinding] = useState(false);
+  const [notFoundNote, setNotFoundNote] = useState(false);
+  const [flashId, setFlashId] = useState<string | null>(null);
+  const jumpingRef = useRef(false);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const wasAtBottomRef = useRef(true);
   const { isDebug, logAction } = useDebug();
   const { t, err } = useI18n();
@@ -75,6 +105,35 @@ export default function MessageList({
 
   const messagesPath = `/api/servers/${serverId}/channels/${channelId}/messages`;
 
+  /** One page of messages older than `beforeId`, put into the list. Resolves to the page, oldest first. */
+  const fetchOlder = async (beforeId: string): Promise<ClientMessage[]> => {
+    const res = await fetch(`${messagesPath}?before=${beforeId}&limit=50`, {
+      credentials: "include",
+    });
+
+    if (!res.ok) throw new Error("Failed to load older messages");
+
+    const data = await res.json();
+    const olderMessages: ClientMessage[] = data.messages || [];
+
+    // If we got less than requested, no more messages exist
+    if (olderMessages.length < 50) {
+      setHasMoreMessages(false);
+    }
+
+    if (olderMessages.length > 0) {
+      setMessages((prev) => {
+        const existingIds = new Set(prev.map((m) => m.clientId));
+        const newMessages = olderMessages
+          .filter((m) => !existingIds.has(m.clientId))
+          .map((m) => ({ ...m, status: "SENT" as const }));
+
+        return [...newMessages, ...prev].sort(compareMessages);
+      });
+    }
+    return olderMessages;
+  };
+
   const loadOlderMessages = async () => {
     if (loadingOlder || !hasMoreMessages) return;
 
@@ -85,35 +144,107 @@ export default function MessageList({
     setLoadingOlder(true);
 
     try {
-      const res = await fetch(`${messagesPath}?before=${oldestMessage.id}&limit=50`, {
-        credentials: "include",
-      });
-
-      if (!res.ok) throw new Error("Failed to load older messages");
-
-      const data = await res.json();
-      const olderMessages: ClientMessage[] = data.messages || [];
-
-      // If we got less than requested, no more messages exist
-      if (olderMessages.length < 50) {
-        setHasMoreMessages(false);
-      }
-
-      if (olderMessages.length > 0) {
-        setMessages((prev) => {
-          const existingIds = new Set(prev.map((m) => m.clientId));
-          const newMessages = olderMessages
-            .filter((m) => !existingIds.has(m.clientId))
-            .map((m) => ({ ...m, status: "SENT" as const }));
-
-          return [...newMessages, ...prev].sort(compareMessages);
-        });
-      }
+      await fetchOlder(oldestMessage.id);
     } catch (err) {
       console.error("Failed to load older messages:", err);
     } finally {
       setLoadingOlder(false);
     }
+  };
+
+  /**
+   * Go to the message a reply quotes. When it is loaded the list scrolls to it; when it is older than the page the list
+   * holds, older pages are fetched one after another until it turns up (or the channel runs out), and then the list
+   * scrolls. The message is highlighted for a moment either way.
+   */
+  const jumpTo = async (id: string) => {
+    if (messages.some((m) => m.id === id)) {
+      setJumpTarget(id);
+      return;
+    }
+    if (jumpingRef.current || loadingOlder) return;
+    jumpingRef.current = true;
+    // The list must not follow new messages to the bottom while it is being filled upward
+    wasAtBottomRef.current = false;
+    setFinding(true);
+    try {
+      let before = messages.find((m) => m.status === "SENT")?.id;
+      while (before) {
+        const page = await fetchOlder(before);
+        if (page.some((m) => m.id === id)) {
+          setJumpTarget(id);
+          return;
+        }
+        if (page.length < 50) break;
+        before = page[0].id;
+      }
+      setNotFoundNote(true);
+      timersRef.current.push(setTimeout(() => setNotFoundNote(false), 3000));
+    } catch (error) {
+      console.error("Failed to find the original message:", error);
+    } finally {
+      jumpingRef.current = false;
+      setFinding(false);
+      wasAtBottomRef.current = isUserAtBottom();
+    }
+  };
+
+  // Once the target is in the list and drawn, scroll to the middle of the list and highlight it
+  useEffect(() => {
+    if (!jumpTarget) return;
+    const container = scrollContainerRef.current;
+    const element = container?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(jumpTarget)}"]`);
+    if (!container || !element) return;
+    const box = container.getBoundingClientRect();
+    const at = element.getBoundingClientRect();
+    const top = container.scrollTop + (at.top - box.top) - (container.clientHeight - at.height) / 2;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    container.scrollTo({ top: Math.max(top, 0), behavior: reduced ? "auto" : "smooth" });
+    setFlashId(jumpTarget);
+    setJumpTarget(null);
+    timersRef.current.push(setTimeout(() => setFlashId(null), FLASH_MS));
+  }, [jumpTarget, messages]);
+
+  useEffect(() => {
+    const timers = timersRef;
+    return () => timers.current.forEach(clearTimeout);
+  }, []);
+
+  /** Add or take back the viewer's reaction: the list changes at once, and goes back if the server refuses. */
+  const toggleReaction = async (message: ClientMessage, emoji: string) => {
+    const viewer = currentMember.user;
+    const mine = hasReacted(message.reactions ?? [], emoji, viewer.id);
+    const event = (type: "reaction.added" | "reaction.removed") =>
+      ({ type, messageId: message.id, channelId, emoji, user: viewer }) as const;
+    const path = `${messagesPath}/${message.id}/reactions`;
+
+    setMessages((prev) => applyRealtimeEvent(prev, event(mine ? "reaction.removed" : "reaction.added")));
+    try {
+      const res = mine
+        ? await fetch(`${path}/${encodeURIComponent(emoji)}`, { method: "DELETE", credentials: "include" })
+        : await fetch(path, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ emoji }),
+          });
+      const data = await res.json().catch(() => ({}));
+      if (isDebug) {
+        logAction(mine ? "DELETE" : "POST", path, res.status, res.ok ? t.chat.react : err(data.error || "Failed to add reaction"));
+      }
+      if (!res.ok) throw new Error(data.error || (mine ? "Failed to remove reaction" : "Failed to add reaction"));
+    } catch (error) {
+      setMessages((prev) => applyRealtimeEvent(prev, event(mine ? "reaction.added" : "reaction.removed")));
+      alert(err(error instanceof Error ? error.message : "Failed to add reaction"));
+    }
+  };
+
+  const startReply = (message: ClientMessage) => {
+    onReply({
+      id: message.id,
+      excerpt: excerptOf(message.content),
+      author: message.member?.user ?? null,
+    });
   };
 
   const handleDeleteMessage = async (messageId: string) => {
@@ -143,8 +274,8 @@ export default function MessageList({
         logAction("DELETE", `${messagesPath}/${messageId}`, res.status, t.chat.messageDeleted);
       }
 
-      // Remove from local state
-      setMessages((prev) => prev.filter((m) => m.id !== messageId));
+      // Remove from local state (the replies to it keep their place and read "Original message deleted")
+      setMessages((prev) => withoutMessage(prev, messageId));
     } catch (error) {
       console.error("Failed to delete message:", error);
       alert(
@@ -186,9 +317,10 @@ export default function MessageList({
 
       // Update local state
       const savedContent: string = data.message?.content ?? toTokens(editContent, editPicks);
+      const savedEditedAt: string = data.message?.editedAt ?? new Date().toISOString();
       setMessages((prev) =>
         prev.map((m) =>
-          m.id === messageId ? { ...m, content: savedContent } : m
+          m.id === messageId ? { ...m, content: savedContent, editedAt: savedEditedAt } : m
         )
       );
       setEditingMessageId(null);
@@ -246,6 +378,8 @@ export default function MessageList({
 
   // Scroll to bottom when messages update (only if user WAS at bottom)
   useEffect(() => {
+    // While the list is filled upward to reach the original of a reply, it stays where it is
+    if (jumpingRef.current) return;
     if (wasAtBottomRef.current || messages.length === 1) {
       scrollToBottom();
       // Mark as read
@@ -354,9 +488,20 @@ export default function MessageList({
           {t.chat.topReached}
         </div>
       )}
-      {loadingOlder && (
-        <div className="message-list-note">
-          {t.chat.loadingOlder}
+      {finding ? (
+        <div className="message-list-note" role="status">
+          {t.chat.findingOriginal}
+        </div>
+      ) : (
+        loadingOlder && (
+          <div className="message-list-note">
+            {t.chat.loadingOlder}
+          </div>
+        )
+      )}
+      {notFoundNote && (
+        <div className="message-list-note" role="status">
+          {t.chat.originalNotFound}
         </div>
       )}
 
@@ -391,30 +536,108 @@ export default function MessageList({
         const mentionsViewer = !isOwnMessage && mentionsUser(message.content, currentMember.user.id);
         const isDeleting = deletingMessageId === message.id;
         const isEditing = editingMessageId === message.id;
+        const isSent = message.status === "SENT";
+
+        // Replying and reacting are posting, so the same rule applies; debug mode shows them to try the refusal
+        const mayPost = canPost || isDebug;
+        const showActions =
+          isSent && !isEditing && (hoveredMessageId === message.id || focusWithinId === message.id || picker?.messageId === message.id);
+        // The buttons are tab stops only while the message has the focus or the pointer
+        const buttonTab = showActions ? 0 : -1;
+        const quote = message.replyTo;
+        const quoteAuthor = quote ? (quote.author?.name ?? t.chat.deletedUser) : "";
+        const quoteText = quote ? mentionsAsText(quote.excerpt, names, t.chat.deletedUser) : "";
 
         return (
           <div
             key={message.id}
-            className={`message-item ${isOwnMessage ? "message-own" : "message-other"}${isEditing ? " message-editing" : ""}${mentionsViewer ? " message-mentions-you" : ""}`}
+            data-message-id={message.id}
+            tabIndex={(rovingId && messages.some((m) => m.id === rovingId) ? rovingId : messages[messages.length - 1]?.id) === message.id ? 0 : -1}
+            aria-keyshortcuts={isSent && mayPost ? "r" : undefined}
+            className={`message-item ${isOwnMessage ? "message-own" : "message-other"}${isEditing ? " message-editing" : ""}${mentionsViewer ? " message-mentions-you" : ""}${flashId === message.id ? " is-flash" : ""}`}
             onMouseEnter={() => setHoveredMessageId(message.id)}
             onMouseLeave={() => setHoveredMessageId(null)}
+            onFocus={() => {
+              setFocusWithinId(message.id);
+              if (rovingId !== message.id) setRovingId(message.id);
+            }}
+            onBlur={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusWithinId(null);
+            }}
+            onKeyDown={(e) => {
+              // Keys the message itself answers to; typing in its edit box or pressing a button inside it is left alone
+              if (e.target !== e.currentTarget || e.nativeEvent.isComposing) return;
+              if (e.key === "Escape" && replyingToId) {
+                e.preventDefault();
+                onCancelReply();
+              } else if ((e.key === "r" || e.key === "R") && !e.ctrlKey && !e.metaKey && !e.altKey && isSent && mayPost) {
+                e.preventDefault();
+                startReply(message);
+              } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                const items = [...(scrollContainerRef.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [])];
+                const next = items[items.indexOf(e.currentTarget) + (e.key === "ArrowDown" ? 1 : -1)];
+                if (next) {
+                  e.preventDefault();
+                  next.focus();
+                }
+              }
+            }}
           >
-            {/* Action Buttons - Left side for own messages */}
-            {isOwnMessage && message.status === "SENT" && hoveredMessageId === message.id && !isEditing && (
+            {/* Reply, react, edit and delete float over the top edge of the message */}
+            {showActions && (
               <div className="message-actions">
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    startEdit(message);
-                  }}
-                  className="btn btn-ghost btn-icon"
-                  title={t.chat.edit}
-                  aria-label={t.chat.edit}
-                >
-                  <Icon name="pencil" />
-                </button>
+                {mayPost && (
+                  <>
+                    <button
+                      type="button"
+                      tabIndex={buttonTab}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const anchor = e.currentTarget;
+                        setPicker((open) => (open?.messageId === message.id ? null : { messageId: message.id, anchor }));
+                      }}
+                      className="btn btn-ghost btn-icon"
+                      title={t.chat.react}
+                      aria-label={t.chat.react}
+                      aria-haspopup="dialog"
+                      aria-expanded={picker?.messageId === message.id}
+                    >
+                      <Icon name="smile" />
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={buttonTab}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        startReply(message);
+                      }}
+                      className="btn btn-ghost btn-icon"
+                      title={t.chat.reply}
+                      aria-label={t.chat.reply}
+                    >
+                      <Icon name="reply" />
+                    </button>
+                  </>
+                )}
+                {isOwnMessage && (
+                  <button
+                    type="button"
+                    tabIndex={buttonTab}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      startEdit(message);
+                    }}
+                    className="btn btn-ghost btn-icon"
+                    title={t.chat.edit}
+                    aria-label={t.chat.edit}
+                  >
+                    <Icon name="pencil" />
+                  </button>
+                )}
                 {showDeleteButton && (
                   <button
+                    type="button"
+                    tabIndex={buttonTab}
                     onClick={(e) => {
                       e.stopPropagation();
                       handleDeleteMessage(message.id);
@@ -437,6 +660,25 @@ export default function MessageList({
               {isDeletedUser ? "?" : author.user.name[0].toUpperCase()}
             </div>
             <div className="message-content">
+              {quote ? (
+                <button
+                  type="button"
+                  className="message-quote"
+                  onClick={() => void jumpTo(quote.id)}
+                  aria-label={t.chat.replyQuoteLabel(quoteAuthor, quoteText)}
+                >
+                  <Icon name="reply" size={12} />
+                  <span className="message-quote-author">{quoteAuthor}</span>
+                  <span className="message-quote-text">{quoteText}</span>
+                </button>
+              ) : (
+                message.replyToDeleted && (
+                  <p className="message-quote message-quote-gone">
+                    <Icon name="reply" size={12} />
+                    <span>{t.chat.originalDeleted}</span>
+                  </p>
+                )
+              )}
               <div className="message-header">
                 <span className="message-author" style={{ color: roleColor }}>
                   {isDeletedUser ? t.chat.deletedUser : author.user.name}
@@ -448,6 +690,24 @@ export default function MessageList({
                     hour12: false,
                   })}
                 </span>
+                {message.editedAt && (
+                  <time
+                    className="message-edited"
+                    dateTime={message.editedAt}
+                    title={t.chat.editedAt(
+                      new Date(message.editedAt).toLocaleString(t.dateLocale, {
+                        year: "numeric",
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: false,
+                      }),
+                    )}
+                  >
+                    {t.chat.edited}
+                  </time>
+                )}
                 {/* Status indicator */}
                 {message.status === "PENDING" && (
                   <span
@@ -510,39 +770,47 @@ export default function MessageList({
                   </div>
                 </div>
               ) : (
-                <p className="message-text">
+                <div className="message-text">
                   <MessageText
                     content={message.content}
                     names={names}
                     deletedLabel={t.chat.deletedUser}
                     viewerId={currentMember.user.id}
                   />
-                </p>
+                </div>
+              )}
+              {isSent && (
+                <ReactionChips
+                  reactions={message.reactions ?? []}
+                  viewerId={currentMember.user.id}
+                  canReact={mayPost}
+                  onToggle={(emoji) => void toggleReaction(message, emoji)}
+                />
               )}
             </div>
-
-            {/* Delete Button - Right side for other messages */}
-            {!isOwnMessage && showDeleteButton && message.status === "SENT" && hoveredMessageId === message.id && !isEditing && (
-              <div className="message-actions">
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleDeleteMessage(message.id);
-                  }}
-                  disabled={isDeleting}
-                  className="btn btn-ghost btn-icon btn-danger-quiet"
-                  title={isDebug && !canDelete ? t.members.blocked : t.chat.delete}
-                  aria-label={t.chat.delete}
-                >
-                  <Icon name="x" />
-                </button>
-              </div>
-            )}
           </div>
         );
       })}
         <div ref={messagesEndRef} />
       </div>
+
+      {picker && (
+        <EmojiPicker
+          anchor={picker.anchor}
+          onPick={(emoji) => {
+            const target = messages.find((m) => m.id === picker.messageId);
+            const anchor = picker.anchor;
+            setPicker(null);
+            anchor.focus();
+            if (target) void toggleReaction(target, emoji);
+          }}
+          onClose={(restoreFocus) => {
+            const anchor = picker.anchor;
+            setPicker(null);
+            if (restoreFocus) anchor.focus();
+          }}
+        />
+      )}
 
       {/* New messages popup */}
       {showNewMessagesPopup && unreadCount > 0 && (

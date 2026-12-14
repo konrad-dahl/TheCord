@@ -16,6 +16,8 @@ const paths = {
   send: "M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z",
   plus: "M12 5v14M5 12h14",
   more: "M12 12h.01M19 12h.01M5 12h.01",
+  reply: "M9 14L4 9l5-5M4 9h10a6 6 0 0 1 6 6v3",
+  smile: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM8 14s1.5 2 4 2 4-2 4-2M9 9h.01M15 9h.01",
 } as const;
 
 export type IconName = keyof typeof paths;

@@ -3600,3 +3600,362 @@ input[type="radio"] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+// ----------------------------------------------------------------------------
+// Replies, reactions, formatting and the edited mark
+// ----------------------------------------------------------------------------
+
+// The quote above a reply: one line, the author and the start of the original. A button that scrolls to it.
+.message-quote {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  max-width: 100%;
+  min-width: 0;
+  margin: 0 0 var(--space-xs);
+  padding: 0 0 0 var(--space-sm);
+  border: 0;
+  border-left: 2px solid var(--color-border);
+  background: none;
+  color: var(--color-text-tertiary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  text-align: left;
+
+  &:is(button) {
+    cursor: pointer;
+    transition: color var(--transition-fast), border-color var(--transition-fast);
+
+    &:hover {
+      color: var(--color-text-secondary);
+      border-left-color: var(--color-accent);
+    }
+  }
+}
+
+.message-quote-author {
+  flex-shrink: 0;
+  max-width: 10rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
+}
+
+.message-quote-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-quote-gone {
+  font-style: italic;
+}
+
+// The message a quote was clicked for. A fade on the background, not a keyframe, so it also shows with reduced motion
+.message-item.message-own.is-flash,
+.message-item.message-other.is-flash {
+  background: rgba(230, 159, 12, 0.2);
+  border-color: rgba(230, 159, 12, 0.5);
+}
+
+.message-edited {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+  cursor: default;
+}
+
+// Formatted text. The message box keeps its line breaks; a run of text sits between code blocks
+.message-text {
+  overflow-wrap: anywhere;
+}
+
+.message-run {
+  white-space: pre-wrap;
+}
+
+.message-inline-code {
+  padding: 0.1em 0.35em;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-tertiary);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  white-space: pre-wrap;
+}
+
+.message-code-block {
+  position: relative;
+  max-width: 100%;
+  margin: var(--space-xs) 0;
+  padding: var(--space-sm) var(--space-md);
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-primary);
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 2;
+  overflow-wrap: normal;
+
+  code {
+    font: inherit;
+  }
+
+  &[data-lang]::before {
+    content: attr(data-lang);
+    display: block;
+    margin-bottom: var(--space-xs);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-tertiary);
+  }
+}
+
+.message-link {
+  color: var(--color-accent-hover);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+
+  &:hover {
+    color: var(--color-accent);
+  }
+}
+
+// Reaction chips under a message
+.message-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-top: var(--space-xs);
+}
+
+.reaction-chip-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.reaction-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+  min-height: 2rem;
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), transform 120ms var(--ease-out);
+
+  &:hover {
+    border-color: var(--color-text-tertiary);
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+
+  &.is-mine {
+    border-color: var(--color-accent);
+    background: rgba(230, 159, 12, 0.16);
+    color: var(--color-text-primary);
+  }
+
+  &[aria-disabled="true"] {
+    cursor: default;
+
+    &:active {
+      transform: none;
+    }
+  }
+}
+
+.reaction-emoji {
+  font-size: 1.05em;
+  line-height: 1;
+}
+
+.reaction-count {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+// Who reacted: above the chip, shown on hover and on keyboard focus, never in the way of the pointer
+.reaction-tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 6;
+  width: max-content;
+  max-width: 16rem;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-primary);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(2px);
+  transform-origin: bottom left;
+  transition: opacity 125ms var(--ease-out), transform 125ms var(--ease-out), visibility 0s linear 125ms;
+}
+
+.reaction-chip-wrap:hover > .reaction-tip,
+.reaction-chip-wrap:focus-within > .reaction-tip {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+
+// The picker. It grows from the button that opened it and is closed by Escape or a press outside.
+.emoji-picker {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-secondary);
+  box-shadow: var(--shadow-lg);
+  animation: emoji-picker-in 160ms var(--ease-out);
+}
+
+@keyframes emoji-picker-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.emoji-picker-search {
+  flex-shrink: 0;
+  margin: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-input);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+
+  &:focus {
+    outline: none;
+    border-color: var(--color-border-focus);
+  }
+}
+
+.emoji-picker-body {
+  min-height: 0;
+  padding: 0 var(--space-sm) var(--space-sm);
+  overflow-y: auto;
+}
+
+.emoji-picker-heading {
+  margin: var(--space-sm) 0 var(--space-xs);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium, 500);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+}
+
+.emoji-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 2px;
+}
+
+.emoji-picker-item {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), transform 120ms var(--ease-out);
+
+  &:hover,
+  &:focus-visible {
+    background: var(--color-bg-tertiary);
+  }
+
+  &:active {
+    transform: scale(0.92);
+  }
+}
+
+.emoji-picker-none {
+  margin: 0;
+  padding: var(--space-md);
+  text-align: center;
+  color: var(--color-text-tertiary);
+}
+
+// The bar above the composer while a reply is being written
+.reply-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  padding: 0 var(--space-xs) 0 var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-secondary);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.reply-bar-text {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.reply-bar-author {
+  flex-shrink: 0;
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--font-weight-semibold);
+}
+
+.reply-bar-excerpt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-tertiary);
+}
+
+.reply-bar-hint {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+
+  @media (max-width: 40rem) {
+    display: none;
+  }
+}

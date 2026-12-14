@@ -5,8 +5,9 @@ import { MemberRole } from "@prisma/client";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
-import { filterMembers, mentionQueryAt, toTokens, type MentionPick } from "@/lib/mentions";
+import { filterMembers, mentionQueryAt, mentionsAsText, toTokens, type MentionPick } from "@/lib/mentions";
 import type { PublicUser } from "@/lib/public-user";
+import type { ReplyQuote } from "@/lib/reply";
 
 interface MessageInputProps {
   userRole: MemberRole;
@@ -14,6 +15,9 @@ interface MessageInputProps {
   onSendMessage: (content: string) => Promise<void>;
   /** The server's members, offered when the person types @. */
   members: PublicUser[];
+  /** The message this one will answer. A bar above the box names it; Escape or its button cancels the reply. */
+  replyingTo?: ReplyQuote | null;
+  onCancelReply?: () => void;
 }
 
 /** The "@" the caret is in the middle of, and where it starts. */
@@ -32,6 +36,8 @@ export default function MessageInput({
   isRestricted,
   onSendMessage,
   members,
+  replyingTo = null,
+  onCancelReply,
 }: MessageInputProps) {
   const [content, setContent] = useState("");
   const [picks, setPicks] = useState<MentionPick[]>([]);
@@ -48,6 +54,12 @@ export default function MessageInput({
   const options = typing && typing.start !== dismissedAt ? filterMembers(members, typing.query) : [];
   const open = options.length > 0;
   const activeIndex = Math.min(active, Math.max(options.length - 1, 0));
+
+  // Starting a reply puts the cursor in the box, ready to type the answer
+  const replyId = replyingTo?.id;
+  useEffect(() => {
+    if (replyId) fieldRef.current?.focus();
+  }, [replyId]);
 
   // After a pick the caret goes behind the inserted name
   useEffect(() => {
@@ -124,6 +136,13 @@ export default function MessageInput({
       }
     }
 
+    // Escape with no list open drops the reply
+    if (e.key === "Escape" && replyingTo) {
+      e.preventDefault();
+      onCancelReply?.();
+      return;
+    }
+
     // Send on Enter (without Shift)
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -152,6 +171,32 @@ export default function MessageInput({
         </div>
       )}
     <form onSubmit={handleSubmit} className="message-input-form">
+      {replyingTo && (
+        <div className="reply-bar" role="status">
+          <Icon name="reply" size={14} />
+          <span className="reply-bar-text">
+            <span className="reply-bar-author">
+              {t.chat.replyingTo(replyingTo.author?.name ?? t.chat.deletedUser)}
+            </span>
+            <span className="reply-bar-excerpt">{mentionsAsText(replyingTo.excerpt, new Map(members.map((m) => [m.id, m.name])), t.chat.deletedUser)}</span>
+          </span>
+          <span className="reply-bar-hint" aria-hidden="true">
+            {t.chat.cancelReplyHint}
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            onClick={() => {
+              onCancelReply?.();
+              fieldRef.current?.focus();
+            }}
+            title={t.chat.cancelReply}
+            aria-label={t.chat.cancelReply}
+          >
+            <Icon name="x" />
+          </button>
+        </div>
+      )}
       <div className="message-input-row">
         <div className="message-input-box">
           {open && (

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { publish } from "@/lib/realtime/bus";
 import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
+import { keepMemberMentions } from "@/lib/mentions-server";
 
 const editMessageSchema = z.object({
   content: z.string().min(1).max(2000),
@@ -46,7 +47,8 @@ export async function PATCH(
       );
     }
 
-    const { content } = validation.data;
+    // A mention token stays only for a member of this server; any other stays plain text
+    const { content, mentioned } = await keepMemberMentions(validation.data.content, serverId, user.id);
 
     // Step 3: Check if user can edit this message
     const canEdit = await canEditMessage(user.id, messageId, serverId, channelId);
@@ -63,6 +65,8 @@ export async function PATCH(
       where: { id: messageId },
       data: {
         content,
+        // The mentions follow the new text: the rows of the old text go, the rows of the new one come
+        mentions: { deleteMany: {}, create: mentioned.map((userId) => ({ userId })) },
       },
       include: {
         member: { include: { user: { select: PUBLIC_USER_SELECT } } },

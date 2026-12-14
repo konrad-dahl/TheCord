@@ -8,6 +8,7 @@ import { Prisma } from "@prisma/client";
 import { PUBLIC_USER_SELECT, toPublicMessage } from "@/lib/public-user";
 import { publish } from "@/lib/realtime/bus";
 import { toRealtimeMessage } from "@/lib/realtime/message";
+import { keepMemberMentions } from "@/lib/mentions-server";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -160,6 +161,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
       );
     }
 
+    // A mention token stays only for a member of this server; any other stays plain text
+    const { content, mentioned } = await keepMemberMentions(validation.data.content, serverId, user.id);
+
     // Clock skew validation (±5 minutes)
     const serverTime = new Date();
     const clientTime = new Date(validation.data.sentAt);
@@ -183,7 +187,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
     if (existing) {
       // Idempotent: Verify content, sequence and channel match
       if (
-        existing.content !== validation.data.content ||
+        existing.content !== content ||
         existing.sequence !== validation.data.sequence ||
         existing.channelId !== channelId
       ) {
@@ -200,12 +204,13 @@ export async function POST(req: NextRequest, context: RouteContext) {
     const message = await prisma.message.create({
       data: {
         clientId: validation.data.clientId,
-        content: validation.data.content,
+        content,
         sentAt: clientTime,
         sequence: validation.data.sequence,
         memberId: member.id,
         serverId,
         channelId,
+        ...(mentioned.length > 0 && { mentions: { create: mentioned.map((userId) => ({ userId })) } }),
       },
       include: {
         member: { include: { user: { select: PUBLIC_USER_SELECT } } },

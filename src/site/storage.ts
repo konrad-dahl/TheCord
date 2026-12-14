@@ -32,6 +32,13 @@ export const storageAllowlist: StorageEntry[] = [
     inProduction: true,
   },
   {
+    key: "muted-servers",
+    where: "localStorage",
+    purpose: "Remembers the servers the person turned browser notifications off for. Functional: set only when they flip a server's switch in Settings.",
+    essential: true,
+    inProduction: true,
+  },
+  {
     key: "demo_user",
     where: "cookie",
     purpose: "Picks the demo user in demo mode. Never set in production.",

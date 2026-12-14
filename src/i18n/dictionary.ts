@@ -133,7 +133,7 @@ const privacyEn: LegalDoc = {
     {
       title: "Cookies and browser storage",
       blocks: [
-        "TheCord sets no cookies of its own and uses none for statistics, analytics or advertising, so there is no cookie banner. The cookies that sign-in needs are set by Clerk, among them `__client_uat`, which tells the page whether you are signed in, and `__session`, your session while you are signed in. Clerk's protection against abuse also keeps technical state in the browser's local storage, for example `__clerk_protect_pid`. We store one setting there ourselves: `debug-mode`, which is saved when you switch Show blocked actions on or off in a server.",
+        "TheCord sets no cookies of its own and uses none for statistics, analytics or advertising, so there is no cookie banner. The cookies that sign-in needs are set by Clerk, among them `__client_uat`, which tells the page whether you are signed in, and `__session`, your session while you are signed in. Clerk's protection against abuse also keeps technical state in the browser's local storage, for example `__clerk_protect_pid`. We store two settings there ourselves: `debug-mode`, which is saved when you switch Show blocked actions on or off in a server, and `muted-servers`, the servers you have turned browser notifications off for in Settings.",
       ],
     },
     {
@@ -501,7 +501,7 @@ const privacySv: LegalDoc = {
     {
       title: "Cookies och lagring i webbläsaren",
       blocks: [
-        "TheCord sätter inga egna cookies och använder inga cookies för statistik, analys eller reklam, så det finns ingen cookiebanner. De cookies som inloggningen behöver sätts av Clerk, bland dem `__client_uat`, som talar om för sidan om du är inloggad, och `__session`, din session medan du är inloggad. Clerks skydd mot missbruk sparar dessutom tekniskt tillstånd i webbläsarens lokala lagring, till exempel `__clerk_protect_pid`. Vi sparar själva en enda inställning där: `debug-mode`, som sparas när du slår på eller av Visa blockerade åtgärder i en server.",
+        "TheCord sätter inga egna cookies och använder inga cookies för statistik, analys eller reklam, så det finns ingen cookiebanner. De cookies som inloggningen behöver sätts av Clerk, bland dem `__client_uat`, som talar om för sidan om du är inloggad, och `__session`, din session medan du är inloggad. Clerks skydd mot missbruk sparar dessutom tekniskt tillstånd i webbläsarens lokala lagring, till exempel `__clerk_protect_pid`. Vi sparar själva två inställningar där: `debug-mode`, som sparas när du slår på eller av Visa blockerade åtgärder i en server, och `muted-servers`, de servrar som du har stängt av webbläsaraviseringar för under Inställningar.",
       ],
     },
     {
@@ -882,6 +882,23 @@ const en = {
     deleteEverything: "Delete everything",
     deleteFailed: "The account was not deleted. Try again.",
   },
+  notifications: {
+    title: "Notifications",
+    intro:
+      "TheCord can show a notification in your browser when someone mentions you or sends you a direct message while this tab is in the background. Your browser asks for permission first, and you can take it back in its site settings.",
+    statusUnsupported: "This browser does not support notifications.",
+    statusOff: "Notifications are off in this browser.",
+    statusOn: "Notifications are on in this browser.",
+    statusBlocked: "Your browser blocks notifications from TheCord. Allow them in its site settings for this page, then reload.",
+    enable: "Turn on notifications",
+    serversTitle: "Mentions per server",
+    serversText:
+      "A server you turn off sends no notification when someone mentions you in it. Direct messages belong to no server and notify whenever notifications are on. The choice is saved in this browser.",
+    noServers: "You are not in any server yet.",
+    serverSwitch: (name: string) => `Notify me of mentions in ${name}`,
+    mentionTitle: (author: string, channel: string, server: string) => `${author} mentioned you in #${channel} (${server})`,
+    directTitle: (author: string) => `${author} sent you a direct message`,
+  },
   invite: {
     badTitle: "This invite does not work",
     badText: "The link is wrong, or the server it pointed to is gone. Ask the owner of the server for a new link.",
@@ -1224,6 +1241,23 @@ const sv: Dict = {
     deleting: "Raderar...",
     deleteEverything: "Radera allt",
     deleteFailed: "Kontot raderades inte. Försök igen.",
+  },
+  notifications: {
+    title: "Aviseringar",
+    intro:
+      "TheCord kan visa en avisering i webbläsaren när någon nämner dig eller skickar ett direktmeddelande till dig medan den här fliken ligger i bakgrunden. Webbläsaren frågar om lov först, och du kan ta tillbaka det i dess webbplatsinställningar.",
+    statusUnsupported: "Den här webbläsaren stöder inte aviseringar.",
+    statusOff: "Aviseringar är avstängda i den här webbläsaren.",
+    statusOn: "Aviseringar är på i den här webbläsaren.",
+    statusBlocked: "Webbläsaren blockerar aviseringar från TheCord. Tillåt dem i webbplatsinställningarna för den här sidan och ladda sedan om.",
+    enable: "Slå på aviseringar",
+    serversTitle: "Omnämnanden per server",
+    serversText:
+      "En server som du stänger av ger ingen avisering när någon nämner dig där. Direktmeddelanden hör inte till någon server och ger avisering så länge aviseringar är på. Valet sparas i den här webbläsaren.",
+    noServers: "Du är inte med i någon server än.",
+    serverSwitch: (name: string) => `Avisera mig om omnämnanden i ${name}`,
+    mentionTitle: (author: string, channel: string, server: string) => `${author} nämnde dig i #${channel} (${server})`,
+    directTitle: (author: string) => `${author} skickade ett direktmeddelande till dig`,
   },
   invite: {
     badTitle: "Inbjudan fungerar inte",

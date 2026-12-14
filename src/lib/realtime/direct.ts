@@ -1,6 +1,8 @@
 /**
  * The user-scoped half of the real-time bus: events that belong to people and not to a server. A direct message goes
- * to its two participants and to nobody else, and a read marker goes to the person who moved it. The server bus in
+ * to its two participants and to nobody else, a read marker goes to the person who moved it, and a mention goes to the
+ * person who was mentioned, wherever they are in the app (the per-server stream only reaches a person who has that
+ * server's page open). The server bus in
  * bus.ts is keyed by server and is left as it was; this one is keyed by user id, and the stream route
  * (GET /api/me/stream) is its only listener.
  *
@@ -24,12 +26,28 @@ export interface DirectMessageWire {
   author: { id: string; name: string } | null;
 }
 
+/**
+ * A message in a server that mentions the person it is sent to: what a browser notification needs and no more. The
+ * text is plain (formatting removed, a mention written as @Name) and cut short; the author is `{ id, name }`, no email.
+ */
+export interface MentionWire {
+  messageId: string;
+  serverId: string;
+  serverName: string;
+  channelId: string;
+  channelName: string;
+  author: { id: string; name: string };
+  text: string;
+}
+
 export type DirectEvent =
   | { type: "dm.created"; message: DirectMessageWire }
   | { type: "dm.updated"; message: DirectMessageWire }
   | { type: "dm.deleted"; message: DirectMessageWire }
   /** One participant read a conversation up to lastReadAt. It goes to that person's own connections only. */
-  | { type: "dm.read"; conversationId: string; lastReadAt: string };
+  | { type: "dm.read"; conversationId: string; lastReadAt: string }
+  /** A new message in a server mentions this person. Sent once, when the message is created; an edit sends nothing. */
+  | { type: "mention.created"; mention: MentionWire };
 
 export type DirectHandler = (event: DirectEvent) => void;
 

@@ -1,0 +1,186 @@
+// An in-memory stand-in for the tables the reply, reaction and edit routes touch: users, servers, members, channels,
+// messages and reactions. Unlike fake-chat-db.ts it sits under the real rbac.ts (canPost and getServerMember run
+// as the app runs them), and it keeps the database's own rules: a deleted message takes its reactions with it and sets
+// its replies' replyToId to null, and (messageId, userId, emoji) is unique.
+import { vi } from "vitest";
+
+type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+export function createFakeSocialDb() {
+  const users: Row[] = [];
+  const servers: Row[] = [];
+  const members: Row[] = [];
+  const channels: Row[] = [];
+  const messages: Row[] = [];
+  const reactions: Row[] = [];
+  let nextId = 1;
+  let clock = Date.UTC(2026, 11, 14, 9, 0, 0);
+  const tick = () => new Date((clock += 1000));
+
+  const userOf = (id: string) => users.find((u) => u.id === id);
+  const memberWithUser = (m: Row | undefined) => (m ? { ...m, user: userOf(m.userId) } : null);
+
+  /** The relations a query asks for with `include`, drawn from the tables. */
+  const withIncludes = (row: Row) => ({
+    ...row,
+    member: memberWithUser(members.find((m) => m.id === row.memberId)),
+    replyTo: row.replyToId
+      ? (() => {
+          const original = messages.find((m) => m.id === row.replyToId)!;
+          return { id: original.id, content: original.content, member: memberWithUser(members.find((m) => m.id === original.memberId)) };
+        })()
+      : null,
+    reactions: reactions
+      .filter((r) => r.messageId === row.id)
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .map((r) => ({ ...r, user: userOf(r.userId) })),
+  });
+
+  const prisma = {
+    member: {
+      findFirst: vi.fn(async ({ where }: { where: { userId: string; serverId: string } }) => {
+        const member = members.find((m) => m.userId === where.userId && m.serverId === where.serverId);
+        return member ? { ...member, server: servers.find((s) => s.id === member.serverId), user: userOf(member.userId) } : null;
+      }),
+      findMany: vi.fn(async ({ where }: { where: { serverId: string } }) => members.filter((m) => m.serverId === where.serverId)),
+    },
+    server: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => servers.find((s) => s.id === where.id) ?? null),
+    },
+    channel: {
+      findFirst: vi.fn(async ({ where }: { where: { id: string; serverId: string } }) =>
+        channels.find((c) => c.id === where.id && c.serverId === where.serverId) ?? null,
+      ),
+    },
+    message: {
+      findFirst: vi.fn(async ({ where }: { where: Row }) =>
+        messages.find((m) => Object.entries(where).every(([key, value]) => m[key] === value)) ?? null,
+      ),
+      findUnique: vi.fn(async ({ where }: { where: { clientId?: string; id?: string } }) => {
+        const found = messages.find((m) => (where.clientId ? m.clientId === where.clientId : m.id === where.id));
+        return found ? withIncludes(found) : null;
+      }),
+      findMany: vi.fn(async ({ where, take }: { where: { channelId: string }; take: number }) =>
+        messages
+          .filter((m) => m.channelId === where.channelId)
+          .sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime() || b.sequence - a.sequence)
+          .slice(0, take)
+          .map(withIncludes),
+      ),
+      create: vi.fn(async ({ data }: { data: Row }) => {
+        const { mentions: _mentions, ...columns } = data; // eslint-disable-line @typescript-eslint/no-unused-vars
+        const message = {
+          id: `msg-${nextId++}`,
+          status: "SENT",
+          replyToId: null,
+          replyToDeleted: false,
+          editedAt: null,
+          ...columns,
+          createdAt: tick(),
+        };
+        messages.push(message);
+        return withIncludes(message);
+      }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Row }) => {
+        const message = messages.find((m) => m.id === where.id)!;
+        if (data.content !== undefined) message.content = data.content;
+        if (data.editedAt !== undefined) message.editedAt = data.editedAt;
+        return withIncludes(message);
+      }),
+      updateMany: vi.fn(async ({ where, data }: { where: { replyToId: string }; data: Row }) => {
+        const hit = messages.filter((m) => m.replyToId === where.replyToId);
+        for (const m of hit) Object.assign(m, data);
+        return { count: hit.length };
+      }),
+      delete: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const index = messages.findIndex((m) => m.id === where.id);
+        const gone = withIncludes(messages[index]);
+        messages.splice(index, 1);
+        // ON DELETE CASCADE for the reactions, ON DELETE SET NULL for the replies
+        for (let i = reactions.length - 1; i >= 0; i--) if (reactions[i].messageId === where.id) reactions.splice(i, 1);
+        for (const m of messages) if (m.replyToId === where.id) m.replyToId = null;
+        return gone;
+      }),
+    },
+    reaction: {
+      findUnique: vi.fn(async ({ where }: { where: { messageId_userId_emoji: { messageId: string; userId: string; emoji: string } } }) => {
+        const key = where.messageId_userId_emoji;
+        return reactions.find((r) => r.messageId === key.messageId && r.userId === key.userId && r.emoji === key.emoji) ?? null;
+      }),
+      groupBy: vi.fn(async ({ where }: { where: { messageId: string } }) =>
+        [...new Set(reactions.filter((r) => r.messageId === where.messageId).map((r) => r.emoji))].map((emoji) => ({ emoji })),
+      ),
+      create: vi.fn(async ({ data }: { data: { messageId: string; userId: string; emoji: string } }) => {
+        if (reactions.some((r) => r.messageId === data.messageId && r.userId === data.userId && r.emoji === data.emoji)) {
+          throw new Error("Unique constraint failed on (messageId, userId, emoji)");
+        }
+        const row = { id: `reaction-${nextId++}`, ...data, createdAt: tick() };
+        reactions.push(row);
+        return row;
+      }),
+      deleteMany: vi.fn(async ({ where }: { where: { messageId: string; userId: string; emoji: string } }) => {
+        let count = 0;
+        for (let i = reactions.length - 1; i >= 0; i--) {
+          const r = reactions[i];
+          if (r.messageId === where.messageId && r.userId === where.userId && r.emoji === where.emoji) {
+            reactions.splice(i, 1);
+            count++;
+          }
+        }
+        return { count };
+      }),
+    },
+    $queryRaw: vi.fn(async () => []),
+    $transaction: vi.fn(async (work: unknown) =>
+      typeof work === "function" ? (work as (tx: unknown) => Promise<unknown>)(prisma) : Promise.all(work as Promise<unknown>[]),
+    ),
+  };
+
+  return {
+    prisma,
+    users,
+    servers,
+    members,
+    channels,
+    messages,
+    reactions,
+    reset() {
+      for (const table of [users, servers, members, channels, messages, reactions]) table.length = 0;
+    },
+    addUser(id: string, name: string | null = id) {
+      users.push({ id, name, email: `${id}@example.test` });
+    },
+    addServer(id: string, ownerId: string, isRestricted = false) {
+      servers.push({ id, ownerId, isRestricted, name: id });
+    },
+    addChannel(id: string, serverId: string) {
+      channels.push({ id, serverId, name: id, position: channels.length, createdAt: tick() });
+    },
+    join(userId: string, serverId: string, role = "GUEST") {
+      members.push({ id: `member-${userId}-${serverId}`, userId, serverId, role, createdAt: tick() });
+    },
+    /** A message as the database holds it, written by a member now. */
+    post(channelId: string, userId: string | null, content: string, extra: Row = {}) {
+      const channel = channels.find((c) => c.id === channelId)!;
+      const member = members.find((m) => m.userId === userId && m.serverId === channel.serverId);
+      const message = {
+        id: `msg-${nextId++}`,
+        clientId: crypto.randomUUID(),
+        status: "SENT",
+        content,
+        sentAt: tick(),
+        sequence: 1,
+        memberId: member?.id ?? null,
+        serverId: channel.serverId,
+        channelId,
+        replyToId: null,
+        replyToDeleted: false,
+        editedAt: null,
+        createdAt: tick(),
+        ...extra,
+      };
+      messages.push(message);
+      return message;
+    },
+  };
+}

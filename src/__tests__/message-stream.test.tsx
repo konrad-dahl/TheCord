@@ -144,6 +144,21 @@ describe("useMessageStream", () => {
     expect(log).toEqual(["event:channel.created", "event:channel.updated", "event:channel.deleted"]);
   });
 
+  it("hands reaction.added and reaction.removed to the list", async () => {
+    await mount();
+    await act(async () => FakeEventSource.latest.open());
+    await settle();
+    log.length = 0;
+    const reaction = { messageId: "m1", channelId: "c1", emoji: "👍", user: { id: "user-bob", name: "Bob" } };
+
+    await act(async () => {
+      FakeEventSource.latest.emit({ type: "reaction.added", ...reaction });
+      FakeEventSource.latest.emit({ type: "reaction.removed", ...reaction });
+    });
+
+    expect(log).toEqual(["event:reaction.added", "event:reaction.removed"]);
+  });
+
   it("reload fetches the page again over the open connection: the same stream, no new one", async () => {
     await mount();
     await act(async () => FakeEventSource.latest.open());

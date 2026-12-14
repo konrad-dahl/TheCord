@@ -61,6 +61,8 @@ import { POST as MARK_READ } from "@/app/api/servers/[id]/channels/[channelId]/r
 import { GET as LIST_CHANNELS, POST as CREATE_CHANNEL } from "@/app/api/servers/[id]/channels/route";
 import { PATCH as PATCH_CHANNEL, DELETE as DELETE_CHANNEL } from "@/app/api/servers/[id]/channels/[channelId]/route";
 import { GET as LIST_MESSAGES, POST as SEND_MESSAGE } from "@/app/api/servers/[id]/channels/[channelId]/messages/route";
+import { POST as ADD_REACTION } from "@/app/api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions/route";
+import { DELETE as REMOVE_REACTION } from "@/app/api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions/[emoji]/route";
 import {
   PATCH as EDIT_MESSAGE,
   DELETE as DELETE_MESSAGE,
@@ -85,7 +87,7 @@ const request = (method: string, body?: unknown, url = "http://localhost/api") =
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-const params = { id: "s1", channelId: "c1", memberId: "m1", messageId: "msg1" };
+const params = { id: "s1", channelId: "c1", memberId: "m1", messageId: "msg1", emoji: "👍" };
 const ctx = { params: Promise.resolve(params) };
 
 type Handler = (req: NextRequest, context: never) => Promise<Response>;
@@ -109,6 +111,8 @@ const gated: [string, Handler, () => NextRequest][] = [
   ["POST /api/servers/[id]/channels/[channelId]/messages", SEND_MESSAGE as Handler, () => request("POST", { content: "hi" })],
   ["PATCH .../messages/[messageId]", EDIT_MESSAGE as Handler, () => request("PATCH", { content: "edited" })],
   ["DELETE .../messages/[messageId]", DELETE_MESSAGE as Handler, () => request("DELETE")],
+  ["POST .../messages/[messageId]/reactions", ADD_REACTION as Handler, () => request("POST", { emoji: "👍" })],
+  ["DELETE .../messages/[messageId]/reactions/[emoji]", REMOVE_REACTION as Handler, () => request("DELETE")],
 ];
 
 beforeEach(() => {

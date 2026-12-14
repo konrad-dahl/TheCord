@@ -31,7 +31,7 @@ The schema is in [`prisma/schema.prisma`](../prisma/schema.prisma). The tables:
 
 | Model | Holds | Notes |
 | ----- | ----- | ----- |
-| `User` | `id`, `clerkId`, `email`, `name`, `createdAt` | `clerkId` is stored in the column `azureId` (`@map("azureId")`), which keeps its first name so a deploy changes no table. `clerkId` and `email` are unique. |
+| `User` | `id`, `clerkId`, `email`, `name`, `termsVersion`, `termsAcceptedAt`, `createdAt` | `clerkId` is stored in the column `azureId` (`@map("azureId")`), which keeps its first name so a deploy changes no table. `clerkId` and `email` are unique. `termsVersion` and `termsAcceptedAt` record which version of the terms the person accepted and when; both are null until they accept, existing accounts included. |
 | `Server` | `id`, `name`, `inviteCode`, `isRestricted`, `ownerId`, `createdAt` | `inviteCode` is unique. When `isRestricted` is true, guests can read but not write. Deleting the owner deletes the server. |
 | `Channel` | `id`, `name`, `position`, `serverId`, `createdAt` | A text channel of a server. `(serverId, name)` is unique. `position` orders the list: a move numbers it from 0 again, and a delete leaves a gap that changes nothing in the order. Every server has at least one channel, and a new server starts with `general`. Deleting the server deletes its channels. |
 | `Member` | `id`, `role`, `userId`, `serverId`, `createdAt` | Joins a user to a server with a role: `OWNER`, `MODERATOR` or `GUEST` (default). Deleting the user or the server deletes the membership. |
@@ -47,7 +47,7 @@ Server 1 ── * Channel 1 ── * Message
 Member 1 ── * Message * ── 1 Server
 ```
 
-Migrations are in `prisma/migrations` and are applied with `prisma migrate deploy`.
+Migrations are in `prisma/migrations` and are applied with `prisma migrate deploy`. The terms migration (`20261214120000_add_terms_acceptance`) adds the two nullable columns to `User` and changes no existing row, so every account accepts once.
 
 The channels migration (`20261214090000_add_channels`) is written by hand, because Prisma cannot fill a new required column for rows that exist. It creates `Channel`, gives every existing server a channel named `general` at position 0, adds `Message.channelId` as an optional column, points every existing message at the `general` channel of its server, and only then makes the column required and adds its foreign key and its index. The steps run in the one transaction a multi-statement migration gets, so a failure anywhere leaves the database as it was and the deploy stops before the container is replaced.
 
@@ -93,12 +93,13 @@ No single mechanism carries the security. The layers:
 3. **SQL injection.** Prisma sends parameters separately from the query text.
 4. **Cross-site scripting.** React escapes what it renders, so a posted `<script>` shows as text.
 5. **Browser hardening.** `next.config.ts` sets `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin` on every response. Caddy sets HSTS.
-6. **Authorisation.** The RBAC functions above, checked on the server.
-7. **Container.** It runs as the user `node` with a read-only filesystem, all Linux capabilities dropped, and limits of 1 CPU and 512 MB of memory. The runtime image has no npm.
-8. **Network.** Every application has its own Docker network. Outgoing traffic is blocked except to Cloudflare's address ranges, where Clerk is reached, and the server's other services are closed to the container.
-9. **Supply chain.** The image build runs `pnpm audit --prod --audit-level high`, so a dependency tree with a known severe vulnerability does not become an image. Dependabot keeps the pinned GitHub Actions current.
+6. **Terms gate.** A person who has not accepted the current terms version (`TERMS_VERSION` in `src/lib/terms.ts`) gets 403 `{ "error": "terms_required" }` from every API route that acts for them, the server stream included. The check is `getAcceptedUser` in `src/lib/auth.ts`, which the routes read the person through; the acceptance route (`POST /api/user/terms`), `GET /api/user/export`, `DELETE /api/user/delete` and `GET /api/health` stay open, and a test fails when a route is neither gated nor on that list. The pages show an acceptance screen in place of the app. The check reads the user row, so it sits next to the sign-in and the proxy stays free of database access.
+7. **Authorisation.** The RBAC functions above, checked on the server.
+8. **Container.** It runs as the user `node` with a read-only filesystem, all Linux capabilities dropped, and limits of 1 CPU and 512 MB of memory. The runtime image has no npm.
+9. **Network.** Every application has its own Docker network. Outgoing traffic is blocked except to Cloudflare's address ranges, where Clerk is reached, and the server's other services are closed to the container.
+10. **Supply chain.** The image build runs `pnpm audit --prod --audit-level high`, so a dependency tree with a known severe vulnerability does not become an image. Dependabot keeps the pinned GitHub Actions current.
 
-Personal data is limited to `email`, `clerkId` and `name`. No IP addresses, location data or device fingerprints are stored. `GET /api/user/export` returns a user's data as JSON, with the name of the channel each message was written in. `DELETE /api/user/delete` removes the person at Clerk first and stops if that fails, so no half-deleted account remains; it then anonymises the person's messages and deletes the account, with the user's servers and memberships going through cascade deletes.
+Personal data is limited to `email`, `clerkId`, `name`, and the version of the terms accepted with the time of acceptance (`termsVersion`, `termsAcceptedAt`, kept as proof of acceptance). No IP addresses, location data or device fingerprints are stored. `GET /api/user/export` returns a user's data as JSON, with the terms version and the time of acceptance and the name of the channel each message was written in. `DELETE /api/user/delete` removes the person at Clerk first and stops if that fails, so no half-deleted account remains; it then anonymises the person's messages and deletes the account, with the user's servers and memberships going through cascade deletes.
 
 `GET /api/health` reports the authentication mode and whether Clerk is reachable with the key pair (200 or 503).
 

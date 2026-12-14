@@ -11,6 +11,8 @@ import Icon from "@/components/Icon";
 import DebugToggle from "@/components/DebugToggle";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
+import { hasAcceptedTerms } from "@/lib/terms";
+import TermsGate from "@/site/pages/TermsGate";
 import { PUBLIC_USER_SELECT, toPublicMember, toPublicUser } from "@/lib/public-user";
 import { channelOrder, toRealtimeChannel } from "@/lib/realtime/channel";
 
@@ -33,6 +35,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
     );
     return null;
   }
+  if (!hasAcceptedTerms(user)) return <TermsGate lang={lang} acceptedVersion={user.termsVersion} />;
 
   // Check membership
   const member = await getServerMember(user.id, serverId);

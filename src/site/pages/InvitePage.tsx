@@ -7,6 +7,8 @@ import Link from "next/link";
 import Icon from "@/components/Icon";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
+import { hasAcceptedTerms } from "@/lib/terms";
+import TermsGate from "@/site/pages/TermsGate";
 
 interface InvitePageProps {
   lang: Lang;
@@ -23,6 +25,8 @@ export default async function InvitePage({ lang, params }: InvitePageProps) {
     await redirectToSignIn(pathTo(lang, "invite", { code }));
     return null;
   }
+
+  if (!hasAcceptedTerms(user)) return <TermsGate lang={lang} acceptedVersion={user.termsVersion} />;
 
   const server = await prisma.server.findUnique({
     where: { inviteCode: code },

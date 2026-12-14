@@ -3372,3 +3372,70 @@ input[type="radio"] {
     box-shadow: none;
   }
 }
+
+// The terms gate: what a signed-in person sees before they have accepted the current terms. The form is two ticks in
+// bordered rows (the whole row is the tap target) and the buttons; the data tools sit below it as on the settings page.
+.terms-version {
+  margin: var(--space-sm) 0 0;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-tertiary);
+}
+
+.terms-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  max-width: 34rem;
+  margin-bottom: var(--space-2xl);
+}
+
+.terms-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+  margin: 0;
+  padding: var(--space-md);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--line-height-normal);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+
+  input[type="checkbox"] {
+    margin-top: 1px;
+  }
+
+  a {
+    color: var(--color-accent);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  &:has(input:checked) {
+    border-color: var(--color-accent);
+    background: rgba(230, 159, 12, 0.07);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:not(:has(input:checked)) {
+      border-color: var(--color-edge);
+    }
+  }
+}
+
+.terms-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
+  margin-top: var(--space-md);
+}
+
+.terms-data-lead {
+  max-width: 34rem;
+  margin: 0 0 var(--space-md);
+  text-wrap: pretty;
+  color: var(--color-text-secondary);
+}

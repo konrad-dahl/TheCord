@@ -8,6 +8,8 @@ import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { ago } from "@/lib/relative-time";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
+import { hasAcceptedTerms } from "@/lib/terms";
+import TermsGate from "@/site/pages/TermsGate";
 
 const PREVIEW_LENGTH = 90;
 
@@ -29,6 +31,8 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
     await redirectToSignIn(pathTo(lang, "servers"));
     return null;
   }
+
+  if (!hasAcceptedTerms(user)) return <TermsGate lang={lang} acceptedVersion={user.termsVersion} />;
 
   const { t } = getT(lang);
   const now = new Date();

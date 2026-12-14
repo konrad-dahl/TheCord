@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import GdprActions from "@/components/settings/GdprActions";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
+import { hasAcceptedTerms } from "@/lib/terms";
+import TermsGate from "@/site/pages/TermsGate";
 
 export default async function SettingsPage({ lang }: { lang: Lang }) {
   const headersList = await headers();
@@ -15,6 +17,8 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
     await redirectToSignIn(pathTo(lang, "settings"));
     return null;
   }
+
+  if (!hasAcceptedTerms(user)) return <TermsGate lang={lang} acceptedVersion={user.termsVersion} />;
 
   // Fetch user data for display
   const userData = await prisma.user.findUnique({

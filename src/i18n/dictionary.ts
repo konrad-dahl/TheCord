@@ -147,7 +147,7 @@ const termsEn: LegalDoc = {
     {
       title: "Account and sign-in",
       blocks: [
-        "To use TheCord you sign in through Clerk, with Google. The first time you sign in we create an account for you in TheCord. The account is personal, and you are responsible for the details being your own and for your sign-in.",
+        "To use TheCord you sign in through Clerk, with Google. The first time you sign in we create an account for you in TheCord. The account is personal, and you are responsible for the details being your own and for your sign-in. You must be at least 13 years old to use TheCord.",
         "By signing in and using TheCord you accept these terms. How we handle personal data is described in the [privacy policy](privacy).",
       ],
     },
@@ -331,7 +331,7 @@ const termsSv: LegalDoc = {
     {
       title: "Konto och inloggning",
       blocks: [
-        "För att använda TheCord loggar du in via Clerk, med Google. Första gången du loggar in skapar vi ett konto åt dig i TheCord. Kontot är personligt, och du ansvarar för att uppgifterna är dina egna och för din inloggning.",
+        "För att använda TheCord loggar du in via Clerk, med Google. Första gången du loggar in skapar vi ett konto åt dig i TheCord. Kontot är personligt, och du ansvarar för att uppgifterna är dina egna och för din inloggning. Du måste ha fyllt 13 år för att använda TheCord.",
         "Genom att logga in och använda TheCord godkänner du de här villkoren. Hur vi behandlar personuppgifter beskrivs i [integritetspolicyn](privacy).",
       ],
     },

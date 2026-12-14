@@ -1034,6 +1034,7 @@ input[type="radio"] {
 
 // Header: a frosted bar with one hairline under it, the way the portfolio carries its own
 .header {
+  padding-top: env(safe-area-inset-top, 0px); // the page runs under the status bar (viewport-fit=cover)
   background: rgba(27, 26, 25, 0.86);
   border-bottom: 1px solid var(--color-rule);
   backdrop-filter: blur(10px);
@@ -1176,6 +1177,7 @@ input[type="radio"] {
 // Footer
 .footer {
   border-top: 1px solid var(--color-rule);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   flex-shrink: 0;
 }
 
@@ -2353,6 +2355,9 @@ input[type="radio"] {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  // The page runs under a notch in landscape and the home indicator (viewport-fit=cover)
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
 }
 
 .layout-main {
@@ -3293,15 +3298,20 @@ input[type="search"].search-input {
 }
 
 @media (max-width: 768px) {
-  // The page is the app: no site header over it (the rail leads to the messages and to the server list), and the
-  // page is as tall as the visible screen, so the message box is not under the browser's own bar
+  // The page is the app: no site header or footer over it (the rail leads to the messages and to the server list), and
+  // the page is as tall as the visible screen, so the message box is not under the browser's own bar. While the
+  // on-screen keyboard is up, Panels.tsx sets --vv-height and --vv-top to the visual viewport's box, which is what iOS
+  // Safari leaves visible (it does not shrink the page); without them the page is the dynamic viewport's height.
   .layout-body:has(.has-panels) {
+    position: relative;
+    top: var(--vv-top, 0px);
     height: 100vh;
-    height: 100dvh;
+    height: var(--vv-height, 100dvh);
     min-height: 0;
     overflow: hidden;
 
-    .header {
+    .header,
+    .footer {
       display: none;
     }
   }
@@ -3564,8 +3574,9 @@ input[type="search"].search-input {
   .has-panels .chat-channel-bar {
     display: flex;
     gap: var(--space-xs);
-    padding: 0 var(--space-xs);
-    min-height: 52px;
+    // The page runs under the status bar and the notch (viewport-fit=cover): the bar starts below them
+    padding: env(safe-area-inset-top, 0px) var(--space-xs) 0;
+    min-height: calc(52px + env(safe-area-inset-top, 0px));
 
     .chat-bar-button {
       position: relative;
@@ -3620,6 +3631,11 @@ input[type="search"].search-input {
     padding-bottom: calc(var(--space-sm) + env(safe-area-inset-bottom, 0px));
   }
 
+  // With the keyboard up the home indicator is covered, so its room under the message box goes
+  html[data-keyboard] .has-panels .chat-input-wrapper {
+    padding-bottom: var(--space-sm);
+  }
+
   // The members take the third panel, with their own scroll
   .has-panels .chat-sidebar {
     display: flex;
@@ -3644,20 +3660,21 @@ input[type="search"].search-input {
   // The search takes the whole screen: the box moves to the top of it, over the results
   .has-panels .search-box.is-open {
     position: fixed;
-    top: 0;
+    top: var(--vv-top, 0px);
     left: 0;
     right: 0;
     z-index: 140;
     margin: 0;
-    padding: var(--space-sm);
+    padding: calc(var(--space-sm) + env(safe-area-inset-top, 0px)) var(--space-sm) var(--space-sm);
     background: var(--color-bg-secondary);
   }
 
   .has-panels .search-panel {
     position: fixed;
-    inset: 0;
+    inset: var(--vv-top, 0px) 0 auto;
+    height: var(--vv-height, 100dvh);
     z-index: 130;
-    padding-top: 3.5rem;
+    padding-top: calc(4rem + env(safe-area-inset-top, 0px));
   }
 
   .has-panels .search-panel-bar,
@@ -3672,6 +3689,46 @@ input[type="search"].search-input {
     justify-content: flex-start;
     min-height: 0;
     white-space: normal;
+  }
+
+  // The drawer and the members start below the status bar and the notch, as the chat's bar does
+  .has-panels .server-rail {
+    padding-top: calc(var(--space-md) + env(safe-area-inset-top, 0px));
+  }
+
+  .has-panels .channel-column,
+  .has-panels .chat-sidebar {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  // The conversation open on the messages page is marked on the rail the way a server is
+  .rail-messages.is-active {
+    border-radius: 16px;
+    background: var(--color-accent);
+    color: var(--color-accent-ink);
+  }
+
+  // Every tap target in the drawer is at least 44 px tall (the size of the chat bar's buttons): the channel rows and
+  // their menu buttons, the server's two buttons, the search box, the menu's items and the forms for a channel.
+  // A round icon button is as wide as it is tall.
+  .has-panels .panel-drawer {
+    :is(a, button, input, select, [role="menuitem"]) {
+      min-height: 44px;
+    }
+
+    .btn-icon {
+      min-width: 44px;
+    }
+
+    .search-box-clear {
+      width: 44px;
+      height: 44px;
+      right: 0;
+    }
+
+    input[type="search"].search-input {
+      padding-right: 3rem;
+    }
   }
 }
 
@@ -4920,29 +4977,3 @@ input[type="search"].search-input {
   color: var(--color-text-secondary);
 }
 
-// The way back to the list is for a phone, where the list and the conversation take turns on the screen
-.direct-back {
-  display: none;
-  margin-right: var(--space-sm);
-}
-
-@media (max-width: 768px) {
-  .direct-page {
-    // The chat fills the screen under the header when it is open; the list takes its place otherwise
-    &.is-open .direct-column {
-      display: none;
-    }
-
-    &:not(.is-open) .chat-main-area {
-      display: none;
-    }
-
-    .direct-nav {
-      max-height: none;
-    }
-  }
-
-  .direct-back {
-    display: inline-flex;
-  }
-}

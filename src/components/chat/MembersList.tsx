@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { MemberRole } from "@prisma/client";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
@@ -8,6 +9,7 @@ import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
 import { onlineFirst, stateOf } from "@/lib/realtime/presence-state";
 import { usePresence } from "./PresenceContext";
+import { pathTo } from "@/site/routes";
 
 interface Member {
   id: string;
@@ -35,8 +37,10 @@ export default function MembersList({
   const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const { isDebug, logAction } = useDebug();
-  const { t, err } = useI18n();
+  const { lang, t, err } = useI18n();
   const presence = usePresence();
+  const router = useRouter();
+  const [openingUserId, setOpeningUserId] = useState<string | null>(null);
 
   const isOwner = currentUserRole === MemberRole.OWNER;
   const isModerator = currentUserRole === MemberRole.MODERATOR;
@@ -78,6 +82,32 @@ export default function MembersList({
       setActionError(err(error instanceof Error ? error.message : "Failed to update member role"));
     } finally {
       setUpdatingMemberId(null);
+    }
+  };
+
+  /** Open the direct conversation with this person (the one the two already have, or a new one) and go to it. */
+  const openConversation = async (userId: string) => {
+    setActionError(null);
+    setOpeningUserId(userId);
+    try {
+      const res = await fetch("/api/conversations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ userId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (isDebug) logAction("POST", "/api/conversations", res.status, res.ok ? t.direct.message : err(data.error || "Failed to open conversation"));
+      if (!res.ok || !data.conversation?.id) {
+        setActionError(typeof data.error === "string" ? err(data.error) : t.direct.openFailed);
+        setOpeningUserId(null);
+        return;
+      }
+      router.push(pathTo(lang, "conversation", { id: data.conversation.id }));
+    } catch (error) {
+      console.error("Failed to open conversation:", error);
+      setActionError(t.direct.openFailed);
+      setOpeningUserId(null);
     }
   };
 
@@ -194,6 +224,23 @@ export default function MembersList({
             </p>
           </div>
           {isCurrentUser && <span className="member-you">{t.members.you}</span>}
+
+          {/* A direct message to this person: a server the two share is what makes it possible */}
+          {!isCurrentUser && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon member-message"
+              onClick={(e) => {
+                e.stopPropagation();
+                void openConversation(member.user.id);
+              }}
+              disabled={openingUserId === member.user.id}
+              title={t.direct.messageTitle(member.user.name)}
+              aria-label={t.direct.messageTitle(member.user.name)}
+            >
+              <Icon name="message" />
+            </button>
+          )}
 
           {/* Chevron (only if has actions) */}
           {hasActions && (

@@ -87,7 +87,7 @@ export function withoutMessage(list: ClientMessage[], id: string): ClientMessage
  * older than everything loaded is ignored. Inserting it would leave a gap between it and the oldest loaded
  * message, and "load older" would skip the messages in that gap. It arrives with the page that holds it.
  */
-function upsert(list: ClientMessage[], incoming: ClientMessage, isCreate: boolean): ClientMessage[] {
+export function upsert(list: ClientMessage[], incoming: ClientMessage, isCreate: boolean): ClientMessage[] {
   const byId = list.find((m) => m.id === incoming.id);
   if (byId) return isCreate ? list : list.map((m) => (m === byId ? incoming : m));
 

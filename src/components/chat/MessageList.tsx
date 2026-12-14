@@ -53,6 +53,16 @@ interface MessageListProps {
    * message. A list that starts with an anchor opens at it and not at the newest message.
    */
   anchor?: { id: string; n: number } | null;
+  /**
+   * A direct conversation shown in place of a channel: the messages route to read, edit and delete through (the
+   * channel's own is built from serverId and channelId when it is not given), how a fetched message becomes a list
+   * message, and the empty-state text. A direct list has no replies and no reactions, and only the author deletes.
+   */
+  direct?: {
+    messagesPath: string;
+    toClient: (raw: never) => ClientMessage;
+    empty: { title: string; text: string };
+  };
 }
 
 export default function MessageList({
@@ -75,6 +85,7 @@ export default function MessageList({
   replyingToId,
   onCancelReply,
   anchor = null,
+  direct,
 }: MessageListProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -116,7 +127,7 @@ export default function MessageList({
     container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
   };
 
-  const messagesPath = `/api/servers/${serverId}/channels/${channelId}/messages`;
+  const messagesPath = direct?.messagesPath ?? `/api/servers/${serverId}/channels/${channelId}/messages`;
 
   /** One page of messages older than `beforeId`, put into the list. Resolves to the page, oldest first. */
   const fetchOlder = async (beforeId: string): Promise<ClientMessage[]> => {
@@ -127,7 +138,7 @@ export default function MessageList({
     if (!res.ok) throw new Error("Failed to load older messages");
 
     const data = await res.json();
-    const olderMessages: ClientMessage[] = data.messages || [];
+    const olderMessages: ClientMessage[] = direct ? (data.messages || []).map(direct.toClient) : data.messages || [];
 
     // If we got less than requested, no more messages exist
     if (olderMessages.length < 50) {
@@ -471,9 +482,9 @@ export default function MessageList({
           <span className="state-icon">
             <Icon name="message" size={22} />
           </span>
-          <h3 className="state-title">{t.chat.emptyTitle}</h3>
+          <h3 className="state-title">{direct ? direct.empty.title : t.chat.emptyTitle}</h3>
           <p className="state-text">
-            {t.chat.emptyText}
+            {direct ? direct.empty.text : t.chat.emptyText}
           </p>
         </div>
       </div>
@@ -548,8 +559,8 @@ export default function MessageList({
             (isOwner || isModerator) && author.role === "MODERATOR" || // Owner/Mod can delete mod messages
             isOwner && author.role === "OWNER"; // Only owner can delete owner messages
 
-        // In debug mode, show delete button on all messages
-        const showDeleteButton = canDelete || isDebug;
+        // In debug mode, show delete button on all messages (a direct conversation has no roles to try)
+        const showDeleteButton = canDelete || (isDebug && !direct);
 
         const mentionsViewer = !isOwnMessage && mentionsUser(message.content, currentMember.user.id);
         const isDeleting = deletingMessageId === message.id;
@@ -557,7 +568,7 @@ export default function MessageList({
         const isSent = message.status === "SENT";
 
         // Replying and reacting are posting, so the same rule applies; debug mode shows them to try the refusal
-        const mayPost = canPost || isDebug;
+        const mayPost = !direct && (canPost || isDebug);
         const showActions =
           isSent && !isEditing && (hoveredMessageId === message.id || focusWithinId === message.id || picker?.messageId === message.id);
         // The buttons are tab stops only while the message has the focus or the pointer
@@ -797,7 +808,7 @@ export default function MessageList({
                   />
                 </div>
               )}
-              {isSent && (
+              {isSent && !direct && (
                 <ReactionChips
                   reactions={message.reactions ?? []}
                   viewerId={currentMember.user.id}

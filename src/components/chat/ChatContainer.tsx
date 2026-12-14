@@ -11,6 +11,7 @@ import type { PublicUser } from "@/lib/public-user";
 import type { ReactionGroup } from "@/lib/reactions";
 import type { ReplyQuote } from "@/lib/reply";
 import { TYPING_INTERVAL_MS } from "@/lib/realtime/typing";
+import type { DirectMessageWire } from "@/lib/realtime/direct";
 
 export type MessageStatus = "PENDING" | "SENT" | "FAILED";
 
@@ -67,6 +68,18 @@ interface ChatContainerProps {
   onAtBottomChange: (atBottom: boolean) => void;
   /** The message to open at and highlight (a search hit); see MessageList. */
   anchor?: { id: string; n: number } | null;
+  /**
+   * A direct conversation shown in this chat: the same list and composer, over the conversation's messages route.
+   * `serverId` is empty and `channelId` is the conversation's id. There is no typing signal, no reply and no
+   * mention list, and `blockedNote` (when the two share no server any more) replaces the composer with that note.
+   */
+  direct?: {
+    messagesPath: string;
+    toClient: (raw: DirectMessageWire) => ClientMessage;
+    empty: { title: string; text: string };
+    hint: string;
+    blockedNote: string | null;
+  };
 }
 
 export default function ChatContainer({
@@ -84,16 +97,17 @@ export default function ChatContainer({
   typingNames,
   onAtBottomChange,
   anchor = null,
+  direct,
 }: ChatContainerProps) {
   const names = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
   const [lastReadMessageId, setLastReadMessageId] = useState<string | null>(null);
   // The message the composer is answering. It is cleared when the message is sent, or by Escape.
   const [replyingTo, setReplyingTo] = useState<ReplyQuote | null>(null);
-  const canPost = !isRestricted || currentMember.role !== MemberRole.GUEST;
+  const canPost = direct ? direct.blockedNote === null : !isRestricted || currentMember.role !== MemberRole.GUEST;
   const messageSequenceRef = useRef(0);
   const { isDebug, logAction } = useDebug();
   const { t, err } = useI18n();
-  const messagesPath = `/api/servers/${serverId}/channels/${channelId}/messages`;
+  const messagesPath = direct?.messagesPath ?? `/api/servers/${serverId}/channels/${channelId}/messages`;
 
   // Tell the server this person is typing, at most once per interval; the server refuses a faster one anyway
   const lastTypingSignal = useRef(0);
@@ -170,7 +184,7 @@ export default function ChatContainer({
           logAction("POST", messagesPath, res.status, t.chat.messageSent);
         }
 
-        const serverMessage = data;
+        const serverMessage = direct ? direct.toClient(data) : data;
 
         // Update to SENT
         setMessages((prev) =>
@@ -195,7 +209,7 @@ export default function ChatContainer({
         );
       }
     },
-    [serverId, channelId, messagesPath, currentMember, replyingTo, isDebug, logAction, t, err, setMessages]
+    [serverId, channelId, messagesPath, direct, currentMember, replyingTo, isDebug, logAction, t, err, setMessages]
   );
 
   // Retry failed message
@@ -235,7 +249,8 @@ export default function ChatContainer({
           throw new Error(data.error || "Failed to send message");
         }
 
-        const serverMessage = await res.json();
+        const raw = await res.json();
+        const serverMessage = direct ? direct.toClient(raw) : raw;
 
         // Update to SENT
         setMessages((prev) =>
@@ -261,7 +276,7 @@ export default function ChatContainer({
         );
       }
     },
-    [messagesPath, setMessages]
+    [messagesPath, direct, setMessages]
   );
 
   return (
@@ -287,6 +302,7 @@ export default function ChatContainer({
           replyingToId={replyingTo?.id ?? null}
           onCancelReply={() => setReplyingTo(null)}
           anchor={anchor}
+          direct={direct}
         />
       </div>
 
@@ -297,9 +313,11 @@ export default function ChatContainer({
           onSendMessage={sendMessage}
           members={members}
           typingNames={typingNames}
-          onTyping={canPost ? signalTyping : undefined}
+          onTyping={canPost && !direct ? signalTyping : undefined}
           replyingTo={replyingTo}
           onCancelReply={() => setReplyingTo(null)}
+          hint={direct?.hint}
+          blockedNote={direct?.blockedNote ?? null}
         />
       </div>
 

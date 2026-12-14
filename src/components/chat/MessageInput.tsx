@@ -23,6 +23,10 @@ interface MessageInputProps {
   /** The message this one will answer. A bar above the box names it; Escape or its button cancels the reply. */
   replyingTo?: ReplyQuote | null;
   onCancelReply?: () => void;
+  /** Replaces the line under the box that explains the keys (a direct conversation has no @ list). */
+  hint?: string;
+  /** When set, the composer is replaced by this note: the person cannot send here now. */
+  blockedNote?: string | null;
 }
 
 /** The "@" the caret is in the middle of, and where it starts. */
@@ -45,6 +49,8 @@ export default function MessageInput({
   onTyping,
   replyingTo = null,
   onCancelReply,
+  hint,
+  blockedNote = null,
 }: MessageInputProps) {
   const [content, setContent] = useState("");
   const [picks, setPicks] = useState<MentionPick[]>([]);
@@ -158,6 +164,15 @@ export default function MessageInput({
     }
   };
 
+  if (blockedNote) {
+    return (
+      <div className="notice">
+        <Icon name="lock" />
+        <p>{blockedNote}</p>
+      </div>
+    );
+  }
+
   if (!shouldShowInput) {
     return (
       <div className="notice">
@@ -269,7 +284,7 @@ export default function MessageInput({
         </button>
       </div>
       <TypingLine names={typingNames} />
-      <p className="message-input-hint">{t.chat.hint}</p>
+      <p className="message-input-hint">{hint ?? t.chat.hint}</p>
     </form>
     </>
   );

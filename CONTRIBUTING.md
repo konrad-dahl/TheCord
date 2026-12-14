@@ -6,55 +6,7 @@ For how the pieces fit together, read [docs/architecture.md](docs/architecture.m
 
 ## Run it locally
 
-You need Node.js 22, [pnpm](https://pnpm.io) 10 and a PostgreSQL instance (16 is what production runs).
-
-1. Clone the repository and install the dependencies. `postinstall` generates the Prisma client.
-
-   ```bash
-   git clone https://github.com/konrad-dahl/TheCord.git
-   cd TheCord
-   pnpm install
-   ```
-
-2. Create an empty database and point the app at it. `DATABASE_URL` and `DIRECT_URL` take the same value.
-
-   ```bash
-   export DATABASE_URL="postgresql://user:password@localhost:5432/thecord"
-   export DIRECT_URL="$DATABASE_URL"
-   ```
-
-3. Apply the migrations.
-
-   ```bash
-   pnpm exec prisma migrate deploy
-   ```
-
-4. Turn on the demo login, so you need no Clerk keys.
-
-   ```bash
-   export AUTH_MODE=demo
-   export NEXT_PUBLIC_AUTH_MODE=demo
-   ```
-
-5. Load the invented demo data (seven users, three servers with members and messages). Every row is made up.
-
-   ```bash
-   psql "$DATABASE_URL" -f prisma/preview-seed.sql
-   ```
-
-6. Start the dev server and open <http://localhost:3000>.
-
-   ```bash
-   pnpm dev
-   ```
-
-### The demo login
-
-With `AUTH_MODE=demo` and `NEXT_PUBLIC_AUTH_MODE=demo` no outside service is called. A user switcher in the header picks one of the seven invented users (`dev`, `alice`, `bob`, `carla`, `dmitri`, `eun`, `frida`) or "Signed out". The choice is kept in the `demo_user` cookie. Frida belongs to no server, so she shows the first-run view; the others have servers in different roles, which makes the role rules easy to try. The demo users are defined in `src/lib/auth-mode.ts`.
-
-### Real sign-in with Clerk
-
-To test the real sign-in, leave the demo variables unset and provide your own Clerk development keys: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` and `AUTH_ALLOWED_ORIGINS` (comma-separated origins, for example `http://localhost:3000`). Sign-in goes through the shared module `@konrad-dahl/clerk-kit`; see `src/lib/auth.ts`.
+Follow the [Quick start](README.md#quick-start) in the README: it installs the dependencies, points the app at a PostgreSQL database, applies the migrations, loads the invented demo data and starts the dev server with the demo login, so you need no Clerk keys. The demo users are defined in `src/lib/auth-mode.ts`. The same section says how to sign in through your own Clerk development keys; sign-in goes through the shared module `@konrad-dahl/clerk-kit`, see `src/lib/auth.ts`.
 
 ## Checks a change must pass
 

@@ -10,6 +10,11 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 - Live chat: new, edited and deleted messages reach everyone in the server within a fraction of a second over Server-Sent Events, and the chat no longer asks the server every two seconds. A dropped connection reconnects by itself and fills any gap.
 - A test that fails when the code sets a cookie or browser storage key that is not on the allowlist in `src/site/storage.ts`, and when the privacy policy's Cookies section stops matching it.
 
+### Changed
+
+- The README is in English and written for someone new to the project: screenshots, the features, a quick start with the demo login, self-hosting steps with every environment variable, and the test areas with their counts. CONTRIBUTING.md points to its quick start.
+- docs/architecture.md says who can copy a server's invite link today: every member, because no route calls `canGenerateInvite` yet.
+
 ### Security
 
 - Members no longer receive each other's email addresses. Every response and page that describes another person carries only their id and display name; a person's email reaches only their own settings and their own data export.

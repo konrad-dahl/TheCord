@@ -52,7 +52,7 @@ Migrations are in `prisma/migrations` and are applied with `prisma migrate deplo
 There are three roles, set per server:
 
 - **Owner** has full control of the server: edits and deletes it, promotes and demotes members, kicks anyone except themselves, and deletes any message.
-- **Moderator** moderates: kicks guests, deletes messages from guests and from other moderators, and creates invite links.
+- **Moderator** moderates: kicks guests and deletes messages from guests and from other moderators.
 - **Guest** has minimal access: writes in servers that are not restricted and deletes their own messages.
 
 | Action | Owner | Moderator | Guest |
@@ -65,7 +65,7 @@ There are three roles, set per server:
 | Kick a guest | Yes | Yes | No |
 | Kick a moderator | Yes | No | No |
 | Kick the owner or yourself | No | No | No |
-| Create an invite link | Yes | Yes | No |
+| Copy the server's invite link | Yes | Yes | Yes (`canGenerateInvite` in `src/lib/rbac.ts` limits it to owners and moderators, and no route calls it yet) |
 | Edit server settings | Yes | No | No |
 | Delete the server | Yes | No | No |
 | Edit a message | Only its author | Only its author | Only its author |

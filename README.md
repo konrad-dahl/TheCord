@@ -1,240 +1,277 @@
-# TheCord - Social Webbapplikation
+# TheCord
+
+[![CI](https://github.com/konrad-dahl/TheCord/actions/workflows/ci.yml/badge.svg)](https://github.com/konrad-dahl/TheCord/actions/workflows/ci.yml)
+[![Deploy](https://github.com/konrad-dahl/TheCord/actions/workflows/deploy.yml/badge.svg)](https://github.com/konrad-dahl/TheCord/actions/workflows/deploy.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-e0a106.svg)](LICENSE)
+
+TheCord is a chat platform for closed groups: create a server, share its invite link and talk in real time. Owners, moderators and guests each get exactly the permissions their role carries, and the server enforces every one of them.
+
+**Live:** [thecord.konradsystems.se](https://thecord.konradsystems.se) · **Source:** [github.com/konrad-dahl/TheCord](https://github.com/konrad-dahl/TheCord) · Swedish and English · MIT licensed
+
+<p align="center">
+  <img src="docs/images/chat.png" alt="A server's chat on desktop: messages on the left, the member list grouped by role on the right" width="72%">
+  &nbsp;
+  <img src="docs/images/chat-phone.png" alt="The same chat on a phone" width="22%">
+</p>
+
+<table>
+  <tr>
+    <td><img src="docs/images/servers.png" alt="The server list with the latest message in each server"></td>
+    <td><img src="docs/images/landing.png" alt="The start page with the role table"></td>
+  </tr>
+</table>
 
-**Produktionsmiljö:** [thecord.konradsystems.se](https://thecord.konradsystems.se)
+## Features
 
-**Källkod:** [github.com/konrad-dahl/TheCord](https://github.com/konrad-dahl/TheCord)
+- **Servers for closed groups.** Create a server, choose whether guests may write or only read, and bring people in with its invite link or code.
+- **Three roles.** Owner, Moderator and Guest, with a permission matrix checked on the server for every action ([the full matrix](docs/architecture.md#roles-and-permissions-rbac)).
+- **Live chat.** New, edited and deleted messages reach everyone in the server within a second over Server-Sent Events. A dropped connection reconnects by itself and misses nothing.
+- **Member management.** Owners promote guests to moderators and remove members; moderators remove guests.
+- **Try the rules yourself.** The "Show blocked actions" switch shows the buttons your role lacks, and the server refuses them.
+- **Swedish and English.** Every page has one address per language and a language switch in the header.
+- **Your data is yours.** Export everything as JSON or delete your account from Settings. Other members never see your email address.
+- **Sign in with Google** through Clerk, or run locally with a demo login of seven invented users.
+- **Privacy policy and terms** in both languages. TheCord sets no cookies for statistics, analytics or advertising, so there is no cookie banner.
 
-## Om Projektet
+## Quick start
 
-TheCord är en social plattform för slutna användargrupper. Den började som projektuppgift i kursen Molntjänster och säkerhet (Practical DevOps Production) och visar säker drift med automatiserade flöden och rollbaserad åtkomstkontroll. Kursen är avslutad; projektet driftas nu i egen regi (se Drift & Miljö).
+Runs on your machine with the demo login, so you need no accounts and no keys. You need [Node.js](https://nodejs.org) 22, [pnpm](https://pnpm.io) 10 and a PostgreSQL database (production runs PostgreSQL 16).
 
-Användare skapar servrar (uppgiftens "circles"), bjuder in medlemmar via delningslänkar och chattar med rollbaserade begränsningar. Rollhierarkin har tre steg: Owner har full kontroll, Moderator kan moderera innehåll och Guest har begränsad åtkomst. Appen har inga direktmeddelanden och inga vänner: allt sker i servrar. (Tabellerna `Conversation` och `DirectMessage` finns kvar i schemat från den ursprungliga uppgiften och inget i gränssnittet använder dem.)
+```bash
+git clone https://github.com/konrad-dahl/TheCord.git
+cd TheCord
+pnpm install                      # postinstall generates the Prisma client
 
-Den som är inloggad är redan inne: hens startsida är appen. `/` och `/en` leder en inloggad person vidare till serverlistan (`/servers`, `/en/servers`), och sidhuvudets logotyp pekar dit. Presentationen (vad TheCord är, vem som får göra vad) är för besökare som inte är inloggade och finns för de inloggade kvar under Om TheCord (`/om`, `/en/about`) i sidfoten. Sidfoten har också länkar till integritetspolicyn och användarvillkoren (se Integritetspolicy och villkor).
+export DATABASE_URL="postgresql://user:password@localhost:5432/thecord"
+export DIRECT_URL="$DATABASE_URL" # same value as DATABASE_URL
+export AUTH_MODE=demo             # demo login on the server
+export NEXT_PUBLIC_AUTH_MODE=demo # and in the browser
 
-### Terminologi: "Circles" och "Servers"
+pnpm exec prisma migrate deploy                # create the tables
+psql "$DATABASE_URL" -f prisma/preview-seed.sql # invented users, servers and messages
+pnpm dev
+```
+
+Open <http://localhost:3000>. The switcher in the header picks one of the seven demo users (`dev`, `alice`, `bob`, `carla`, `dmitri`, `eun`, `frida`) or "Signed out", through the `demo_user` cookie. Frida is in no server and shows the first-time view; the others have servers in different roles, which makes the role rules easy to try; "Signed out" shows the start page. Every row in the seed is made up.
+
+To sign in for real during development, leave the two demo variables unset and set your own Clerk development keys: `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` and `AUTH_ALLOWED_ORIGINS` (for example `http://localhost:3000`). [CONTRIBUTING.md](CONTRIBUTING.md) has the checks a change must pass.
+
+## Self-hosting
+
+TheCord runs as one container next to a PostgreSQL database, behind a reverse proxy that terminates TLS. This is how it runs in production.
+
+1. **Create a database** in PostgreSQL 16 and a user that owns it.
+2. **Create a Clerk application** with Google sign-in and copy its publishable and secret keys.
+3. **Build the image** from `Dockerfile.deploy`. The publishable key is built into the browser bundle, so it goes in as a build argument. The build runs `pnpm audit --prod --audit-level high` and stops when a production dependency has a known high-severity vulnerability.
+
+   ```bash
+   docker build -f Dockerfile.deploy \
+     --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="pk_live_..." \
+     --build-arg DATABASE_URL="$DATABASE_URL" \
+     --build-arg DIRECT_URL="$DATABASE_URL" \
+     -t thecord .
+   ```
+
+4. **Apply the migrations** from a checkout of the same commit. The runtime image carries only the app.
+
+   ```bash
+   pnpm install --frozen-lockfile
+   DATABASE_URL="..." DIRECT_URL="..." pnpm exec prisma migrate deploy
+   ```
 
-Den ursprungliga uppgiften kallade användargrupperna "circles". I koden och i gränssnittet heter de genomgående "Server", som i Discord och Slack. En Server är funktionellt samma sak som en Circle: en avgränsad användargrupp med rollbaserad åtkomstkontroll.
+5. **Run the container.** These are the flags production uses: an unprivileged user, a read-only filesystem with two small writable `tmpfs` mounts, no Linux capabilities, and limits of 1 CPU and 512 MB.
 
-## Teknisk Stack
+   ```bash
+   docker run -d --name thecord --restart unless-stopped -p 127.0.0.1:3000:3000 \
+     --user node --read-only \
+     --tmpfs /tmp:rw,noexec,nosuid,size=32m \
+     --tmpfs /app/.next/cache:rw,noexec,nosuid,size=128m \
+     --cap-drop ALL --security-opt no-new-privileges \
+     --cpus 1.0 --memory 512m --memory-swap 512m --pids-limit 128 \
+     -e DATABASE_URL="..." -e DIRECT_URL="..." \
+     -e NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="pk_live_..." \
+     -e CLERK_SECRET_KEY="sk_live_..." \
+     -e AUTH_ALLOWED_ORIGINS="https://chat.example.com" \
+     thecord
+   ```
 
-Frontend körs på Next.js 16 med App Router och React 19. Komponenter renderas på servern vid första laddningen, därefter hanterar React interaktiviteten i webbläsaren. Routing sker via filsystemet i `src/app/`. Applikationen är en monolit: frontend och backend byggs och körs som en enhet.
+6. **Put a reverse proxy in front** that terminates TLS and sets HSTS (production uses Caddy). The message stream sends `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`, so common proxies pass events through unbuffered.
+7. **Check it:** `GET /api/health` answers 200 when sign-in works, with the authentication mode and whether Clerk is reachable with the key pair, and 503 when it does not.
 
-Backend består av Next.js API routes (`src/app/api/`). Databasåtkomst går via Prisma ORM mot PostgreSQL. `DATABASE_URL` och `DIRECT_URL` pekar mot samma instans.
+Run one instance. The real-time event bus lives in the process's memory, so it reaches the clients connected to that process (see [Design decisions](#design-decisions) for the change that allows several).
 
-Inloggningen sköts av Clerk (Google-inloggning) genom den delade modulen `@konrad-dahl/clerk-kit`. `src/proxy.ts` kör Clerks proxy och `src/lib/auth.ts` kopplar Clerk-personen till en rad i tabellen `User`: första inloggningen skapar raden, eller länkar en befintlig rad med samma e-postadress. En rad som redan hör till en annan Clerk-person länkas om till den nya bara när Clerk svarar att den gamla personen inte finns längre; annars nekas inloggningen, och startsidan säger det och erbjuder utloggning (sidorna skickar inte en nekad inloggning tillbaka till Clerk, som annars skickar tillbaka den i en loop). Kolumnen `clerkId` heter `azureId` i databasen; namnet behölls så att en driftsättning inte ändrar någon tabell.
+| Variable | When | What it holds |
+| -------- | ---- | ------------- |
+| `DATABASE_URL` | always | The PostgreSQL connection string. |
+| `DIRECT_URL` | always | The same value as `DATABASE_URL`. |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk sign-in, at build and at run | Clerk's publishable key. |
+| `CLERK_SECRET_KEY` | Clerk sign-in | Clerk's secret key. A production process stops at start without it. |
+| `AUTH_ALLOWED_ORIGINS` | production | Comma-separated origins a session token must be issued for, so a token from another app is refused. A production process stops at start without it. |
+| `AUTH_MODE`, `NEXT_PUBLIC_AUTH_MODE` | demo login | `demo` switches on the invented demo users and calls no outside service. |
+| `AUTH_DEMO_IN_PRODUCTION` | demo in production | `yes` lets a production process run the demo login; without it a production process refuses demo mode. |
 
-TypeScript används genomgående med strict mode. Prisma genererar typer från databasschemat. Indata valideras med Zod-scheman som både kontrollerar data vid körning och ger TypeScript-typerna, så klient och server delar samma kontrakt.
+## How it works
 
-Styling ligger i en enda global SCSS-fil (`src/styles/theme.scss`) med design tokens, komponentmönster och utility classes. Inga komponentspecifika CSS-filer används. Paletten (kolgrå bakgrund, senapsgul accent) och typsnitten (Schibsted Grotesk, JetBrains Mono, båda i `src/fonts`) följer portföljens.
+[docs/architecture.md](docs/architecture.md) covers the request path, the data model, the full role matrix, every security layer and the deploy flow. The essentials:
 
-### Språk
+**One application.** Next.js 16 with the App Router and React 19 serves both the pages and the REST API (`src/app/api`), built and run as one unit. Pages render on the server for the first load and React takes over in the browser; routing follows the file system in `src/app`. All database access goes through Prisma to PostgreSQL. TypeScript runs in strict mode throughout, Prisma generates types from the schema, and Zod schemas check every input at run time and give the TypeScript types, so the browser and the server share one contract.
 
-Gränssnittet finns på svenska och engelska, med samma upplägg som portföljen (mallen står i `docs/public-site-language.md` i den delade dokumentationen). Språket ligger i adressen: svenska sidor ligger i roten (`/`, `/om`, `/integritet`, `/villkor`, `/servers`, `/settings`, `/invite/<kod>`) och engelska under `/en` (`/en`, `/en/about`, `/en/privacy`, `/en/terms`, `/en/servers`, `/en/settings`, `/en/invite/<kod>`). Tre sidor har olika adress på de två språken: Om-sidan (`/om` och `/en/about`), integritetspolicyn (`/integritet` och `/en/privacy`) och användarvillkoren (`/villkor` och `/en/terms`). Varje sida har alltså en adress per språk, och ingen av dem skickar vidare till den andra. Servern läser inget språk ur cookies eller rubriker; den som öppnar en adress får adressens språk. De svenska adresserna är de som alltid funnits, så delade inbjudningslänkar och bokmärken fortsätter fungera (ett gammalt engelskt bokmärke på `/servers` öppnar nu den svenska sidan).
+**Sign-in.** Clerk handles sign-in (Google) and the session through the shared module `@konrad-dahl/clerk-kit`, which also checks that a token was issued for the app's own origin (`AUTH_ALLOWED_ORIGINS`). `src/proxy.ts` runs Clerk's proxy and never touches the database. `src/lib/auth.ts` links the Clerk person to a row in the `User` table: the first sign-in creates the row, or links an existing row with the same email address. A row that already belongs to another Clerk person is linked to the new one only when Clerk answers that the old person no longer exists; otherwise the sign-in is refused, and the start page says so and offers to sign out. The pages never send a refused sign-in back to Clerk, which would otherwise send it straight back in a loop. The column behind `clerkId` is called `azureId` in the database; it kept its first name so a deploy changes no table.
 
-Alla sidadresser står på ett ställe, `src/site/routes.ts`, med `routes`, `pathTo` (bygger en adress, även för `/servers/<id>` och `/invite/<kod>`), `langOf` och `otherLang`. Strängarna ligger i den typade ordlistan `src/i18n/dictionary.ts`, där den svenska delen måste ha samma form som den engelska. Klientkomponenter läser språket ur `I18nProvider`, som varje språks rotlayout ger ett fast värde; serverkomponenter får `lang` av sidan. Språkknappen i sidhuvudet (SV eller EN) är en vanlig länk till samma sida på det andra språket. Publika sidor (startsidan, integritetspolicyn och användarvillkoren) har kanonisk adress, `hreflang`-länkar till båda språken (`en-GB`, `sv-SE`, `x-default` är svenska) och poster i `/sitemap.xml`; sidorna bakom inloggningen är `noindex`. Om-sidan upprepar startsidans text, har startsidan som kanonisk adress och står inte i sitemapen. En adress som inte finns visar en tvåspråkig 404-sida (engelska först, svenska under). Felmeddelanden från servern och från Zod-scheman kommer på engelska och visas på svenska när de finns i ordlistan. Clerks inloggningsruta och kontomeny får sitt språk av `ClerkProvider` (`@clerk/localizations`, `svSE` på de svenska sidorna, genom kitets `withSwedishGaps`, som fyller de strängar Clerks svenska paket lämnar på engelska).
+**Who sees what.** A signed-in person is already in: `/` and `/en` take them to the server list (`/servers`, `/en/servers`), and the header logo points there. The presentation of TheCord (what it is, who may do what) is for visitors who are signed out; signed-in people find it as About TheCord (`/om`, `/en/about`) in the footer. The footer also links the privacy policy and the terms of use.
 
-## Navigation
+**Languages.** The interface is in Swedish and English, set up like the portfolio site. The language is part of the address: Swedish pages sit at the root (`/`, `/om`, `/integritet`, `/villkor`, `/servers`, `/settings`, `/invite/<code>`) and English pages under `/en` (`/en`, `/en/about`, `/en/privacy`, `/en/terms`, `/en/servers`, `/en/settings`, `/en/invite/<code>`). Three pages have different addresses in the two languages: About (`/om` and `/en/about`), the privacy policy (`/integritet` and `/en/privacy`) and the terms (`/villkor` and `/en/terms`). Every page has one address per language and none redirects to the other. The server reads no language from cookies or headers: an address gets its own language. The Swedish addresses are the ones that always existed, so shared invite links and bookmarks keep working (an old English bookmark on `/servers` now opens the Swedish page).
 
-#### Backend-struktur
+Every page address is defined in `src/site/routes.ts`, with `routes`, `pathTo` (builds an address, also for `/servers/<id>` and `/invite/<code>`), `langOf` and `otherLang`. The strings live in the typed dictionary `src/i18n/dictionary.ts`, where the Swedish part must have the same shape as the English part. Client components read the language from `I18nProvider`, which each language's root layout gives a fixed value; server components get `lang` from the page. The language switch in the header (SV or EN) is a plain link to the same page in the other language. Public pages (the start page, the privacy policy and the terms) carry a canonical address, `hreflang` links to both languages (`en-GB`, `sv-SE`, and `x-default` pointing at Swedish) and entries in `/sitemap.xml`; the pages behind sign-in are `noindex`. The About page repeats the start page's text, names the start page as its canonical address and stays out of the sitemap. An address that does not exist shows a bilingual 404 page (English first, Swedish below). Error messages from the server and from Zod schemas come in English and show in Swedish where the dictionary has them. Clerk's sign-in box and account menu get their language from `ClerkProvider` (`@clerk/localizations`, `svSE` on the Swedish pages, through the kit's `withSwedishGaps`, which fills the strings Clerk's Swedish package leaves in English).
 
-- **`/src/app/api/servers`** - REST-endpoints för serverhantering (POST, GET, PATCH, DELETE)
-- **`/src/app/api/servers/[id]/members`** - Medlemshantering (lista, uppdatera roll, kicka)
-- **`/src/app/api/servers/[id]/messages`** - Meddelandehantering med cursor-baserad pagination (GET, POST, och PATCH och DELETE på `[messageId]`). Varje skrivning publicerar en händelse när databasen har sparat den
-- **`/src/app/api/servers/[id]/stream`** - Server-Sent Events (GET, kräver medlemskap): nya, redigerade och raderade meddelanden och borttagna medlemmar når varje öppen klient. Strömmen stängs för den som tas bort ur servern
-- **`/src/lib/realtime`** - `bus.ts` är händelsebussen (`publish` och `subscribe`, i processens minne) och händelsernas typer, `message.ts` gör om en rad till händelsens form och `merge.ts` lägger hämtade sidor och händelser i klientens meddelandelista
-- **`/src/app/api/user/export`** - GDPR data export (GET, returnerar all användardata som JSON)
-- **`/src/app/api/user/delete`** - GDPR kontoradering (DELETE, anonymiserar meddelanden och raderar kontot, även hos Clerk)
-- **`/src/app/api/health`** - Inloggningens status: autentiseringsläge och om Clerk nås med nyckelparet (200 eller 503)
-- **`/src/proxy.ts`** - Clerks proxy, ingen databasåtkomst
-- **`/src/lib/rbac.ts`** - Rollbaserad åtkomstkontroll (9 funktioner)
-- **`/src/lib/auth.ts`** - Kopplar Clerk-personen till databasraden
-- **`/src/lib/public-user.ts`** - Hur en person beskrivs för alla utom hen själv: `toPublicUser` ger `{ id, name }` med namnet färdigräknat på servern (`displayName` i `display-name.ts`), och `toPublicMember` och `toPublicMessage` bygger medlemmar och meddelanden av det. Varje route och serversida som beskriver någon annan går genom dem.
-- **`/src/lib/validations`** - Zod-scheman för all indata
-- **`/prisma/schema.prisma`** - Databasschema (User, Server, Member, Message, Conversation, DirectMessage)
+**Styling.** One global SCSS file (`src/styles/theme.scss`) holds the design tokens, component patterns and utility classes; there are no component-level CSS files. The palette (charcoal background, mustard accent) and the typefaces (Schibsted Grotesk and JetBrains Mono, both in `src/fonts`) follow the portfolio's.
 
-#### Frontend-struktur
+### Project structure
 
-- **`/src/app/(site-sv)`** och **`/src/app/(site)/en`** - Sidorna på svenska (roten) och engelska (`/en`): två rotlayouter och en tunn `page.tsx` per sida som skickar språket vidare
-- **`/src/site/pages`** - Sidornas innehåll, delat av båda språken: startsidan (`HomePage`, som leder en inloggad person vidare till serverlistan och annars visar `Landing`, landningssidan med inloggning), Om-sidan med samma innehåll för inloggade (`AboutPage`), appens hemvy med serverlistan (`ServersPage`, med `ServersList` som visar servrarna med senaste meddelandet först, eller första-gången-vyn för den som saknar servrar), server-chatt med två kolumner (`ServerChatPage`), automatisk serverinbjudan via delningslänk (`InvitePage`) kontoinställningar med GDPR-funktioner (`SettingsPage`) och de två juridiska sidorna, integritetspolicyn och användarvillkoren (`PrivacyPage` och `TermsPage`, som båda lägger ut sin text med `LegalDocument`)
-- **`/src/components/JoinInvite.tsx`**, **`CopyInviteButton.tsx`** - Att gå med genom att klistra in en inbjudningslänk eller kod (koden plockas ut av `src/site/invite.ts`) och att kopiera en servers inbjudningslänk, både i serverlistan och i chattens sidopanel
-- **`/src/site`** - `routes.ts` (alla adresser), `storage.ts` (listan över de cookies och lagringsnycklar TheCord själv sätter; en icke-nödvändig post kräver samtycke och en rad i policyn först), `seo.ts` (metadata och alternativa språk), `AppShell.tsx` (sidans ram: `<html lang>`, Clerk, sidhuvud och sidfot), `RichText.tsx` (läser den lilla inline-markeringen i de juridiska texterna och i raden under inloggningsknappen: **fetstil**, `kod` och `[text](länknamn)`, där länknamnet är villkoren, integritetspolicyn, Om-sidan eller en fast utgående adress), `NotFound.tsx`
-- **`/src/app/global-not-found.tsx`** och **`/src/app/sitemap.ts`** - Den tvåspråkiga 404-sidan och sitemap med språkalternativ
-- **`/src/components/chat`** - Chattkomponenter (MessageList, MessageInput, ChatContainer, MembersList) och `useMessageStream`, kroken som håller meddelandelistan levande genom strömmen
-- **`/src/components/settings`** - GdprActions för export och radering
-- **`/src/i18n`** - Ordlistan på engelska och svenska (`dictionary.ts`, med `getT` för serverkomponenter), providern för klientkomponenter och språkknappen i sidhuvudet
-- **`/src/components/Footer.tsx`** - Sidfoten. Överst en rad med länkar till integritetspolicyn och användarvillkoren, under den raden "Byggd av" med länken till källkoden på GitHub (och Om TheCord för den som är inloggad). Sidfoten visas inte i chattvyn.
-- **`/src/components/Header.tsx`** - Sidhuvudet. Logotypen pekar på serverlistan för en inloggad person och på startsidan för en besökare. Kontokontrollen längst till höger (inloggningsknappen, och efter inloggning avataren med Clerks meny) är kitets `AccountControl`; dess färger kommer från `--account-*` i `theme.scss`, och Clerks ruta får samma färger genom `accountAppearance()` i `src/site/AppShell.tsx`. I demoläge rymmer kontrollen användarväxlaren, som också har valet Utloggad.
-- **`/src/styles/theme.scss`** - All styling
-- **`/src/app/favicon.ico`**, **`/src/app/icon.svg`** och **`/src/app/apple-icon.png`** - Webbläsarikonen i flikar, bokmärken och på hemskärmen: sidhuvudets T med den senapsgula pricken på sidans kolgrå bakgrund. Den är ritad på ett 16 px-rutnät, så T:ets kanter ligger på hela pixlar vid 16, 32 och 48 px (ikonfilen rymmer just de tre storlekarna). Next.js läser filerna i `src/app` och lägger länkarna i sidhuvudet själv.
+Backend:
 
-#### Konfiguration och infrastruktur
+- **`src/app/api/servers`**: server management (POST, GET, PATCH, DELETE).
+- **`src/app/api/servers/[id]/members`**: member management (list, change role, kick).
+- **`src/app/api/servers/[id]/messages`**: messages with cursor-based pagination (GET, POST, and PATCH and DELETE on `[messageId]`). Every write publishes an event once the database has saved it.
+- **`src/app/api/servers/[id]/stream`**: Server-Sent Events (GET, members only). New, edited and deleted messages and removed members reach every open client; the stream closes for a person who is removed from the server.
+- **`src/lib/realtime`**: `bus.ts` is the event bus (`publish` and `subscribe`, in the process's memory) with the event types, `message.ts` turns a row into an event, and `merge.ts` folds fetched pages and events into the client's message list.
+- **`src/app/api/user/export`**: GDPR data export (GET, returns all of the user's data as JSON).
+- **`src/app/api/user/delete`**: GDPR account deletion (DELETE, anonymises messages and deletes the account, also at Clerk).
+- **`src/app/api/health`**: the sign-in status: authentication mode and whether Clerk is reachable with the key pair (200 or 503).
+- **`src/proxy.ts`**: Clerk's proxy, no database access.
+- **`src/lib/rbac.ts`**: role-based access control (nine functions).
+- **`src/lib/auth.ts`**: links the Clerk person to the database row.
+- **`src/lib/public-user.ts`**: how a person is described to everyone except themselves. `toPublicUser` gives `{ id, name }` with the name computed on the server (`displayName` in `display-name.ts`), and `toPublicMember` and `toPublicMessage` build members and messages from it. Every route and server page that describes someone else goes through them.
+- **`src/lib/validations`**: Zod schemas for every input.
+- **`prisma/schema.prisma`**: the database schema (User, Server, Member, Message, Conversation, DirectMessage).
 
-- **`Dockerfile.deploy`** - Bygger produktionsavbilden (standalone-bundle från `next.config.ts`)
-- **`.github/workflows`** - `ci.yml` (lint och tester) och `deploy.yml` (driftsättning efter grön CI)
-- **`next.config.ts`** - Standalone-utdata, säkerhetsheaders och den gemensamma 404-sidan (`globalNotFound`)
-- **`prisma/migrations`** - Databasmigrationer
-- **`package.json`** - Beroenden (Next.js 16, Prisma, Zod, Vitest, Clerk)
+Frontend:
 
-## CI/CD
+- **`src/app/(site-sv)`** and **`src/app/(site)/en`**: the pages in Swedish (root) and English (`/en`): two root layouts and a thin `page.tsx` per page that passes the language on.
+- **`src/site/pages`**: the content of the pages, shared by both languages: the start page (`HomePage`, which sends a signed-in person to the server list and otherwise shows `Landing`, the landing page with sign-in), the About page with the same content for signed-in people (`AboutPage`), the app's home view with the server list (`ServersPage`, with `ServersList`, which shows the servers with the latest message first, or the first-time view for someone with no servers), the two-column server chat (`ServerChatPage`), joining through an invite link (`InvitePage`), account settings with the GDPR functions (`SettingsPage`), and the two legal pages (`PrivacyPage` and `TermsPage`, both laid out by `LegalDocument`).
+- **`src/components/JoinInvite.tsx`** and **`CopyInviteButton.tsx`**: joining by pasting an invite link or code (`src/site/invite.ts` picks the code out), and copying a server's invite link, both in the server list and in the chat's side panel.
+- **`src/site`**: `routes.ts` (every address), `storage.ts` (the cookies and browser storage keys TheCord sets itself; a non-essential entry needs consent and a line in the policy first), `seo.ts` (metadata and alternate languages), `AppShell.tsx` (the page frame: `<html lang>`, Clerk, header and footer), `RichText.tsx` (reads the small inline markup in the legal texts and in the line under the sign-in button: **bold**, `code` and `[text](link name)`, where the link name is the terms, the privacy policy, the About page or a fixed outside address) and `NotFound.tsx`.
+- **`src/app/global-not-found.tsx`** and **`src/app/sitemap.ts`**: the bilingual 404 page and the sitemap with language alternates.
+- **`src/components/chat`**: the chat components (MessageList, MessageInput, ChatContainer, MembersList) and `useMessageStream`, the hook that keeps the message list live through the stream.
+- **`src/components/settings`**: GdprActions for export and deletion.
+- **`src/i18n`**: the English and Swedish dictionary (`dictionary.ts`, with `getT` for server components), the provider for client components and the language switch in the header.
+- **`src/components/Footer.tsx`**: the footer. On top, a row of links to the privacy policy and the terms; below it, "Built by" with the link to the source on GitHub (and About TheCord for a signed-in person). The chat view has no footer.
+- **`src/components/Header.tsx`**: the header. The logo points to the server list for a signed-in person and to the start page for a visitor. The account control on the far right (the sign-in button, and after sign-in the avatar with Clerk's menu) is the kit's `AccountControl`; its colours come from `--account-*` in `theme.scss`, and Clerk's box gets the same colours through `accountAppearance()` in `src/site/AppShell.tsx`. In demo mode the control holds the user switcher, which also offers "Signed out".
+- **`src/styles/theme.scss`**: all styling.
+- **`src/app/favicon.ico`**, **`src/app/icon.svg`** and **`src/app/apple-icon.png`**: the browser icon in tabs, bookmarks and on the home screen: the header's T with the mustard dot on the page's charcoal background. It is drawn on a 16 px grid, so the T's edges sit on whole pixels at 16, 32 and 48 px (the icon file holds exactly those three sizes). Next.js reads the files in `src/app` and adds the links to the page head itself.
 
-Funktionalitet utvecklas i vertikala delar (t.ex. Auth, Server CRUD, Messaging). Varje del går via en gren och en Pull Request, så att `main` alltid går att driftsätta.
+Configuration and infrastructure:
 
-Två arbetsflöden i `.github/workflows`:
+- **`Dockerfile.deploy`**: builds the production image (the standalone bundle from `next.config.ts`).
+- **`.github/workflows`**: `ci.yml` (lint and tests) and `deploy.yml` (deployment after green CI).
+- **`next.config.ts`**: standalone output, security headers and the shared 404 page (`globalNotFound`).
+- **`prisma/migrations`**: database migrations.
+- **`package.json`**: dependencies (Next.js 16, Prisma, Zod, Vitest, Clerk).
 
-1. **CI** (`ci.yml`) körs vid push och Pull Request mot `main`: beroenden installeras med frozen lockfile, Prisma-klienten genereras, sedan körs lint och tester.
-2. **Deploy** (`deploy.yml`) körs när CI är grön på `main`. Arbetsflödet loggar in på servern över SSH med en nyckel som bara får köra ett enda kommando, så att den kan driftsätta det här projektet och inget annat. Servern kör då sitt eget driftskript för projektet.
+### CI/CD
 
-Driftskriptet gör tre saker i ordning:
+Features are built in vertical slices (for example Auth, Server CRUD, Messaging). Each slice goes through a branch and a pull request, so `main` can always be deployed. CI (`ci.yml`) installs with a frozen lockfile, generates the Prisma client and runs lint and the tests on every push and pull request to `main`. When CI is green on `main`, Deploy (`deploy.yml`) signs in to the server over SSH with a key that may run one single command, so it can deploy this project and nothing else. The server's own deploy script then applies the migrations, builds the image (with the dependency audit) and swaps the container. If the migrations or the build fail, the deployment stops before the swap and the running version stays up. The full flow is in [docs/architecture.md](docs/architecture.md#deploy-flow).
 
-1. Applicerar databasmigrationerna (`prisma migrate deploy`).
-2. Bygger avbilden från `Dockerfile.deploy`. Bygget kör `pnpm audit --prod --audit-level high`, så ett beroendeträd med känd allvarlig sårbarhet blir ingen avbild.
-3. Byter ut containern.
+### Production
 
-Misslyckas migrationerna eller bygget stannar driftsättningen innan containern byts, och den körande versionen står kvar.
+The app runs as a container on a Linux server I administer myself, with PostgreSQL 16 on the same server. Every application on the server has its own Docker network. Outgoing traffic to the internet is blocked except to Cloudflare's address ranges, where Clerk is reached, and the server's other services are closed to the container. The database `thecord` is reached over the application's own network; `DATABASE_URL` and `DIRECT_URL` get the same value, and the deploy script applies the migrations before every deployment. Clerk is the only external service the app calls. `GET /api/health` shows whether sign-in works.
 
-## Arkitektur och Säkerhet
+## Privacy and data
 
-### Autentisering
+**What is stored.** Only the personal data the app needs: `email`, `clerkId`, `name`, and the servers', memberships' and messages' own fields. The app and the database store no IP addresses, location data or device fingerprints. The server's edge (Caddy) does log every request with time, IP address, method, path without the query string, status code, size and response time, without headers or cookies, for at most 14 days.
 
-Clerk sköter inloggningen och sessionen. Modulen `@konrad-dahl/clerk-kit` kontrollerar dessutom att en token är utfärdad för appens eget ursprung (`AUTH_ALLOWED_ORIGINS`), så att en token från ett annat projekt inte duger här. Applikationen lagrar bara kopplingen mellan Clerk-personen och sin egen databasrad.
+**Who sees your email.** Your email address reaches only you: the settings page, your own data export (where other members show up as a count), the sign-in in `src/lib/auth.ts`, and the demo mode, where the user switcher shows its own user. Everything that describes someone else (a member, a message author, a server owner, the author of the latest message in the server list) goes through `toPublicUser` and carries only `{ id, name }`. The name is computed on the server: the name, or the part of the address before the @ when there is no name. The database queries read the `email` column for exactly that, and no route or server page passes it on, so a response from `/api/servers` and its sub-routes, and the props of the chat's client components, have no `email` key. The events in the live stream (`/api/servers/<id>/stream`) carry the same public shape, so they hold no email address either.
 
-Rollbaserad åtkomstkontroll (RBAC) implementeras som nio rena funktioner i `src/lib/rbac.ts`. Varje funktion tar användar-ID och resurs-ID och returnerar en boolean efter att ha kontrollerat behörighet mot databasen. Det gör dem testbara utan mock-databas och håller auktoriseringen skild från affärslogiken.
+**Export.** From Settings (`/settings`) a person downloads their personal data as a JSON file with their profile, memberships, owned servers and messages. That covers the GDPR rights of access and data portability. The file holds the person's own email address and nobody else's: the members of an owned server show up as a count.
 
-### RBAC
+**Deletion.** Account deletion on the same page removes the profile and all personal data. The person is deleted at Clerk first; if that fails the deletion stops, so no half-deleted account remains. Then the person's messages are anonymised by removing their link to the account, so the conversation stays whole for the other members. A deleted user shows as "Deleted user" ("Raderad användare" in Swedish), also for people who have the server open at that moment: the deletion sends `member.removed` for every membership that goes away. Messages left behind after a deletion cannot be deleted one by one; they go when the server is deleted. The person's own servers, memberships and personal data are deleted completely, with cascade delete, servers with all their members and messages.
 
-Åtkomst till funktioner styrs av en matris där varje roll har specifika behörigheter:
+**Privacy policy and terms.** The privacy policy (`/integritet`, `/en/privacy`) and the terms of use (`/villkor`, `/en/terms`) are public pages in both languages, in effect from 2026-12-14. Konrad Dahl is the data controller as a private individual, and the contact is contact@konradsystems.se. The texts live in the dictionary (`privacy` and `terms` in `src/i18n/dictionary.ts`), written separately in Swedish and English with the same sections, and are shown by `LegalDocument` with the same layout as the settings page. The policy describes what this section says: which data is stored, who sees what, how long it is kept, export and deletion, Clerk as data processor with a shared responsibility (Clerk holds the sign-in, TheCord the app's data and the link to the Clerk person), the hosting and the server log, and which cookies and browser storage are set (Clerk's sign-in cookies and storage, and the `debug-mode` setting saved when the "Show blocked actions" switch is used). The backups (a nightly database copy and Hetzner's daily server image, both kept 7 days) are run by the server's operations and documented there. A change to what the app stores, for how long, with whom, or what other members may see changes the texts in the same commit.
 
-**Owner** har full kontroll över servern: skapa och radera servern, ändra inställningar, befordra och degradera medlemmar, kicka alla utom sig själv och radera alla meddelanden.
+**Cookies.** `src/site/storage.ts` lists every cookie and storage key TheCord sets itself, and a test fails when the code sets one that is missing from the list or when the policy stops matching it. Today every entry is functional (`debug-mode`, and `demo_user` in demo mode only), so there is no cookie banner.
 
-**Moderator** kan moderera innehåll: kicka gäster, radera meddelanden från gäster och andra moderatorer och skapa inbjudningslänkar.
+## Testing
 
-**Guest** har minimal åtkomst: kan skriva i vanliga servrar (inte i restricted servers) och radera egna meddelanden.
+218 unit tests in [Vitest](https://vitest.dev), across eleven areas:
 
-Matrisen implementeras av funktioner som `canKickMember`, `canDeleteMessage` och `canEditServer`, som kontrollerar både den agerande användarens roll och målresursens ägare innan en operation tillåts.
+- **RBAC functions** (18 tests): every permission rule for message, member and role handling, written from BDD scenarios.
+- **Zod validation** (25 tests): correct input validation and protection against injection.
+- **The invite system** (13 tests): code generation, the join flow and the security logic.
+- **Sanity tests** (3 tests): basic smoke tests.
+- **Languages and addresses** (33 tests): `langOf`, `otherLang` and `pathTo` for every page, the same keys in both dictionaries, metadata and the sitemap with language alternates (the privacy policy and terms included), and a test that keeps every page address out of hand-written strings outside `routes.ts`.
+- **Invite links** (4 tests): the code is picked out of a pasted link in either language or taken as it is, and text that is no invite is refused.
+- **Relative time** (4 tests): "now", minutes, hours, days and dates in the server list's latest-message line, in both languages.
+- **Personal data in responses** (18 tests): `toPublicUser`, `toPublicMember` and `toPublicMessage` never let an email address through, and the responses from the member, message and server routes (with fake database rows that carry addresses) and the props of the server-rendered chat page lack both the `email` key and every address.
+- **Legal pages** (10 tests): the privacy policy and the terms have the same sections, blocks and list lengths in both languages and take effect on 2026-12-14, every link in the texts points to a known name and no markup is left in the rendered page, both pages render in both languages, and the footer's link row sits above the "Built by" line.
+- **Cookies and storage** (5 tests): every use of `document.cookie`, `localStorage`, `sessionStorage`, `indexedDB` and cookie-setting calls in `src/` must be on the list in `src/site/storage.ts`, no entry is non-essential, and the policy's Cookies section names exactly the entries set in production, in both languages.
+- **Real time** (85 tests): the bus (delivery to that server only, unsubscribing, one shared instance on `globalThis`) and the shape of the events (14), merging events and fetched pages in the message list (25), the write routes publishing after the database has saved (14), the stream route with permissions, headers, heartbeat and closing (15), and the hook that reconnects, waits three seconds before showing "Reconnecting…" and after thirty falls back to fetching every five seconds (17).
 
-### Data Minimization och GDPR
+The suite runs in CI and stops the deployment on a failure. Run it with `pnpm test`.
 
-Endast nödvändig persondata lagras (`email`, `clerkId`, `name`, och servrarnas, medlemskapens och meddelandenas egna fält). Appen och databasen sparar inga IP-adresser, platsdata eller enhetsavtryck. Serverns kantnod (Caddy) loggar däremot varje anrop med tid, IP-adress, metod, sökväg utan frågedel, svarskod, storlek och svarstid, utan rubriker och cookies, i högst 14 dagar.
+## A walk through the app
 
-Vid kontoradering raderas först personen hos Clerk; misslyckas det avbryts raderingen, så att inget halvfärdigt konto blir kvar. Sedan anonymiseras användarens meddelanden, så att konversationen finns kvar för andra medlemmar. Raderade användare visas som "Raderad användare" ("Deleted user" på engelska), också hos dem som har servern öppen just då: kontoraderingen skickar `member.removed` för varje medlemskap som försvinner. Meddelanden som blivit kvar efter en radering kan sedan inte raderas ett och ett; de försvinner först när servern raderas. Användarens servrar, medlemskap och personuppgifter raderas helt med cascade delete.
+A new visitor lands on the start page. Signed out, they see a button that starts the sign-in at Clerk (Google), and under it a line saying that signing in accepts the terms and the privacy policy (both linked). After signing in they arrive at the server list, the app's home view. Someone already signed in goes straight there, also when they open `/` or `/en`.
 
-E-postadressen når bara personen själv: inställningssidan, den egna dataexporten (där andra medlemmar bara syns som antal), inloggningen i `src/lib/auth.ts` och demoläget, där användarväxlaren visar sin egen användare. Allt som beskriver någon annan (en medlem, en meddelandeförfattare, en serverägare, den som skrev senaste meddelandet i serverlistan) går genom `toPublicUser` och får bara `{ id, name }`. Namnet räknas fram på servern: namnet, eller delen av adressen före @ när inget namn finns. Databasfrågorna läser kolumnen `email` för just det, och ingen route eller serversida skickar den vidare, så ett svar från `/api/servers` och dess underrouter, och propsen till chattens klientkomponenter, saknar nyckeln `email`. Händelserna i den levande strömmen (`/api/servers/<id>/stream`) bär samma offentliga form, så inte heller de innehåller någon e-postadress.
+Someone in no server sees a first-time view with two ways in: start a server, or join one by pasting an invite link or code. Someone with servers sees them with the most recent message first (sender, the start of the message and the time), and can create a server or join one with an invite from the top of the list. An owner can switch a server to "Guests read only" and delete it from the list.
 
-### Skydd mot attacker
+Creating a server takes a name and a choice of who may write: everyone, or "Guests read only" (`isRestricted`), where only the owner and moderators write. The new server opens at once, and its side panel has the button that copies the shareable invite link (every server gets a unique invite code). The side panel also shows the person's role in the server and a button back to all servers.
 
-Säkerheten byggs i lager där ingen enskild mekanism är kritisk.
+Whoever gets the link signs in through Clerk (if they are not signed in already), joins as a Guest and lands straight in the server's chat. The link follows the language of the interface where it was copied (`/invite/<code>` in Swedish, `/en/invite/<code>` in English), and both open the same server.
 
-Indata valideras med Zod-scheman både i webbläsaren (direkt återkoppling) och på servern (säkerhet). Schemana definierar längd, tecken och obligatoriska fält, och ett fel ger ett konkret felmeddelande.
+The chat has two columns: messages on the left and the member list on the right. A new, edited or deleted message reaches everyone with the server open within a second: the page asks for nothing, the server sends each change as it happens. If the browser loses the connection, the line "Reconnecting…" shows after three seconds, and when the connection is back the latest messages are fetched again, so nothing is missing and nothing shows twice. Names are coloured by role (Owner mustard, Moderator teal, Guest grey). Your own messages have edit and delete buttons; Edit opens editing in place.
 
-SQL-injection förhindras av Prisma: all databasåtkomst går via prepared statements där parametrar hanteras skilt från frågestrukturen.
+The owner manages members in the side panel. Every member has an expandable row with the actions for that member. A Guest has a role dropdown where the owner can promote them to Moderator. The owner can remove any member except themselves; a moderator can remove guests and no moderator or owner. Removal is confirmed on the button.
 
-XSS förhindras av Reacts inbyggda escaping. Postar någon `<script>alert('xss')</script>` i chatten renderas det som text.
+Deleting messages follows the role matrix: everyone deletes their own, moderators and owners delete guests' and other moderators' messages, and only an owner deletes an owner's. The delete button shows only to people allowed to use it. Under the server's name sits the "Show blocked actions" switch: it also shows the buttons the role lacks permission for, and the server refuses them, so the rules can be tried out in the interface.
 
-Clickjacking förhindras med `X-Frame-Options: DENY`, och `X-Content-Type-Options: nosniff` samt `Referrer-Policy: strict-origin-when-cross-origin` sätts på varje svar från `next.config.ts`. HSTS sätts av serverns edge (Caddy).
+In Settings (`/settings`) a person sees their profile and the number of servers they own and belong to. The GDPR section has "Export Data" (a downloadable JSON file) and "Delete Account" (a two-step confirmation that deletes the account for good).
 
-Containern körs som användaren `node` med skrivskyddat filsystem, alla Linux-capabilities borttagna och gränser på 1 CPU och 512 MB minne.
+## Design decisions
 
-### Användarens Data Hantering
+Authentication is Clerk's problem; authorisation is my code. Skipping my own OAuth flows, token refresh and session handling lets me spend the time on the RBAC logic: who may do what.
 
-Användare exporterar sin persondata från inställningssidan (`/settings`) som en JSON-fil med profil, medlemskap, ägda servrar och meddelanden. Det uppfyller GDPR-kraven på dataportabilitet och rätt till åtkomst. Filen innehåller personens egen e-postadress och ingen annans: medlemmarna i en ägd server syns som ett antal.
+The app is a monolith with the frontend and the backend in one build. The Next.js API routes ship with the frontend code, which keeps deployment simple and the moving parts few.
 
-Kontoradering sker på samma sida och raderar profilen och alla personuppgifter. Meddelanden anonymiseras genom att länken till användarkontot tas bort, och visas som "Deleted user". Användarens egna servrar raderas helt, med alla medlemmar och meddelanden.
+Messages reach the clients over Server-Sent Events the moment they are saved. The app first polled every two seconds, because WebSockets were out while it ran on Azure Static Web Apps, which needs SignalR as a separate service for them. On its own server a one-way stream over plain HTTP is enough: the browser's `EventSource` reconnects by itself and no new dependency is needed. Every writing route (create, edit, delete, kick) publishes an event on the bus in `src/lib/realtime/bus.ts` once the database has saved, and `GET /api/servers/[id]/stream` passes the events to every open client in that server (with `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`, and a comment line every 25 seconds so no proxy closes a quiet connection).
 
-### Integritetspolicy och villkor
+The stream keeps no history. When the client starts, and every time the connection comes back, it fetches the latest messages as before and then lays the events on top, per message id, so a break leaves no gap and no duplicate. Events that arrive while the page is being fetched wait and are applied after it. If the stream is gone for 30 seconds the client fetches the page every 5 seconds until it is back. If a fetch fails while the stream is up the client tries again after 3 seconds, waiting longer after each failure (at most 30). That is the only polling left.
 
-Integritetspolicyn (`/integritet`, `/en/privacy`) och användarvillkoren (`/villkor`, `/en/terms`) är publika sidor på båda språken, med gäller-från-datum 2026-12-14. Konrad Dahl är personuppgiftsansvarig som privatperson och kontakten är contact@konradsystems.se. Texterna ligger i ordlistan (`privacy` och `terms` i `src/i18n/dictionary.ts`), skrivna var för sig på svenska och engelska men med samma avsnitt, och visas av `LegalDocument` med samma layout som inställningssidan. Policyn beskriver det som står ovan: vilka uppgifter som sparas, vem som ser vad, hur länge de sparas, export och radering, Clerk som personuppgiftsbiträde med delat ansvar (Clerk håller inloggningen, TheCord appens uppgifter och länken till Clerk-personen), hostingen och serverloggen, och vilka cookies och vilken lagring i webbläsaren som sätts (Clerks inloggningscookies och Clerks lagring, och inställningen `debug-mode` som sparas när omkopplaren "Visa blockerade åtgärder" används). Säkerhetskopiorna (nattlig databaskopia och Hetzners dagliga serveravbild, båda 7 dagar) styrs av serverns drift och står i dess driftsdokumentation. En ändring av vad appen sparar, hur länge, hos vem eller vad andra medlemmar får se ändrar texterna i samma commit.
+The bus lives in the process's memory, on `globalThis` like the Prisma client, so it reaches only clients connected to the same instance. The app runs as one container, so that is enough. To run several instances the bus moves to Postgres `LISTEN/NOTIFY`; `publish` and `subscribe` in `bus.ts` are the only things that change, no route and no component.
 
-## Drift & Miljö
+Zod is a choice for type safety as much as for validation: the schemas generate the TypeScript types, so the frontend and the backend share exactly the same idea of valid data, and the compiler speaks up when a schema changes.
 
-#### Produktionsmiljö
+All styling sits in one file (`src/styles/theme.scss`) with no component modules. It was the fastest to build and to keep consistent. The price is component encapsulation and a risk of name clashes at a larger scale.
 
-Applikationen körs som en container på en Linuxserver som jag själv administrerar, med PostgreSQL 16 på samma server. Varje applikation på servern ligger i ett eget Docker-nätverk. Utgående trafik mot internet är spärrad utom mot Cloudflares adressintervall, där Clerk nås, och serverns övriga tjänster är stängda för containern. Databasen nås över applikationens eget nätverk. Clerk är den enda externa tjänst appen anropar.
+The RBAC functions are pure functions that take ids and return a boolean. No classes, no state, which makes them testable without a mock database and keeps authorisation apart from the business logic. The permission matrix lives in code and outside any database table, so the logic is visible and versioned. Dynamic permissions would need a new design.
 
-Push till `main` kör CI och driftsätter automatiskt när den är grön (se CI/CD).
+Security is built in layers: Zod validates input, Prisma prevents SQL injection, React prevents XSS, headers prevent clickjacking, RBAC checks permissions and the container runs with the least privilege possible. No layer is perfect, and together they cover most of it. The layers in detail are in [docs/architecture.md](docs/architecture.md#security-layers).
 
-#### Databasmiljö
+## History
 
-Databasen `thecord` ligger i serverns PostgreSQL. `DATABASE_URL` och `DIRECT_URL` får samma värde. Migrationerna appliceras av driftskriptet före varje driftsättning.
+TheCord began as a project in the course Molntjänster och säkerhet (Cloud services and security, Practical DevOps Production) and showed secure operations with automated pipelines and role-based access control. The course is over, and I now run the project myself.
 
-#### Övervakning
+The assignment called the user groups "circles". In the code and the interface they are called "Server" throughout, as in Discord and Slack. A Server is functionally the same as a Circle: a closed user group with role-based access control. The app has no direct messages and no friends: everything happens in servers. The `Conversation` and `DirectMessage` tables remain in the schema from the original assignment, and nothing in the interface uses them.
 
-`GET /api/health` visar om inloggningen fungerar: autentiseringsläget och om Clerks nyckelpar nås från processen.
+The app first ran on Azure Static Web Apps, since the course required Azure, and then on Vercel with its database at Supabase. In August 2026 it moved to its own server. The biggest technical challenge on Azure was Next.js middleware creating redirect loops against Static Web Apps' own sign-in; the fix back then was to remove the middleware. With Clerk there is a proxy again (`src/proxy.ts`).
 
-## Testning
+Next.js 16 made route parameters asynchronous, which meant refactoring every dynamic route.
 
-Projektet har 218 enhetstester i Vitest, fördelade på elva områden:
+Known trade-offs: the event bus lives in the process's memory and reaches only the running instance (one container; several instances need `LISTEN/NOTIFY`, see Design decisions), a monolith, and a single SCSS file.
 
-- **RBAC-funktioner** (18 tester): alla behörighetsregler för meddelande-, medlems- och rollhantering enligt BDD-scenarion
-- **Zod-validering** (25 tester): korrekt indatavalidering och skydd mot injection
-- **Invite-systemet** (13 tester): kodgenerering, join-flöde och säkerhetslogik
-- **Sanity-tester** (3 tester): grundläggande smoke tests
-- **Språk och adresser** (33 tester): `langOf`, `otherLang` och `pathTo` för varje sida, samma nycklar i båda ordlistorna, metadata och sitemap med språkalternativ (integritetspolicyn och villkoren med), och ett test som ser till att ingen sidadress skrivs för hand utanför `routes.ts`
-- **Inbjudningslänkar** (4 tester): koden plockas ur en inklistrad länk på båda språken eller tas som den är, och text som inte är en inbjudan nekas
-- **Relativ tid** (4 tester): "nu", minuter, timmar, dagar och datum i serverlistans senaste-meddelande-rad, på båda språken
-- **Personuppgifter i svaren** (18 tester): `toPublicUser`, `toPublicMember` och `toPublicMessage` släpper aldrig igenom en e-postadress, och svaren från medlems-, meddelande- och serverroutes (med falska databasrader som bär adresser) och propsen i den serverrenderade chattsidan saknar både nyckeln `email` och varje adress
-- **Juridiska sidor** (10 tester): integritetspolicyn och villkoren har samma avsnitt, block och listlängder på båda språken och gäller från 2026-12-14, varje länk i texterna pekar på ett känt namn och ingen markering blir kvar i den renderade sidan, båda sidorna renderas på båda språken, och sidfotens länkrad ligger ovanför raden "Byggd av"
-- **Cookies och lagring** (5 tester): varje användning av `document.cookie`, `localStorage`, `sessionStorage`, `indexedDB` och cookie-sättande anrop i `src/` måste stå i listan i `src/site/storage.ts`, ingen post är icke-nödvändig, och integritetspolicyns avsnitt om cookies nämner exakt de poster som sätts i produktion, på båda språken
-- **Realtid** (84 tester): bussen (leverans bara till den servern, avanmälan, en delad instans på `globalThis`) och händelsernas form (13), sammanslagningen av händelser och hämtade sidor i meddelandelistan (25), skrivrouternas publicering efter att databasen har sparat (14), strömmens route med behörighet, rubriker, heartbeat och stängning (15) samt kroken som återansluter, väntar tre sekunder med raden "Återansluter…" och efter trettio faller tillbaka på att hämta var femte sekund (17)
+## Preview on the maintainer's server
 
-Testsviten körs i CI och stoppar driftsättningen vid fel.
+On the server TheCord runs on, the `preview` command (documented in the server's `system_bash_utils.md`) runs the app as a process: `preview start thecord <port> --src <clone>`. It starts a temporary PostgreSQL 16 as a process on a unix socket, runs `pnpm exec prisma migrate deploy`, loads the invented data from `prisma/preview-seed.sql` and starts the app. A preview always runs the demo login (`AUTH_MODE=demo`; the `--demo` flag is accepted and changes nothing), so it calls no service; the typefaces are in the repository under `src/fonts`. `preview stop thecord` removes the process, the database and the tunnel.
 
-## Användarscenarier
+## Documentation
 
-En ny besökare landar på startsidan. Är hen inte inloggad finns en knapp som startar inloggningen hos Clerk (Google), och under knappen en rad om att man genom att logga in godkänner villkoren och integritetspolicyn (båda länkade). Efter inloggningen kommer personen till serverlistan, appens hemvy. Den som redan är inloggad hamnar där direkt, också när hen öppnar `/` eller `/en`.
+- [docs/architecture.md](docs/architecture.md): the request path, data model, roles and permissions, security layers and deploy flow.
+- [CONTRIBUTING.md](CONTRIBUTING.md): the checks a change must pass, branches, pull requests and commit style.
+- [SECURITY.md](SECURITY.md): supported versions and how to report a vulnerability privately.
+- [CHANGELOG.md](CHANGELOG.md): what changed in each release.
+- The git history shows how every part was built.
 
-Den som inte är med i någon server ser en första-gången-vy med två vägar in: starta en server, eller gå med via en inbjudan genom att klistra in länken eller koden. Den som har servrar ser dem med den med senaste meddelandet först (avsändare, början av meddelandet och tid), och kan skapa en ny server eller gå med via en inbjudan från sidhuvudet i listan.
+In the source, the RBAC functions are commented with their rules and usage examples, the API routes are documented with parameter types and return values, and the Zod schemas carry an error message for every check.
 
-Vid skapandet anger personen ett namn och väljer vem som får skriva: alla, eller "Gäster kan bara läsa" (`isRestricted`), så att bara Owner och Moderator skriver. Den nya servern öppnas direkt, och dess sidopanel har knappen för att kopiera den delbara inbjudningslänken (servern får en unik invite-kod). Sidopanelen visar också personens roll i servern och en knapp tillbaka till alla servrar.
+## License
 
-Den som får länken loggar in via Clerk (om hen inte redan är inloggad), läggs till som Guest och hamnar direkt i server-chatten. Länken följer språket i gränssnittet där den kopieras (`/invite/<kod>` på svenska, `/en/invite/<kod>` på engelska), och båda öppnar samma server.
-
-Chattvyn har två kolumner: meddelanden till vänster och medlemslista till höger. Ett nytt, redigerat eller raderat meddelande når alla som har servern öppen inom en sekund: sidan frågar inte efter dem, servern skickar dem när de har skett. Förlorar webbläsaren förbindelsen visas efter tre sekunder raden "Återansluter…", och när förbindelsen är tillbaka hämtas de senaste meddelandena på nytt, så inget saknas och inget visas två gånger. Namnen färgkodas efter roll (Owner senap, Moderator grönblå, Guest grå). Över egna meddelanden visas edit- och delete-knappar; Edit öppnar en inline-redigering.
-
-Owner hanterar medlemmar i sidopanelen. Varje medlem har en expanderbar rad med åtgärderna för medlemmen. För Guest finns en rolldropdown där Owner kan befordra till Moderator. Owner kan ta bort medlemmar utom sig själv; Moderator kan ta bort Guests men inte andra Moderatorer eller Owner. Borttagningen bekräftas på knappen.
-
-Meddelandeborttagning följer RBAC-matrisen: alla raderar sina egna, Moderator och Owner raderar Guests och andra Moderators, och bara Owner raderar Owners. Delete-knappen visas bara för den som har behörighet. Under serverns namn finns omkopplaren "Show blocked actions": den visar också knappar som rollen saknar behörighet till, och servern avvisar dem, vilket gör att RBAC-reglerna går att pröva i gränssnittet.
-
-I `/settings` ser användaren sin profil och antalet ägda servrar och medlemskap. GDPR-sektionen har "Export Data" (nedladdningsbar JSON-fil) och "Delete Account" (tvåstegsbekräftelse, raderar kontot permanent).
-
-## Beslut I Arkitekturen
-
-Autentisering är Clerks problem, auktorisering är min kod. Att inte bygga OAuth-flöden, token-refresh och sessionshantering själv låter mig lägga tiden på RBAC-logiken: vem som får göra vad.
-
-Appen är en monolit med frontend och backend i samma bygge. Next.js API-routes ligger i samma bygge som frontend-koden, vilket förenklar driftsättningen och minskar antalet rörliga delar.
-
-Meddelanden når klienterna med Server-Sent Events i samma ögonblick som de sparas. Appen hade först polling var 2:a sekund, eftersom WebSockets föll bort när den låg på Azure Static Web Apps, som kräver SignalR som separat tjänst för dem. Nu när appen kör på egen server räcker en envägsström över vanlig HTTP: webbläsarens `EventSource` återansluter av sig själv och inget nytt beroende behövs. Varje skrivande route (skapa, redigera, radera, kicka) publicerar en händelse på bussen i `src/lib/realtime/bus.ts` när databasen har sparat, och `GET /api/servers/[id]/stream` skickar händelserna vidare till varje öppen klient i den servern (med `Cache-Control: no-cache, no-transform` och `X-Accel-Buffering: no`, och en kommentarsrad var 25:e sekund så att ingen mellanhand stänger en tyst förbindelse).
-
-Strömmen har ingen historik. När klienten startar och varje gång förbindelsen kommer tillbaka hämtar den de senaste meddelandena precis som förut och lägger sedan händelserna ovanpå, per meddelande-id, så ett avbrott lämnar inget hål och ingen dubblett. Händelser som kommer medan sidan hämtas väntar och läggs på efter den. Är strömmen borta i 30 sekunder hämtar klienten sidan var 5:e sekund tills den är tillbaka. Misslyckas en hämtning medan strömmen är uppe försöker klienten igen efter 3 sekunder, med längre väntan för varje misslyckande (högst 30). Det är det enda som liknar polling kvar.
-
-Bussen ligger i processens minne, på `globalThis` som Prisma-klienten, så den når bara klienter som är anslutna till samma instans. Appen körs som en container, så det räcker. Körs den som flera instanser måste bussen bytas mot Postgres LISTEN/NOTIFY; `publish` och `subscribe` i `bus.ts` är det enda som ändras, ingen route och ingen komponent.
-
-Zod är ett val för typsäkerhet lika mycket som för validering: scheman genererar TypeScript-typerna, så frontend och backend delar exakt samma förståelse för giltig data, och kompilatorn säger till när ett schema ändras.
-
-All styling ligger i en enda fil (`src/styles/theme.scss`) utan komponentmoduler. Det var snabbast att bygga och hålla konsekvent. Det offrar komponentinkapsling och ger risk för namnkonflikter i större skala.
-
-RBAC-funktionerna är rena funktioner som tar ID:n och returnerar en boolean. Inga klasser, inget tillstånd. Permissions-matrisen lever i koden, inte i en databastabell, så logiken syns och versionshanteras. Behöver behörigheterna bli dynamiska måste designen ändras.
-
-Säkerheten är byggd i lager: Zod validerar indata, Prisma förhindrar SQL-injection, React förhindrar XSS, headers förhindrar clickjacking, RBAC kontrollerar behörighet och containern körs med minsta möjliga rättigheter. Inget lager är perfekt, men tillsammans täcker de det mesta.
-
-## Historik
-
-Appen kördes först på Azure Static Web Apps, där kursen krävde Azure, och därefter på Vercel med databas hos Supabase. I augusti 2026 flyttade den till en egen server. Den största tekniska utmaningen på Azure var att Next.js middleware skapade redirect-loopar mot Static Web Apps egen inloggning; lösningen var då att ta bort middleware. Med Clerk finns en proxy igen (`src/proxy.ts`).
-
-Next.js 16 gjorde route-parametrar asynkrona, vilket krävde refaktorering av alla dynamiska routes.
-
-Kända kompromisser: händelsebussen ligger i processens minne och når bara den instans som kör (en container; flera instanser kräver LISTEN/NOTIFY, se Beslut i arkitekturen), en monolit och en enda SCSS-fil.
-
-## Installation och Lokal Utveckling
-
-Projektet kräver Node.js 22 och pnpm. Efter `pnpm install` genererar `postinstall` Prisma-klienten.
-
-**Förhandsvisning på servern.** Verbet `preview` (se `system_bash_utils.md`) kör appen som en process på VPS:en: `preview start thecord <port> --src <klon>`. Verbet startar en tillfällig PostgreSQL 16 som process på en unix socket, kör `pnpm exec prisma migrate deploy`, läser in påhittad data från `prisma/preview-seed.sql` och startar appen. Förhandsvisningen kör alltid demo-inloggningen (`AUTH_MODE=demo`; flaggan `--demo` godtas men ändrar inget): ingen tjänst anropas (typsnitten Schibsted Grotesk och JetBrains Mono ligger i repot under `src/fonts`), och en användarväxlare i sidhuvudet väljer bland sju påhittade användare, eller Utloggad, genom cookien `demo_user` (Frida är med i ingen server och visar första-gången-vyn; de övriga har servrar; Utloggad visar startsidan). `preview stop thecord` tar bort processen, databasen och tunneln.
-
-**Utan verbet.** `DATABASE_URL` och `DIRECT_URL` pekar mot en PostgreSQL-instans (samma URL för båda). Därefter körs `pnpm exec prisma migrate deploy` och `pnpm dev` på localhost:3000. Inloggningen sker genom den delade Clerk-modulen `@konrad-dahl/clerk-kit` (se `src/lib/auth.ts`): `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` och `AUTH_ALLOWED_ORIGINS` (kommaseparerade ursprung, krävs i produktion) sätts i miljön. Med `AUTH_MODE=demo` (och `NEXT_PUBLIC_AUTH_MODE=demo` för webbläsaren) används demo-användarna via cookien `demo_user`; i produktion krävs då även `AUTH_DEMO_IN_PRODUCTION=yes`. Kolumnen `User.azureId` innehåller Clerk-användarens id; den behöll sitt ursprungliga namn så att en driftsättning inte ändrar någon tabell.
-
-## Dokumentation
-
-Förutom denna README finns git-historiken, som visar hur varje del byggdes.
-
-Inline-dokumentation finns i källkoden där RBAC-funktioner kommenteras med regler och användningsexempel, API-routes dokumenteras med parameter-typer och returvärden, och Zod-scheman inkluderar felmeddelanden för varje validering.
+[MIT](LICENSE) © 2026 Konrad Dahl

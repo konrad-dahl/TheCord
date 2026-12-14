@@ -48,6 +48,17 @@ describe("routes", () => {
       expect(pages).toContainEqual({ en: routes.en[key], sv: routes.sv[key] });
     }
   });
+  it("gives the guidelines, the report page and the accessibility statement an address of their own in each language and lists them", () => {
+    expect(routes.sv.guidelines).toBe("/riktlinjer");
+    expect(routes.en.guidelines).toBe("/en/guidelines");
+    expect(routes.sv.report).toBe("/rapportera");
+    expect(routes.en.report).toBe("/en/report");
+    expect(routes.sv.accessibility).toBe("/tillganglighet");
+    expect(routes.en.accessibility).toBe("/en/accessibility");
+    for (const key of ["guidelines", "report", "accessibility"] as const) {
+      expect(pages).toContainEqual({ en: routes.en[key], sv: routes.sv[key] });
+    }
+  });
   it("lists only addresses that exist in routes", () => {
     const all = new Set<string>([...Object.values(routes.en), ...Object.values(routes.sv)]);
     for (const p of pages) for (const path of [p.en, p.sv]) expect(all.has(path as string)).toBe(true);
@@ -68,6 +79,21 @@ describe("pathTo", () => {
   });
   it("encodes a value that is not URL safe", () => {
     expect(pathTo("sv", "server", { id: "a b/c" })).toBe("/servers/a%20b%2Fc");
+  });
+});
+
+describe("the new public pages", () => {
+  it("are built by pathTo and found again by matchRoute and otherLang in both languages", () => {
+    for (const key of ["guidelines", "report", "accessibility"] as const) {
+      expect(pathTo("sv", key)).toBe(routes.sv[key]);
+      expect(pathTo("en", key)).toBe(routes.en[key]);
+      expect(matchRoute("sv", routes.sv[key])).toEqual({ key, params: {} });
+      expect(matchRoute("en", routes.en[key])).toEqual({ key, params: {} });
+      expect(langOf(routes.sv[key])).toBe("sv");
+      expect(langOf(routes.en[key])).toBe("en");
+      expect(otherLang("sv", routes.sv[key])).toBe(routes.en[key]);
+      expect(otherLang("en", routes.en[key])).toBe(routes.sv[key]);
+    }
   });
 });
 
@@ -97,6 +123,9 @@ describe("otherLang", () => {
     demo: undefined,
     privacy: undefined,
     terms: undefined,
+    guidelines: undefined,
+    report: undefined,
+    accessibility: undefined,
   };
   const at = (lang: "en" | "sv", key: RouteKey) =>
     (pathTo as (l: "en" | "sv", k: RouteKey, p?: Record<string, string>) => string)(lang, key, sample[key]);

@@ -13,14 +13,16 @@ describe("sitemap", () => {
     expect(entries.map((e) => e.url)).toContain(SITE);
     expect(entries.map((e) => e.url)).toContain(`${SITE}/en`);
   });
-  it("lists the privacy policy and the terms in both languages, each naming the other", () => {
-    expect(entries.map((e) => e.url).sort()).toEqual(
-      [SITE, `${SITE}/en`, `${SITE}/integritet`, `${SITE}/en/privacy`, `${SITE}/villkor`, `${SITE}/en/terms`].sort(),
-    );
-    for (const [sv, en] of [
+  it("lists the legal and help pages in both languages, each naming the other", () => {
+    const pairs = [
       ["/integritet", "/en/privacy"],
       ["/villkor", "/en/terms"],
-    ]) {
+      ["/riktlinjer", "/en/guidelines"],
+      ["/rapportera", "/en/report"],
+      ["/tillganglighet", "/en/accessibility"],
+    ];
+    expect(entries.map((e) => e.url).sort()).toEqual([SITE, `${SITE}/en`, ...pairs.flatMap(([sv, en]) => [`${SITE}${sv}`, `${SITE}${en}`])].sort());
+    for (const [sv, en] of pairs) {
       for (const url of [`${SITE}${sv}`, `${SITE}${en}`]) {
         const entry = entries.find((e) => e.url === url);
         expect(entry?.alternates?.languages).toEqual({

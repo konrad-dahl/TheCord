@@ -12,6 +12,7 @@ vi.mock("@/lib/rbac", () => ({
   getServerMember: vi.fn(),
   canPost: vi.fn(),
   isServerOwner: vi.fn(),
+  canGenerateInvite: vi.fn(),
   canCreateChannel: vi.fn(),
   canRenameChannel: vi.fn(),
   canReorderChannels: vi.fn(),

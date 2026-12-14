@@ -1,0 +1,200 @@
+// @vitest-environment node
+// The invite code goes to owners and moderators only. A guest's API responses and the props of the server-rendered
+// pages carry no inviteCode key at all, not even an empty one. The rules run for real over a mocked database.
+import { NextRequest } from "next/server";
+import { isValidElement } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { MemberRole } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { getAuthenticatedUser, isServerMember } from "@/lib/auth";
+
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    member: { findMany: vi.fn(), findFirst: vi.fn() },
+    server: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+  },
+}));
+vi.mock("@/lib/auth", () => ({
+  getAuthenticatedUser: vi.fn(),
+  isServerMember: vi.fn(),
+  redirectToSignIn: vi.fn(),
+}));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+
+import { GET as getServer, PATCH as patchServer } from "@/app/api/servers/[id]/route";
+import { POST as postServer } from "@/app/api/servers/route";
+import ServerChatPage from "@/site/pages/ServerChatPage";
+import ServersPage from "@/site/pages/ServersPage";
+
+const at = new Date("2026-12-14T10:00:00Z");
+const CODE = "secret-code";
+const me = { id: "u-me", clerkId: "user_me", name: "Me Myself", email: "me.myself@example.test", createdAt: at };
+const alice = { id: "u-alice", name: "Alice Berg", email: "alice.berg@example.test" };
+
+const memberRow = (id: string, role: MemberRole, user: { id: string; name: string | null; email: string }) => ({
+  id,
+  role,
+  userId: user.id,
+  serverId: "s1",
+  createdAt: at,
+  user,
+});
+const server = {
+  id: "s1",
+  name: "Crew",
+  inviteCode: CODE,
+  isRestricted: false,
+  createdAt: at,
+  ownerId: alice.id,
+  owner: alice,
+  members: [memberRow("m-alice", MemberRole.OWNER, alice)],
+  channels: [{ id: "c1", name: "general", position: 0, serverId: "s1", createdAt: at }],
+};
+
+/** Every key in the value, at any depth. */
+function keys(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(keys);
+  if (value && typeof value === "object") return Object.entries(value).flatMap(([k, v]) => [k, ...keys(v)]);
+  return [];
+}
+
+/** Every prop handed to a component anywhere in a rendered element tree, as plain data. */
+function propsOf(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(propsOf);
+  if (isValidElement<Record<string, unknown>>(node)) {
+    return Object.fromEntries(Object.entries(node.props).map(([k, v]) => [k, propsOf(v)]));
+  }
+  if (node instanceof Date) return node.toISOString();
+  if (node && typeof node === "object") return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, propsOf(v)]));
+  return typeof node === "function" ? undefined : node;
+}
+
+const params = <T extends object>(p: T) => ({ params: Promise.resolve(p) });
+const request = (method: string, body?: unknown) =>
+  new NextRequest("http://localhost/api", {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+
+/** The viewer's membership in server s1, as the rules read it from the database. */
+function viewerIs(role: MemberRole) {
+  const row = { ...memberRow("m-me", role, me), server: { ownerId: role === MemberRole.OWNER ? me.id : alice.id } };
+  vi.mocked(prisma.member.findFirst).mockResolvedValue(row as never);
+  return row;
+}
+
+const noCode = (value: unknown) => {
+  expect(keys(value)).not.toContain("inviteCode");
+  expect(JSON.stringify(value)).not.toContain(CODE);
+};
+const withCode = (value: unknown) => {
+  expect(keys(value)).toContain("inviteCode");
+  expect(JSON.stringify(value)).toContain(CODE);
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(getAuthenticatedUser).mockResolvedValue(me as never);
+  vi.mocked(isServerMember).mockResolvedValue(true);
+  vi.mocked(prisma.server.findUnique).mockResolvedValue(server as never);
+});
+
+describe("GET /api/servers/[id]", () => {
+  it("leaves the inviteCode key out for a guest", async () => {
+    viewerIs(MemberRole.GUEST);
+    const res = await getServer(request("GET"), params({ id: "s1" }));
+    expect(res.status).toBe(200);
+    noCode(await res.json());
+  });
+
+  it.each([MemberRole.OWNER, MemberRole.MODERATOR])("sends the inviteCode to a %s", async (role) => {
+    viewerIs(role);
+    const res = await getServer(request("GET"), params({ id: "s1" }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).inviteCode).toBe(CODE);
+  });
+});
+
+describe("PATCH /api/servers/[id]", () => {
+  it("answers the owner with the inviteCode", async () => {
+    viewerIs(MemberRole.OWNER);
+    vi.mocked(prisma.server.findUnique).mockResolvedValue({ ownerId: me.id } as never);
+    vi.mocked(prisma.server.update).mockResolvedValue(server as never);
+    const res = await patchServer(request("PATCH", { name: "Crew" }), params({ id: "s1" }));
+    expect(res.status).toBe(200);
+    withCode(await res.json());
+  });
+
+  it("refuses a guest and a moderator before any code is read", async () => {
+    for (const role of [MemberRole.GUEST, MemberRole.MODERATOR]) {
+      viewerIs(role);
+      vi.mocked(prisma.server.findUnique).mockResolvedValue({ ownerId: alice.id } as never);
+      const res = await patchServer(request("PATCH", { name: "Crew" }), params({ id: "s1" }));
+      expect(res.status).toBe(403);
+      noCode(await res.json());
+    }
+  });
+});
+
+describe("POST /api/servers", () => {
+  it("answers the creator, who is the owner, with the inviteCode", async () => {
+    viewerIs(MemberRole.OWNER);
+    vi.mocked(prisma.server.create).mockResolvedValue({
+      ...server,
+      owner: me,
+      members: [memberRow("m-me", MemberRole.OWNER, me)],
+    } as never);
+    const res = await postServer(request("POST", { name: "Crew", isRestricted: false }));
+    expect(res.status).toBe(201);
+    withCode(await res.json());
+  });
+});
+
+describe("the server list page", () => {
+  const membership = (role: MemberRole) => ({
+    ...memberRow("m-me", role, me),
+    server: { ...server, _count: { members: 2 }, messages: [] },
+  });
+
+  it("gives a guest's row no inviteCode key", async () => {
+    vi.mocked(prisma.member.findMany).mockResolvedValue([membership(MemberRole.GUEST)] as never);
+    const props = propsOf(await ServersPage({ lang: "en" }));
+    expect(JSON.stringify(props)).toContain("Crew");
+    noCode(props);
+  });
+
+  it.each([MemberRole.OWNER, MemberRole.MODERATOR])("gives a %s's row the inviteCode", async (role) => {
+    vi.mocked(prisma.member.findMany).mockResolvedValue([membership(role)] as never);
+    withCode(propsOf(await ServersPage({ lang: "en" })));
+  });
+
+  it("decides row by row in a list with a guest and a moderator", async () => {
+    vi.mocked(prisma.member.findMany).mockResolvedValue([
+      membership(MemberRole.GUEST),
+      membership(MemberRole.MODERATOR),
+    ] as never);
+    const props = propsOf(await ServersPage({ lang: "en" }));
+    const rows = (JSON.stringify(props).match(/"inviteCode"/g) ?? []).length;
+    expect(rows).toBe(1);
+  });
+});
+
+describe("the server-rendered chat page", () => {
+  const render = async () => {
+    vi.mocked(prisma.server.findUnique).mockResolvedValue(server as never);
+    return propsOf(await ServerChatPage({ lang: "en", params: Promise.resolve({ id: "s1", channelId: "c1" }) }));
+  };
+
+  it("hands a guest's page no inviteCode key", async () => {
+    viewerIs(MemberRole.GUEST);
+    const props = await render();
+    expect(JSON.stringify(props)).toContain("Crew");
+    noCode(props);
+  });
+
+  it.each([MemberRole.OWNER, MemberRole.MODERATOR])("hands a %s's page the inviteCode", async (role) => {
+    viewerIs(role);
+    withCode(await render());
+  });
+});

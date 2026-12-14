@@ -8,7 +8,7 @@ import { Prisma } from "@prisma/client";
 import { toPublicMessage } from "@/lib/public-user";
 import { publish } from "@/lib/realtime/bus";
 import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
-import { keepMemberMentions } from "@/lib/mentions-server";
+import { announceMentions, keepMemberMentions } from "@/lib/mentions-server";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -282,7 +282,20 @@ export async function POST(req: NextRequest, context: RouteContext) {
     });
 
     // The write has committed: tell every open client of this server (the message carries its channel).
-    publish(serverId, { type: "message.created", message: toRealtimeMessage(message) });
+    const realtime = toRealtimeMessage(message);
+    publish(serverId, { type: "message.created", message: realtime });
+
+    // Each mentioned person hears of it on their own stream too, so a browser notification reaches them on any page
+    if (realtime.member) {
+      await announceMentions({
+        serverId,
+        channelId,
+        messageId: message.id,
+        content: message.content,
+        author: realtime.member.user,
+        mentioned,
+      });
+    }
 
     return NextResponse.json(toPublicMessage(message), { status: 201 });
   } catch (error) {

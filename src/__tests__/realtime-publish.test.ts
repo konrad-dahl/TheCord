@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { subscribe, type RealtimeEvent } from "@/lib/realtime/bus";
+import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 // getAcceptedUser is the terms gate over getAuthenticatedUser; these tests are about the routes behind it, so it lets the mocked user through.
@@ -207,6 +208,23 @@ describe("Write routes publish after the database write commits", () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ type: "message.updated", message: { id: "msg-1", content: "Hej då" } });
     expect(writesSeenAtPublish[0]).toEqual(["message.update"]);
+  });
+
+  it("PATCH message: an edit that adds a mention sends the mentioned person no notice", async () => {
+    const heard: DirectEvent[] = [];
+    const stop = subscribeUser("user-bob", (event) => heard.push(event));
+    vi.mocked(canEditMessage).mockResolvedValue(true);
+    vi.mocked(prisma.member.findMany).mockResolvedValue([{ userId: "user-bob" }] as never);
+    vi.mocked(prisma.message.update).mockResolvedValue({ ...row, content: "Hej <@user-bob>" } as never);
+
+    const res = await PATCH(request("/api/servers/server-a/channels/chan-1/messages/msg-1", "PATCH", { content: "Hej <@user-bob>" }), {
+      params: Promise.resolve({ id: "server-a", channelId: "chan-1", messageId: "msg-1" }),
+    });
+    stop();
+
+    expect(res.status).toBe(200);
+    expect(events).toHaveLength(1);
+    expect(heard).toEqual([]);
   });
 
   it("PATCH message: a refused edit publishes nothing", async () => {

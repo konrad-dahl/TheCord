@@ -21,8 +21,9 @@ function frame(event: DirectEvent): string {
 /**
  * GET /api/me/stream
  * The caller's own stream, Server-Sent Events. It carries direct-message events (dm.created, dm.updated, dm.deleted) for
- * the conversations the caller is in, and the caller's own dm.read; the other participant's reads and every other
- * person's messages never arrive. Messages are in the public shape, an id and a name for the author and no email
+ * the conversations the caller is in, the caller's own dm.read, and mention.created when a new message in a server
+ * mentions the caller (where it was said, who said it and the text as one plain line); the other participant's reads
+ * and every other person's messages and mentions never arrive. Messages are in the public shape, an id and a name for the author and no email
  * address. The stream has no history: a client fetches GET /api/conversations (and the conversation's messages)
  * whenever it (re)connects, then applies these events on top. The per-server stream is a separate route and is not
  * touched by this one. The connection does not count as presence.

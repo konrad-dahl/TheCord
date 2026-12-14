@@ -40,6 +40,7 @@ export function createFakeChatDb() {
   const members: { id: string; userId: string; serverId: string; role: string; createdAt: Date }[] = [];
   const channels: { id: string; serverId: string; name: string; position: number; createdAt: Date }[] = [];
   const messages: Row[] = [];
+  const serverNames = new Map<string, string>();
   const reads: { id: string; memberId: string; channelId: string; lastReadAt: Date; updatedAt: Date }[] = [];
   let clock = Date.UTC(2026, 11, 14, 9, 0, 0);
   let nextId = 1;
@@ -64,9 +65,13 @@ export function createFakeChatDb() {
       }),
     },
     channel: {
-      findFirst: vi.fn(async ({ where }: { where: { id: string; serverId: string } }) =>
-        channels.find((c) => c.id === where.id && c.serverId === where.serverId) ?? null,
-      ),
+      findFirst: vi.fn(async ({ where }: { where: { id: string; serverId: string } }) => {
+        const channel = channels.find((c) => c.id === where.id && c.serverId === where.serverId);
+        return channel ? { ...channel, server: { name: serverNames.get(channel.serverId) ?? channel.serverId } } : null;
+      }),
+    },
+    user: {
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => users.filter((u) => where.id.in.includes(u.id))),
     },
     message: {
       findUnique: vi.fn(async ({ where }: { where: { clientId: string } }) => {
@@ -119,6 +124,10 @@ export function createFakeChatDb() {
     reads,
     addUser(id: string, name: string) {
       users.push({ id, name, email: `${id}@example.test` });
+    },
+    /** The name a server has, for what reads it through a channel (it is the server's id until set). */
+    nameServer(serverId: string, name: string) {
+      serverNames.set(serverId, name);
     },
     addChannel(id: string, serverId: string, name = id) {
       channels.push({ id, serverId, name, position: channels.length, createdAt: tick() });

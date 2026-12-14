@@ -166,6 +166,10 @@ model Message {
   // When the author last changed the text; null for a message that was never edited.
   editedAt DateTime?
 
+  // The words of content for full-text search: a generated column (the migration add_message_search holds its
+  // expression), so the database keeps it current. The search route reads it through raw SQL.
+  searchVector Unsupported("tsvector")?
+
   createdAt DateTime @default(now())
 
   @@index([serverId, sentAt, sequence])
@@ -173,6 +177,7 @@ model Message {
   @@index([channelId, createdAt])
   @@index([clientId])
   @@index([replyToId])
+  @@index([searchVector], type: Gin)
 }
 
 // One person's reaction to one message: a single Unicode emoji (checked in src/lib/emoji.ts). A person reacts with a

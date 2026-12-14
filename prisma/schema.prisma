@@ -36,6 +36,7 @@ model User {
   memberships Member[]
   servers     Server[] @relation("ServerOwner")
   mentions    Mention[]
+  reactions   Reaction[]
 
   // Global DMs: Decoupled from servers
   conversationsInitiated Conversation[]  @relation("UserOne")
@@ -152,7 +153,18 @@ model Message {
   channelId String
   channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
-  mentions Mention[]
+  mentions  Mention[]
+  reactions Reaction[]
+
+  // The message this one answers, always in the same channel (the routes check it). It is set to null when the
+  // original is deleted; replyToDeleted then says the message was a reply, so its quote can read "Original message deleted".
+  replyToId      String?
+  replyTo        Message?  @relation("Replies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies        Message[] @relation("Replies")
+  replyToDeleted Boolean   @default(false)
+
+  // When the author last changed the text; null for a message that was never edited.
+  editedAt DateTime?
 
   createdAt DateTime @default(now())
 
@@ -160,6 +172,27 @@ model Message {
   @@index([channelId, sequence])
   @@index([channelId, createdAt])
   @@index([clientId])
+  @@index([replyToId])
+}
+
+// One person's reaction to one message: a single Unicode emoji (checked in src/lib/emoji.ts). A person reacts with a
+// given emoji once per message. The row goes with the message and with the account.
+model Reaction {
+  id String @id @default(uuid())
+
+  messageId String
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  emoji String
+
+  createdAt DateTime @default(now())
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
+  @@index([userId])
 }
 
 model Conversation {

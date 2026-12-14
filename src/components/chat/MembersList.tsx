@@ -6,6 +6,8 @@ import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
 import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
+import { onlineFirst, stateOf } from "@/lib/realtime/presence-state";
+import { usePresence } from "./PresenceContext";
 
 interface Member {
   id: string;
@@ -34,6 +36,7 @@ export default function MembersList({
   const [actionError, setActionError] = useState<string | null>(null);
   const { isDebug, logAction } = useDebug();
   const { t, err } = useI18n();
+  const presence = usePresence();
 
   const isOwner = currentUserRole === MemberRole.OWNER;
   const isModerator = currentUserRole === MemberRole.MODERATOR;
@@ -114,9 +117,16 @@ export default function MembersList({
   };
 
   // Group members by role (use local state)
-  const owners = membersList.filter((m) => m.role === MemberRole.OWNER);
-  const moderators = membersList.filter((m) => m.role === MemberRole.MODERATOR);
-  const guests = membersList.filter((m) => m.role === MemberRole.GUEST);
+  // Within each role the ones who are online come first
+  const inRole = (role: MemberRole) =>
+    onlineFirst(
+      membersList.filter((m) => m.role === role),
+      (m) => m.user.id,
+      presence,
+    );
+  const owners = inRole(MemberRole.OWNER);
+  const moderators = inRole(MemberRole.MODERATOR);
+  const guests = inRole(MemberRole.GUEST);
 
   const renderMember = (member: Member) => {
     const isCurrentUser = member.user.id === currentUserId;
@@ -138,6 +148,8 @@ export default function MembersList({
       member.role !== MemberRole.OWNER &&
       (isOwner || (isModerator && member.role === MemberRole.GUEST));
     const isKicking = kickingMemberId === member.id;
+    const presenceState = stateOf(presence, member.user.id);
+    const presenceLabel = t.members.presence[presenceState];
 
     // In debug mode, show ALL actions (even on owners, except managing self)
     const showManageRole = canManageRole || (isDebug && !isCurrentUser);
@@ -159,11 +171,19 @@ export default function MembersList({
           className={`member-row ${hasActions ? "clickable" : ""}`}
           onClick={hasActions ? toggleExpand : undefined}
         >
-          <div
-            className="avatar avatar-sm bg-tertiary member-avatar"
-            style={{ borderColor: roleColor }}
-          >
-            {member.user.name[0].toUpperCase()}
+          <div className="member-avatar-wrap">
+            <div
+              className="avatar avatar-sm bg-tertiary member-avatar"
+              style={{ borderColor: roleColor }}
+            >
+              {member.user.name[0].toUpperCase()}
+            </div>
+            <span
+              className={`presence-dot presence-${presenceState}`}
+              role="img"
+              aria-label={presenceLabel}
+              title={presenceLabel}
+            />
           </div>
           <div className="member-info">
             <p

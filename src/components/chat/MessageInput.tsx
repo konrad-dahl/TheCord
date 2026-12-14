@@ -8,6 +8,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { filterMembers, mentionQueryAt, mentionsAsText, toTokens, type MentionPick } from "@/lib/mentions";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
+import { typingLine } from "@/lib/realtime/typing";
 
 interface MessageInputProps {
   userRole: MemberRole;
@@ -15,6 +16,10 @@ interface MessageInputProps {
   onSendMessage: (content: string) => Promise<void>;
   /** The server's members, offered when the person types @. */
   members: PublicUser[];
+  /** The names of the people typing in this channel, the viewer left out: shown as a line under the box. */
+  typingNames?: string[];
+  /** Called when the text changes to something that is not empty; the owner decides how often it tells the server. */
+  onTyping?: () => void;
   /** The message this one will answer. A bar above the box names it; Escape or its button cancels the reply. */
   replyingTo?: ReplyQuote | null;
   onCancelReply?: () => void;
@@ -36,6 +41,8 @@ export default function MessageInput({
   isRestricted,
   onSendMessage,
   members,
+  typingNames = [],
+  onTyping,
   replyingTo = null,
   onCancelReply,
 }: MessageInputProps) {
@@ -229,6 +236,7 @@ export default function MessageInput({
             onChange={(e) => {
               setContent(e.target.value);
               sync(e.target.value, e.target.selectionStart);
+              if (e.target.value.trim()) onTyping?.();
             }}
             onKeyDown={handleKeyDown}
             onKeyUp={(e) => {
@@ -260,8 +268,37 @@ export default function MessageInput({
           <Icon name="send" /> {t.chat.send}
         </button>
       </div>
+      <TypingLine names={typingNames} />
       <p className="message-input-hint">{t.chat.hint}</p>
     </form>
     </>
+  );
+}
+
+/**
+ * "Anna is typing…", "Anna and Bo are typing…" or "Several people are typing…" under the box. The line always holds
+ * its height, so a name coming and going moves nothing; a new form fades in quickly, and a screen reader hears it
+ * politely.
+ */
+function TypingLine({ names }: { names: string[] }) {
+  const { t } = useI18n();
+  const line = typingLine(names);
+  const text =
+    line.kind === "one"
+      ? t.chat.typingOne(line.names[0])
+      : line.kind === "two"
+        ? t.chat.typingTwo(line.names[0], line.names[1])
+        : line.kind === "several"
+          ? t.chat.typingSeveral
+          : "";
+
+  return (
+    <p className="typing-line" role="status" aria-live="polite">
+      {text && (
+        <span key={line.kind} className="typing-line-text">
+          {text}
+        </span>
+      )}
+    </p>
   );
 }

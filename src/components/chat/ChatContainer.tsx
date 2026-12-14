@@ -10,6 +10,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReactionGroup } from "@/lib/reactions";
 import type { ReplyQuote } from "@/lib/reply";
+import { TYPING_INTERVAL_MS } from "@/lib/realtime/typing";
 
 export type MessageStatus = "PENDING" | "SENT" | "FAILED";
 
@@ -60,6 +61,8 @@ interface ChatContainerProps {
   reconnecting: boolean;
   /** The server's current members: what the composer offers after @, and what a mention token in a message reads as. */
   members: PublicUser[];
+  /** The names of the people typing in this channel, the viewer left out: the line under the composer is made from them. */
+  typingNames: string[];
   /** The list moved to or from its newest message (the workspace reads the channel as read while it is there). */
   onAtBottomChange: (atBottom: boolean) => void;
 }
@@ -76,6 +79,7 @@ export default function ChatContainer({
   setHasMoreMessages,
   reconnecting,
   members,
+  typingNames,
   onAtBottomChange,
 }: ChatContainerProps) {
   const names = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
@@ -87,6 +91,17 @@ export default function ChatContainer({
   const { isDebug, logAction } = useDebug();
   const { t, err } = useI18n();
   const messagesPath = `/api/servers/${serverId}/channels/${channelId}/messages`;
+
+  // Tell the server this person is typing, at most once per interval; the server refuses a faster one anyway
+  const lastTypingSignal = useRef(0);
+  const signalTyping = useCallback(() => {
+    const now = Date.now();
+    if (now - lastTypingSignal.current < TYPING_INTERVAL_MS + 200) return;
+    lastTypingSignal.current = now;
+    fetch(`/api/servers/${serverId}/channels/${channelId}/typing`, { method: "POST", credentials: "include" }).catch(() => {
+      // A signal that does not arrive costs nothing: the next keystroke sends another.
+    });
+  }, [serverId, channelId]);
 
   // Add optimistic message and sync in background
   const sendMessage = useCallback(
@@ -277,6 +292,8 @@ export default function ChatContainer({
           isRestricted={isRestricted}
           onSendMessage={sendMessage}
           members={members}
+          typingNames={typingNames}
+          onTyping={canPost ? signalTyping : undefined}
           replyingTo={replyingTo}
           onCancelReply={() => setReplyingTo(null)}
         />

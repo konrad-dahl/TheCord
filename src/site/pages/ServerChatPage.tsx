@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { canGenerateInvite, getServerMember } from "@/lib/rbac";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import MembersList from "@/components/chat/MembersList";
+import { PresenceProvider } from "@/components/chat/PresenceContext";
 import Link from "next/link";
 import CopyInviteButton from "@/components/CopyInviteButton";
 import Icon from "@/components/Icon";
@@ -140,36 +141,38 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
   );
 
   return (
-    <div className="server-chat-page">
-      {/* Channel column (server name on top) and the chat; the workspace holds the live connection for both */}
-      <ServerWorkspace
-        serverId={serverId}
-        header={header}
-        initialChannels={channels}
-        channelId={channelId ?? null}
-        currentMember={{
-          id: member.id,
-          role: member.role,
-          user: toPublicUser(user),
-        }}
-        isRestricted={server.isRestricted}
-        initialMembers={server.members.map((m) => toPublicUser(m.user))}
-        initialUnread={initialUnread}
-        otherMentions={otherMentions}
-      />
-
-      {/* Sidebar: Members */}
-      <div className="chat-sidebar">
-        {/* Members List */}
-        <MembersList
-          members={server.members.map(toPublicMember)}
-          currentUserId={user.id}
-          currentUserRole={member.role}
+    <PresenceProvider>
+      <div className="server-chat-page">
+        {/* Channel column (server name on top) and the chat; the workspace holds the live connection for both */}
+        <ServerWorkspace
           serverId={serverId}
+          header={header}
+          initialChannels={channels}
+          channelId={channelId ?? null}
+          currentMember={{
+            id: member.id,
+            role: member.role,
+            user: toPublicUser(user),
+          }}
+          isRestricted={server.isRestricted}
+          initialMembers={server.members.map((m) => toPublicUser(m.user))}
+          initialUnread={initialUnread}
+          otherMentions={otherMentions}
         />
 
-        <DebugToggle />
+        {/* Sidebar: Members */}
+        <div className="chat-sidebar">
+          {/* Members List */}
+          <MembersList
+            members={server.members.map(toPublicMember)}
+            currentUserId={user.id}
+            currentUserRole={member.role}
+            serverId={serverId}
+          />
+
+          <DebugToggle />
+        </div>
       </div>
-    </div>
+    </PresenceProvider>
   );
 }

@@ -6,6 +6,9 @@ import type { MemberRole } from "@prisma/client";
 import ChannelList from "./ChannelList";
 import ChatContainer, { type ClientMessage } from "./ChatContainer";
 import { useMessageStream } from "./useMessageStream";
+import { useApplyPresence } from "./PresenceContext";
+import { currentTabId } from "./tab-id";
+import { clearTyping, nextTypingExpiry, noteTyping, pruneTyping, typersIn, type TypingMap } from "@/lib/realtime/typing";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { PublicUser } from "@/lib/public-user";
@@ -80,6 +83,9 @@ export default function ServerWorkspace({
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [members, setMembers] = useState(initialMembers);
   const [unread, setUnread] = useState(initialUnread);
+  // Who is typing in which channel, with when each signal runs out. Nothing about it is stored.
+  const [typing, setTyping] = useState<TypingMap>({});
+  const applyPresence = useApplyPresence();
   // Whether the open channel is scrolled to its newest message, and whether the tab is visible: only then is it read
   const [atBottom, setAtBottom] = useState(true);
   const [visible, setVisible] = useState(true);
@@ -192,6 +198,12 @@ export default function ServerWorkspace({
     }
 
     switch (event.type) {
+      case "presence.changed":
+        applyPresence(event.userId, event.state);
+        return;
+      case "typing":
+        setTyping((prev) => noteTyping(prev, event.channelId, event.userId, Date.now()));
+        return;
       case "channel.read":
         // Read on another device (or this one): the answer says what is still unread behind it
         void refreshUnread();
@@ -211,10 +223,29 @@ export default function ServerWorkspace({
         setMessages((prev) => applyRealtimeEvent(prev, event));
         return;
       default:
+        // Someone's message ends their typing at once, in whichever channel it is
+        if (event.type === "message.created" && event.message.member) {
+          const author = event.message.member.user.id;
+          setTyping((prev) => clearTyping(prev, event.message.channelId, author));
+        }
         // The stream carries every channel's messages; this chat shows one.
         if (event.message.channelId !== channelId) return;
         setMessages((prev) => applyRealtimeEvent(prev, event));
     }
+  };
+
+  // The tab tells the server when it comes to the front or goes to the back, and again whenever the stream (re)connects
+  const [tabId] = useState(currentTabId);
+  const reportVisibility = () => {
+    fetch("/api/presence", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ tab: tabId, visible: document.visibilityState === "visible" }),
+      keepalive: true,
+    }).catch(() => {
+      // The next change, or the next (re)connect, tells it again.
+    });
   };
 
   const { reconnecting, reload } = useMessageStream<Page>({
@@ -223,6 +254,8 @@ export default function ServerWorkspace({
     loadPage,
     onPage: applyPage,
     onEvent: applyEvent,
+    tab: tabId,
+    onConnected: reportVisibility,
   });
 
   // The connection stays when the viewer opens another channel; the new channel's page is fetched over it.
@@ -252,13 +285,30 @@ export default function ServerWorkspace({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [channelId, lang, router, serverId]);
 
-  // A tab that is not in front reads nothing. The browser says when that changes.
+  // A tab that is not in front reads nothing, and the server is told, since a person with every tab hidden turns idle.
+  // The browser says when that changes.
+  const reportRef = useRef(reportVisibility);
+  useEffect(() => {
+    reportRef.current = reportVisibility;
+  });
   useEffect(() => {
     const onVisibility = () => setVisible(document.visibilityState === "visible");
+    const onChange = () => {
+      onVisibility();
+      reportRef.current();
+    };
     onVisibility();
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
+    document.addEventListener("visibilitychange", onChange);
+    return () => document.removeEventListener("visibilitychange", onChange);
   }, []);
+
+  // A typing signal that is not renewed runs out six seconds after the last one: one timer for the nearest, no polling.
+  useEffect(() => {
+    const next = nextTypingExpiry(typing);
+    if (next === null) return;
+    const timer = setTimeout(() => setTyping((prev) => pruneTyping(prev, Date.now())), Math.max(next - Date.now(), 0) + 1);
+    return () => clearTimeout(timer);
+  }, [typing]);
 
   // The open channel counts as read once its newest message has been in view, in a visible tab, for a moment.
   const newestId = useMemo(
@@ -295,6 +345,11 @@ export default function ServerWorkspace({
   // Whatever order things arrive in, the chat is handed only the messages that carry its channel's id.
   const shownMessages = useMemo(() => messages.filter((m) => m.channelId === channelId), [messages, channelId]);
   const isOwner = currentMember.role === "OWNER";
+  // The names in the line under the composer: whoever is typing in the open channel and is still a member. The timer
+  // above removes a signal when it runs out, so every signal in the picture is live (a time of 0 leaves them all in).
+  const typingNames = typersIn(typing, channelId ?? "", currentMember.user.id, 0)
+    .map((id) => members.find((m) => m.id === id)?.name)
+    .filter((name): name is string => Boolean(name));
 
   return (
     <>
@@ -334,6 +389,7 @@ export default function ServerWorkspace({
               setHasMoreMessages={setHasMoreMessages}
               reconnecting={reconnecting}
               members={members}
+              typingNames={typingNames}
               onAtBottomChange={setAtBottom}
             />
           </>

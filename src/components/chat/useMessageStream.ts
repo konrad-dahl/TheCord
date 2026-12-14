@@ -24,6 +24,8 @@ const EVENT_TYPES = [
   "channel.deleted",
   "member.removed",
   "channel.read",
+  "presence.changed",
+  "typing",
 ] as const satisfies readonly RealtimeEvent["type"][];
 
 interface Options<Page> {
@@ -36,6 +38,10 @@ interface Options<Page> {
   onPage: (page: Page) => void;
   /** Apply one event from the stream to the list. */
   onEvent: (event: WireEvent) => void;
+  /** This page load's tab id. It goes in the stream's address, so the server can tell which tab a connection belongs to. */
+  tab?: string;
+  /** The stream opened (or reopened). */
+  onConnected?: () => void;
 }
 
 /**
@@ -150,13 +156,14 @@ export function useMessageStream<Page>(options: Options<Page>): { reconnecting: 
     };
 
     const connect = () => {
-      const stream = new EventSource(`/api/servers/${serverId}/stream`);
+      const stream = new EventSource(`/api/servers/${serverId}/stream${latest.current.tab ? `?tab=${latest.current.tab}` : ""}`);
       source = stream;
       beginOutage();
 
       stream.onopen = () => {
         endOutage();
         void load();
+        latest.current.onConnected?.();
       };
 
       for (const type of EVENT_TYPES) {

@@ -2,6 +2,7 @@ import type { MemberRole } from "@prisma/client";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReactionGroup } from "@/lib/reactions";
 import type { ReplyQuote } from "@/lib/reply";
+import type { PresenceState } from "./presence-state";
 
 /**
  * The real-time bus: what a write route publishes after its database write commits, and what the stream route
@@ -74,7 +75,17 @@ export type RealtimeEvent =
    * delivers it only to connections of the member whose userId it names, so a second device clears too and nobody
    * else learns what they have read. The userId decides the delivery and is left off the wire.
    */
-  | { type: "channel.read"; userId: string; channelId: string; lastReadAt: string };
+  | { type: "channel.read"; userId: string; channelId: string; lastReadAt: string }
+  /**
+   * A member's presence changed (see presence.ts). It goes to every server the member belongs to, so the people who
+   * share a server with them see the dot move. An id and a state: no name, no email address.
+   */
+  | { type: "presence.changed"; userId: string; state: PresenceState }
+  /**
+   * A member is typing in a channel. A signal that lasts a few seconds on the clients and is never stored; the person
+   * is named by id only, and the client reads the name from the member list it already has.
+   */
+  | { type: "typing"; channelId: string; userId: string };
 
 /** An event as a client receives it: channel.read arrives without the userId it was routed by. */
 export type WireEvent = Exclude<RealtimeEvent, { type: "channel.read" }> | { type: "channel.read"; channelId: string; lastReadAt: string };

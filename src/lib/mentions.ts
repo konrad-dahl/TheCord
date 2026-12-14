@@ -7,6 +7,16 @@
 /** A token in stored content. Ids are uuids; the pattern accepts any id-like text so an older id shape also matches. */
 const TOKEN = /<@([A-Za-z0-9_-]{1,64})>/g;
 
+/** The same pattern anchored at one position, for a parser that walks the text. */
+const TOKEN_AT = /<@([A-Za-z0-9_-]{1,64})>/y;
+
+/** The token that starts at index `i` of the text, or null when none does. */
+export function readMentionToken(text: string, i: number): { userId: string; length: number } | null {
+  TOKEN_AT.lastIndex = i;
+  const match = TOKEN_AT.exec(text);
+  return match ? { userId: match[1], length: match[0].length } : null;
+}
+
 /** The most mention rows one message stores, so a message made of tokens cannot make a thousand rows. */
 export const MAX_MENTIONS = 20;
 

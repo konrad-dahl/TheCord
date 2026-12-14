@@ -312,11 +312,13 @@ describe("GET /api/user/export", () => {
       name: "Me",
       createdAt: at,
       servers: [],
+      mentions: [],
       memberships: [
         {
           id: "m1",
           role: MemberRole.GUEST,
           createdAt: at,
+          reads: [],
           server: { id: "s1", name: "Crew", createdAt: at },
           messages: [
             { id: "msg-1", content: "Hej", sentAt: at, createdAt: at, channel: { name: "general" } },

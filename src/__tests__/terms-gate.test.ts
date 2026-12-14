@@ -56,6 +56,8 @@ import { GET as GET_SERVER, PATCH as PATCH_SERVER, DELETE as DELETE_SERVER } fro
 import { GET as LIST_MEMBERS } from "@/app/api/servers/[id]/members/route";
 import { PATCH as PATCH_MEMBER, DELETE as KICK_MEMBER } from "@/app/api/servers/[id]/members/[memberId]/route";
 import { GET as STREAM } from "@/app/api/servers/[id]/stream/route";
+import { GET as UNREAD } from "@/app/api/servers/[id]/unread/route";
+import { POST as MARK_READ } from "@/app/api/servers/[id]/channels/[channelId]/read/route";
 import { GET as LIST_CHANNELS, POST as CREATE_CHANNEL } from "@/app/api/servers/[id]/channels/route";
 import { PATCH as PATCH_CHANNEL, DELETE as DELETE_CHANNEL } from "@/app/api/servers/[id]/channels/[channelId]/route";
 import { GET as LIST_MESSAGES, POST as SEND_MESSAGE } from "@/app/api/servers/[id]/channels/[channelId]/messages/route";
@@ -97,6 +99,8 @@ const gated: [string, Handler, () => NextRequest][] = [
   ["PATCH /api/servers/[id]/members/[memberId]", PATCH_MEMBER as Handler, () => request("PATCH", { role: "MODERATOR" })],
   ["DELETE /api/servers/[id]/members/[memberId]", KICK_MEMBER as Handler, () => request("DELETE")],
   ["GET /api/servers/[id]/stream", STREAM as Handler, () => request("GET")],
+  ["GET /api/servers/[id]/unread", UNREAD as Handler, () => request("GET")],
+  ["POST /api/servers/[id]/channels/[channelId]/read", MARK_READ as Handler, () => request("POST", { upTo: "msg1" })],
   ["GET /api/servers/[id]/channels", LIST_CHANNELS as Handler, () => request("GET")],
   ["POST /api/servers/[id]/channels", CREATE_CHANNEL as Handler, () => request("POST", { name: "gear" })],
   ["PATCH /api/servers/[id]/channels/[channelId]", PATCH_CHANNEL as Handler, () => request("PATCH", { name: "gear" })],
@@ -282,6 +286,7 @@ describe("the routes the gate leaves open", () => {
     termsVersion: null as string | null,
     termsAcceptedAt: null as Date | null,
     memberships: [],
+    mentions: [],
     servers: [],
   };
 

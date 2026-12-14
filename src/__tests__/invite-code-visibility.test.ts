@@ -13,6 +13,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     member: { findMany: vi.fn(), findFirst: vi.fn() },
     server: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+    message: { groupBy: vi.fn() },
   },
 }));
 vi.mock("@/lib/auth", () => {
@@ -104,6 +105,7 @@ beforeEach(() => {
   vi.mocked(getAuthenticatedUser).mockResolvedValue(me as never);
   vi.mocked(isServerMember).mockResolvedValue(true);
   vi.mocked(prisma.server.findUnique).mockResolvedValue(server as never);
+  vi.mocked(prisma.message.groupBy).mockResolvedValue([] as never);
 });
 
 describe("GET /api/servers/[id]", () => {
@@ -160,6 +162,7 @@ describe("POST /api/servers", () => {
 describe("the server list page", () => {
   const membership = (role: MemberRole) => ({
     ...memberRow("m-me", role, me),
+    reads: [],
     server: { ...server, _count: { members: 2 }, messages: [] },
   });
 
@@ -189,6 +192,8 @@ describe("the server list page", () => {
 describe("the server-rendered chat page", () => {
   const render = async () => {
     vi.mocked(prisma.server.findUnique).mockResolvedValue(server as never);
+    // The person's own memberships, read for what is unread: none have messages here
+    vi.mocked(prisma.member.findMany).mockResolvedValue([] as never);
     return propsOf(await ServerChatPage({ lang: "en", params: Promise.resolve({ id: "s1", channelId: "c1" }) }));
   };
 

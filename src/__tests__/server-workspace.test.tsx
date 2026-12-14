@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
-import type { RealtimeChannel, RealtimeEvent, RealtimeMessage } from "@/lib/realtime/bus";
+import type { RealtimeChannel, RealtimeMessage, WireEvent } from "@/lib/realtime/bus";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -44,7 +44,7 @@ class FakeEventSource {
     this.readyState = 1;
     this.onopen?.();
   }
-  emit(event: RealtimeEvent) {
+  emit(event: WireEvent) {
     for (const listener of this.listeners.get(event.type) ?? []) listener({ data: JSON.stringify(event) });
   }
   static get latest() {
@@ -99,6 +99,9 @@ describe("ServerWorkspace", () => {
               channelId={channelId}
               currentMember={me}
               isRestricted={false}
+              initialMembers={[me.user]}
+              initialUnread={{}}
+              otherMentions={0}
             />
             {extra}
           </DebugProvider>
@@ -108,13 +111,15 @@ describe("ServerWorkspace", () => {
 
   const text = () => container.querySelector("[data-testid=chat]")?.textContent ?? "";
   const names = () => [...container.querySelectorAll("a[data-channel-link]")].map((a) => a.textContent);
-  const emit = (event: RealtimeEvent) => act(async () => FakeEventSource.latest.emit(event));
+  const emit = (event: WireEvent) => act(async () => FakeEventSource.latest.emit(event));
   const altKey = (key: string, target: EventTarget = window) =>
     act(async () => void target.dispatchEvent(new KeyboardEvent("keydown", { key, altKey: true, bubbles: true, cancelable: true })));
 
   /** The fetch answers: the channel list, and a channel's messages. */
   function answer() {
     fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/members")) return { ok: true, status: 200, json: async () => ({ members: [{ user: me.user }] }) };
+      if (url.endsWith("/unread")) return { ok: true, status: 200, json: async () => ({ channels: {} }) };
       const inChannel = /\/channels\/([^/]+)\/messages/.exec(url);
       if (inChannel) return { ok: true, status: 200, json: async () => ({ messages: stored[inChannel[1]] ?? [] }) };
       return { ok: true, status: 200, json: async () => ({ channels }) };
@@ -308,7 +313,7 @@ describe("ServerWorkspace", () => {
       root.render(
         <I18nProvider lang="en">
           <DebugProvider>
-            <ServerWorkspace serverId="s1" header={<h1>Crew</h1>} initialChannels={[]} channelId={null} currentMember={me} isRestricted={false} />
+            <ServerWorkspace serverId="s1" header={<h1>Crew</h1>} initialChannels={[]} channelId={null} currentMember={me} isRestricted={false} initialMembers={[]} initialUnread={{}} otherMentions={0} />
           </DebugProvider>
         </I18nProvider>,
       ),

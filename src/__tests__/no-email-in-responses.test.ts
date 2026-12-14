@@ -300,6 +300,8 @@ describe("the server-rendered chat page", () => {
       members: [...members, memberRow("m-me", MemberRole.GUEST, me)],
       channels: [channelRow("c1", "general", 0), channelRow("c2", "critique", 1)],
     } as never);
+    // The person's own memberships, read for what is unread: none have messages here
+    vi.mocked(prisma.member.findMany).mockResolvedValue([] as never);
     const tree = await ServerChatPage({ lang: "en", params: Promise.resolve({ id: "s1", channelId: "c2" }) });
     const props = propsOf(tree);
     expect(JSON.stringify(props)).toContain("Alice Berg");

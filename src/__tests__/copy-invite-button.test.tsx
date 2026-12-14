@@ -17,6 +17,8 @@ const row = (role: string, inviteCode?: string): ServerSummary => ({
   isRestricted: false,
   memberCount: 3,
   role,
+  unread: false,
+  mentions: 0,
   last: null,
 });
 

@@ -1003,7 +1003,6 @@ const en = {
     unread: "Unread messages",
     unreadCount: (n: number) => `${n} unread`,
     youLast: (text: string) => `You: ${text}`,
-    back: "All messages",
     conversationWith: (name: string) => `Conversation with ${name}`,
     chatEmptyTitle: "No messages yet",
     chatEmptyText: (name: string) => `Say hello to ${name}. Only the two of you can read this.`,
@@ -1017,6 +1016,7 @@ const en = {
   },
   panels: {
     openChannels: "Open the channels and your servers",
+    openConversations: "Open your conversations and servers",
     openMembers: "Show the members",
     backToChat: "Back to the chat",
     browse: "All servers: create one or join with an invite",
@@ -1369,7 +1369,6 @@ const sv: Dict = {
     unread: "Olästa meddelanden",
     unreadCount: (n: number) => `${n} olästa`,
     youLast: (text: string) => `Du: ${text}`,
-    back: "Alla meddelanden",
     conversationWith: (name: string) => `Konversation med ${name}`,
     chatEmptyTitle: "Inga meddelanden än",
     chatEmptyText: (name: string) => `Säg hej till ${name}. Bara ni två kan läsa det här.`,
@@ -1383,6 +1382,7 @@ const sv: Dict = {
   },
   panels: {
     openChannels: "Öppna kanalerna och dina servrar",
+    openConversations: "Öppna dina konversationer och servrar",
     openMembers: "Visa medlemmarna",
     backToChat: "Tillbaka till chatten",
     browse: "Alla servrar: skapa en eller gå med via en inbjudan",

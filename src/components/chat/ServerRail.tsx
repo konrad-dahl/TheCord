@@ -1,10 +1,12 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type MouseEvent } from "react";
 import Link from "next/link";
 import Icon from "@/components/Icon";
 import { useDirect } from "@/components/direct/DirectProvider";
+import { usePanels } from "@/components/chat/Panels";
 import { useI18n } from "@/i18n/I18nProvider";
+import { requestDrawerOnArrival } from "@/lib/panels";
 import { pathTo } from "@/site/routes";
 
 /** One server on the rail, with what is unread in it when the page was made. */
@@ -20,11 +22,35 @@ export interface RailServer {
  * one open is marked with a bar and a rounder shape, the others show a dot when something is unread and the count of
  * mentions), then a way to the list of servers, where one is created or joined. On a wide screen the page's columns
  * do the same work and the rail is not shown.
+ *
+ * A tap on a server or on the messages opens that page on its drawer, so the channels (or conversations) are what the
+ * person sees next; a tap on the one already open stays where it is.
  */
-export default function ServerRail({ servers, activeId }: { servers: RailServer[]; activeId: string }) {
+export default function ServerRail({
+  servers,
+  activeId,
+  messagesActive = false,
+}: {
+  servers: RailServer[];
+  /** The server that is open; null on the messages pages. */
+  activeId: string | null;
+  /** The messages are what is open. */
+  messagesActive?: boolean;
+}) {
   const { lang, t } = useI18n();
   const { enabled, unreadTotal } = useDirect();
   const unreadMessages = enabled ? unreadTotal : 0;
+  const { show } = usePanels();
+
+  // A plain tap on a tile: another page opens on its drawer; the page that is open just shows its drawer. A tap with a
+  // modifier key opens a new tab, which starts on its own.
+  const onTap = (event: MouseEvent<HTMLAnchorElement>, open: boolean) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    if (open) {
+      event.preventDefault();
+      show("drawer");
+    } else requestDrawerOnArrival();
+  };
 
   // A long list scrolls: the server that is open starts in the middle of the rail, not out of sight below it. The rail
   // is set directly: scrollIntoView would also slide the row of panels the rail sits in.
@@ -40,7 +66,9 @@ export default function ServerRail({ servers, activeId }: { servers: RailServer[
       <Link
         href={pathTo(lang, "messages")}
         prefetch={false}
-        className="rail-tile rail-messages"
+        className={`rail-tile rail-messages${messagesActive ? " is-active" : ""}`}
+        aria-current={messagesActive ? "page" : undefined}
+        onClick={(event) => onTap(event, messagesActive)}
         aria-label={unreadMessages > 0 ? t.header.messagesUnread(unreadMessages) : t.header.messages}
         title={t.header.messages}
       >
@@ -64,6 +92,7 @@ export default function ServerRail({ servers, activeId }: { servers: RailServer[
                 prefetch={false}
                 className="rail-tile rail-server"
                 aria-current={active ? "page" : undefined}
+                onClick={(event) => onTap(event, active)}
                 title={server.name}
               >
                 <span aria-hidden="true">{[...server.name][0]?.toUpperCase()}</span>

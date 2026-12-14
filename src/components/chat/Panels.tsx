@@ -13,7 +13,8 @@ import {
   type ReactNode,
 } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
-import { PHONE_QUERY, nearestPanel, type PanelName, type PanelOffsets } from "@/lib/panels";
+import { PHONE_QUERY, nearestPanel, takeDrawerOnArrival, type PanelName, type PanelOffsets } from "@/lib/panels";
+import { viewportBox } from "@/lib/visual-viewport";
 
 interface PanelsValue {
   /** The panel the row is showing. It is always "chat" on a screen wider than a phone's. */
@@ -42,10 +43,44 @@ const onPhone = () => window.matchMedia(PHONE_QUERY).matches;
 // The server cannot tell the screen: the first render is the wide layout and the phone's takes over at once
 const onServer = () => false;
 
-/** Where each panel is in place: the drawer at the start, the member list at the far end, the chat where its left edge is. */
+/**
+ * Where each panel is in place: the drawer at the start, the member list at the far end, the chat where its left edge
+ * is. A row without a member list (the messages) ends at the chat.
+ */
 function offsetsOf(track: HTMLElement): PanelOffsets {
-  const chat = track.querySelector<HTMLElement>(":scope > [data-panel='chat']");
-  return { drawer: 0, chat: chat?.offsetLeft ?? 0, members: Math.max(track.scrollWidth - track.clientWidth, 0) };
+  const chat = track.querySelector<HTMLElement>(":scope > [data-panel='chat']")?.offsetLeft ?? 0;
+  const hasMembers = Boolean(track.querySelector(":scope > [data-panel='members']"));
+  return { drawer: 0, chat, members: hasMembers ? Math.max(track.scrollWidth - track.clientWidth, 0) : chat };
+}
+
+/**
+ * Size the page to the visible part of the screen while the keyboard is up, from the visual viewport's own events.
+ * The numbers go to the root element as custom properties, which the phone's layout in theme.scss reads, and not
+ * through React state, so a keyboard sliding up does not render the chat.
+ */
+function useVisualViewport(active: boolean) {
+  useEffect(() => {
+    const visual = window.visualViewport;
+    if (!active || !visual) return;
+    const root = document.documentElement;
+    const apply = () => {
+      const box = viewportBox(visual, window.innerHeight);
+      root.style.setProperty("--vv-height", `${box.height}px`);
+      root.style.setProperty("--vv-top", `${box.top}px`);
+      if (box.keyboard) root.dataset.keyboard = "";
+      else delete root.dataset.keyboard;
+    };
+    apply();
+    visual.addEventListener("resize", apply);
+    visual.addEventListener("scroll", apply);
+    return () => {
+      visual.removeEventListener("resize", apply);
+      visual.removeEventListener("scroll", apply);
+      root.style.removeProperty("--vv-height");
+      root.style.removeProperty("--vv-top");
+      delete root.dataset.keyboard;
+    };
+  }, [active]);
 }
 
 /**
@@ -53,21 +88,39 @@ function offsetsOf(track: HTMLElement): PanelOffsets {
  * catch mid-way are the browser's own; a tap on a button calls `show`. Which panel is showing is read from the
  * scroll position, so a swipe and a tap end in the same state. Wider screens get the page's columns.
  */
-export function PanelTrack({ className, children }: { className?: string; children: ReactNode }) {
+export function PanelTrack({
+  className,
+  initial = "chat",
+  children,
+}: {
+  className?: string;
+  /** The panel the row starts on: the chat, or the drawer for a page that is only its list. A tap on the rail asks for the drawer too. */
+  initial?: PanelName;
+  children: ReactNode;
+}) {
   const trackRef = useRef<HTMLDivElement>(null);
-  const [scrolledTo, setScrolledTo] = useState<PanelName>("chat");
+  const [scrolledTo, setScrolledTo] = useState<PanelName>(initial);
   const phone = useSyncExternalStore(subscribePhone, onPhone, onServer);
   const view = phone ? scrolledTo : "chat";
+  useVisualViewport(phone);
 
-  // The row starts on the chat, not on the drawer that comes first in it. Until this has run (the server's page, before
-  // it is hydrated) the phone's row is hidden, so the drawer is never seen for a moment. The attribute is set on the
-  // element itself, and React leaves it alone.
+  // The row starts on the chat, not on the drawer that comes first in it, unless the page is its list or a tap on the
+  // rail brought the person here. Until this has run (the server's page, before it is hydrated) the phone's row is
+  // hidden, so the wrong panel is never seen for a moment. The attribute is set on the element itself, and React
+  // leaves it alone.
+  // The row is put on its panel again when the screen turns into a phone's (the first pass on a hydrating page is
+  // still the wide layout), so the answer is taken from the request once and kept.
+  const startOn = useRef<PanelName | null>(null);
   useLayoutEffect(() => {
     const track = trackRef.current;
     if (!track) return;
-    track.scrollLeft = offsetsOf(track).chat;
+    startOn.current ??= takeDrawerOnArrival() ? "drawer" : initial;
+    const start = startOn.current;
+    track.scrollLeft = offsetsOf(track)[start];
+    // The scroll event that follows would say the same; this is the panel before it has fired
+    setScrolledTo(start);
     track.dataset.ready = "";
-  }, [phone]);
+  }, [phone, initial]);
 
   const show = useCallback(
     (name: PanelName) => {

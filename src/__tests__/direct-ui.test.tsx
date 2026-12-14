@@ -411,7 +411,9 @@ describe("the conversation", () => {
     await show("sv", { active: false });
     expect(container.querySelector(".state-title")!.textContent).toBe("Välj en konversation");
     expect(container.querySelector("textarea")).toBeNull();
-    expect(container.querySelector(".direct-page")!.className).not.toContain("is-open");
+    // The bar over the list holds only the way to the drawer, so no title of a conversation
+    expect(container.querySelector(".chat-channel-bar")!.className).toContain("is-bare");
+    expect(container.querySelector(".chat-channel-title")).toBeNull();
   });
 
   it("fetches the page again each time the stream opens", async () => {

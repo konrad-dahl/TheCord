@@ -53,6 +53,7 @@ export default function ConversationList({
                   href={pathTo(lang, "conversation", { id: conversation.id })}
                   className={`direct-row${isActive ? " is-active" : ""}${isUnread ? " is-unread" : ""}`}
                   aria-current={isActive ? "page" : undefined}
+                  data-conversation-link
                 >
                   <span className="avatar avatar-sm bg-tertiary direct-avatar" aria-hidden="true">
                     {name[0]?.toUpperCase()}

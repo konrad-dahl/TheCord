@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ChatContainer, { type ClientMessage } from "@/components/chat/ChatContainer";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -10,7 +9,7 @@ import type { PublicUser } from "@/lib/public-user";
 import type { DirectEvent, DirectMessageWire } from "@/lib/realtime/direct";
 import { applyDirectListEvent, applyDirectMessageEvent, sortConversations, toClientMessage } from "@/lib/realtime/direct-client";
 import { mergeSnapshot } from "@/lib/realtime/merge";
-import { pathTo } from "@/site/routes";
+import { Panel, usePanels } from "@/components/chat/Panels";
 import ConversationList from "./ConversationList";
 import { useDirect, type DirectSignal } from "./DirectProvider";
 
@@ -33,20 +32,27 @@ export interface ActiveConversation {
  * The chat is the channel chat's message list and composer over the conversation's routes. A page of messages is
  * fetched on mount and again each time the stream (re)connects, and events that arrive while it is fetched are held and
  * applied after it, so a page read just before an event cannot undo it.
+ *
+ * It sits in the page's row of panels (see Panels.tsx). On a phone the list of conversations, with the servers' rail
+ * beside it, is the drawer on the left of the chat, as on a server's page; opening a conversation slides the chat in.
  */
 export default function DirectWorkspace({
   viewer,
   initialConversations,
   initialNow,
   active,
+  rail,
 }: {
   viewer: PublicUser;
   initialConversations: ConversationSummary[];
   /** The time the page was made (ISO), the first reference for "5 min. ago". */
   initialNow: string;
   active: ActiveConversation | null;
+  /** The person's servers as a strip beside the list; shown on a phone, where the drawer holds both. */
+  rail?: ReactNode;
 }) {
-  const { lang, t } = useI18n();
+  const { t } = useI18n();
+  const panels = usePanels();
   const direct = useDirect();
   const activeId = active?.id ?? null;
 
@@ -205,29 +211,45 @@ export default function DirectWorkspace({
     [active, canSend, otherName, t],
   );
 
-  return (
-    <div className={`server-chat-page direct-page${active ? " is-open" : ""}`}>
-      <div className="channel-column direct-column">
-        <div className="server-info-header">
-          <div className="server-info-text">
-            <p className="eyebrow">{t.direct.eyebrow}</p>
-            <h1 className="server-info-title">{t.direct.title}</h1>
-          </div>
-        </div>
-        <ConversationList conversations={conversations} activeId={activeId} viewer={{ id: viewer.id, name: viewer.name }} now={now} />
-      </div>
+  // What the menu button on the chat's bar says about the drawer behind it: a dot when another conversation has something unread
+  const unreadElsewhere = conversations.some((c) => c.id !== activeId && c.unread > 0);
 
-      <div className="chat-main-area">
-        {active && chat ? (
-          <>
-            <div className="chat-channel-bar">
-              <Link href={pathTo(lang, "messages")} className="btn btn-ghost btn-icon direct-back" aria-label={t.direct.back} title={t.direct.back}>
-                <Icon name="arrow-left" />
-              </Link>
+  return (
+    <>
+      <Panel name="drawer">
+        {rail}
+        {/* A tap on a conversation closes the drawer at once; the navigation behind it follows */}
+        <div
+          className="channel-column direct-column"
+          onClick={(event) => {
+            if ((event.target as HTMLElement).closest("[data-conversation-link]")) panels.show("chat");
+          }}
+        >
+          <div className="server-info-header">
+            <div className="server-info-text">
+              <p className="eyebrow">{t.direct.eyebrow}</p>
+              <h1 className="server-info-title">{t.direct.title}</h1>
+            </div>
+          </div>
+          <ConversationList conversations={conversations} activeId={activeId} viewer={{ id: viewer.id, name: viewer.name }} now={now} />
+        </div>
+      </Panel>
+
+      <Panel name="chat">
+        <div className="chat-main-area">
+          {/* The bar over the messages: on a phone it holds the way to the drawer, with the list of conversations */}
+          <div className={`chat-channel-bar${active ? "" : " is-bare"}`}>
+            <button type="button" className="btn btn-ghost btn-icon chat-bar-button chat-bar-menu" aria-label={t.panels.openConversations} onClick={() => panels.show("drawer")}>
+              <Icon name="menu" size={22} />
+              {unreadElsewhere && <span className="unread-dot chat-bar-dot" aria-hidden="true" />}
+            </button>
+            {active && (
               <h2 className="chat-channel-title">
                 <span className="chat-channel-name">{t.direct.conversationWith(otherName)}</span>
               </h2>
-            </div>
+            )}
+          </div>
+          {active && chat ? (
             <ChatContainer
               key={active.id}
               serverId=""
@@ -245,17 +267,17 @@ export default function DirectWorkspace({
               onAtBottomChange={setAtBottom}
               direct={chat}
             />
-          </>
-        ) : (
-          <div className="chat-state">
-            <span className="state-icon">
-              <Icon name="message" size={22} />
-            </span>
-            <h3 className="state-title">{t.direct.pickTitle}</h3>
-            <p className="state-text">{t.direct.pickText}</p>
-          </div>
-        )}
-      </div>
-    </div>
+          ) : (
+            <div className="chat-state">
+              <span className="state-icon">
+                <Icon name="message" size={22} />
+              </span>
+              <h3 className="state-title">{t.direct.pickTitle}</h3>
+              <p className="state-text">{t.direct.pickText}</p>
+            </div>
+          )}
+        </div>
+      </Panel>
+    </>
   );
 }

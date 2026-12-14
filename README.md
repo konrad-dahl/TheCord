@@ -40,7 +40,9 @@ Alla sidadresser står på ett ställe, `src/site/routes.ts`, med `routes`, `pat
 
 - **`/src/app/api/servers`** - REST-endpoints för serverhantering (POST, GET, PATCH, DELETE)
 - **`/src/app/api/servers/[id]/members`** - Medlemshantering (lista, uppdatera roll, kicka)
-- **`/src/app/api/servers/[id]/messages`** - Meddelandehantering med cursor-baserad pagination
+- **`/src/app/api/servers/[id]/messages`** - Meddelandehantering med cursor-baserad pagination (GET, POST, och PATCH och DELETE på `[messageId]`). Varje skrivning publicerar en händelse när databasen har sparat den
+- **`/src/app/api/servers/[id]/stream`** - Server-Sent Events (GET, kräver medlemskap): nya, redigerade och raderade meddelanden och borttagna medlemmar når varje öppen klient. Strömmen stängs för den som tas bort ur servern
+- **`/src/lib/realtime`** - `bus.ts` är händelsebussen (`publish` och `subscribe`, i processens minne) och händelsernas typer, `message.ts` gör om en rad till händelsens form och `merge.ts` lägger hämtade sidor och händelser i klientens meddelandelista
 - **`/src/app/api/user/export`** - GDPR data export (GET, returnerar all användardata som JSON)
 - **`/src/app/api/user/delete`** - GDPR kontoradering (DELETE, anonymiserar meddelanden och raderar kontot, även hos Clerk)
 - **`/src/app/api/health`** - Inloggningens status: autentiseringsläge och om Clerk nås med nyckelparet (200 eller 503)
@@ -58,7 +60,7 @@ Alla sidadresser står på ett ställe, `src/site/routes.ts`, med `routes`, `pat
 - **`/src/components/JoinInvite.tsx`**, **`CopyInviteButton.tsx`** - Att gå med genom att klistra in en inbjudningslänk eller kod (koden plockas ut av `src/site/invite.ts`) och att kopiera en servers inbjudningslänk, både i serverlistan och i chattens sidopanel
 - **`/src/site`** - `routes.ts` (alla adresser), `seo.ts` (metadata och alternativa språk), `AppShell.tsx` (sidans ram: `<html lang>`, Clerk, sidhuvud och sidfot), `RichText.tsx` (läser den lilla inline-markeringen i de juridiska texterna och i raden under inloggningsknappen: **fetstil**, `kod` och `[text](länknamn)`, där länknamnet är villkoren, integritetspolicyn, Om-sidan eller en fast utgående adress), `NotFound.tsx`
 - **`/src/app/global-not-found.tsx`** och **`/src/app/sitemap.ts`** - Den tvåspråkiga 404-sidan och sitemap med språkalternativ
-- **`/src/components/chat`** - Chattkomponenter (MessageList, MessageInput, ChatContainer, MembersList)
+- **`/src/components/chat`** - Chattkomponenter (MessageList, MessageInput, ChatContainer, MembersList) och `useMessageStream`, kroken som håller meddelandelistan levande genom strömmen
 - **`/src/components/settings`** - GdprActions för export och radering
 - **`/src/i18n`** - Ordlistan på engelska och svenska (`dictionary.ts`, med `getT` för serverkomponenter), providern för klientkomponenter och språkknappen i sidhuvudet
 - **`/src/components/Footer.tsx`** - Sidfoten. Överst en rad med länkar till integritetspolicyn och användarvillkoren, under den raden "Byggd av" med länken till källkoden på GitHub (och Om TheCord för den som är inloggad). Sidfoten visas inte i chattvyn.
@@ -115,9 +117,9 @@ Matrisen implementeras av funktioner som `canKickMember`, `canDeleteMessage` och
 
 Endast nödvändig persondata lagras (`email`, `clerkId`, `name`, och servrarnas, medlemskapens och meddelandenas egna fält). Appen och databasen sparar inga IP-adresser, platsdata eller enhetsavtryck. Serverns kantnod (Caddy) loggar däremot varje anrop med tid, IP-adress, metod, sökväg utan frågedel, svarskod, storlek och svarstid, utan rubriker och cookies, i högst 14 dagar.
 
-Vid kontoradering raderas först personen hos Clerk; misslyckas det avbryts raderingen, så att inget halvfärdigt konto blir kvar. Sedan anonymiseras användarens meddelanden, så att konversationen finns kvar för andra medlemmar. Raderade användare visas som "Raderad användare" ("Deleted user" på engelska). Meddelanden som blivit kvar efter en radering kan sedan inte raderas ett och ett; de försvinner först när servern raderas. Användarens servrar, medlemskap och personuppgifter raderas helt med cascade delete.
+Vid kontoradering raderas först personen hos Clerk; misslyckas det avbryts raderingen, så att inget halvfärdigt konto blir kvar. Sedan anonymiseras användarens meddelanden, så att konversationen finns kvar för andra medlemmar. Raderade användare visas som "Raderad användare" ("Deleted user" på engelska), också hos dem som har servern öppen just då: kontoraderingen skickar `member.removed` för varje medlemskap som försvinner. Meddelanden som blivit kvar efter en radering kan sedan inte raderas ett och ett; de försvinner först när servern raderas. Användarens servrar, medlemskap och personuppgifter raderas helt med cascade delete.
 
-E-postadressen når bara personen själv: inställningssidan, den egna dataexporten (där andra medlemmar bara syns som antal), inloggningen i `src/lib/auth.ts` och demoläget, där användarväxlaren visar sin egen användare. Allt som beskriver någon annan (en medlem, en meddelandeförfattare, en serverägare, den som skrev senaste meddelandet i serverlistan) går genom `toPublicUser` och får bara `{ id, name }`. Namnet räknas fram på servern: namnet, eller delen av adressen före @ när inget namn finns. Databasfrågorna läser kolumnen `email` för just det, och ingen route eller serversida skickar den vidare, så ett svar från `/api/servers` och dess underrouter, och propsen till chattens klientkomponenter, saknar nyckeln `email`.
+E-postadressen når bara personen själv: inställningssidan, den egna dataexporten (där andra medlemmar bara syns som antal), inloggningen i `src/lib/auth.ts` och demoläget, där användarväxlaren visar sin egen användare. Allt som beskriver någon annan (en medlem, en meddelandeförfattare, en serverägare, den som skrev senaste meddelandet i serverlistan) går genom `toPublicUser` och får bara `{ id, name }`. Namnet räknas fram på servern: namnet, eller delen av adressen före @ när inget namn finns. Databasfrågorna läser kolumnen `email` för just det, och ingen route eller serversida skickar den vidare, så ett svar från `/api/servers` och dess underrouter, och propsen till chattens klientkomponenter, saknar nyckeln `email`. Händelserna i den levande strömmen (`/api/servers/<id>/stream`) bär samma offentliga form, så inte heller de innehåller någon e-postadress.
 
 ### Skydd mot attacker
 
@@ -161,7 +163,7 @@ Databasen `thecord` ligger i serverns PostgreSQL. `DATABASE_URL` och `DIRECT_URL
 
 ## Testning
 
-Projektet har 128 enhetstester i Vitest, fördelade på nio områden:
+Projektet har TESTCOUNT enhetstester i Vitest, fördelade på tio områden:
 
 - **RBAC-funktioner** (18 tester): alla behörighetsregler för meddelande-, medlems- och rollhantering enligt BDD-scenarion
 - **Zod-validering** (25 tester): korrekt indatavalidering och skydd mot injection
@@ -172,6 +174,7 @@ Projektet har 128 enhetstester i Vitest, fördelade på nio områden:
 - **Relativ tid** (4 tester): "nu", minuter, timmar, dagar och datum i serverlistans senaste-meddelande-rad, på båda språken
 - **Personuppgifter i svaren** (18 tester): `toPublicUser`, `toPublicMember` och `toPublicMessage` släpper aldrig igenom en e-postadress, och svaren från medlems-, meddelande- och serverroutes (med falska databasrader som bär adresser) och propsen i den serverrenderade chattsidan saknar både nyckeln `email` och varje adress
 - **Juridiska sidor** (10 tester): integritetspolicyn och villkoren har samma avsnitt, block och listlängder på båda språken och gäller från 2026-12-14, varje länk i texterna pekar på ett känt namn och ingen markering blir kvar i den renderade sidan, båda sidorna renderas på båda språken, och sidfotens länkrad ligger ovanför raden "Byggd av"
+- **Realtid** (84 tester): bussen (leverans bara till den servern, avanmälan, en delad instans på `globalThis`) och händelsernas form (13), sammanslagningen av händelser och hämtade sidor i meddelandelistan (25), skrivrouternas publicering efter att databasen har sparat (14), strömmens route med behörighet, rubriker, heartbeat och stängning (15) samt kroken som återansluter, väntar tre sekunder med raden "Återansluter…" och efter trettio faller tillbaka på att hämta var femte sekund (17)
 
 Testsviten körs i CI och stoppar driftsättningen vid fel.
 
@@ -185,7 +188,7 @@ Vid skapandet anger personen ett namn och väljer vem som får skriva: alla, ell
 
 Den som får länken loggar in via Clerk (om hen inte redan är inloggad), läggs till som Guest och hamnar direkt i server-chatten. Länken följer språket i gränssnittet där den kopieras (`/invite/<kod>` på svenska, `/en/invite/<kod>` på engelska), och båda öppnar samma server.
 
-Chattvyn har två kolumner: meddelanden till vänster och medlemslista till höger. Meddelanden hämtas på nytt var 2:a sekund (polling). Namnen färgkodas efter roll (Owner senap, Moderator grönblå, Guest grå). Över egna meddelanden visas edit- och delete-knappar; Edit öppnar en inline-redigering.
+Chattvyn har två kolumner: meddelanden till vänster och medlemslista till höger. Ett nytt, redigerat eller raderat meddelande når alla som har servern öppen inom en sekund: sidan frågar inte efter dem, servern skickar dem när de har skett. Förlorar webbläsaren förbindelsen visas efter tre sekunder raden "Återansluter…", och när förbindelsen är tillbaka hämtas de senaste meddelandena på nytt, så inget saknas och inget visas två gånger. Namnen färgkodas efter roll (Owner senap, Moderator grönblå, Guest grå). Över egna meddelanden visas edit- och delete-knappar; Edit öppnar en inline-redigering.
 
 Owner hanterar medlemmar i sidopanelen. Varje medlem har en expanderbar rad med åtgärderna för medlemmen. För Guest finns en rolldropdown där Owner kan befordra till Moderator. Owner kan ta bort medlemmar utom sig själv; Moderator kan ta bort Guests men inte andra Moderatorer eller Owner. Borttagningen bekräftas på knappen.
 
@@ -199,7 +202,11 @@ Autentisering är Clerks problem, auktorisering är min kod. Att inte bygga OAut
 
 Appen är en monolit med frontend och backend i samma bygge. Next.js API-routes ligger i samma bygge som frontend-koden, vilket förenklar driftsättningen och minskar antalet rörliga delar.
 
-Meddelanden hämtas med polling var 2:a sekund. WebSockets valdes bort när appen låg på Azure Static Web Apps, som kräver SignalR som separat tjänst för dem. Polling står kvar eftersom den är enkel och räcker för en chatt med några samtidiga användare.
+Meddelanden skickas till klienterna med Server-Sent Events, inte genom att klienten frågar om och om igen. Appen hade först polling var 2:a sekund, eftersom WebSockets föll bort när den låg på Azure Static Web Apps, som kräver SignalR som separat tjänst för dem. Nu när appen kör på egen server räcker en envägsström över vanlig HTTP: webbläsarens `EventSource` återansluter av sig själv och inget nytt beroende behövs. Varje skrivande route (skapa, redigera, radera, kicka) publicerar en händelse på bussen i `src/lib/realtime/bus.ts` när databasen har sparat, och `GET /api/servers/[id]/stream` skickar händelserna vidare till varje öppen klient i den servern (med `Cache-Control: no-cache, no-transform` och `X-Accel-Buffering: no`, och en kommentarsrad var 25:e sekund så att ingen mellanhand stänger en tyst förbindelse).
+
+Strömmen har ingen historik. När klienten startar och varje gång förbindelsen kommer tillbaka hämtar den de senaste meddelandena precis som förut och lägger sedan händelserna ovanpå, per meddelande-id, så ett avbrott lämnar inget hål och ingen dubblett. Händelser som kommer medan sidan hämtas väntar och läggs på efter den. Är strömmen borta i 30 sekunder hämtar klienten sidan var 5:e sekund tills den är tillbaka. Misslyckas en hämtning medan strömmen är uppe försöker klienten igen efter 3 sekunder, med längre väntan för varje misslyckande (högst 30). Det är det enda som liknar polling kvar.
+
+Bussen ligger i processens minne, på `globalThis` som Prisma-klienten, så den når bara klienter som är anslutna till samma instans. Appen körs som en container, så det räcker. Körs den som flera instanser måste bussen bytas mot Postgres LISTEN/NOTIFY; `publish` och `subscribe` i `bus.ts` är det enda som ändras, ingen route och ingen komponent.
 
 Zod är ett val för typsäkerhet lika mycket som för validering: scheman genererar TypeScript-typerna, så frontend och backend delar exakt samma förståelse för giltig data, och kompilatorn säger till när ett schema ändras.
 
@@ -215,7 +222,7 @@ Appen kördes först på Azure Static Web Apps, där kursen krävde Azure, och d
 
 Next.js 16 gjorde route-parametrar asynkrona, vilket krävde refaktorering av alla dynamiska routes.
 
-Kända kompromisser: polling utan WebSockets, en monolit och en enda SCSS-fil.
+Kända kompromisser: händelsebussen ligger i processens minne och når bara den instans som kör (en container; flera instanser kräver LISTEN/NOTIFY, se Beslut i arkitekturen), en monolit och en enda SCSS-fil.
 
 ## Installation och Lokal Utveckling
 

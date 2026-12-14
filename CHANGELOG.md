@@ -4,6 +4,14 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- A privacy policy (`/integritet`, `/en/privacy`) and terms of use (`/villkor`, `/en/terms`) in Swedish and English, linked from a new footer row and from the sign-in on the start page.
+
+### Security
+
+- Members no longer receive each other's email addresses. Every response and page that describes another person carries only their id and display name; a person's email reaches only their own settings and their own data export.
+
 ## [1.0.0] - 2026-12-14
 
 The first tagged release: TheCord as it runs in production at [thecord.konradsystems.se](https://thecord.konradsystems.se).

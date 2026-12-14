@@ -1,0 +1,357 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import Icon from "@/components/Icon";
+import { useI18n } from "@/i18n/I18nProvider";
+import type { PublicMessage, PublicUser } from "@/lib/public-user";
+import type { RealtimeChannel } from "@/lib/realtime/bus";
+import { MIN_QUERY_LENGTH, type SnippetPart } from "@/lib/search";
+
+/** What the person has typed and chosen. The workspace holds it so the box and the panel share it. */
+export interface SearchState {
+  q: string;
+  /** A user id, or "" for anyone. */
+  from: string;
+  /** A channel id, or "" for every channel. */
+  channel: string;
+  /** Dates as the date fields hold them: YYYY-MM-DD, or "". */
+  after: string;
+  before: string;
+  open: boolean;
+}
+
+export const emptySearch: SearchState = { q: "", from: "", channel: "", after: "", before: "", open: false };
+
+/** One hit as GET /api/servers/[id]/search answers it. */
+export interface SearchHit {
+  message: Omit<PublicMessage, "sentAt" | "createdAt"> & { sentAt: string; createdAt: string };
+  channel: { id: string; name: string };
+  snippet: SnippetPart[];
+}
+
+/** Whether the typed query is long enough for the server to search. */
+export const isSearchable = (state: SearchState) => state.q.trim().length >= MIN_QUERY_LENGTH;
+
+/** How long typing has to pause before a search is sent. A pause in typing, never a timer that checks anything. */
+const TYPING_PAUSE_MS = 180;
+
+/** The start of a day in the viewer's own zone, as the instant the server compares against. */
+function startOfDay(date: string, plusDays = 0): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y, m - 1, d + plusDays).toISOString();
+}
+
+/** The request for one page of hits. `to` is inclusive for the person, so the server's `before` is the start of the next day. */
+function searchUrl(serverId: string, state: SearchState, cursor: string | null): string {
+  const params = new URLSearchParams({ q: state.q.trim() });
+  if (state.from) params.set("from", state.from);
+  if (state.channel) params.set("channel", state.channel);
+  if (state.after) params.set("after", startOfDay(state.after));
+  if (state.before) params.set("before", startOfDay(state.before, 1));
+  if (cursor) params.set("cursor", cursor);
+  return `/api/servers/${serverId}/search?${params}`;
+}
+
+interface BoxProps {
+  value: string;
+  open: boolean;
+  panelId: string;
+  inputRef: RefObject<HTMLInputElement | null>;
+  onChange: (q: string) => void;
+  onOpen: () => void;
+  onClose: () => void;
+  onFirstHit: () => void;
+}
+
+/** The search field in the channel column's header. Ctrl + K and / focus it (the workspace listens for them). */
+export function SearchBox({ value, open, panelId, inputRef, onChange, onOpen, onClose, onFirstHit }: BoxProps) {
+  const { t } = useI18n();
+
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (open) onClose();
+      else if (value) onChange("");
+      else event.currentTarget.blur();
+    } else if (event.key === "ArrowDown" && open) {
+      event.preventDefault();
+      onFirstHit();
+    }
+  };
+
+  return (
+    <div className="search-box" role="search">
+      <span className="search-box-icon" aria-hidden="true">
+        <Icon name="search" size={14} />
+      </span>
+      <input
+        ref={inputRef}
+        type="search"
+        className="search-input"
+        value={value}
+        placeholder={t.search.placeholder}
+        aria-label={t.search.label}
+        aria-keyshortcuts="Control+K /"
+        aria-controls={open ? panelId : undefined}
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={200}
+        onFocus={onOpen}
+        onChange={(e) => {
+          onChange(e.target.value);
+          if (!open) onOpen();
+        }}
+        onKeyDown={onKeyDown}
+      />
+      {value ? (
+        <button
+          type="button"
+          className="search-box-clear"
+          aria-label={t.search.clear}
+          title={t.search.clear}
+          onClick={() => {
+            onChange("");
+            inputRef.current?.focus();
+          }}
+        >
+          <Icon name="x" size={14} />
+        </button>
+      ) : (
+        <kbd className="search-box-hint" title={t.search.shortcutLabel} aria-hidden="true">
+          {t.search.shortcut}
+        </kbd>
+      )}
+    </div>
+  );
+}
+
+interface PanelProps {
+  id: string;
+  serverId: string;
+  state: SearchState;
+  members: PublicUser[];
+  channels: RealtimeChannel[];
+  inputRef: RefObject<HTMLInputElement | null>;
+  onChange: (next: Partial<SearchState>) => void;
+  onClose: () => void;
+  onPick: (hit: SearchHit) => void;
+}
+
+interface Answer {
+  /** The request this answer belongs to. */
+  key: string;
+  hits: SearchHit[];
+  next: string | null;
+  failed: boolean;
+}
+
+/**
+ * The results, over the chat. Each change of the query or a filter sends one request (after a short pause in typing)
+ * and drops the one before it; the answer is shown when it belongs to what is typed now, so a late answer for an
+ * earlier query never replaces a newer one. 25 hits come at a time, with "Show more" for the next page.
+ */
+export function SearchPanel({ id, serverId, state, members, channels, inputRef, onChange, onClose, onPick }: PanelProps) {
+  const { t } = useI18n();
+  const listRef = useRef<HTMLUListElement>(null);
+  const [answer, setAnswer] = useState<Answer | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  const searchable = isSearchable(state);
+  const key = searchable ? `${attempt}|${searchUrl(serverId, state, null)}` : null;
+
+  useEffect(() => {
+    if (!key) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(searchUrl(serverId, state, null), { credentials: "include", signal: controller.signal });
+        if (!res.ok) throw new Error(String(res.status));
+        const data = await res.json();
+        setAnswer({ key, hits: data.results ?? [], next: data.nextCursor ?? null, failed: false });
+      } catch (error) {
+        if ((error as Error).name === "AbortError") return;
+        setAnswer({ key, hits: [], next: null, failed: true });
+      }
+    }, TYPING_PAUSE_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // The request is made from the same fields the key is made from
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, serverId]);
+
+  const current = answer && answer.key === key ? answer : null;
+  const loading = searchable && !current;
+
+  const showMore = async () => {
+    if (!current?.next || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const res = await fetch(searchUrl(serverId, state, current.next), { credentials: "include" });
+      if (!res.ok) throw new Error(String(res.status));
+      const data = await res.json();
+      setAnswer((prev) =>
+        prev && prev.key === current.key
+          ? {
+              ...prev,
+              hits: [...prev.hits, ...(data.results as SearchHit[]).filter((h) => !prev.hits.some((p) => p.message.id === h.message.id))],
+              next: data.nextCursor ?? null,
+            }
+          : prev,
+      );
+    } catch {
+      setAnswer((prev) => (prev && prev.key === current.key ? { ...prev, failed: true } : prev));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const hasFilter = Boolean(state.from || state.channel || state.after || state.before);
+
+  const onListKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onClose();
+      inputRef.current?.focus();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const target = event.target as HTMLElement;
+    if (!target.matches("[data-search-hit]")) return;
+    const items = [...(listRef.current?.querySelectorAll<HTMLElement>("[data-search-hit]") ?? [])];
+    const at = items.indexOf(target);
+    event.preventDefault();
+    if (event.key === "ArrowDown") items[at + 1]?.focus();
+    else if (at === 0) inputRef.current?.focus();
+    else items[at - 1]?.focus();
+  };
+
+  const time = (iso: string) =>
+    new Date(iso).toLocaleString(t.dateLocale, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+  return (
+    <section id={id} className="search-panel" aria-label={t.search.panelLabel} onKeyDown={onListKeyDown}>
+      <div className="search-panel-bar">
+        <div className="search-filters" role="group" aria-label={t.search.filters}>
+          <label className="search-filter">
+            <span>{t.search.author}</span>
+            <select className="input-sm" value={state.from} onChange={(e) => onChange({ from: e.target.value })}>
+              <option value="">{t.search.anyAuthor}</option>
+              {members.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="search-filter">
+            <span>{t.search.channel}</span>
+            <select className="input-sm" value={state.channel} onChange={(e) => onChange({ channel: e.target.value })}>
+              <option value="">{t.search.anyChannel}</option>
+              {channels.map((c) => (
+                <option key={c.id} value={c.id}>
+                  # {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="search-filter">
+            <span>{t.search.after}</span>
+            <input type="date" className="input-sm" value={state.after} max={state.before || undefined} onChange={(e) => onChange({ after: e.target.value })} />
+          </label>
+          <label className="search-filter">
+            <span>{t.search.before}</span>
+            <input type="date" className="input-sm" value={state.before} min={state.after || undefined} onChange={(e) => onChange({ before: e.target.value })} />
+          </label>
+        </div>
+        <div className="search-panel-actions">
+          {hasFilter && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange({ from: "", channel: "", after: "", before: "" })}>
+              {t.search.clearFilters}
+            </button>
+          )}
+          <button type="button" className="btn btn-ghost btn-icon" aria-label={t.search.close} title={t.search.close} onClick={() => {
+            onClose();
+            inputRef.current?.focus();
+          }}>
+            <Icon name="x" size={16} />
+          </button>
+        </div>
+      </div>
+
+      <div className="search-results" aria-busy={loading}>
+        <p className="search-status" role="status" aria-live="polite">
+          {!searchable
+            ? t.search.minChars
+            : loading
+              ? t.search.searching
+              : current?.failed && current.hits.length === 0
+                ? ""
+                : current && current.hits.length > 0
+                  ? t.search.count(current.hits.length, current.next !== null)
+                  : t.search.none}
+        </p>
+
+        {searchable && current && !current.failed && current.hits.length === 0 && <p className="search-hint">{t.search.noneHint}</p>}
+
+        {current?.failed && (
+          <div className="search-error" role="alert">
+            <span>{t.search.failed}</span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                if (current.hits.length === 0) setAttempt((n) => n + 1);
+                else setAnswer({ ...current, failed: false });
+              }}
+            >
+              {t.search.retry}
+            </button>
+          </div>
+        )}
+
+        {current && current.hits.length > 0 && (
+          <ul ref={listRef} className="search-hit-list">
+            {current.hits.map((hit) => (
+              <li key={hit.message.id}>
+                <button type="button" className="search-hit" data-search-hit onClick={() => onPick(hit)}>
+                  <span className="search-hit-meta">
+                    <span className="search-hit-channel">
+                      <span className="channel-hash" aria-hidden="true">
+                        #
+                      </span>
+                      {hit.channel.name}
+                    </span>
+                    <span className={`search-hit-author${hit.message.member ? "" : " is-gone"}`}>
+                      {hit.message.member?.user.name ?? t.chat.deletedUser}
+                    </span>
+                    <time className="search-hit-time" dateTime={hit.message.sentAt}>
+                      {time(hit.message.sentAt)}
+                    </time>
+                  </span>
+                  <span className="search-hit-snippet">
+                    {hit.snippet.map((part, i) => (part.match ? <mark key={i}>{part.text}</mark> : part.text))}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {current && current.next && !current.failed && (
+          <button type="button" className="btn btn-ghost search-more" disabled={loadingMore} onClick={() => void showMore()}>
+            {loadingMore ? t.search.loadingMore : t.search.loadMore}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** A stable id for the panel, so the box can point at it. */
+export function useSearchPanelId(): string {
+  return `search-${useId().replace(/:/g, "")}`;
+}

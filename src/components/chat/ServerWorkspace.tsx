@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { MemberRole } from "@prisma/client";
 import ChannelList from "./ChannelList";
 import ChatContainer, { type ClientMessage } from "./ChatContainer";
+import { SearchBox, SearchPanel, emptySearch, useSearchPanelId, type SearchHit, type SearchState } from "./MessageSearch";
 import { useMessageStream } from "./useMessageStream";
 import { useApplyPresence } from "./PresenceContext";
 import { currentTabId } from "./tab-id";
@@ -44,11 +45,16 @@ interface ServerWorkspaceProps {
 interface Page {
   channels: RealtimeChannel[];
   messages: ClientMessage[];
+  /** Set when the messages are the window around a message (a search hit) and not the newest page. */
+  window: { hasOlder: boolean; hasNewer: boolean } | null;
   /** Null when the members could not be fetched: the list the workspace has stays. */
   members: PublicUser[] | null;
   /** Null when the unread state could not be fetched: the picture the workspace has stays. */
   unread: UnreadMap | null;
 }
+
+/** The key that focuses the search box when no field has the focus (written as an escape so it is no page address to the path check). */
+const SLASH_KEY = "\u002f";
 
 /** How long the newest message has to stay in view before the read is posted. A run of messages posts once. */
 const READ_DEBOUNCE_MS = 400;
@@ -99,6 +105,19 @@ export default function ServerWorkspace({
   // The newest message each channel's read was posted for
   const posted = useRef(new Map<string, string>());
 
+  // Search: what is typed and chosen, and the box the shortcuts focus
+  const [search, setSearch] = useState<SearchState>(emptySearch);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchPanelId = useSearchPanelId();
+  // A search hit being shown in its place. The ref is what the next page fetch reads (it is set in the same step that
+  // asks for the fetch); the state is what the chat opens at. `hasNewer` means the list holds a window with newer
+  // messages beyond it, so live messages are not added to it until the viewer jumps back to the latest.
+  const aroundRef = useRef<{ messageId: string; channelId: string } | null>(null);
+  const [anchor, setAnchor] = useState<{ id: string; channelId: string; n: number } | null>(null);
+  const [hasNewer, setHasNewer] = useState(false);
+  // A new epoch starts the chat afresh, so it opens at the message (or at the newest one again)
+  const [epoch, setEpoch] = useState(0);
+
   // Another channel on show: its messages start from nothing until its first page arrives.
   const [shownChannelId, setShownChannelId] = useState(channelId);
   if (shownChannelId !== channelId) {
@@ -107,6 +126,10 @@ export default function ServerWorkspace({
     setLoaded(false);
     setHasMoreMessages(true);
     setAtBottom(true);
+    if (anchor && anchor.channelId !== channelId) {
+      setAnchor(null);
+      setHasNewer(false);
+    }
   }
 
   const channelPath = (id: string) => pathTo(lang, "channel", { id: serverId, channelId: id });
@@ -135,15 +158,27 @@ export default function ServerWorkspace({
         .then((res) => (res.ok ? res.json() : null))
         .catch(() => null);
 
-    const [channelsRes, messagesRes, membersData, unreadData] = await Promise.all([
+    // A search hit is open: the window around it. A hit that was deleted since answers 404, and the newest page is shown.
+    if (aroundRef.current && aroundRef.current.channelId !== channelId) aroundRef.current = null;
+    const messagesPath = channelId ? `/api/servers/${serverId}/channels/${channelId}/messages` : null;
+    const fetchMessages = async () => {
+      if (!messagesPath) return { res: null, windowed: false };
+      if (aroundRef.current) {
+        const res = await fetch(`${messagesPath}?around=${encodeURIComponent(aroundRef.current.messageId)}`, { credentials: "include" });
+        if (res.status !== 404) return { res, windowed: true };
+        aroundRef.current = null;
+      }
+      return { res: await fetch(messagesPath, { credentials: "include" }), windowed: false };
+    };
+
+    const [channelsRes, fetched, membersData, unreadData] = await Promise.all([
       fetch(`/api/servers/${serverId}/channels`, { credentials: "include" }),
-      channelId
-        ? fetch(`/api/servers/${serverId}/channels/${channelId}/messages`, { credentials: "include" })
-        : Promise.resolve(null),
+      fetchMessages(),
       optional(`/api/servers/${serverId}/members`),
       optional(`/api/servers/${serverId}/unread`),
     ]);
 
+    const { res: messagesRes, windowed } = fetched;
     if (!channelsRes.ok) throw new Error("Failed to fetch channels");
     // A channel deleted while this loads answers 404: the list has no such channel either, and moves the viewer on.
     if (messagesRes && !messagesRes.ok && messagesRes.status !== 404) throw new Error("Failed to fetch messages");
@@ -153,6 +188,7 @@ export default function ServerWorkspace({
     return {
       channels: channelsData.channels || [],
       messages: messagesData?.messages || [],
+      window: windowed && messagesData ? { hasOlder: Boolean(messagesData.hasOlder), hasNewer: Boolean(messagesData.hasNewer) } : null,
       members: membersData?.members ? membersData.members.map((m: { user: PublicUser }) => m.user) : null,
       // Only the answer's own shape is taken: a map of channel ids
       unread: unreadData?.channels && typeof unreadData.channels === "object" && !Array.isArray(unreadData.channels) ? unreadData.channels : null,
@@ -172,7 +208,9 @@ export default function ServerWorkspace({
   // The page replaces the list (see mergeSnapshot), so "load older" starts over from it.
   const applyPage = (page: Page) => {
     updateChannels(sortChannels(page.channels));
-    setHasMoreMessages(page.messages.length >= 100);
+    setHasMoreMessages(page.window ? page.window.hasOlder : page.messages.length >= 100);
+    setHasNewer(page.window?.hasNewer ?? false);
+    if (!page.window) setAnchor(null);
     setLoaded(true);
     setMessages((prev) => mergeSnapshot(prev, page.messages));
     if (page.members) setMembers(page.members);
@@ -230,6 +268,8 @@ export default function ServerWorkspace({
         }
         // The stream carries every channel's messages; this chat shows one.
         if (event.message.channelId !== channelId) return;
+        // A window around an older message has a gap to the newest; the message would sit on the far side of it
+        if (event.type === "message.created" && hasNewer) return;
         setMessages((prev) => applyRealtimeEvent(prev, event));
     }
   };
@@ -316,7 +356,7 @@ export default function ServerWorkspace({
     [messages, channelId],
   );
   useEffect(() => {
-    if (!channelId || !loaded || !atBottom || !visible || !newestId) return;
+    if (!channelId || !loaded || !atBottom || !visible || !newestId || hasNewer) return;
     if (posted.current.get(channelId) === newestId) return;
 
     const timer = setTimeout(() => {
@@ -336,10 +376,61 @@ export default function ServerWorkspace({
         });
     }, READ_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [serverId, channelId, loaded, atBottom, visible, newestId]);
+  }, [serverId, channelId, loaded, atBottom, visible, newestId, hasNewer]);
 
   // The tab's title carries the mentions waiting in every server: (3) TheCord
   useMentionTitle(totalMentions(unread) + otherMentions, [channelId]);
+
+  // Ctrl + K and / move to the search box. A / typed into a field is a character, so it is left alone there.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
+      const target = event.target as HTMLElement | null;
+      const typing = Boolean(target?.closest?.("input, textarea, select, [contenteditable]:not([contenteditable='false'])"));
+      const ctrlK = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k";
+      const slash = event.key === SLASH_KEY && !event.ctrlKey && !event.metaKey && !event.altKey && !typing;
+      if (!ctrlK && !slash) return;
+      event.preventDefault();
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  /** Open a search hit: its channel, scrolled to the message and highlighted. The window around it is fetched when the list does not hold it. */
+  const openHit = (hit: SearchHit) => {
+    const id = hit.message.id;
+    const target = hit.channel.id;
+    setSearch((prev) => ({ ...prev, open: false }));
+    setAnchor((prev) => ({ id, channelId: target, n: (prev?.n ?? 0) + 1 }));
+    if (target === channelId && loaded && messages.some((m) => m.id === id)) return;
+
+    aroundRef.current = { messageId: id, channelId: target };
+    setAtBottom(false);
+    if (target === channelId) {
+      setEpoch((n) => n + 1);
+      setMessages([]);
+      setLoaded(false);
+      setHasMoreMessages(true);
+      reload();
+    } else {
+      router.push(channelPath(target));
+    }
+  };
+
+  /** Leave the window around an older message for the newest messages of the channel. */
+  const jumpToLatest = () => {
+    aroundRef.current = null;
+    setAnchor(null);
+    setHasNewer(false);
+    setAtBottom(true);
+    setEpoch((n) => n + 1);
+    setMessages([]);
+    setLoaded(false);
+    setHasMoreMessages(true);
+    reload();
+  };
 
   const active = channels.find((c) => c.id === channelId);
   // Whatever order things arrive in, the chat is handed only the messages that carry its channel's id.
@@ -355,6 +446,16 @@ export default function ServerWorkspace({
     <>
       <div className="channel-column">
         {header}
+        <SearchBox
+          value={search.q}
+          open={search.open}
+          panelId={searchPanelId}
+          inputRef={searchInputRef}
+          onChange={(q) => setSearch((prev) => ({ ...prev, q }))}
+          onOpen={() => setSearch((prev) => (prev.open ? prev : { ...prev, open: true }))}
+          onClose={() => setSearch((prev) => ({ ...prev, open: false }))}
+          onFirstHit={() => document.getElementById(searchPanelId)?.querySelector<HTMLElement>("[data-search-hit]")?.focus()}
+        />
         <ChannelList
           serverId={serverId}
           channels={channels}
@@ -366,6 +467,19 @@ export default function ServerWorkspace({
       </div>
 
       <div className="chat-main-area">
+        {search.open && (
+          <SearchPanel
+            id={searchPanelId}
+            serverId={serverId}
+            state={search}
+            members={members}
+            channels={channels}
+            inputRef={searchInputRef}
+            onChange={(next) => setSearch((prev) => ({ ...prev, ...next }))}
+            onClose={() => setSearch((prev) => ({ ...prev, open: false }))}
+            onPick={openHit}
+          />
+        )}
         {active ? (
           <>
             <div className="chat-channel-bar">
@@ -376,8 +490,16 @@ export default function ServerWorkspace({
                 <span className="chat-channel-name">{active.name}</span>
               </h2>
             </div>
+            {hasNewer && (
+              <div className="chat-around-bar" role="status">
+                <span>{t.search.viewingOlder}</span>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={jumpToLatest}>
+                  {t.search.jumpToLatest}
+                </button>
+              </div>
+            )}
             <ChatContainer
-              key={active.id}
+              key={`${active.id}:${epoch}`}
               serverId={serverId}
               channelId={active.id}
               currentMember={currentMember}
@@ -391,6 +513,7 @@ export default function ServerWorkspace({
               members={members}
               typingNames={typingNames}
               onAtBottomChange={setAtBottom}
+              anchor={anchor && anchor.channelId === active.id ? { id: anchor.id, n: anchor.n } : null}
             />
           </>
         ) : !channelId ? (

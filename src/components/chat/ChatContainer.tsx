@@ -65,6 +65,8 @@ interface ChatContainerProps {
   typingNames: string[];
   /** The list moved to or from its newest message (the workspace reads the channel as read while it is there). */
   onAtBottomChange: (atBottom: boolean) => void;
+  /** The message to open at and highlight (a search hit); see MessageList. */
+  anchor?: { id: string; n: number } | null;
 }
 
 export default function ChatContainer({
@@ -81,6 +83,7 @@ export default function ChatContainer({
   members,
   typingNames,
   onAtBottomChange,
+  anchor = null,
 }: ChatContainerProps) {
   const names = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
   const [lastReadMessageId, setLastReadMessageId] = useState<string | null>(null);
@@ -283,6 +286,7 @@ export default function ChatContainer({
           onReply={setReplyingTo}
           replyingToId={replyingTo?.id ?? null}
           onCancelReply={() => setReplyingTo(null)}
+          anchor={anchor}
         />
       </div>
 

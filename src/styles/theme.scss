@@ -1744,6 +1744,7 @@ input[type="radio"] {
 }
 
 .chat-main-area {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -2975,6 +2976,262 @@ input[type="radio"] {
 .chat-main-area > .chat-container {
   flex: 1;
   min-height: 0;
+}
+
+// ----------------------------------------------------------------------------
+// Search: the box in the channel column, the results over the chat, and the bar shown while an older window is open.
+// Opened from the keyboard (Ctrl + K, /), so nothing here moves on its own: only colours change on hover and press.
+// ----------------------------------------------------------------------------
+
+.search-box {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  margin: 0 var(--space-sm) var(--space-xs);
+}
+
+.search-box-icon {
+  position: absolute;
+  left: var(--space-md);
+  display: flex;
+  color: var(--color-text-tertiary);
+  pointer-events: none;
+}
+
+input[type="search"].search-input {
+  padding: var(--space-xs) 3.25rem var(--space-xs) 2.1rem;
+  min-height: 34px;
+  font-size: var(--font-size-sm);
+  appearance: none;
+
+  &::-webkit-search-cancel-button,
+  &::-webkit-search-decoration {
+    appearance: none;
+    display: none;
+  }
+}
+
+.search-box-hint {
+  position: absolute;
+  right: var(--space-sm);
+  padding: 1px var(--space-xs);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  color: var(--color-text-tertiary);
+  pointer-events: none;
+
+  @media (hover: none) {
+    display: none;
+  }
+}
+
+.search-box-clear {
+  position: absolute;
+  right: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast), transform 120ms var(--ease-out);
+
+  &:hover {
+    background: var(--color-bg-tertiary);
+    color: var(--color-text-primary);
+  }
+
+  &:active {
+    transform: scale(0.94);
+  }
+}
+
+.search-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-bg-primary);
+}
+
+.search-panel-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+  padding: var(--space-md) var(--space-lg);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-secondary);
+}
+
+.search-filters {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.search-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 9rem;
+  min-width: 0;
+  max-width: 14rem;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+
+  select,
+  input {
+    text-transform: none;
+    letter-spacing: normal;
+    min-height: 34px;
+  }
+}
+
+.search-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.search-results {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-md) var(--space-lg) var(--space-lg);
+  overflow-y: auto;
+}
+
+.search-status {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+
+  &:empty {
+    display: none;
+  }
+}
+
+.search-hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
+}
+
+.search-error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+  color: var(--color-error);
+  font-size: var(--font-size-sm);
+}
+
+.search-hit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  list-style: none;
+}
+
+.search-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), transform 120ms var(--ease-out);
+
+  &:hover {
+    background: var(--color-bg-secondary);
+  }
+
+  &:focus-visible {
+    outline: none;
+    background: var(--color-bg-secondary);
+    border-color: var(--color-border-focus);
+  }
+
+  &:active {
+    transform: scale(0.995);
+  }
+}
+
+.search-hit-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-sm);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}
+
+.search-hit-channel {
+  font-family: var(--font-mono);
+  color: var(--color-text-secondary);
+}
+
+.search-hit-author {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
+
+  &.is-gone {
+    font-style: italic;
+    font-weight: var(--font-weight-normal);
+  }
+}
+
+.search-hit-snippet {
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+
+  mark {
+    padding: 0 2px;
+    border-radius: 2px;
+    background: rgba(230, 159, 12, 0.28);
+    color: var(--color-text-primary);
+  }
+}
+
+.search-more {
+  margin-top: var(--space-sm);
+}
+
+.chat-around-bar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+  padding: var(--space-xs) var(--space-lg);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-bg-tertiary);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
 }
 
 // ----------------------------------------------------------------------------

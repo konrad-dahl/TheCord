@@ -48,6 +48,11 @@ interface MessageListProps {
   /** The message the composer is replying to now, if any. Escape on a message cancels it. */
   replyingToId: string | null;
   onCancelReply: () => void;
+  /**
+   * A message to scroll to and highlight once it is in the list (a search hit). A new `n` asks again for the same
+   * message. A list that starts with an anchor opens at it and not at the newest message.
+   */
+  anchor?: { id: string; n: number } | null;
 }
 
 export default function MessageList({
@@ -69,6 +74,7 @@ export default function MessageList({
   onReply,
   replyingToId,
   onCancelReply,
+  anchor = null,
 }: MessageListProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -86,13 +92,20 @@ export default function MessageList({
   const [rovingId, setRovingId] = useState<string | null>(null);
   const [focusWithinId, setFocusWithinId] = useState<string | null>(null);
   // Jumping to the original of a reply: the id being looked for, whether pages are being loaded for it, the one highlighted
-  const [jumpTarget, setJumpTarget] = useState<string | null>(null);
+  const [jumpTarget, setJumpTarget] = useState<string | null>(anchor?.id ?? null);
+  const [seenAnchor, setSeenAnchor] = useState(anchor?.n ?? null);
+  if (anchor && anchor.n !== seenAnchor) {
+    setSeenAnchor(anchor.n);
+    setJumpTarget(anchor.id);
+  }
+  // The first jump of a list that opened at an anchor has nowhere to travel from: it lands without scrolling over the list
+  const instantRef = useRef(anchor !== null);
   const [finding, setFinding] = useState(false);
   const [notFoundNote, setNotFoundNote] = useState(false);
   const [flashId, setFlashId] = useState<string | null>(null);
   const jumpingRef = useRef(false);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const wasAtBottomRef = useRef(true);
+  const wasAtBottomRef = useRef(anchor === null);
   const { isDebug, logAction } = useDebug();
   const { t, err } = useI18n();
 
@@ -194,16 +207,21 @@ export default function MessageList({
     if (!jumpTarget) return;
     const container = scrollContainerRef.current;
     const element = container?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(jumpTarget)}"]`);
-    if (!container || !element) return;
+    if (!container || !element) {
+      // A page that arrived without the message (it was deleted meanwhile): there is nothing to wait for
+      if (loaded && messages.length > 0 && !jumpingRef.current && !messages.some((m) => m.id === jumpTarget)) setJumpTarget(null);
+      return;
+    }
     const box = container.getBoundingClientRect();
     const at = element.getBoundingClientRect();
     const top = container.scrollTop + (at.top - box.top) - (container.clientHeight - at.height) / 2;
     const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    container.scrollTo({ top: Math.max(top, 0), behavior: reduced ? "auto" : "smooth" });
+    container.scrollTo({ top: Math.max(top, 0), behavior: reduced || instantRef.current ? "auto" : "smooth" });
+    instantRef.current = false;
     setFlashId(jumpTarget);
     setJumpTarget(null);
     timersRef.current.push(setTimeout(() => setFlashId(null), FLASH_MS));
-  }, [jumpTarget, messages]);
+  }, [jumpTarget, messages, loaded]);
 
   useEffect(() => {
     const timers = timersRef;
@@ -379,7 +397,7 @@ export default function MessageList({
   // Scroll to bottom when messages update (only if user WAS at bottom)
   useEffect(() => {
     // While the list is filled upward to reach the original of a reply, it stays where it is
-    if (jumpingRef.current) return;
+    if (jumpingRef.current || jumpTarget) return;
     if (wasAtBottomRef.current || messages.length === 1) {
       scrollToBottom();
       // Mark as read

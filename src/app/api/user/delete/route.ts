@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { deleteClerkUser } from "@konrad-dahl/clerk-kit/next";
+import { publish } from "@/lib/realtime/bus";
 
 /**
  * DELETE /api/user/delete
@@ -39,10 +40,19 @@ export async function DELETE(request: NextRequest) {
       }
     }
 
-    // 2. Delete local user (cascade deletes all related data via Prisma schema)
+    // 2. Delete local user (cascade deletes all related data via Prisma schema).
+    // The memberships that go with the account are read first, to tell the open clients of those servers afterwards:
+    // in a server the person only belonged to, their messages lose the author; in one they owned, every member goes.
+    const memberships = await prisma.member.findMany({
+      where: { OR: [{ userId: user.id }, { server: { ownerId: user.id } }] },
+      select: { id: true, userId: true, serverId: true },
+    });
     await prisma.user.delete({
       where: { id: user.id },
     });
+    for (const member of memberships) {
+      publish(member.serverId, { type: "member.removed", userId: member.userId, memberId: member.id });
+    }
 
     return NextResponse.json({
       success: true,

@@ -5,6 +5,8 @@ import { canDeleteMessage } from "@/lib/rbac";
 import { canEditMessage } from "@/lib/rbac-message-edit";
 import { z } from "zod";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
+import { publish } from "@/lib/realtime/bus";
+import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
 
 const editMessageSchema = z.object({
   content: z.string().min(1).max(2000),
@@ -66,7 +68,9 @@ export async function PATCH(
       },
     });
 
-    // Step 5: Return updated message
+    // Step 5: Tell every open client of this server, then return the updated message
+    publish(serverId, { type: "message.updated", message: toRealtimeMessage(updatedMessage) });
+
     return NextResponse.json({
       message: {
         id: updatedMessage.id,
@@ -131,12 +135,16 @@ export async function DELETE(
       );
     }
 
-    // Step 3: Delete message
-    await prisma.message.delete({
+    // Step 3: Delete message (the deleted row comes back, for the event)
+    const deletedMessage = await prisma.message.delete({
       where: { id: messageId },
+      include: messageWithAuthor,
     });
 
-    // Step 4: Return success
+    // Step 4: Tell every open client of this server
+    publish(serverId, { type: "message.deleted", message: toRealtimeMessage(deletedMessage) });
+
+    // Step 5: Return success
     return NextResponse.json({
       success: true,
       message: "Message deleted successfully",

@@ -6,6 +6,7 @@ import { isServerOwner } from "@/lib/rbac";
 import { canKickMember } from "@/lib/rbac";
 import { updateMemberRoleSchema } from "@/lib/validations/member";
 import { PUBLIC_USER_SELECT, toPublicMember } from "@/lib/public-user";
+import { publish } from "@/lib/realtime/bus";
 
 /**
  * PATCH /api/servers/[id]/members/[memberId]
@@ -135,11 +136,14 @@ export async function DELETE(
     }
 
     // Step 3: Delete member
-    await prisma.member.delete({
+    const removed = await prisma.member.delete({
       where: { id: memberId },
     });
 
-    // Step 4: Return success
+    // Step 4: Tell the server's open clients: the removed member's stream ends, and their messages lose the author
+    publish(serverId, { type: "member.removed", userId: removed.userId, memberId: removed.id });
+
+    // Step 5: Return success
     return NextResponse.json({
       success: true,
       message: "Member kicked successfully",

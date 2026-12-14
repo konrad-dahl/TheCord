@@ -3,6 +3,7 @@ import { getAuthenticatedUser, isServerMember } from "@/lib/auth";
 import { canEditServer, canDeleteServer } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { updateServerSchema } from "@/lib/validations/server";
+import { publish } from "@/lib/realtime/bus";
 import { ZodError } from "zod";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 
@@ -164,10 +165,18 @@ export async function DELETE(
     );
   }
 
-  // Step 3: Delete server (Prisma cascade deletes members/messages)
+  // Step 3: Delete server (Prisma cascade deletes members/messages). The members are read first: each one's
+  // open stream has to end, and the cascade takes their rows away.
+  const members = await prisma.member.findMany({
+    where: { serverId },
+    select: { id: true, userId: true },
+  });
   await prisma.server.delete({
     where: { id: serverId },
   });
+  for (const member of members) {
+    publish(serverId, { type: "member.removed", userId: member.userId, memberId: member.id });
+  }
 
   // Step 4: Return success
   return NextResponse.json(

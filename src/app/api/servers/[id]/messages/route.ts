@@ -6,6 +6,8 @@ import { getServerMember, canPost } from "@/lib/rbac";
 import { createMessageSchema } from "@/lib/validations/message";
 import { Prisma } from "@prisma/client";
 import { PUBLIC_USER_SELECT, toPublicMessage } from "@/lib/public-user";
+import { publish } from "@/lib/realtime/bus";
+import { toRealtimeMessage } from "@/lib/realtime/message";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -187,6 +189,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
         member: { include: { user: { select: PUBLIC_USER_SELECT } } },
       },
     });
+
+    // The write has committed: tell every open client of this server.
+    publish(serverId, { type: "message.created", message: toRealtimeMessage(message) });
 
     return NextResponse.json(toPublicMessage(message), { status: 201 });
   } catch (error) {

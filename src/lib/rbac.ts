@@ -2,6 +2,7 @@ import { prisma } from "./prisma";
 import { MemberRole } from "@prisma/client";
 import { ATTACHMENT_SELECT } from "./attachments";
 import { findConversationFor } from "./direct";
+import { outranks } from "./moderation";
 
 /**
  * Get member record with role for a user in a server
@@ -62,6 +63,31 @@ export async function canPost(userId: string, serverId: string): Promise<boolean
 }
 
 /**
+ * The moderation ladder: owner over moderator over guest. Every action on a member (kick, ban, timeout) and on a
+ * message goes through it, so they cannot disagree. The actor acts only on a role strictly below their own (see
+ * `outranks` in moderation.ts), never on themselves and never on someone of another server.
+ * @returns both memberships when the actor may act on the target, otherwise null
+ */
+export async function resolveMemberAction(actorId: string, targetMemberId: string, serverId: string) {
+  const actor = await getServerMember(actorId, serverId);
+  const target = await prisma.member.findUnique({
+    where: { id: targetMemberId },
+    include: { user: true },
+  });
+
+  if (!actor || !target) return null;
+  if (target.serverId !== serverId) return null; // Target not in this server
+
+  // Cannot act on yourself
+  if (actor.userId === target.userId) return null;
+
+  // Owner is over moderators and guests, a moderator over guests; the owner is over nobody's head and a guest holds none
+  if (!outranks(actor.role, target.role)) return null;
+
+  return { actor, target };
+}
+
+/**
  * Check if actor can kick target member
  * Rules:
  * - Owner can kick anyone except themselves
@@ -73,50 +99,49 @@ export async function canKickMember(
   targetMemberId: string,
   serverId: string
 ): Promise<boolean> {
-  const actor = await getServerMember(actorId, serverId);
-  const target = await prisma.member.findUnique({
-    where: { id: targetMemberId },
-    include: { user: true },
-  });
-
-  if (!actor || !target) return false;
-  if (target.serverId !== serverId) return false; // Target not in this server
-
-  // Cannot kick yourself
-  if (actor.userId === target.userId) return false;
-
-  // Owner cannot be kicked
-  if (target.role === MemberRole.OWNER) return false;
-
-  // Owner can kick moderators and guests
-  if (actor.role === MemberRole.OWNER) {
-    return target.role === MemberRole.MODERATOR || target.role === MemberRole.GUEST;
-  }
-
-  // Moderator can only kick guests
-  if (actor.role === MemberRole.MODERATOR) {
-    return target.role === MemberRole.GUEST;
-  }
-
-  // Guests cannot kick anyone
-  return false;
+  return (await resolveMemberAction(actorId, targetMemberId, serverId)) !== null;
 }
 
 /**
- * Check if actor can delete target message
- * Rules:
- * - Anyone can delete their own messages
- * - Owner/Mod can delete guest messages
- * - Owner/Mod can delete moderator messages
- * - Only Owner can delete owner messages
- * When channelId is given, the message has to be in that channel too.
+ * Check if actor can ban target member: the ladder of canKickMember
  */
-export async function canDeleteMessage(
+export async function canBanMember(
+  actorId: string,
+  targetMemberId: string,
+  serverId: string
+): Promise<boolean> {
+  return (await resolveMemberAction(actorId, targetMemberId, serverId)) !== null;
+}
+
+/**
+ * Check if actor can time out target member: the ladder of canKickMember
+ */
+export async function canTimeoutMember(
+  actorId: string,
+  targetMemberId: string,
+  serverId: string
+): Promise<boolean> {
+  return (await resolveMemberAction(actorId, targetMemberId, serverId)) !== null;
+}
+
+/**
+ * How the actor stands to a message they want to remove, or null when they may not remove it.
+ * Rules:
+ * - Anyone can delete their own messages (own: true)
+ * - Otherwise the ladder of canKickMember: Owner can delete moderators' and guests' messages, Moderator guests'
+ * - Nobody else's message of an owner or of an equal role, and a guest never another person's
+ * - A message whose author has left the server or deleted the account (so it has no member any more) can be removed
+ *   by an Owner or a Moderator: a person who was kicked or banned leaves their messages behind, and they are
+ *   the ones a moderator most needs to take away
+ * When channelId is given, the message has to be in that channel too.
+ * @returns whether it is the actor's own message and the author's account id (null for a message with no author)
+ */
+export async function getMessageRemoval(
   actorId: string,
   messageId: string,
   serverId: string,
   channelId?: string
-): Promise<boolean> {
+): Promise<{ own: boolean; authorUserId: string | null } | null> {
   const actor = await getServerMember(actorId, serverId);
   const message = await prisma.message.findUnique({
     where: { id: messageId },
@@ -127,36 +152,35 @@ export async function canDeleteMessage(
     },
   });
 
-  if (!actor || !message) return false;
-  if (message.serverId !== serverId) return false; // Message not in this server
-  if (channelId !== undefined && message.channelId !== channelId) return false; // Message not in this channel
-  if (!message.member) return false; // Deleted user messages cannot be deleted
+  if (!actor || !message) return null;
+  if (message.serverId !== serverId) return null; // Message not in this server
+  if (channelId !== undefined && message.channelId !== channelId) return null; // Message not in this channel
 
-  // Rule 1: Anyone can delete their own messages
-  if (message.member.userId === actorId) return true;
-
-  // Rule 2: Owner/Mod can delete guest messages
-  if (
-    message.member.role === MemberRole.GUEST &&
-    (actor.role === MemberRole.OWNER || actor.role === MemberRole.MODERATOR)
-  ) {
-    return true;
+  if (!message.member) {
+    return actor.role === MemberRole.OWNER || actor.role === MemberRole.MODERATOR
+      ? { own: false, authorUserId: null }
+      : null;
   }
 
-  // Rule 3: Owner/Mod can delete moderator messages
-  if (
-    message.member.role === MemberRole.MODERATOR &&
-    (actor.role === MemberRole.OWNER || actor.role === MemberRole.MODERATOR)
-  ) {
-    return true;
-  }
+  // Anyone can delete their own messages
+  if (message.member.userId === actorId) return { own: true, authorUserId: actorId };
 
-  // Rule 4: Only Owner can delete owner messages (except their own, handled in Rule 1)
-  if (message.member.role === MemberRole.OWNER && actor.role === MemberRole.OWNER) {
-    return true;
-  }
+  // The rest is the ladder
+  return outranks(actor.role, message.member.role)
+    ? { own: false, authorUserId: message.member.userId }
+    : null;
+}
 
-  return false;
+/**
+ * Check if actor can delete target message (see getMessageRemoval for the rules)
+ */
+export async function canDeleteMessage(
+  actorId: string,
+  messageId: string,
+  serverId: string,
+  channelId?: string
+): Promise<boolean> {
+  return (await getMessageRemoval(actorId, messageId, serverId, channelId)) !== null;
 }
 
 /**

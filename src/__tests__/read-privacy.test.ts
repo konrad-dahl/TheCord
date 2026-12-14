@@ -19,10 +19,11 @@ vi.mock("@/lib/prisma", () => ({
     attachment: { findMany: vi.fn(async () => []) },
     member: { findMany: vi.fn() },
     message: { update: vi.fn() },
+    timeout: { findUnique: vi.fn(async () => null) },
   },
 }));
 vi.mock("@/lib/rbac-message-edit", () => ({ canEditMessage: vi.fn(async () => true) }));
-vi.mock("@/lib/rbac", () => ({ canDeleteMessage: vi.fn() }));
+vi.mock("@/lib/rbac", () => ({ getMessageRemoval: vi.fn() }));
 
 import { getAuthenticatedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";

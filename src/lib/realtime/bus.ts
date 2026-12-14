@@ -71,7 +71,7 @@ export type RealtimeEvent =
   | { type: "channel.updated"; channel: RealtimeChannel }
   /** A channel and its messages are gone. */
   | { type: "channel.deleted"; channel: RealtimeChannel }
-  /** A membership ended (kick, deleted account, deleted server). The messages of that member lose their author. */
+  /** A membership ended (kick, ban, deleted account, deleted server). The messages of that member lose their author. */
   | { type: "member.removed"; userId: string; memberId: string }
   /**
    * One member read a channel up to lastReadAt. It is about one person: the stream (GET /api/servers/[id]/stream)
@@ -79,6 +79,12 @@ export type RealtimeEvent =
    * else learns what they have read. The userId decides the delivery and is left off the wire.
    */
   | { type: "channel.read"; userId: string; channelId: string; lastReadAt: string }
+  /**
+   * An owner or a moderator timed a member out, or lifted it. It is about one person: the stream delivers it only to
+   * connections of the member whose userId it names, so their composer turns into the note (with the reason) or back, on
+   * every device. `until` and `reason` are null when the timeout is lifted. Nobody else learns of it from the stream.
+   */
+  | { type: "member.timedout"; userId: string; until: string | null; reason: string | null }
   /**
    * A member's presence changed (see presence.ts). It goes to every server the member belongs to, so the people who
    * share a server with them see the dot move. An id and a state: no name, no email address.
@@ -93,9 +99,10 @@ export type RealtimeEvent =
 /** An event as a client receives it: channel.read arrives without the userId it was routed by. */
 export type WireEvent = Exclude<RealtimeEvent, { type: "channel.read" }> | { type: "channel.read"; channelId: string; lastReadAt: string };
 
-/** Whether a connection of this person may receive this event: only channel.read is about one person alone. */
+/** Whether a connection of this person may receive this event: channel.read and member.timedout are about one person alone. */
 export function isFor(event: RealtimeEvent, userId: string): boolean {
-  return event.type !== "channel.read" || event.userId === userId;
+  if (event.type === "channel.read" || event.type === "member.timedout") return event.userId === userId;
+  return true;
 }
 
 /** The event as it goes to the client: without the id it was routed by. */

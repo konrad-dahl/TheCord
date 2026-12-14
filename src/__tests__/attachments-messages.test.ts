@@ -316,7 +316,11 @@ describe("when the files go", () => {
   it("takes the file of a message a moderator removes", async () => {
     const bobs = await sentToChannel("bob");
     session.userId = "alice";
-    const res = await DELETE_CHANNEL_MESSAGE(new NextRequest("http://localhost/x", { method: "DELETE" }), ctx({ id: "s1", channelId: "c1", messageId: bobs.message }));
+    // Someone else's message goes with a reason
+    const res = await DELETE_CHANNEL_MESSAGE(
+      new NextRequest("http://localhost/x", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason: "Spam" }) }),
+      ctx({ id: "s1", channelId: "c1", messageId: bobs.message }),
+    );
     expect(res.status).toBe(200);
     expect(await stored()).toEqual([]);
   });

@@ -23,6 +23,7 @@ const EVENT_TYPES = [
   "channel.updated",
   "channel.deleted",
   "member.removed",
+  "member.timedout",
   "channel.read",
   "presence.changed",
   "typing",

@@ -10,6 +10,7 @@ import { publish } from "@/lib/realtime/bus";
 import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
 import { announceMentions, keepMemberMentions } from "@/lib/mentions-server";
 import { AttachmentClaimError, claimUploads } from "@/lib/attachments-db";
+import { timeoutRefusal } from "@/lib/moderation-db";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -159,7 +160,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
 
 /**
  * POST /api/servers/[id]/channels/[channelId]/messages
- * Create a new message in a channel (requires post permission). `replyToId` makes it a reply to a message of the same channel.
+ * Create a new message in a channel (requires post permission, and no timeout: 403 `timed_out` with `until` and `reason`). `replyToId` makes it a reply to a message of the same channel.
  * `attachmentIds` puts files the sender uploaded earlier on it (at most 5; each has to be theirs, from this channel and
  * not yet sent), and the text may then be empty. The files are claimed in the same transaction that creates the message.
  */
@@ -192,6 +193,10 @@ export async function POST(req: NextRequest, context: RouteContext) {
         { status: 403 }
       );
     }
+
+    // A member who is timed out reads and does not post: the answer says when it ends and why
+    const timedOut = await timeoutRefusal(user.id, serverId);
+    if (timedOut) return timedOut;
 
     // The channel has to be one of this server's
     const channel = await prisma.channel.findFirst({

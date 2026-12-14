@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getServerMember, canPost } from "@/lib/rbac";
+import { timeoutRefusal } from "@/lib/moderation-db";
 import { receiveUpload } from "@/lib/upload-route";
 
 interface RouteContext {
@@ -35,6 +36,10 @@ export async function POST(req: NextRequest, context: RouteContext) {
     if (!(await canPost(user.id, serverId))) {
       return NextResponse.json({ error: "You do not have permission to post in this server" }, { status: 403 });
     }
+
+    // A member who is timed out reads and does not write: the answer says when it ends and why
+    const timedOut = await timeoutRefusal(user.id, serverId);
+    if (timedOut) return timedOut;
 
     // The channel has to be one of this server's
     const channel = await prisma.channel.findFirst({ where: { id: channelId, serverId }, select: { id: true } });

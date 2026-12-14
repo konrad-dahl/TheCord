@@ -4,6 +4,7 @@
 // present, the last one as a prefix, mention tokens left out, newest first, the cursor, the filters) so the route's own
 // work can be tested: membership, parsing, paging, the public shape and the snippet.
 import { vi } from "vitest";
+import { createFakeModeration } from "./fake-moderation-db";
 import { MARK_END, MARK_START, SEARCH_PAGE_SIZE } from "@/lib/search";
 import type { SearchFilters, SearchRow } from "@/lib/search-db";
 
@@ -55,7 +56,10 @@ export function createFakeSearchDb() {
     return { ...row, member: member ? { ...member, user: userOf(member.userId) } : null, replyTo: null, reactions: [] };
   };
 
+  const moderation = createFakeModeration();
+
   const prisma = {
+    ...moderation.models,
     member: {
       findFirst: vi.fn(async ({ where }: { where: { userId: string; serverId: string } }) => {
         const member = members.find((m) => m.userId === where.userId && m.serverId === where.serverId);
@@ -121,6 +125,7 @@ export function createFakeSearchDb() {
   });
 
   return {
+    moderation,
     prisma,
     users,
     members,

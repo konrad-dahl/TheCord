@@ -120,20 +120,24 @@ The channels migration (`20261214090000_add_channels`) is written by hand, becau
 
 There are three roles, set per server:
 
-- **Owner** has full control of the server: edits and deletes it, promotes and demotes members, kicks anyone except themselves, deletes any message, and creates, renames, reorders and deletes channels.
-- **Moderator** moderates: kicks guests, deletes messages from guests and from other moderators, and shares the server's invite link. Channels are read and written in, and left to the owner to manage.
+- **Owner** has full control of the server: edits and deletes it, promotes and demotes members, kicks, bans and times out anyone except themselves, deletes any message, and creates, renames, reorders and deletes channels.
+- **Moderator** moderates: kicks, bans and times out guests, deletes messages from guests (with a reason), reads the server's moderation log, and shares the server's invite link. Channels are read and written in, and left to the owner to manage.
 - **Guest** has minimal access: writes in servers that are not restricted and deletes their own messages.
 
 | Action | Owner | Moderator | Guest |
 | ------ | :---: | :-------: | :---: |
 | Write a message | Yes | Yes | Yes, unless the server is restricted |
 | Delete own message | Yes | Yes | Yes |
-| Delete a guest's message | Yes | Yes | No |
-| Delete a moderator's message | Yes | Yes | No |
-| Delete another owner's message | Yes | No | No |
-| Kick a guest | Yes | Yes | No |
-| Kick a moderator | Yes | No | No |
-| Kick the owner or yourself | No | No | No |
+| Delete a guest's message, with a reason | Yes | Yes | No |
+| Delete a moderator's message, with a reason | Yes | No | No |
+| Delete a message whose author has left (kicked, banned, account deleted), with a reason | Yes | Yes | No |
+| Delete the owner's message | Only the owner's own | No | No |
+| Kick, ban or time out a guest | Yes | Yes | No |
+| Kick, ban or time out a moderator | Yes | No | No |
+| Kick, ban or time out the owner or yourself | No | No | No |
+| Lift a time-out (the same ladder) | Yes | Yes, on guests | No |
+| Lift a ban (the ladder over the role the person had when banned) | Yes | Yes, on guests banned as guests | No |
+| Read the moderation log and the list of banned members | Yes | Yes | No |
 | Copy the server's invite link | Yes | Yes | No |
 | Edit server settings | Yes | No | No |
 | Delete the server | Yes | No | No |
@@ -144,11 +148,19 @@ There are three roles, set per server:
 | Create, rename or reorder channels | Yes | No | No |
 | Delete a channel | Yes, unless it is the server's last one | No | No |
 
-The rules live in `src/lib/rbac.ts` (`isServerOwner`, `canModerate`, `canPost`, `canKickMember`, `canDeleteMessage`, `canGenerateInvite`, `roleCanShareInvite`, `canEditServer`, `canDeleteServer`, `canCreateChannel`, `canRenameChannel`, `canReorderChannels`, `canDeleteChannel`, and the helper `getServerMember`), and the author-only edit rule in `src/lib/rbac-message-edit.ts`. Each function takes ids, checks the role in the database through Prisma, and returns a boolean. The matrix lives in code and is versioned with it; it is not a database table. The tests in `src/__tests__/rbac.test.ts` cover the rules with a mocked Prisma client.
+The rules live in `src/lib/rbac.ts` (`isServerOwner`, `canModerate`, `canPost`, `resolveMemberAction`, `canKickMember`, `canBanMember`, `canTimeoutMember`, `getMessageRemoval`, `canDeleteMessage`, `canGenerateInvite`, `roleCanShareInvite`, `canEditServer`, `canDeleteServer`, `canCreateChannel`, `canRenameChannel`, `canReorderChannels`, `canDeleteChannel`, and the helper `getServerMember`), and the author-only edit rule in `src/lib/rbac-message-edit.ts`. Each function takes ids, checks the role in the database through Prisma, and returns a boolean. The matrix lives in code and is versioned with it; it is not a database table. The tests in `src/__tests__/rbac.test.ts` and `src/__tests__/rbac-moderation.test.ts` cover the rules with a mocked Prisma client; the second runs every pair of roles through each of the actions below.
 
 A message is only reachable through its own channel: `canDeleteMessage` and `canEditMessage` refuse a message that sits in another channel than the route names. The channel delete route counts the server's channels again under a lock on the server's row, so two deletes at once cannot leave a server with none.
 
 The invite code follows the same rule: `GET`, `PATCH` and `POST` on `/api/servers` leave the `inviteCode` key out of the response for a guest (`canGenerateInvite`), the server list gives a guest's row no code, and the chat page and the list show the copy button only to owners and moderators. Joining with a code is unchanged, so anyone with a link still joins as a guest.
+
+**Moderation.** Kicking, banning, timing out and removing a message follow one ladder, the one `canKickMember` always had: owner over moderator over guest, and nobody acts on an equal or a higher role, on themselves, or on a member of another server. The rule is the pure function `outranks` in `src/lib/moderation.ts` (the member list in the browser reads the same one), and `resolveMemberAction` in `rbac.ts` applies it to two memberships and hands them back, so a route writes the audit entry from what the check found. `canKickMember`, `canBanMember` and `canTimeoutMember` are that one check under three names. Removing a message is the same ladder (`getMessageRemoval`): the owner removes a moderator's message, a moderator only a guest's, and a moderator no longer removes another moderator's, which the old table allowed. The author always removes their own, with no reason and no log entry. A message whose author has left (kicked, banned or an account deleted) belongs to no role any more, so an owner or a moderator removes it and a guest does not; without that a banned spammer's messages could not be taken away.
+
+- **Kick** (`DELETE /api/servers/[id]/members/[memberId]`, the body may carry `{ reason }`) removes the membership. It leaves no mark: the person joins again through the invite link.
+- **Ban** (`POST .../members/[memberId]/ban`, `{ reason }` required, 300 characters at most) removes the membership, writes the `Ban` row with the reason and the role the person had, and ends a time-out they were under, in one transaction with the audit entry. The invite page (`/invite/<code>`) reads the ban before it adds anyone and refuses with the reason, in the page's language; the server's own address says the same to a banned person. A ban is lifted by `DELETE /api/servers/[id]/bans/[userId]` under the same ladder over the role the ban kept, so a moderator lifts the bans of guests and the owner all of them.
+- **Time-out** (`PUT .../members/[memberId]/timeout`, `{ durationSeconds, reason }`: 60 to 604800 seconds, reason required) lets the person read and not post until `until`. A new time-out replaces the old. `DELETE` on the same address lifts it (404 when none is running). The routes that post ask for it after the role check: a message with its replies and files, a reaction, a file for the composer, the typing signal and an edit of a message each answer 403 `{ "error": "timed_out", "until", "reason" }`, the stated reason the interface turns into a sentence in Swedish or English. Reading, taking back a reaction and deleting one's own message stay open. A time-out ends by the clock: `timeoutActive` says whether `until` is still ahead, at the very moment it passes it is over, and no job removes the row.
+- **Removing a message** (`DELETE .../messages/[messageId]`) needs `{ reason }` in the body when the message is someone else's (400 without it) and writes the audit entry in the same transaction as the delete. The text of the message is not kept in the entry.
+- **The audit entry** is written by the route in the same database transaction as the action, with the actor, the target (null for a message whose author had left), the action, the reason and the time, so an action leaves exactly one entry and a refused or failed one leaves none.
 
 Replying and reacting are posting: both go through `canPost`, the rule that decides who writes, so a guest of a server that is read only for guests is refused with 403 by `POST .../messages` (with a `replyToId`) and by `POST .../reactions`. Taking a reaction back (`DELETE .../reactions/[emoji]`) asks only for membership and removes only the caller's own row, so nobody can remove another person's reaction and a guest can always remove their own. A reply has to point at a message of the same channel; any other id answers 400.
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { canPost, getServerMember } from "@/lib/rbac";
+import { timeoutRefusal } from "@/lib/moderation-db";
 import { MAX_REACTIONS_PER_MESSAGE, normalizeEmoji } from "@/lib/emoji";
 import { toPublicUser } from "@/lib/public-user";
 import { publish } from "@/lib/realtime/bus";
@@ -42,6 +43,10 @@ export async function POST(req: NextRequest, context: RouteContext) {
     if (!(await canPost(user.id, serverId))) {
       return NextResponse.json({ error: "You do not have permission to post in this server" }, { status: 403 });
     }
+
+    // A member who is timed out reads and does not write: the answer says when it ends and why
+    const timedOut = await timeoutRefusal(user.id, serverId);
+    if (timedOut) return timedOut;
 
     const body = addReactionSchema.safeParse(await req.json().catch(() => null));
     const emoji = body.success ? normalizeEmoji(body.data.emoji) : null;

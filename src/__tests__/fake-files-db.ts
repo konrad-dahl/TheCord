@@ -5,6 +5,7 @@
 // claims a file matches only a file that is still on no message. The bytes are not here; the tests use a real temporary
 // folder for them.
 import { vi } from "vitest";
+import { createFakeModeration } from "./fake-moderation-db";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -133,7 +134,10 @@ export function createFakeFilesDb() {
 
   const tables = () => [messages, directMessages, attachments];
 
+  const moderation = createFakeModeration();
+
   const prisma = {
+    ...moderation.models,
     member: {
       findFirst: vi.fn(async ({ where }: { where: Row }) => {
         const member = find("member", members, where)[0];
@@ -296,6 +300,7 @@ export function createFakeFilesDb() {
   };
 
   return {
+    moderation,
     prisma,
     users,
     servers,

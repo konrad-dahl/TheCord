@@ -71,6 +71,10 @@ interface ChatContainerProps {
   onAtBottomChange: (atBottom: boolean) => void;
   /** The message to open at and highlight (a search hit); see MessageList. */
   anchor?: { id: string; n: number } | null;
+  /** The time-out the person is under (when it ends and why): the composer shows it in place of the box, and nothing can be posted. */
+  timedOut?: { until: string; reason: string } | null;
+  /** The server refused a post because of a time-out the page did not know of (403 `timed_out`): it says when it ends and why. */
+  onTimedOut?: (timeout: { until: string; reason: string }) => void;
   /**
    * A direct conversation shown in this chat: the same list and composer, over the conversation's messages route.
    * `serverId` is empty and `channelId` is the conversation's id. There is no typing signal, no reply and no
@@ -102,16 +106,27 @@ export default function ChatContainer({
   typingNames,
   onAtBottomChange,
   anchor = null,
+  timedOut = null,
+  onTimedOut,
   direct,
 }: ChatContainerProps) {
   const names = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
   const [lastReadMessageId, setLastReadMessageId] = useState<string | null>(null);
   // The message the composer is answering. It is cleared when the message is sent, or by Escape.
   const [replyingTo, setReplyingTo] = useState<ReplyQuote | null>(null);
-  const canPost = direct ? direct.blockedNote === null : !isRestricted || currentMember.role !== MemberRole.GUEST;
-  const messageSequenceRef = useRef(0);
   const { isDebug, logAction } = useDebug();
   const { t, err } = useI18n();
+  // A person who is timed out reads and cannot post: the composer is replaced by the note, and replying and reacting go
+  const timeoutNote = !direct && timedOut
+    ? t.moderation.timedOutNotice(
+        new Date(timedOut.until).toLocaleString(t.dateLocale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }),
+        timedOut.reason,
+      )
+    : null;
+  const canPost = direct
+    ? direct.blockedNote === null
+    : timeoutNote === null && (!isRestricted || currentMember.role !== MemberRole.GUEST);
+  const messageSequenceRef = useRef(0);
   const messagesPath = direct?.messagesPath ?? `/api/servers/${serverId}/channels/${channelId}/messages`;
   const attachmentsPath = direct?.attachmentsPath ?? `/api/servers/${serverId}/channels/${channelId}/attachments`;
 
@@ -184,6 +199,10 @@ export default function ChatContainer({
           if (isDebug) {
             logAction("POST", messagesPath, res.status, err(data.error || "Failed to send message"));
           }
+          // A time-out the page did not know of: the answer says when it ends and why, and the composer shows it
+          if (data.error === "timed_out" && typeof data.until === "string") {
+            onTimedOut?.({ until: data.until, reason: typeof data.reason === "string" ? data.reason : "" });
+          }
           throw new Error(data.error || "Failed to send message");
         }
 
@@ -217,7 +236,7 @@ export default function ChatContainer({
         );
       }
     },
-    [serverId, channelId, messagesPath, direct, currentMember, replyingTo, isDebug, logAction, t, err, setMessages]
+    [serverId, channelId, messagesPath, direct, currentMember, replyingTo, isDebug, logAction, t, err, setMessages, onTimedOut]
   );
 
   // Retry failed message
@@ -327,7 +346,7 @@ export default function ChatContainer({
           replyingTo={replyingTo}
           onCancelReply={() => setReplyingTo(null)}
           hint={direct?.hint}
-          blockedNote={direct?.blockedNote ?? null}
+          blockedNote={direct?.blockedNote ?? timeoutNote}
         />
       </div>
 

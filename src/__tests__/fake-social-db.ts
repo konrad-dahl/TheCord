@@ -3,6 +3,7 @@
 // as the app runs them), and it keeps the database's own rules: a deleted message takes its reactions with it and sets
 // its replies' replyToId to null, and (messageId, userId, emoji) is unique.
 import { vi } from "vitest";
+import { createFakeModeration } from "./fake-moderation-db";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -36,13 +37,28 @@ export function createFakeSocialDb() {
       .map((r) => ({ ...r, user: userOf(r.userId) })),
   });
 
+  const moderation = createFakeModeration();
+
   const prisma = {
+    ...moderation.models,
     member: {
       findFirst: vi.fn(async ({ where }: { where: { userId: string; serverId: string } }) => {
         const member = members.find((m) => m.userId === where.userId && m.serverId === where.serverId);
         return member ? { ...member, server: servers.find((s) => s.id === member.serverId), user: userOf(member.userId) } : null;
       }),
       findMany: vi.fn(async ({ where }: { where: { serverId: string } }) => members.filter((m) => m.serverId === where.serverId)),
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const member = members.find((m) => m.id === where.id);
+        return member ? { ...member, user: userOf(member.userId) } : null;
+      }),
+      // A removed membership leaves its messages without an author (ON DELETE SET NULL)
+      deleteMany: vi.fn(async ({ where }: { where: { id: string; serverId: string } }) => {
+        const index = members.findIndex((m) => m.id === where.id && m.serverId === where.serverId);
+        if (index === -1) return { count: 0 };
+        const [gone] = members.splice(index, 1);
+        for (const m of messages) if (m.memberId === gone.id) m.memberId = null;
+        return { count: 1 };
+      }),
     },
     server: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => servers.find((s) => s.id === where.id) ?? null),
@@ -137,6 +153,7 @@ export function createFakeSocialDb() {
   };
 
   return {
+    moderation,
     prisma,
     users,
     servers,
@@ -145,7 +162,7 @@ export function createFakeSocialDb() {
     messages,
     reactions,
     reset() {
-      for (const table of [users, servers, members, channels, messages, reactions]) table.length = 0;
+      for (const table of [users, servers, members, channels, messages, reactions, moderation.timeouts, moderation.bans, moderation.audit]) table.length = 0;
     },
     addUser(id: string, name: string | null = id) {
       users.push({ id, name, email: `${id}@example.test` });

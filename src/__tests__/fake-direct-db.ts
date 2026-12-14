@@ -3,6 +3,7 @@
 // pair and its CHECK on Conversation, a unique clientId, SET NULL on a deleted account and CASCADE from a deleted
 // conversation, so a test of a route checks the rule and not the fake.
 import { vi } from "vitest";
+import { createFakeModeration } from "./fake-moderation-db";
 
 type Row = Record<string, unknown>;
 
@@ -71,7 +72,10 @@ export function createFakeDirectDb() {
   const user = (id: string | null) => users.find((u) => u.id === id) ?? null;
   const withAuthor = (m: MessageRow) => ({ ...m, author: user(m.authorId) });
 
+  const moderation = createFakeModeration();
+
   const prisma = {
+    ...moderation.models,
     user: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => user(where.id)),
       delete: vi.fn(async ({ where }: { where: { id: string } }) => {
@@ -208,6 +212,7 @@ export function createFakeDirectDb() {
   }
 
   return {
+    moderation,
     prisma,
     users,
     members,

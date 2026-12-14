@@ -42,6 +42,8 @@ interface ServerWorkspaceProps {
   initialUnread: UnreadMap;
   /** The mentions waiting in the person's other servers: they count in the tab's title with this server's own. */
   otherMentions: number;
+  /** The time-out the person is under when the page was made (when it ends and why), or null. The stream and the post routes keep it current. */
+  initialTimeout?: { until: string; reason: string } | null;
 }
 
 /** What a (re)connect fetches: the server's channels, its members, what is unread and the recent messages of the channel on show. */
@@ -84,6 +86,7 @@ export default function ServerWorkspace({
   initialMembers,
   initialUnread,
   otherMentions,
+  initialTimeout = null,
 }: ServerWorkspaceProps) {
   const router = useRouter();
   const { lang, t } = useI18n();
@@ -97,6 +100,14 @@ export default function ServerWorkspace({
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [members, setMembers] = useState(initialMembers);
   const [unread, setUnread] = useState(initialUnread);
+  // A time-out the person is under: the composer says so while it holds. It ends by itself at its time (one timer set for
+  // that instant, not a check that repeats), or earlier when a moderator lifts it (member.timedout with no end).
+  const [timedOut, setTimedOut] = useState(initialTimeout);
+  useEffect(() => {
+    if (!timedOut) return;
+    const timer = setTimeout(() => setTimedOut(null), Math.max(0, Date.parse(timedOut.until) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [timedOut]);
   // Who is typing in which channel, with when each signal runs out. Nothing about it is stored.
   const [typing, setTyping] = useState<TypingMap>({});
   const applyPresence = useApplyPresence();
@@ -262,6 +273,13 @@ export default function ServerWorkspace({
       case "member.removed":
         setMembers((prev) => prev.filter((m) => m.id !== event.userId));
         setMessages((prev) => applyRealtimeEvent(prev, event));
+        // Removed or banned: the stream is over, and the page asks again, so the person reads what happened and why
+        if (event.userId === currentMember.user.id) router.refresh();
+        return;
+      case "member.timedout":
+        if (event.userId === currentMember.user.id) {
+          setTimedOut(event.until ? { until: event.until, reason: event.reason ?? "" } : null);
+        }
         return;
       case "reaction.added":
       case "reaction.removed":
@@ -585,6 +603,8 @@ export default function ServerWorkspace({
                 members={members}
                 typingNames={typingNames}
                 onAtBottomChange={setAtBottom}
+                timedOut={timedOut}
+                onTimedOut={setTimedOut}
                 anchor={anchor && anchor.channelId === active.id ? { id: anchor.id, n: anchor.n } : null}
               />
             </>

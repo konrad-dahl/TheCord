@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { canDeleteMessage } from "@/lib/rbac";
+import { getMessageRemoval } from "@/lib/rbac";
 import { canEditMessage } from "@/lib/rbac-message-edit";
 import { z } from "zod";
 import { publish } from "@/lib/realtime/bus";
 import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
 import { keepMemberMentions } from "@/lib/mentions-server";
 import { removeStoredFiles } from "@/lib/uploads";
+import { timeoutRefusal, writeAudit } from "@/lib/moderation-db";
+import { removeMessageSchema } from "@/lib/validations/moderation";
 
 const editMessageSchema = z.object({
   content: z.string().min(1).max(2000),
@@ -16,7 +18,8 @@ const editMessageSchema = z.object({
 /**
  * PATCH /api/servers/[id]/channels/[channelId]/messages/[messageId]
  * Edit a message; the message gets its editedAt time
- * Authorization: Only message author can edit
+ * Authorization: Only message author can edit. A member who is timed out cannot: an edit puts new text in front of
+ * the server, which is posting (403 `timed_out`, with when it ends and why).
  */
 export async function PATCH(
   request: NextRequest,
@@ -36,7 +39,11 @@ export async function PATCH(
       );
     }
 
-    // Step 2: Parse and validate body
+    // Step 2: A timed-out member reads and does not write
+    const timedOut = await timeoutRefusal(user.id, serverId);
+    if (timedOut) return timedOut;
+
+    // Step 2b: Parse and validate body
     const body = await request.json();
     const validation = editMessageSchema.safeParse(body);
 
@@ -90,11 +97,15 @@ export async function PATCH(
 /**
  * DELETE /api/servers/[id]/channels/[channelId]/messages/[messageId]
  * Delete a message, with its files
- * Authorization: RBAC matrix
+ * Authorization: RBAC matrix, the ladder of canKickMember
  * - Anyone can delete their own messages
- * - Owner/Mod can delete guest messages
- * - Owner/Mod can delete moderator messages
- * - Only Owner can delete owner messages
+ * - Owner can delete the messages of moderators and guests
+ * - Moderator can delete the messages of guests
+ * - Nobody removes the message of an equal or a higher role
+ * - Owner and Moderator can delete a message whose author has left (kicked, banned or an account deleted)
+ * Removing someone else's message is a moderation action: the body has to carry `{ reason }` (400 without it), and
+ * the delete and its audit entry are written in one transaction. Deleting your own message needs no reason and
+ * leaves no entry.
  */
 export async function DELETE(
   request: NextRequest,
@@ -115,13 +126,29 @@ export async function DELETE(
     }
 
     // Step 2: Check if user can delete this message (RBAC)
-    const canDelete = await canDeleteMessage(user.id, messageId, serverId, channelId);
+    const removal = await getMessageRemoval(user.id, messageId, serverId, channelId);
 
-    if (!canDelete) {
+    if (!removal) {
       return NextResponse.json(
         { error: "Forbidden: You do not have permission to delete this message" },
         { status: 403 }
       );
+    }
+
+    // Step 2b: Someone else's message goes with a reason, which the audit entry keeps
+    let reason: string | null = null;
+    if (!removal.own) {
+      let raw: unknown = null;
+      try {
+        raw = await request.json();
+      } catch {
+        // No body is a missing reason, answered below
+      }
+      const reasonCheck = removeMessageSchema.safeParse(raw);
+      if (!reasonCheck.success) {
+        return NextResponse.json({ error: reasonCheck.error.issues[0].message }, { status: 400 });
+      }
+      reason = reasonCheck.data.reason;
     }
 
     // Step 3: Delete message (the deleted row comes back, for the event). The replies to it are marked first, in the
@@ -129,6 +156,10 @@ export async function DELETE(
     const [, deletedMessage] = await prisma.$transaction([
       prisma.message.updateMany({ where: { replyToId: messageId }, data: { replyToDeleted: true } }),
       prisma.message.delete({ where: { id: messageId }, include: messageWithAuthor }),
+      // A moderator's removal is one audit entry, in the same transaction as the delete; the text is not kept in it
+      ...(removal.own
+        ? []
+        : [writeAudit(prisma, { serverId, action: "MESSAGE_DELETE", actorId: user.id, targetId: removal.authorUserId, reason })]),
     ]);
 
     // Step 4: The rows of its files went with it; the files themselves go now that the delete has committed

@@ -755,6 +755,14 @@ const accessibilitySv: LegalDoc = {
   ],
 };
 
+/** The biggest whole unit a length of time fits: 604800 s is 1 week, 90 s is 2 minutes (rounded). */
+export function durationUnit(seconds: number): { n: number; unit: "week" | "day" | "hour" | "minute" } {
+  if (seconds >= 604800 && seconds % 604800 === 0) return { n: seconds / 604800, unit: "week" };
+  if (seconds >= 86400 && seconds % 86400 === 0) return { n: seconds / 86400, unit: "day" };
+  if (seconds >= 3600 && seconds % 3600 === 0) return { n: seconds / 3600, unit: "hour" };
+  return { n: Math.max(1, Math.round(seconds / 60)), unit: "minute" };
+}
+
 const en = {
   htmlLang: "en",
   dateLocale: "en-GB",
@@ -1062,6 +1070,81 @@ const en = {
     kicked: "Member kicked",
     presence: { online: "Online", idle: "Idle", offline: "Offline" },
     roleUpdated: (role: string) => `Role updated to ${role}`,
+  },
+  moderation: {
+    // The member list
+    timeout: "Time out",
+    timeoutTitle: "Let this member read but not write for a while",
+    ban: "Ban",
+    banTitle: "Remove this member and refuse them at the invite link",
+    liftTimeout: "Lift time-out",
+    liftTitle: "Let this member write again now",
+    reasonLabel: "Reason",
+    reasonOptionalLabel: "Reason (optional)",
+    reasonPlaceholder: "Why? The member sees it, and so does the moderation log.",
+    lengthLabel: "Length",
+    confirmTimeout: (name: string) => `Time out ${name}`,
+    confirmBan: (name: string) => `Ban ${name}`,
+    working: "Working...",
+    reasonRequired: "Write a reason first.",
+    timedOutBadge: (until: string) => `Timed out until ${until}`,
+    didTimeout: "Member timed out",
+    didLift: "Time-out lifted",
+    didBan: "Member banned",
+    // A message removed by an owner or a moderator
+    removeMessageLabel: "Why is this message removed?",
+    removeMessagePlaceholder: "The reason goes in the moderation log.",
+    removeMessageConfirm: "Remove message",
+    // The composer of a member who is timed out
+    timedOutNotice: (until: string, reason: string) =>
+      `You are timed out until ${until}. You can read this server, but you cannot write in it until then. Reason: ${reason}`,
+    // The page a banned person lands on
+    bannedTitle: "You are banned from this server",
+    bannedText: (server: string) => `An owner or a moderator of ${server} banned you, so its invite link no longer admits you.`,
+    bannedReason: "Reason",
+    // How long, in words: a week, a day, an hour or minutes
+    duration: (seconds: number) => {
+      const { n, unit } = durationUnit(seconds);
+      return `${n} ${n === 1 ? unit : unit + "s"}`;
+    },
+  },
+  serverSettings: {
+    title: "Server settings",
+    link: "Moderation log",
+    linkTitle: "Open the server's moderation log",
+    back: "Back to the server",
+    noAccessTitle: "No access",
+    noAccessText: "Only the owner and the moderators of a server can open its settings.",
+    logTitle: "Moderation log",
+    logLead: "Every removal, ban, time-out and removed message in this server, newest first. Only its owner and its moderators can read this page.",
+    empty: "Nothing has been done yet. Each moderation action appears here as it happens.",
+    tableLabel: "Moderation actions",
+    actor: "By",
+    target: "About",
+    action: "Action",
+    reason: "Reason",
+    time: "When",
+    noReason: "No reason given",
+    deletedUser: "Deleted user",
+    actions: {
+      KICK: "Removed a member",
+      BAN: "Banned a member",
+      UNBAN: "Lifted a ban",
+      TIMEOUT: "Timed out a member",
+      TIMEOUT_LIFTED: "Lifted a time-out",
+      MESSAGE_DELETE: "Removed a message",
+    } as Record<string, string>,
+    timedOutFor: (length: string) => `Timed out for ${length}`,
+    older: "Older entries",
+    newest: "Newest entries",
+    bansTitle: "Banned members",
+    bansLead: "A banned person cannot join through the invite link. Lifting a ban lets them join again as a guest.",
+    bansEmpty: "No one is banned.",
+    bannedOn: "Banned",
+    unban: "Lift ban",
+    unbanName: (name: string) => `Lift the ban on ${name}`,
+    unbanning: "Lifting...",
+    unbanFailed: "The ban was not lifted. Try again.",
   },
   channels: {
     title: "Channels",
@@ -1444,6 +1527,82 @@ const sv: Dict = {
     presence: { online: "Ansluten", idle: "Inaktiv", offline: "Frånkopplad" },
     roleUpdated: (role) => `Rollen ändrades till ${role}`,
   },
+  moderation: {
+    // Medlemslistan
+    timeout: "Tysta",
+    timeoutTitle: "Låt medlemmen läsa men inte skriva en stund",
+    ban: "Bannlys",
+    banTitle: "Ta bort medlemmen och neka dem vid inbjudningslänken",
+    liftTimeout: "Häv tystnad",
+    liftTitle: "Låt medlemmen skriva igen nu",
+    reasonLabel: "Orsak",
+    reasonOptionalLabel: "Orsak (valfri)",
+    reasonPlaceholder: "Varför? Medlemmen ser den, och det gör moderationsloggen också.",
+    lengthLabel: "Längd",
+    confirmTimeout: (name) => `Tysta ${name}`,
+    confirmBan: (name) => `Bannlys ${name}`,
+    working: "Arbetar...",
+    reasonRequired: "Skriv en orsak först.",
+    timedOutBadge: (until) => `Tystad till ${until}`,
+    didTimeout: "Medlemmen tystades",
+    didLift: "Tystnaden hävdes",
+    didBan: "Medlemmen bannlystes",
+    // Ett meddelande som en ägare eller moderator tar bort
+    removeMessageLabel: "Varför tas meddelandet bort?",
+    removeMessagePlaceholder: "Orsaken hamnar i moderationsloggen.",
+    removeMessageConfirm: "Ta bort meddelandet",
+    // Skrivrutan för en tystad medlem
+    timedOutNotice: (until, reason) =>
+      `Du är tystad till ${until}. Du kan läsa i den här servern men inte skriva i den förrän dess. Orsak: ${reason}`,
+    // Sidan en bannlyst person kommer till
+    bannedTitle: "Du är bannlyst från den här servern",
+    bannedText: (server) => `En ägare eller moderator i ${server} har bannlyst dig, så inbjudningslänken släpper inte in dig längre.`,
+    bannedReason: "Orsak",
+    // Hur länge, i ord: en vecka, en dag, en timme eller minuter
+    duration: (seconds) => {
+      const { n, unit } = durationUnit(seconds);
+      const words = { week: ["vecka", "veckor"], day: ["dag", "dagar"], hour: ["timme", "timmar"], minute: ["minut", "minuter"] }[unit];
+      return `${n} ${n === 1 ? words[0] : words[1]}`;
+    },
+  },
+  serverSettings: {
+    title: "Serverinställningar",
+    link: "Moderationslogg",
+    linkTitle: "Öppna serverns moderationslogg",
+    back: "Tillbaka till servern",
+    noAccessTitle: "Ingen åtkomst",
+    noAccessText: "Bara serverns ägare och moderatorer kan öppna dess inställningar.",
+    logTitle: "Moderationslogg",
+    logLead: "Varje borttagning, bannlysning, tystning och borttaget meddelande i den här servern, det senaste först. Bara serverns ägare och moderatorer kan läsa sidan.",
+    empty: "Inget har gjorts ännu. Varje moderationsåtgärd visas här när den sker.",
+    tableLabel: "Moderationsåtgärder",
+    actor: "Av",
+    target: "Gäller",
+    action: "Åtgärd",
+    reason: "Orsak",
+    time: "När",
+    noReason: "Ingen orsak angiven",
+    deletedUser: "Raderad användare",
+    actions: {
+      KICK: "Tog bort en medlem",
+      BAN: "Bannlyste en medlem",
+      UNBAN: "Hävde en bannlysning",
+      TIMEOUT: "Tystade en medlem",
+      TIMEOUT_LIFTED: "Hävde en tystnad",
+      MESSAGE_DELETE: "Tog bort ett meddelande",
+    },
+    timedOutFor: (length) => `Tystad i ${length}`,
+    older: "Äldre poster",
+    newest: "Senaste posterna",
+    bansTitle: "Bannlysta medlemmar",
+    bansLead: "En bannlyst person kan inte gå med via inbjudningslänken. När bannlysningen hävs kan de gå med igen som gäst.",
+    bansEmpty: "Ingen är bannlyst.",
+    bannedOn: "Bannlyst",
+    unban: "Häv bannlysning",
+    unbanName: (name) => `Häv bannlysningen av ${name}`,
+    unbanning: "Hävs...",
+    unbanFailed: "Bannlysningen hävdes inte. Försök igen.",
+  },
   channels: {
     title: "Kanaler",
     add: "Lägg till en kanal",
@@ -1590,6 +1749,21 @@ const svErrors: Record<string, string> = {
   "Failed to update role": "Rollen kunde inte ändras",
   "Failed to update member role": "Rollen kunde inte ändras",
   "Failed to kick member": "Medlemmen kunde inte tas bort",
+  "Failed to ban member": "Medlemmen kunde inte bannlysas",
+  "Failed to time out member": "Medlemmen kunde inte tystas",
+  "Failed to lift the time-out": "Tystnaden kunde inte hävas",
+  "Forbidden: You do not have permission to ban this member": "Förbjudet: du har inte behörighet att bannlysa den här medlemmen",
+  "Forbidden: You do not have permission to time out this member": "Förbjudet: du har inte behörighet att tysta den här medlemmen",
+  "Forbidden: You do not have permission to lift this timeout": "Förbjudet: du har inte behörighet att häva den här tystnaden",
+  "Forbidden: You do not have permission to lift this ban": "Förbjudet: du har inte behörighet att häva den här bannlysningen",
+  "A reason is required": "En orsak krävs",
+  "A reason must be 300 characters or less": "Orsaken får vara högst 300 tecken",
+  "The length of a timeout must be a whole number of seconds": "Tystnadens längd måste vara ett helt antal sekunder",
+  "A timeout lasts at least one minute": "En tystnad varar minst en minut",
+  "A timeout lasts at most one week": "En tystnad varar högst en vecka",
+  "This member is not timed out": "Medlemmen är inte tystad",
+  "Ban not found": "Bannlysningen hittades inte",
+  timed_out: "Du är tystad i den här servern: du kan läsa men inte skriva en stund",
   "Failed to send message": "Meddelandet kunde inte skickas",
   "Failed to delete message": "Meddelandet kunde inte raderas",
   "Failed to edit message": "Meddelandet kunde inte redigeras",

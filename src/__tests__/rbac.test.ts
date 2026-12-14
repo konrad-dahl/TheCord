@@ -176,7 +176,7 @@ describe('RBAC Authorization Matrix', () => {
       expect(result).toBe(false);
     });
 
-    it('BDD: MODERATOR can delete MODERATOR message', async () => {
+    it('BDD: MODERATOR cannot delete another MODERATOR message (nobody acts on an equal role)', async () => {
       const mod1Id = 'mod-1';
       const mod2Id = 'mod-2';
 
@@ -217,10 +217,10 @@ describe('RBAC Authorization Matrix', () => {
       });
 
       const result = await canDeleteMessage(mod1Id, messageId, serverId);
-      expect(result).toBe(true);
+      expect(result).toBe(false);
     });
 
-    it('BDD: OWNER can delete OWNER message', async () => {
+    it('BDD: OWNER cannot delete another OWNER message (nobody acts on an equal role)', async () => {
       const owner1Id = 'owner-1';
       const owner2Id = 'owner-2';
 
@@ -261,7 +261,7 @@ describe('RBAC Authorization Matrix', () => {
       });
 
       const result = await canDeleteMessage(owner1Id, messageId, serverId);
-      expect(result).toBe(true);
+      expect(result).toBe(false);
     });
   });
 

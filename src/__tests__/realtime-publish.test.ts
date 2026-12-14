@@ -16,8 +16,8 @@ vi.mock("@konrad-dahl/clerk-kit/next", () => ({ deleteClerkUser: vi.fn() }));
 vi.mock("@/lib/rbac", () => ({
   getServerMember: vi.fn(),
   canPost: vi.fn(),
-  canDeleteMessage: vi.fn(),
-  canKickMember: vi.fn(),
+  getMessageRemoval: vi.fn(),
+  resolveMemberAction: vi.fn(),
   canDeleteServer: vi.fn(),
   canEditServer: vi.fn(),
   isServerOwner: vi.fn(),
@@ -30,7 +30,9 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     message: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn() },
     channel: { findFirst: vi.fn(), findMany: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn(), delete: vi.fn() },
-    member: { delete: vi.fn(), findMany: vi.fn() },
+    member: { delete: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
+    timeout: { findUnique: vi.fn(async () => null) },
+    auditEntry: { create: vi.fn() },
     server: { delete: vi.fn() },
     user: { delete: vi.fn() },
     conversation: { deleteMany: vi.fn() },
@@ -44,8 +46,8 @@ import { getAuthenticatedUser } from "@/lib/auth";
 import {
   getServerMember,
   canPost,
-  canDeleteMessage,
-  canKickMember,
+  getMessageRemoval,
+  resolveMemberAction,
   canDeleteServer,
   canCreateChannel,
   canRenameChannel,
@@ -240,7 +242,7 @@ describe("Write routes publish after the database write commits", () => {
   });
 
   it("DELETE message: message.deleted carrying the deleted message, after the delete", async () => {
-    vi.mocked(canDeleteMessage).mockResolvedValue(true);
+    vi.mocked(getMessageRemoval).mockResolvedValue({ own: true, authorUserId: alice.id });
     vi.mocked(prisma.message.delete).mockImplementation((async () => {
       record("message.delete");
       return row;
@@ -257,12 +259,12 @@ describe("Write routes publish after the database write commits", () => {
   });
 
   it("DELETE message by a moderator is published the same way", async () => {
-    // The route has one delete for the author and for moderation; canDeleteMessage decides, the event is the same.
+    // The route has one delete for the author and for moderation; getMessageRemoval decides, the event is the same.
     vi.mocked(getAuthenticatedUser).mockResolvedValue({ id: "user-moderator" } as never);
-    vi.mocked(canDeleteMessage).mockResolvedValue(true);
+    vi.mocked(getMessageRemoval).mockResolvedValue({ own: false, authorUserId: alice.id });
     vi.mocked(prisma.message.delete).mockResolvedValue(row as never);
 
-    await DELETE_MESSAGE(request("/api/servers/server-a/channels/chan-1/messages/msg-1", "DELETE"), {
+    await DELETE_MESSAGE(request("/api/servers/server-a/channels/chan-1/messages/msg-1", "DELETE", { reason: "Spam" }), {
       params: Promise.resolve({ id: "server-a", channelId: "chan-1", messageId: "msg-1" }),
     });
 
@@ -270,7 +272,7 @@ describe("Write routes publish after the database write commits", () => {
   });
 
   it("DELETE message: a refused delete publishes nothing", async () => {
-    vi.mocked(canDeleteMessage).mockResolvedValue(false);
+    vi.mocked(getMessageRemoval).mockResolvedValue(null);
 
     const res = await DELETE_MESSAGE(request("/api/servers/server-a/channels/chan-1/messages/msg-1", "DELETE"), {
       params: Promise.resolve({ id: "server-a", channelId: "chan-1", messageId: "msg-1" }),
@@ -283,7 +285,7 @@ describe("Write routes publish after the database write commits", () => {
 
   it("DELETE message: a failed delete publishes nothing", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(canDeleteMessage).mockResolvedValue(true);
+    vi.mocked(getMessageRemoval).mockResolvedValue({ own: true, authorUserId: alice.id });
     vi.mocked(prisma.message.delete).mockRejectedValue(new Error("gone"));
 
     const res = await DELETE_MESSAGE(request("/api/servers/server-a/channels/chan-1/messages/msg-1", "DELETE"), {
@@ -492,10 +494,10 @@ describe("Write routes publish after the database write commits", () => {
   });
 
   it("kick member: member.removed for that user, after the delete", async () => {
-    vi.mocked(canKickMember).mockResolvedValue(true);
-    vi.mocked(prisma.member.delete).mockImplementation((async () => {
+    vi.mocked(resolveMemberAction).mockResolvedValue({ actor: { id: "member-alice" }, target: { id: "member-bob", userId: "user-bob", role: "GUEST" } } as never);
+    vi.mocked(prisma.member.deleteMany).mockImplementation((async () => {
       record("member.delete");
-      return { id: "member-bob", userId: "user-bob", serverId: "server-a", role: "GUEST" };
+      return { count: 1 };
     }) as never);
 
     const res = await KICK_MEMBER(request("/api/servers/server-a/members/member-bob", "DELETE"), {
@@ -508,7 +510,7 @@ describe("Write routes publish after the database write commits", () => {
   });
 
   it("kick member: a refused kick publishes nothing", async () => {
-    vi.mocked(canKickMember).mockResolvedValue(false);
+    vi.mocked(resolveMemberAction).mockResolvedValue(null);
 
     const res = await KICK_MEMBER(request("/api/servers/server-a/members/member-bob", "DELETE"), {
       params: Promise.resolve({ id: "server-a", memberId: "member-bob" }),

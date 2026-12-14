@@ -2,6 +2,7 @@
 // messages with their mentions, and the read markers. It evaluates the same `where` objects the app sends, so a test
 // of a route checks the rule itself (who wrote the message, what the marker says) and the shape of a query follows from it.
 import { vi } from "vitest";
+import { createFakeModeration } from "./fake-moderation-db";
 
 type Row = Record<string, unknown>;
 
@@ -49,7 +50,10 @@ export function createFakeChatDb() {
   const tick = () => new Date((clock += 1000));
   const memberWithUser = (m: (typeof members)[number]) => ({ ...m, user: users.find((u) => u.id === m.userId)! });
 
+  const moderation = createFakeModeration();
+
   const prisma = {
+    ...moderation.models,
     member: {
       findMany: vi.fn(async ({ where }: { where: { serverId?: string; userId?: string } }) =>
         members.filter((m) => (!where.serverId || m.serverId === where.serverId) && (!where.userId || m.userId === where.userId)),
@@ -116,6 +120,7 @@ export function createFakeChatDb() {
   }
 
   return {
+    moderation,
     prisma,
     users,
     members,

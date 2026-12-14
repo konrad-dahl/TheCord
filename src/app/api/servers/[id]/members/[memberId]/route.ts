@@ -2,9 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { MemberRole } from "@prisma/client";
-import { isServerOwner } from "@/lib/rbac";
-import { canKickMember } from "@/lib/rbac";
+import { isServerOwner, resolveMemberAction } from "@/lib/rbac";
 import { updateMemberRoleSchema } from "@/lib/validations/member";
+import { optionalReasonSchema } from "@/lib/validations/moderation";
+import { cleanReason } from "@/lib/moderation";
+import { MemberGoneError, writeAudit } from "@/lib/moderation-db";
+import { readOptionalBody } from "@/lib/read-body";
 import { PUBLIC_USER_SELECT, toPublicMember } from "@/lib/public-user";
 import { publish } from "@/lib/realtime/bus";
 
@@ -106,8 +109,9 @@ export async function PATCH(
 
 /**
  * DELETE /api/servers/[id]/members/[memberId]
- * Kick member from server
- * Authorization: Owner can kick anyone (except self), Moderator can kick guests
+ * Kick member from server. The body may carry `{ reason }`; the kick writes one audit entry, in the same transaction.
+ * Authorization: the ladder of canKickMember: Owner can kick anyone (except self), Moderator can kick guests.
+ * A kick does not stop the person from joining again through the invite link; a ban (POST .../ban) does.
  */
 export async function DELETE(
   request: NextRequest,
@@ -128,24 +132,45 @@ export async function DELETE(
     }
 
     // Step 2: Check if user can kick this member (RBAC)
-    const canKick = await canKickMember(user.id, memberId, serverId);
+    const action = await resolveMemberAction(user.id, memberId, serverId);
 
-    if (!canKick) {
+    if (!action) {
       return NextResponse.json(
         { error: "Forbidden: You do not have permission to kick this member" },
         { status: 403 }
       );
     }
 
-    // Step 3: Delete member
-    const removed = await prisma.member.delete({
-      where: { id: memberId },
-    });
+    // Step 3: The reason, if one was given
+    const body = await readOptionalBody(request, optionalReasonSchema);
+    if (!body.ok) {
+      return NextResponse.json({ error: body.error }, { status: 400 });
+    }
 
-    // Step 4: Tell the server's open clients: the removed member's stream ends, and their messages lose the author
-    publish(serverId, { type: "member.removed", userId: removed.userId, memberId: removed.id });
+    // Step 4: Delete member and write the audit entry together; a member already gone since the check leaves no entry
+    try {
+      await prisma.$transaction(async (tx) => {
+        const removed = await tx.member.deleteMany({ where: { id: memberId, serverId } });
+        if (removed.count === 0) throw new MemberGoneError();
+        await writeAudit(tx, {
+          serverId,
+          action: "KICK",
+          actorId: user.id,
+          targetId: action.target.userId,
+          reason: cleanReason(body.data.reason),
+        });
+      });
+    } catch (error) {
+      if (error instanceof MemberGoneError) {
+        return NextResponse.json({ error: "Member not found" }, { status: 404 });
+      }
+      throw error;
+    }
 
-    // Step 5: Return success
+    // Step 5: Tell the server's open clients: the removed member's stream ends, and their messages lose the author
+    publish(serverId, { type: "member.removed", userId: action.target.userId, memberId });
+
+    // Step 6: Return success
     return NextResponse.json({
       success: true,
       message: "Member kicked successfully",

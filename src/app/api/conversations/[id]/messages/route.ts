@@ -13,6 +13,7 @@ import {
 import { publishToUsers } from "@/lib/realtime/direct";
 import { createDirectMessageSchema } from "@/lib/validations/direct";
 import type { Prisma } from "@prisma/client";
+import { AttachmentClaimError, claimUploads } from "@/lib/attachments-db";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -70,7 +71,9 @@ export async function GET(req: NextRequest, context: RouteContext) {
  * POST /api/conversations/[id]/messages
  * Send a message. It needs at least one server the two people share at this moment (403 otherwise); a conversation
  * whose other person is gone has none. A repeated clientId with the same content answers the stored message. The
- * message is published to the two participants' user streams once it is saved.
+ * message is published to the two participants' user streams once it is saved. `attachmentIds` puts files the sender
+ * uploaded earlier on it (at most 5; each has to be theirs, from this conversation and not yet sent), and the text may
+ * then be empty.
  */
 export async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -94,6 +97,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: validation.error.issues[0].message }, { status: 400 });
     }
     const { clientId, content, sequence } = validation.data;
+    const attachmentIds = [...new Set(validation.data.attachmentIds ?? [])];
 
     // Clock skew validation (±5 minutes), as for a channel message
     const sentAt = new Date(validation.data.sentAt);
@@ -121,10 +125,28 @@ export async function POST(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "You share no server with this person" }, { status: 403 });
     }
 
-    const message = await prisma.directMessage.create({
-      data: { clientId, content, sentAt, sequence, authorId: user.id, conversationId },
-      include: directMessageWithAuthor,
-    });
+    const data = { clientId, content, sentAt, sequence, authorId: user.id, conversationId };
+    let message;
+    if (attachmentIds.length === 0) {
+      message = await prisma.directMessage.create({ data, include: directMessageWithAuthor });
+    } else {
+      try {
+        message = await prisma.$transaction(async (tx) => {
+          const created = await tx.directMessage.create({ data, include: directMessageWithAuthor });
+          const attachments = await claimUploads(tx, {
+            ids: attachmentIds,
+            uploaderId: user.id,
+            place: { conversationId, directMessageId: created.id },
+          });
+          return { ...created, attachments };
+        });
+      } catch (error) {
+        if (error instanceof AttachmentClaimError) {
+          return NextResponse.json({ error: "Attachment not found" }, { status: 400 });
+        }
+        throw error;
+      }
+    }
 
     // The write has committed: tell the two participants, and nobody else.
     publishToUsers([conversation.userOneId, conversation.userTwoId], { type: "dm.created", message: toDirectMessageWire(message) });

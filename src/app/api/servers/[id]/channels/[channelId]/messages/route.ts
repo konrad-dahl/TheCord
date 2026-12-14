@@ -9,6 +9,7 @@ import { toPublicMessage } from "@/lib/public-user";
 import { publish } from "@/lib/realtime/bus";
 import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
 import { announceMentions, keepMemberMentions } from "@/lib/mentions-server";
+import { AttachmentClaimError, claimUploads } from "@/lib/attachments-db";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -159,6 +160,8 @@ export async function GET(req: NextRequest, context: RouteContext) {
 /**
  * POST /api/servers/[id]/channels/[channelId]/messages
  * Create a new message in a channel (requires post permission). `replyToId` makes it a reply to a message of the same channel.
+ * `attachmentIds` puts files the sender uploaded earlier on it (at most 5; each has to be theirs, from this channel and
+ * not yet sent), and the text may then be empty. The files are claimed in the same transaction that creates the message.
  */
 export async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -214,6 +217,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
     const { content, mentioned } = await keepMemberMentions(validation.data.content, serverId, user.id);
 
     const replyToId = validation.data.replyToId ?? null;
+    const attachmentIds = [...new Set(validation.data.attachmentIds ?? [])];
 
     // Clock skew validation (±5 minutes)
     const serverTime = new Date();
@@ -266,20 +270,38 @@ export async function POST(req: NextRequest, context: RouteContext) {
     }
 
     // Create message
-    const message = await prisma.message.create({
-      data: {
-        clientId: validation.data.clientId,
-        content,
-        sentAt: clientTime,
-        sequence: validation.data.sequence,
-        memberId: member.id,
-        serverId,
-        channelId,
-        replyToId,
-        ...(mentioned.length > 0 && { mentions: { create: mentioned.map((userId) => ({ userId })) } }),
-      },
-      include: messageWithAuthor,
-    });
+    const data = {
+      clientId: validation.data.clientId,
+      content,
+      sentAt: clientTime,
+      sequence: validation.data.sequence,
+      memberId: member.id,
+      serverId,
+      channelId,
+      replyToId,
+      ...(mentioned.length > 0 && { mentions: { create: mentioned.map((userId) => ({ userId })) } }),
+    };
+    let message;
+    if (attachmentIds.length === 0) {
+      message = await prisma.message.create({ data, include: messageWithAuthor });
+    } else {
+      try {
+        message = await prisma.$transaction(async (tx) => {
+          const created = await tx.message.create({ data, include: messageWithAuthor });
+          const attachments = await claimUploads(tx, {
+            ids: attachmentIds,
+            uploaderId: user.id,
+            place: { channelId, messageId: created.id },
+          });
+          return { ...created, attachments };
+        });
+      } catch (error) {
+        if (error instanceof AttachmentClaimError) {
+          return NextResponse.json({ error: "Attachment not found" }, { status: 400 });
+        }
+        throw error;
+      }
+    }
 
     // The write has committed: tell every open client of this server (the message carries its channel).
     const realtime = toRealtimeMessage(message);

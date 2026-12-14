@@ -3,6 +3,8 @@ import { getAuthenticatedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { deleteClerkUser } from "@konrad-dahl/clerk-kit/next";
 import { publish } from "@/lib/realtime/bus";
+import { attachmentIdsWhere } from "@/lib/attachments-db";
+import { removeStoredFiles } from "@/lib/uploads";
 
 /**
  * DELETE /api/user/delete
@@ -14,6 +16,9 @@ import { publish } from "@/lib/realtime/bus";
  *     the mentions of the person. Their direct messages stay in the other person's conversation with no author (they
  *     read "Deleted user"), the person's side of each conversation is set to null, and a conversation whose two sides
  *     are both null is deleted with its messages, in the same transaction.
+ *  3. Remove the files. The rows of every file the person uploaded, wherever it ended up (the message it was on stays,
+ *     without it), and of every file in a server they owned, go with the cascade; the files on disk are removed once the
+ *     delete has committed, from the ids read before it.
  *
  * The Clerk-side delete fires first so a transient Clerk failure doesn't
  * leave the user in a state where their DB record is gone but Clerk still
@@ -52,11 +57,14 @@ export async function DELETE(request: NextRequest) {
       where: { OR: [{ userId: user.id }, { server: { ownerId: user.id } }] },
       select: { id: true, userId: true, serverId: true },
     });
+    // The files are found before the rows that point at them are gone
+    const fileIds = await attachmentIdsWhere({ OR: [{ uploaderId: user.id }, { channel: { server: { ownerId: user.id } } }] });
     await prisma.$transaction([
       prisma.user.delete({ where: { id: user.id } }),
       // The database has set this person's side of each conversation to null; one with both sides gone has no reader left
       prisma.conversation.deleteMany({ where: { userOneId: null, userTwoId: null } }),
     ]);
+    await removeStoredFiles(fileIds);
     for (const member of memberships) {
       publish(member.serverId, { type: "member.removed", userId: member.userId, memberId: member.id });
     }

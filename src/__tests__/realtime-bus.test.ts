@@ -177,6 +177,7 @@ describe("Realtime event shape", () => {
       replyTo: null,
       editedAt: null,
       reactions: [],
+      attachments: [],
     });
   });
 

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { publish } from "@/lib/realtime/bus";
 import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
 import { keepMemberMentions } from "@/lib/mentions-server";
+import { removeStoredFiles } from "@/lib/uploads";
 
 const editMessageSchema = z.object({
   content: z.string().min(1).max(2000),
@@ -88,7 +89,7 @@ export async function PATCH(
 
 /**
  * DELETE /api/servers/[id]/channels/[channelId]/messages/[messageId]
- * Delete a message
+ * Delete a message, with its files
  * Authorization: RBAC matrix
  * - Anyone can delete their own messages
  * - Owner/Mod can delete guest messages
@@ -130,10 +131,13 @@ export async function DELETE(
       prisma.message.delete({ where: { id: messageId }, include: messageWithAuthor }),
     ]);
 
-    // Step 4: Tell every open client of this server
+    // Step 4: The rows of its files went with it; the files themselves go now that the delete has committed
+    await removeStoredFiles((deletedMessage.attachments ?? []).map((file) => file.id));
+
+    // Step 5: Tell every open client of this server
     publish(serverId, { type: "message.deleted", message: toRealtimeMessage(deletedMessage) });
 
-    // Step 5: Return success
+    // Step 6: Return success
     return NextResponse.json({
       success: true,
       message: "Message deleted successfully",

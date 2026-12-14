@@ -1,4 +1,5 @@
 import type { MemberRole } from "@prisma/client";
+import type { AttachmentWire } from "@/lib/attachments";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReactionGroup } from "@/lib/reactions";
 import type { ReplyQuote } from "@/lib/reply";
@@ -52,6 +53,8 @@ export interface RealtimeMessage {
   editedAt: string | null;
   /** One group per emoji with the people who reacted, by public shape. */
   reactions: ReactionGroup[];
+  /** The files on the message, in the order they were attached. Their bytes are fetched from /api/attachments/[id]. */
+  attachments: AttachmentWire[];
 }
 
 export type RealtimeEvent =

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { directMessageWithAuthor, findConversationFor, toDirectMessageWire } from "@/lib/direct";
 import { publishToUsers } from "@/lib/realtime/direct";
 import { editDirectMessageSchema } from "@/lib/validations/direct";
+import { removeStoredFiles } from "@/lib/uploads";
 
 interface RouteContext {
   params: Promise<{ id: string; messageId: string }>;
@@ -62,8 +63,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
 /**
  * DELETE /api/conversations/[id]/messages/[messageId]
- * Delete one's own message. A participant who is not the author gets 403, and a person who is not a participant gets
- * 404. The deletion is published to the two participants.
+ * Delete one's own message, with its files. A participant who is not the author gets 403, and a person who is not a
+ * participant gets 404. The deletion is published to the two participants.
  */
 export async function DELETE(request: NextRequest, context: RouteContext) {
   try {
@@ -90,6 +91,8 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     }
 
     const deleted = await prisma.directMessage.delete({ where: { id: messageId }, include: directMessageWithAuthor });
+    // The rows of its files went with it; the files themselves go now that the delete has committed
+    await removeStoredFiles((deleted.attachments ?? []).map((file) => file.id));
     publishToUsers([conversation.userOneId, conversation.userTwoId], { type: "dm.deleted", message: toDirectMessageWire(deleted) });
 
     return NextResponse.json({ success: true, message: "Message deleted successfully" });

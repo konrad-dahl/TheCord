@@ -6,6 +6,8 @@ import { updateServerSchema } from "@/lib/validations/server";
 import { publish } from "@/lib/realtime/bus";
 import { ZodError } from "zod";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
+import { attachmentIdsWhere } from "@/lib/attachments-db";
+import { removeStoredFiles } from "@/lib/uploads";
 
 /**
  * GET /api/servers/[id]
@@ -142,7 +144,7 @@ export async function PATCH(
 
 /**
  * DELETE /api/servers/[id]
- * Deletes a server and all associated data (members, messages, etc.)
+ * Deletes a server and all associated data (members, messages, files, etc.)
  * Authorization: Owner only
  */
 export async function DELETE(
@@ -173,14 +175,17 @@ export async function DELETE(
   }
 
   // Step 3: Delete server (Prisma cascade deletes members/messages). The members are read first: each one's
-  // open stream has to end, and the cascade takes their rows away.
+  // open stream has to end, and the cascade takes their rows away. So are the ids of the files of its channels: the
+  // rows of the files go with the channels, and the files themselves are removed once the delete has committed.
   const members = await prisma.member.findMany({
     where: { serverId },
     select: { id: true, userId: true },
   });
+  const fileIds = await attachmentIdsWhere({ channel: { serverId } });
   await prisma.server.delete({
     where: { id: serverId },
   });
+  await removeStoredFiles(fileIds);
   for (const member of members) {
     publish(serverId, { type: "member.removed", userId: member.userId, memberId: member.id });
   }

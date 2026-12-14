@@ -1,5 +1,7 @@
 import { prisma } from "./prisma";
 import { MemberRole } from "@prisma/client";
+import { ATTACHMENT_SELECT } from "./attachments";
+import { findConversationFor } from "./direct";
 
 /**
  * Get member record with role for a user in a server
@@ -235,4 +237,37 @@ export async function canDeleteChannel(
 
   const channelCount = await prisma.channel.count({ where: { serverId } });
   return channelCount > 1;
+}
+
+/**
+ * The attachment if this person may read it, otherwise null (the route answers 404 for both, so an id tells nothing).
+ * The rule is the rule for reading the message the file is on, asked again on every request:
+ * - on a channel message: a member of the channel's server (every member reads every channel);
+ * - on a direct message: one of the conversation's two participants, which holds after they stop sharing a server;
+ * - on no message yet (a file waiting in a composer): only the person who uploaded it.
+ */
+export async function getReadableAttachment(userId: string, attachmentId: string) {
+  const attachment = await prisma.attachment.findUnique({
+    where: { id: attachmentId },
+    select: {
+      ...ATTACHMENT_SELECT,
+      uploaderId: true,
+      conversationId: true,
+      messageId: true,
+      directMessageId: true,
+      channel: { select: { serverId: true } },
+    },
+  });
+  if (!attachment) return null;
+
+  if (!attachment.messageId && !attachment.directMessageId) {
+    return attachment.uploaderId === userId ? attachment : null;
+  }
+  if (attachment.messageId && attachment.channel) {
+    return (await getServerMember(userId, attachment.channel.serverId)) ? attachment : null;
+  }
+  if (attachment.directMessageId && attachment.conversationId) {
+    return (await findConversationFor(userId, attachment.conversationId)) ? attachment : null;
+  }
+  return null;
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
+import { attachmentUrl, cleanFileName } from "@/lib/attachments";
 
 /**
  * GET /api/user/export
@@ -10,8 +11,10 @@ import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
  * appear only as counts. It carries the person's read markers (the channel, with the time they have read up to) and the
  * mentions of them (the server, the channel and the time), the person's reactions (the emoji, the message id and the time), the
  * id of the message each of their messages answers, and their own direct messages (the conversation id, the other
- * participant's display name and nothing else about them, and never the other person's text), and it carries the version of the terms the person accepted and when (null before they accept),
- * and stays open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
+ * participant's display name and nothing else about them, and never the other person's text), the files the person
+ * uploaded (the name, type, size and time, where it went and a path to download it while signed in; the bytes are not in
+ * the JSON, and a file another person uploaded is not listed), the version of the terms the person accepted and when
+ * (null before they accept), and stays open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
  */
 export async function GET(request: NextRequest) {
   const user = await getAuthenticatedUser(request.headers);
@@ -98,6 +101,28 @@ export async function GET(request: NextRequest) {
       },
     });
 
+    // The files the person uploaded, in channels and in conversations, sent or still waiting in a composer. Only the
+    // person's own: a file another person uploaded is that person's to export, and the other participant of a
+    // conversation appears as a display name.
+    const attachments = await prisma.attachment.findMany({
+      where: { uploaderId: user.id },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        fileName: true,
+        contentType: true,
+        size: true,
+        createdAt: true,
+        messageId: true,
+        directMessageId: true,
+        conversationId: true,
+        channel: { select: { name: true, server: { select: { id: true, name: true } } } },
+        conversation: {
+          select: { userOneId: true, userOne: { select: PUBLIC_USER_SELECT }, userTwo: { select: PUBLIC_USER_SELECT } },
+        },
+      },
+    });
+
     // Format export data
     const exportData = {
       exportDate: new Date().toISOString(),
@@ -159,6 +184,25 @@ export async function GET(request: NextRequest) {
           content: message.content,
           sentAt: message.sentAt,
           editedAt: message.editedAt,
+        };
+      }),
+      // The person's files. The bytes are fetched from downloadPath while signed in; the path asks again who may read them.
+      attachments: attachments.map((file) => {
+        const other = file.conversation ? (file.conversation.userOneId === user.id ? file.conversation.userTwo : file.conversation.userOne) : null;
+        return {
+          id: file.id,
+          fileName: cleanFileName(file.fileName),
+          contentType: file.contentType,
+          size: file.size,
+          uploadedAt: file.createdAt,
+          // The message it is on, or null while it is still waiting to be sent
+          messageId: file.messageId ?? file.directMessageId ?? null,
+          serverId: file.channel?.server.id ?? null,
+          serverName: file.channel?.server.name ?? null,
+          channelName: file.channel?.name ?? null,
+          conversationId: file.conversationId ?? null,
+          withName: file.conversation ? (other ? toPublicUser(other).name : null) : null,
+          downloadPath: attachmentUrl(file.id, true),
         };
       }),
       messages: userData.memberships.flatMap((m) =>

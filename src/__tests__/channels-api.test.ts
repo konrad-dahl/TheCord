@@ -29,6 +29,7 @@ vi.mock("@/lib/prisma", () => ({
     server: { create: vi.fn() },
     user: { findUnique: vi.fn() },
     directMessage: { findMany: vi.fn(async () => []) },
+    attachment: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
   },

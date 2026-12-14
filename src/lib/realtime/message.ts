@@ -1,10 +1,11 @@
 import type { Prisma } from "@prisma/client";
 import { PUBLIC_USER_SELECT, groupReactions, toPublicUser, toReplyQuote } from "@/lib/public-user";
+import { ATTACHMENT_SELECT, toAttachmentWire } from "@/lib/attachments";
 import type { RealtimeMessage } from "./bus";
 
 /**
  * What to load with a message so it can be sent to a client: the author's membership, the original it answers (for the
- * quote) and the reactions with the people behind them. Every field a person's public name needs is read here and
+ * quote), the reactions with the people behind them and the files on it. Every field a person's public name needs is read here and
  * leaves the server only through the mappers of public-user.ts.
  */
 export const messageWithAuthor = {
@@ -24,6 +25,7 @@ export const messageWithAuthor = {
     include: { user: { select: PUBLIC_USER_SELECT } },
     orderBy: { createdAt: "asc" },
   },
+  attachments: { select: ATTACHMENT_SELECT, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
 } satisfies Prisma.MessageInclude;
 
 export type MessageWithAuthor = Prisma.MessageGetPayload<{ include: typeof messageWithAuthor }>;
@@ -32,8 +34,8 @@ export type MessageWithAuthor = Prisma.MessageGetPayload<{ include: typeof messa
  * What a row needs to become a wire message. The reply, edit and reaction fields are optional so a row from a query
  * that did not load them (an older caller) still maps, as no reply, never edited and no reactions.
  */
-type WireSource = Omit<MessageWithAuthor, "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "reactions"> &
-  Partial<Pick<MessageWithAuthor, "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "reactions">>;
+type WireSource = Omit<MessageWithAuthor, "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "reactions" | "attachments"> &
+  Partial<Pick<MessageWithAuthor, "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "reactions" | "attachments">>;
 
 /** The shape of a message on the wire: the same fields the messages routes return, dates as ISO strings. */
 export function toRealtimeMessage(message: WireSource): RealtimeMessage {
@@ -59,5 +61,6 @@ export function toRealtimeMessage(message: WireSource): RealtimeMessage {
     replyTo: message.replyTo ? toReplyQuote(message.replyTo) : null,
     editedAt: message.editedAt ? message.editedAt.toISOString() : null,
     reactions: groupReactions(message.reactions ?? []),
+    attachments: (message.attachments ?? []).map(toAttachmentWire),
   };
 }

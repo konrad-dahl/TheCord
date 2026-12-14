@@ -2,6 +2,7 @@ import type { MemberRole, Prisma } from "@prisma/client";
 import { displayName } from "./display-name";
 import { excerpt, type ReplyQuote } from "./reply";
 import type { ReactionGroup } from "./reactions";
+import { toAttachmentWire, type AttachmentRow, type AttachmentWire } from "./attachments";
 
 /**
  * How a person is described to everyone but themselves: an id and the name the chat shows. A person's email address
@@ -42,6 +43,8 @@ export interface PublicMessage {
   /** When the author last changed the text; null for a message never edited. */
   editedAt: Date | null;
   reactions: ReactionGroup[];
+  /** The files on the message (their bytes are fetched from /api/attachments/[id]). */
+  attachments: AttachmentWire[];
 }
 
 /**
@@ -65,13 +68,14 @@ export interface ReplyRow {
   member: { user: UserRow } | null;
 }
 /** The reply, edit and reaction columns are optional here so that a row read without them (an older query) still maps. */
-type MessageRow = Omit<PublicMessage, "member" | "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "reactions"> & {
+type MessageRow = Omit<PublicMessage, "member" | "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "reactions" | "attachments"> & {
   member: MemberRow | null;
   replyToId?: string | null;
   replyToDeleted?: boolean;
   replyTo?: ReplyRow | null;
   editedAt?: Date | null;
   reactions?: ReactionRow[];
+  attachments?: AttachmentRow[];
 };
 
 /** The public shape of a person. Every field is named here, so no column added to User later reaches a browser. */
@@ -110,6 +114,7 @@ export function toPublicMessage(message: MessageRow): PublicMessage {
     replyTo: message.replyTo ? toReplyQuote(message.replyTo) : null,
     editedAt: message.editedAt ?? null,
     reactions: groupReactions(message.reactions ?? []),
+    attachments: (message.attachments ?? []).map(toAttachmentWire),
   };
 }
 

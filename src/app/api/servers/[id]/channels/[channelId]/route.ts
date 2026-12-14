@@ -7,6 +7,7 @@ import { canRenameChannel, canReorderChannels, canDeleteChannel, isServerOwner }
 import { updateChannelSchema } from "@/lib/validations/channel";
 import { publish } from "@/lib/realtime/bus";
 import { channelOrder, moveChannel, toRealtimeChannel } from "@/lib/realtime/channel";
+import { removeStoredFiles } from "@/lib/uploads";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -124,7 +125,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
 /**
  * DELETE /api/servers/[id]/channels/[channelId]
- * Delete a channel and its messages. A server always keeps at least one channel, so the last one is refused.
+ * Delete a channel, its messages and their files. A server always keeps at least one channel, so the last one is refused.
  * Authorization: Owner only
  */
 export async function DELETE(request: NextRequest, context: RouteContext) {
@@ -166,16 +167,19 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       );
     }
 
-    // Step 3: Delete the channel (the database removes its messages; the deleted row comes back, for the event). The
-    // server's row is locked while the channels are counted, so two deletes at once cannot both leave the server
-    // with none: the second one waits, counts again and is refused.
+    // Step 3: Delete the channel (the database removes its messages and the rows of their files; the deleted row comes
+    // back, for the event, with the ids of the files, read before the delete). The server's row is locked while the
+    // channels are counted, so two deletes at once cannot both leave the server with none: the second one waits, counts
+    // again and is refused.
     let deleted;
     try {
       deleted = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "Server" WHERE "id" = ${serverId} FOR UPDATE`;
         const remaining = await tx.channel.count({ where: { serverId } });
         if (remaining <= 1) return null;
-        return tx.channel.delete({ where: { id: channelId } });
+        const files = await tx.attachment.findMany({ where: { channelId }, select: { id: true } });
+        const channel = await tx.channel.delete({ where: { id: channelId } });
+        return { channel, fileIds: files.map((file) => file.id) };
       });
     } catch (error) {
       // The same channel was deleted by another request a moment ago
@@ -191,10 +195,13 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       );
     }
 
-    // Step 4: Tell every open client of this server
-    publish(serverId, { type: "channel.deleted", channel: toRealtimeChannel(deleted) });
+    // Step 4: The delete has committed: the files of the channel go now
+    await removeStoredFiles(deleted.fileIds);
 
-    // Step 5: Return success
+    // Step 5: Tell every open client of this server
+    publish(serverId, { type: "channel.deleted", channel: toRealtimeChannel(deleted.channel) });
+
+    // Step 6: Return success
     return NextResponse.json({
       success: true,
       message: "Channel deleted successfully",

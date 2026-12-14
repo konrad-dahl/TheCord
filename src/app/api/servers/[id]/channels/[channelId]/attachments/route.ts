@@ -1,0 +1,50 @@
+import { NextRequest, NextResponse } from "next/server";
+import { headers } from "next/headers";
+import { getAcceptedUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { getServerMember, canPost } from "@/lib/rbac";
+import { receiveUpload } from "@/lib/upload-route";
+
+interface RouteContext {
+  params: Promise<{ id: string; channelId: string }>;
+}
+
+/**
+ * POST /api/servers/[id]/channels/[channelId]/attachments?name=<file name>
+ * Upload one file for a message in this channel. The body is the file's bytes (see receiveUpload); the answer is
+ * `{ attachment }`, and its id goes in `attachmentIds` of the message that carries it. The rules for writing in the
+ * channel are the rules for a message: a member who may post (a guest of a restricted server may not).
+ */
+export async function POST(req: NextRequest, context: RouteContext) {
+  try {
+    const headersList = await headers();
+    const { user, refusal } = await getAcceptedUser(headersList);
+    if (refusal) return refusal;
+
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { id: serverId, channelId } = await context.params;
+
+    const member = await getServerMember(user.id, serverId);
+    if (!member) {
+      return NextResponse.json({ error: "You are not a member of this server" }, { status: 403 });
+    }
+
+    if (!(await canPost(user.id, serverId))) {
+      return NextResponse.json({ error: "You do not have permission to post in this server" }, { status: 403 });
+    }
+
+    // The channel has to be one of this server's
+    const channel = await prisma.channel.findFirst({ where: { id: channelId, serverId }, select: { id: true } });
+    if (!channel) {
+      return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+    }
+
+    return await receiveUpload(req, user.id, { channelId });
+  } catch (error) {
+    console.error("POST /api/servers/[id]/channels/[channelId]/attachments error:", error);
+    return NextResponse.json({ error: "Failed to upload the file" }, { status: 500 });
+  }
+}

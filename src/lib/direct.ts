@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { PUBLIC_USER_SELECT, toPublicUser, type PublicUser } from "@/lib/public-user";
 import { excerpt } from "@/lib/reply";
+import { ATTACHMENT_SELECT, toAttachmentWire } from "@/lib/attachments";
 import type { DirectMessageWire } from "@/lib/realtime/direct";
 
 /**
@@ -50,12 +51,13 @@ export async function findConversationFor(userId: string, conversationId: string
 /** What to load with a direct message so it can be sent to a client. */
 export const directMessageWithAuthor = {
   author: { select: PUBLIC_USER_SELECT },
+  attachments: { select: ATTACHMENT_SELECT, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
 } satisfies Prisma.DirectMessageInclude;
 
 export type DirectMessageWithAuthor = Prisma.DirectMessageGetPayload<{ include: typeof directMessageWithAuthor }>;
 
 /** A direct message on the wire: the public shape of its author (an id and a name, never an email address). */
-export function toDirectMessageWire(message: DirectMessageWithAuthor): DirectMessageWire {
+export function toDirectMessageWire(message: Omit<DirectMessageWithAuthor, "attachments"> & Partial<Pick<DirectMessageWithAuthor, "attachments">>): DirectMessageWire {
   return {
     id: message.id,
     clientId: message.clientId,
@@ -67,6 +69,7 @@ export function toDirectMessageWire(message: DirectMessageWithAuthor): DirectMes
     createdAt: message.createdAt.toISOString(),
     editedAt: message.editedAt ? message.editedAt.toISOString() : null,
     author: message.author ? toPublicUser(message.author) : null,
+    attachments: (message.attachments ?? []).map(toAttachmentWire),
   };
 }
 

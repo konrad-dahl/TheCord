@@ -33,12 +33,14 @@ vi.mock("@/lib/rbac", () => ({
   canRenameChannel: vi.fn(),
   canReorderChannels: vi.fn(),
   canDeleteChannel: vi.fn(),
+  getReadableAttachment: vi.fn(),
 }));
 vi.mock("@/lib/rbac-message-edit", () => ({ canEditMessage: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     user: { update: vi.fn(), findUnique: vi.fn(), delete: vi.fn() },
     directMessage: { findMany: vi.fn(async () => []) },
+    attachment: { findMany: vi.fn(async () => []) },
     conversation: { deleteMany: vi.fn() },
     member: { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), delete: vi.fn() },
     server: { findUnique: vi.fn(), create: vi.fn() },
@@ -72,6 +74,9 @@ import { GET as GET_CONVERSATION } from "@/app/api/conversations/[id]/route";
 import { GET as LIST_DIRECT_MESSAGES, POST as SEND_DIRECT_MESSAGE } from "@/app/api/conversations/[id]/messages/route";
 import { PATCH as EDIT_DIRECT_MESSAGE, DELETE as DELETE_DIRECT_MESSAGE } from "@/app/api/conversations/[id]/messages/[messageId]/route";
 import { POST as READ_CONVERSATION } from "@/app/api/conversations/[id]/read/route";
+import { POST as UPLOAD_TO_CHANNEL } from "@/app/api/servers/[id]/channels/[channelId]/attachments/route";
+import { POST as UPLOAD_TO_CONVERSATION } from "@/app/api/conversations/[id]/attachments/route";
+import { GET as DOWNLOAD_ATTACHMENT, DELETE as TAKE_BACK_ATTACHMENT } from "@/app/api/attachments/[id]/route";
 import { GET as USER_STREAM } from "@/app/api/me/stream/route";
 import {
   PATCH as EDIT_MESSAGE,
@@ -132,6 +137,10 @@ const gated: [string, Handler, () => NextRequest][] = [
   ["PATCH /api/conversations/[id]/messages/[messageId]", EDIT_DIRECT_MESSAGE as Handler, () => request("PATCH", { content: "edited" })],
   ["DELETE /api/conversations/[id]/messages/[messageId]", DELETE_DIRECT_MESSAGE as Handler, () => request("DELETE")],
   ["POST /api/conversations/[id]/read", READ_CONVERSATION as Handler, () => request("POST", { upTo: "msg1" })],
+  ["POST /api/servers/[id]/channels/[channelId]/attachments", UPLOAD_TO_CHANNEL as Handler, () => request("POST", undefined, "http://localhost/api?name=a.png")],
+  ["POST /api/conversations/[id]/attachments", UPLOAD_TO_CONVERSATION as Handler, () => request("POST", undefined, "http://localhost/api?name=a.png")],
+  ["GET /api/attachments/[id]", DOWNLOAD_ATTACHMENT as Handler, () => request("GET")],
+  ["DELETE /api/attachments/[id]", TAKE_BACK_ATTACHMENT as Handler, () => request("DELETE")],
   ["GET /api/me/stream", USER_STREAM as Handler, () => request("GET")],
 ];
 

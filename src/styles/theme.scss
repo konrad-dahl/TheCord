@@ -206,6 +206,7 @@ button, .btn {
 
     &:hover {
       background: var(--color-accent-hover);
+      color: var(--color-accent-ink);
     }
 
     &:active {
@@ -255,6 +256,7 @@ button, .btn {
 
     &:hover {
       background: #ffa59b;
+      color: var(--color-accent-ink);
     }
   }
 
@@ -274,6 +276,7 @@ button, .btn {
 
     &:hover {
       border-color: var(--color-error);
+      color: var(--color-error);
     }
   }
 

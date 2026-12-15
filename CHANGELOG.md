@@ -4,6 +4,10 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- A link styled as a button keeps its text colour and shows no underline when hovered. The primary, danger and outlined-danger buttons set their colour in their own hover rule, so the global `a:hover` colour no longer turns the Open link on a server row into mustard text on a mustard background. A stylesheet test fails when a `.btn` hover rule leaves the colour to a rule an anchor can beat.
+
 ### Added
 
 - An owner or a moderator replaces a server's invite link. `POST /api/servers/[id]/invite/regenerate` (the rule that shows the link: owner and moderators, 403 for anyone else) sets a new code, retries on a taken one (the unique index on `inviteCode` refuses it, P2002) and writes the audit entry `INVITE_REGENERATED` in the same transaction. A New link button with a confirmation sits next to Copy invite link on the server list and in the side panel; `/invite/<old>` shows the invalid-invite state afterwards, the new link is shown under the buttons and the copy button holds it at once. The route is exported through `withStorableParams` like every route with a `[param]` folder. The invite card is unchanged. Migration `20261215210000_invite_regenerated_audit` adds the enum value. Swedish and English strings (a refusal reads in the language of the page); 13 new tests (6 for the route and the migration, 7 for the button, the new link under it and the stylesheet).

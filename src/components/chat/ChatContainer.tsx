@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback, useMemo, type Dispatch, type SetStateAction } from "react";
 import { MemberRole } from "@prisma/client";
 import MessageList from "./MessageList";
+import { draftScope as draftScopeOf } from "@/lib/drafts";
 import MessageInput from "./MessageInput";
 import DebugConsole from "./DebugConsole";
 import { useDebug } from "@/contexts/DebugContext";
@@ -345,6 +346,7 @@ export default function ChatContainer({
           replyingTo={replyingTo}
           onCancelReply={() => setReplyingTo(null)}
           hint={direct?.hint}
+          draftScope={draftScopeOf(channelId, !!direct)}
           blockedNote={direct?.blockedNote ?? timeoutNote}
         />
       </div>

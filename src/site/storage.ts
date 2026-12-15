@@ -39,6 +39,14 @@ export const storageAllowlist: StorageEntry[] = [
     inProduction: true,
   },
   {
+    key: "drafts",
+    where: "localStorage",
+    purpose:
+      "Keeps the text a person was typing in each channel and conversation (one JSON object, at most 50 drafts), so it is still there after a channel switch or a reload; removed when the message is sent or the box is emptied. Essential: the person asks for it by typing, it never leaves the browser and carries no identifier, so it needs no consent.",
+    essential: true,
+    inProduction: true,
+  },
+  {
     key: "demo_user",
     where: "cookie",
     purpose: "Picks the demo user in demo mode. Never set in production.",

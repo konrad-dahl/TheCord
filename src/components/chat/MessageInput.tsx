@@ -10,6 +10,7 @@ import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
 import { typingLine } from "@/lib/realtime/typing";
 import { formatBytes, MAX_FILES_PER_MESSAGE, splitName, type AttachmentWire } from "@/lib/attachments";
+import { loadDraft, saveDraft } from "./draftStore";
 import { useAttachments, type ComposerFile } from "./useAttachments";
 
 interface MessageInputProps {
@@ -30,6 +31,8 @@ interface MessageInputProps {
   onCancelReply?: () => void;
   /** Replaces the line under the box that explains the keys (a direct conversation has no @ list). */
   hint?: string;
+  /** Where the draft of this box is kept (`draftScope`): it is put back when the person comes back or reloads. */
+  draftScope?: string;
   /** When set, the composer is replaced by this note: the person cannot send here now. */
   blockedNote?: string | null;
 }
@@ -57,6 +60,7 @@ export default function MessageInput({
   onCancelReply,
   hint,
   blockedNote = null,
+  draftScope,
 }: MessageInputProps) {
   const [content, setContent] = useState("");
   const [picks, setPicks] = useState<MentionPick[]>([]);
@@ -75,6 +79,14 @@ export default function MessageInput({
   const options = typing && typing.start !== dismissedAt ? filterMembers(members, typing.query) : [];
   const open = options.length > 0;
   const activeIndex = Math.min(active, Math.max(options.length - 1, 0));
+
+  // The draft is read after mount (the server renders an empty box) and again if the box is pointed at another scope
+  useEffect(() => {
+    if (!draftScope) return;
+    const saved = loadDraft(draftScope);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (saved) setContent(saved);
+  }, [draftScope]);
 
   // Starting a reply puts the cursor in the box, ready to type the answer
   const replyId = replyingTo?.id;
@@ -132,6 +144,7 @@ export default function MessageInput({
     void onSendMessage(toTokens(content.trim(), picks), uploads.attachments);
 
     // Clear input immediately
+    if (draftScope) saveDraft(draftScope, "");
     setContent("");
     setPicks([]);
     setTyping(null);
@@ -296,6 +309,7 @@ export default function MessageInput({
             value={content}
             onChange={(e) => {
               setContent(e.target.value);
+              if (draftScope) saveDraft(draftScope, e.target.value);
               sync(e.target.value, e.target.selectionStart);
               if (e.target.value.trim()) onTyping?.();
             }}

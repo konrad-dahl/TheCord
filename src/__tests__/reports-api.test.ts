@@ -11,7 +11,7 @@ const { db, session } = await vi.hoisted(async () => {
   const { createFakeSafetyTables, matchRow } = await import("./fake-safety-db");
   const safety = createFakeSafetyTables();
   type Row = Record<string, unknown>;
-  const users: { id: string; name: string; email: string }[] = [];
+  const users: { id: string; name: string; email: string; clerkId: string; orphanedAt?: Date | null }[] = [];
   const members: { id: string; userId: string; serverId: string; role: string }[] = [];
   const channels: { id: string; serverId: string; isPrivate: boolean }[] = [];
   const messages: { id: string; content: string; serverId: string; channelId: string; authorId: string | null }[] = [];
@@ -99,13 +99,14 @@ async function read(userId: string | null, query = "") {
 }
 const reportOf = (messageId: string, extra: Record<string, unknown> = {}) => ({ kind: "message", messageId, reason: "HARASSMENT", ...extra });
 
-const SITE_OWNER = "sam@example.test";
+// The site's owner is named by Clerk user id (SITE_OWNER_CLERK_IDS), never by an address
+const SITE_OWNER = "user_sam";
 
 beforeEach(() => {
-  vi.stubEnv("SITE_OWNER_EMAILS", ` ${SITE_OWNER.toUpperCase()} , other@example.test`);
+  vi.stubEnv("SITE_OWNER_CLERK_IDS", ` ${SITE_OWNER} , user_other`);
   for (const rows of [db.users, db.members, db.channels, db.messages, db.conversations, db.directMessages, db.reports, db.blocks]) rows.length = 0;
   for (const [id, name] of [["olga", "Olga"], ["mo", "Mo"], ["gus", "Gus"], ["bad", "Bad"], ["gina", "Gina"], ["sam", "Sam"], ["zed", "Zed"]]) {
-    db.users.push({ id, name, email: `${id}@example.test` });
+    db.users.push({ id, name, email: `${id}@example.test`, clerkId: `user_${id}` });
   }
   // Server s1: Olga owns it, Mo moderates, Gus, Bad and Gina are guests. Server s2 is Zed's own.
   const join = (userId: string, serverId: string, role: MemberRole) => db.members.push({ id: `m-${userId}-${serverId}`, userId, serverId, role });
@@ -294,7 +295,7 @@ describe("who reads a report and who closes it", () => {
   });
 
   it("lets nobody read a report outside a server when the site has no owner set", async () => {
-    vi.stubEnv("SITE_OWNER_EMAILS", "");
+    vi.stubEnv("SITE_OWNER_CLERK_IDS", "");
     const { direct } = await fileThree();
     for (const other of ["sam", "olga", "mo"]) expect((await handle(other, direct)).status).toBe(404);
   });
@@ -394,8 +395,8 @@ describe("reading a queue through GET /api/reports", () => {
     expect(ids((await read("sam")).body)).not.toContain(about.id);
     expect((await handle("sam", about.id as string)).status).toBe(404);
     // Another site owner reads it
-    vi.stubEnv("SITE_OWNER_EMAILS", `${SITE_OWNER},other@example.test`);
-    db.users.push({ id: "other", name: "Other", email: "other@example.test" });
+    vi.stubEnv("SITE_OWNER_CLERK_IDS", `${SITE_OWNER},user_other`);
+    db.users.push({ id: "other", name: "Other", email: "other@example.test", clerkId: "user_other" });
     expect(ids((await read("other")).body)).toContain(about.id);
   });
 
@@ -471,16 +472,30 @@ describe("the rule itself", () => {
     expect(mayReadReport(scope(null, "me"), reader(null, { isSiteOwner: true }))).toBe(false);
   });
 
-  it("reads the list of site owners from the environment, by address", () => {
-    expect(isSiteOwner({ email: "Sam@Example.test" }, " sam@example.test , b@example.test")).toBe(true);
-    expect(isSiteOwner({ email: "b@example.test" }, "sam@example.test,b@example.test")).toBe(true);
-    expect(isSiteOwner({ email: "x@example.test" }, "sam@example.test")).toBe(false);
-    vi.stubEnv("SITE_OWNER_EMAILS", "");
-    expect(isSiteOwner({ email: "sam@example.test" })).toBe(false); // the environment names nobody
-    vi.stubEnv("SITE_OWNER_EMAILS", "sam@example.test");
-    expect(isSiteOwner({ email: "sam@example.test" })).toBe(true); // and the environment is what is read when none is passed
-    expect(isSiteOwner({ email: "sam@example.test" }, "")).toBe(false);
-    expect(isSiteOwner(null, "sam@example.test")).toBe(false);
-    expect(isSiteOwner({ email: "" }, ",")).toBe(false);
+  it("reads the list of site owners from the environment, by Clerk user id", () => {
+    const sam = { clerkId: "user_sam" };
+    expect(isSiteOwner(sam, " user_sam , user_b")).toBe(true);
+    expect(isSiteOwner({ clerkId: "user_b" }, "user_sam,user_b")).toBe(true);
+    expect(isSiteOwner({ clerkId: "user_x" }, "user_sam")).toBe(false);
+    expect(isSiteOwner({ clerkId: "USER_SAM" }, "user_sam")).toBe(false); // an id is exact
+    vi.stubEnv("SITE_OWNER_CLERK_IDS", "");
+    expect(isSiteOwner(sam)).toBe(false); // the environment names nobody
+    vi.stubEnv("SITE_OWNER_CLERK_IDS", "user_sam");
+    expect(isSiteOwner(sam)).toBe(true); // and the environment is what is read when none is passed
+    expect(isSiteOwner(sam, "")).toBe(false);
+    expect(isSiteOwner(null, "user_sam")).toBe(false);
+    expect(isSiteOwner({ clerkId: "" }, ",")).toBe(false);
   });
+
+  it("does not take an email address for the site's owner, and never an orphaned account", () => {
+    // The old variable names nobody, and an id in the list is not met by an address that looks like one
+    vi.stubEnv("SITE_OWNER_EMAILS", "sam@example.test");
+    vi.stubEnv("SITE_OWNER_CLERK_IDS", "");
+    expect(isSiteOwner({ clerkId: "user_new", email: "sam@example.test" } as never)).toBe(false);
+    // A recycled address is a new Clerk user: it has another id, so it is not the owner the old one was
+    expect(isSiteOwner({ clerkId: "user_new" }, "user_sam")).toBe(false);
+    // The row of the owner's gone Clerk user is flagged orphaned and is nobody's
+    expect(isSiteOwner({ clerkId: "user_sam", orphanedAt: new Date() }, "user_sam")).toBe(false);
+  });
+
 });

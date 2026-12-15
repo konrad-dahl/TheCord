@@ -38,7 +38,7 @@ import { getServerMember } from "@/lib/rbac";
 import ReportsPage from "@/site/pages/ReportsPage";
 
 const at = new Date("2026-12-15T12:00:00Z");
-const me = { id: "u-me", email: "me@example.test", name: "Me", termsVersion: TERMS_VERSION, termsAcceptedAt: at };
+const me = { id: "u-me", clerkId: "user_me", email: "me@example.test", name: "Me", termsVersion: TERMS_VERSION, termsAcceptedAt: at };
 const person = (id: string, name: string) => ({ id, name, email: `${name.toLowerCase()}@private.example`, avatarId: null });
 const bob = person("u-bob", "Bob");
 const gus = person("u-gus", "Gus");
@@ -145,11 +145,11 @@ describe.each(["en", "sv"] as const)("a server's queue (%s)", (lang) => {
 describe("the site's queue", () => {
   it("is for the site's owner alone", async () => {
     state.reports = [report({ serverId: null, targetText: "a direct message" })];
-    vi.stubEnv("SITE_OWNER_EMAILS", "someone-else@example.test");
+    vi.stubEnv("SITE_OWNER_CLERK_IDS", "user_someone_else");
     expect(await render("en", { server: false })).toContain(dictionary.en.safety.siteNoAccessText);
     expect(reads.findMany).not.toHaveBeenCalled();
 
-    vi.stubEnv("SITE_OWNER_EMAILS", "ME@example.test");
+    vi.stubEnv("SITE_OWNER_CLERK_IDS", "user_me");
     const html = await render("sv", { server: false });
     expect(html).toContain("a direct message");
     expect(html).toContain(dictionary.sv.safety.siteReportsTitle);
@@ -157,7 +157,7 @@ describe("the site's queue", () => {
   });
 
   it("shows nothing to a person who runs the site when the report is about them", async () => {
-    vi.stubEnv("SITE_OWNER_EMAILS", "me@example.test");
+    vi.stubEnv("SITE_OWNER_CLERK_IDS", "user_me");
     state.reports = [report({ serverId: null, targetUserId: me.id, targetText: "about the site's owner" })];
     expect(await render("en", { server: false })).not.toContain("about the site's owner");
   });

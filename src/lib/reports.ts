@@ -218,7 +218,7 @@ async function readerFor(userId: string, serverId: string | null, siteOwner: boo
  * rule refuses. The queue of a server is its owner's and moderators'; the site's own is the site's owner's; and a report
  * about the reader is never in the answer, in any role.
  */
-export async function readQueue(viewer: { id: string; email: string }, scope: { serverId: string | null }, handled: boolean): Promise<ReportRow[] | null> {
+export async function readQueue(viewer: { id: string; clerkId: string; orphanedAt?: Date | null }, scope: { serverId: string | null }, handled: boolean): Promise<ReportRow[] | null> {
   const reader = await readerFor(viewer.id, scope.serverId, isSiteOwner(viewer));
   if (!mayReadReport({ serverId: scope.serverId, targetUserId: null }, reader)) return null;
   return loadQueue(scope, viewer.id, handled);

@@ -3,6 +3,7 @@ import { createClerkProxy } from '@konrad-dahl/clerk-kit/next';
 import { API_NO_STORE } from '@/lib/api-cache';
 import { declaresTooLargeBody } from '@/lib/body-limit';
 import { withPath } from '@/site/request-path';
+import { BROWSER_COOKIE, BROWSER_COOKIE_MAX_AGE, browserIdFor, withBrowserId } from '@/lib/browser-id';
 import { DATA_CSP, PAGE_CSP_HEADER, generateNonce, pageCsp } from '@/lib/csp';
 
 // Clerk's proxy, or a pass-through in demo mode (the kit decides). It needs no store, so this file never imports the database.
@@ -10,9 +11,24 @@ import { DATA_CSP, PAGE_CSP_HEADER, generateNonce, pageCsp } from '@/lib/csp';
 // A page also gets its Content-Security-Policy here, with a nonce that is new for every request. The policy goes on the
 // request as well as the response: Next puts the nonce on its own scripts, and Clerk on its, by reading it from there.
 // The routes under /api answer data, and next.config.ts gives them a policy that allows nothing.
+// The browser's own id rides along too (src/lib/browser-id.ts): a browser that has none is given a cookie on the answer.
+function withBrowserCookie(response: NextResponse, browser: { id: string; fresh: boolean }): NextResponse {
+  if (browser.fresh) {
+    response.cookies.set(BROWSER_COOKIE, browser.id, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: BROWSER_COOKIE_MAX_AGE,
+    });
+  }
+  return response;
+}
+
 const clerkProxy = createClerkProxy().withMiddleware((request) => {
-  const headers = withPath(request.headers, request.nextUrl.pathname);
-  if (request.nextUrl.pathname.startsWith('/api/')) return NextResponse.next({ request: { headers } });
+  const browser = browserIdFor(request.cookies.get(BROWSER_COOKIE)?.value);
+  const headers = withBrowserId(withPath(request.headers, request.nextUrl.pathname), browser.id);
+  if (request.nextUrl.pathname.startsWith('/api/')) return withBrowserCookie(NextResponse.next({ request: { headers } }), browser);
   const csp = pageCsp({
     nonce: generateNonce(),
     publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
@@ -22,7 +38,7 @@ const clerkProxy = createClerkProxy().withMiddleware((request) => {
   headers.set('content-security-policy', csp);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set(PAGE_CSP_HEADER, csp);
-  return response;
+  return withBrowserCookie(response, browser);
 });
 
 // Next copies a request body for this proxy before it runs, up to proxyClientMaxBodySize (1 MB, in next.config.ts), so

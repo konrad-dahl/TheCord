@@ -12,6 +12,9 @@ import { MissingKeyError } from "./second-factor/crypto";
 import { impersonationRefusal, secondFactorGate, secondFactorRefusal, secondFactorUnavailable } from "./second-factor/gate";
 import { readSession, type SessionInfo } from "./second-factor/session";
 import { hasFactor } from "./second-factor/store";
+import { BROWSER_HEADER } from "./browser-id";
+import { isClerkUserId, syncSession } from "./session-sync";
+import { Prisma } from "@prisma/client";
 
 /**
  * Sign-in goes through the shared Clerk kit (contract: docs/CONTRACT.md in the kit, pattern:
@@ -19,11 +22,38 @@ import { hasFactor } from "./second-factor/store";
  * User table, and the demo users that previews and tests run on.
  */
 
-const store: AppUserStore<User> = {
+/**
+ * An account belongs to its Clerk user id; an email address only finds a row that has no Clerk user yet. The kit, when a
+ * verified address matches a row with another Clerk id and Clerk says that user is gone, calls `linkClerkId` to move the row
+ * to the new user. This store never does that for a row of a Clerk user: that row is flagged orphaned (it keeps its data and
+ * belongs to nobody) and the new Clerk user gets a row of their own, so a recycled address never inherits another person's
+ * messages, memberships or standing. The one row it still hands over is one from before Clerk (an id that is not a Clerk
+ * user id and not a demo one), which its person claims once with a verified address, as they always could.
+ */
+export async function linkOrOrphan(user: User, clerkId: string): Promise<User> {
+  const beforeClerk = !isClerkUserId(user.clerkId) && !user.clerkId.startsWith("mock-");
+  if (beforeClerk) return prisma.user.update({ where: { id: user.id }, data: { clerkId } });
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { orphanedAt: new Date() } });
+      return tx.user.create({ data: { clerkId, email: user.email, name: user.email.split("@")[0] } });
+    });
+  } catch (error) {
+    // Two requests of the same new Clerk user met here: the one that lost reads the winner's row
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const winner = await prisma.user.findUnique({ where: { clerkId } });
+      if (winner) return winner;
+    }
+    throw error;
+  }
+}
+
+export const userStore: AppUserStore<User> = {
   findByClerkId: (clerkId) => prisma.user.findUnique({ where: { clerkId } }),
-  findByEmail: (email) => prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" } } }),
+  // Only a live row can be found by its address: an orphaned one is nobody's
+  findByEmail: (email) => prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" }, orphanedAt: null } }),
   clerkIdOf: (user) => user.clerkId,
-  linkClerkId: (user, clerkId) => prisma.user.update({ where: { id: user.id }, data: { clerkId } }),
+  linkClerkId: linkOrOrphan,
   create: ({ clerkId, email, name }) =>
     prisma.user.create({ data: { clerkId, email, name: name ?? email.split("@")[0] } }),
 };
@@ -38,15 +68,16 @@ const demoUsers: DemoIdentity<User> = {
     const name = match ? match[1] : "dev";
     if (name === DEMO_SIGNED_OUT) return null;
     const email = name + "@localhost.local";
+    const clerkId = "mock-" + name;
     // The header and the page resolve the user in parallel; the loser of a first-visit race reads the row the winner made.
     try {
       return await prisma.user.upsert({
-        where: { email },
+        where: { clerkId },
         update: {},
-        create: { clerkId: "mock-" + name, email, name: name === "dev" ? "Dev User" : name },
+        create: { clerkId, email, name: name === "dev" ? "Dev User" : name },
       });
     } catch (error) {
-      const existing = await prisma.user.findUnique({ where: { email } });
+      const existing = await prisma.user.findUnique({ where: { clerkId } });
       if (existing) return existing;
       throw error;
     }
@@ -60,7 +91,7 @@ const demoUsers: DemoIdentity<User> = {
  */
 const demo = process.env.NODE_ENV === "production" ? undefined : demoUsers;
 
-export const appAuth = createClerkAuth<User>({ store, demo });
+export const appAuth = createClerkAuth<User>({ store: userStore, demo });
 
 /**
  * The same login for the routes the proxy does not run on (the upload routes, see src/proxy.ts), where Clerk's auth()
@@ -69,7 +100,7 @@ export const appAuth = createClerkAuth<User>({ store, demo });
  */
 let outsideProxyAuth: NodeAuth<User> | undefined;
 function outsideProxy(): NodeAuth<User> {
-  return (outsideProxyAuth ??= createNodeAuth<User>({ store, demo }));
+  return (outsideProxyAuth ??= createNodeAuth<User>({ store: userStore, demo }));
 }
 
 /** How a route reads the session: `outsideProxy` is for a route that src/proxy.ts does not run on. */
@@ -83,9 +114,30 @@ export interface SessionOptions {
  * @param headers - Request headers (the demo login reads its cookie from them; outside the proxy the session token is read from them)
  * @param options - `outsideProxy` for the upload routes, which the proxy skips so that it never copies a file into memory
  */
-export function getAuthenticatedUser(headers: Headers, options: SessionOptions = {}): Promise<User | null> {
-  return options.outsideProxy ? outsideProxy().authenticate(headers) : appAuth.getAppUser(headers);
+export async function getAuthenticatedUser(headers: Headers, options: SessionOptions = {}): Promise<User | null> {
+  if (options.outsideProxy) {
+    const user = await outsideProxy().authenticate(headers);
+    return user && !user.orphanedAt ? user : null;
+  }
+  const user = await appAuth.getAppUser(headers);
+  if (!user || isDemoAuth) return user;
+  // The first request of a Clerk session also reads the user from Clerk: the verified primary email is required, the address
+  // and the name are copied, a new browser and a change of sign-in methods are logged (lib/session-sync.ts)
+  const sessionId = await currentSessionId();
+  if (!sessionId) return user.orphanedAt ? null : user;
+  return syncSession(user, { sessionId, browserId: headers.get(BROWSER_HEADER), userAgent: headers.get("user-agent") });
 }
+
+/** The id of the Clerk session the request carries, or null (no session, or no Clerk context to read it from). */
+export async function currentSessionId(): Promise<string | null> {
+  try {
+    const session = await auth();
+    return typeof session?.sessionId === "string" ? session.sessionId : null;
+  } catch {
+    return null;
+  }
+}
+
 
 /** What an API route gets from getAcceptedUser: the user to act for, or the answer to send. */
 export type AcceptedUser =

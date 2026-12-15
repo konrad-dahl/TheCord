@@ -43,6 +43,19 @@ enum ModerationAction {
   UNPIN
 }
 
+// What happened to a person's own account that they would want to know about (see SecurityEvent). A new kind is added with
+// ALTER TYPE ... ADD VALUE in its own migration, the end-to-end encryption events among them when they come.
+enum SecurityEventKind {
+  SIGN_IN_NEW_BROWSER
+  SECOND_FACTOR_ADDED
+  SECOND_FACTOR_REMOVED
+  PASSKEY_ADDED
+  PASSKEY_REMOVED
+  BACKUP_CODES_REGENERATED
+  SESSION_ENDED
+  STEP_UP_USED
+}
+
 // Why a person reported a message or another person: a short list the reporter picks from.
 enum ReportReason {
   SPAM
@@ -57,8 +70,21 @@ model User {
   id      String  @id @default(uuid())
   // The Clerk user id. The column keeps its first name, azureId, so a deploy changes no table.
   clerkId String  @unique @map("azureId")
-  email   String  @unique
+  // The address Clerk reports as the person's verified primary one, copied from Clerk at sign-in (src/lib/session-sync.ts).
+  // The account belongs to clerkId, not to this address. Two rows can hold one address when a Clerk user is gone and a new
+  // Clerk user has the same email, but only one of them is live: the other has orphanedAt set. What keeps a live address to
+  // one row is a partial unique index the migration writes (User_email_live_key), since Prisma cannot write it here.
+  email   String
   name    String?
+
+  // Set when the Clerk user this account belonged to is gone and somebody else signed in with the same address: the row
+  // keeps its data, is never linked to the new Clerk user, and belongs to nobody (src/lib/auth.ts, linkClerkId).
+  orphanedAt DateTime?
+
+  // What the last sign-in saw of the person's sign-in methods at Clerk, to tell what changed at the next one (see
+  // SecurityEvent): { secondFactor: boolean, backupCodes: boolean, passkeys: string[] | null }. Null until the first sign-in
+  // that read it, which writes it and records nothing.
+  securityState Json?
 
   // The version of the terms the person accepted, and when. Null until they accept (every account from before the
   // gate included). The server refuses every action while termsVersion differs from TERMS_VERSION (src/lib/terms.ts).
@@ -116,7 +142,35 @@ model User {
   passkeys             Passkey[]
   webauthnChallenges   WebauthnChallenge[]
 
+  // The security events of this account (see SecurityEvent); they go with it
+  securityEvents SecurityEvent[]
+
   createdAt DateTime @default(now())
+
+  @@index([email])
+}
+
+// One thing that happened to a person's own account: a sign-in from a browser the account had not been seen in, a second
+// factor or a passkey added or removed, backup codes made, a session ended, a step-up used. The person reads their own in
+// Settings and in the data export, and nobody else reads them. Each is written where it is seen (src/lib/security-events.ts);
+// Clerk does the signing in and the managing, so what is seen there is seen by comparing with what the last sign-in saw
+// (User.securityState). The row goes with the account, and one older than 12 months is deleted (SECURITY_EVENT_RETENTION_DAYS).
+// `detail` is a short plain line (a browser's name, the action a step-up was for), never an address, a token or a code;
+// `browserHash` is the SHA-256 of the id in the browser's own cookie, so the id itself is not kept.
+model SecurityEvent {
+  id          String            @id @default(uuid())
+  kind        SecurityEventKind
+  detail      String?
+  browserHash String?
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, browserHash])
+  @@index([createdAt])
 }
 
 model Server {

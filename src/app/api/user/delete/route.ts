@@ -5,6 +5,7 @@ import { deleteClerkUser } from "@konrad-dahl/clerk-kit/next";
 import { publish } from "@/lib/realtime/bus";
 import { attachmentIdsWhere } from "@/lib/attachments-db";
 import { removeStoredFiles } from "@/lib/uploads";
+import { hangUp, voiceConnectionsOfAccount } from "@/lib/voice-db";
 
 /**
  * DELETE /api/user/delete
@@ -66,12 +67,16 @@ export async function DELETE(request: NextRequest) {
     // The profile picture of the person and the icons of the servers they owned are files too, and go the same way
     const ownedServers = await prisma.server.findMany({ where: { ownerId: user.id, iconId: { not: null } }, select: { iconId: true } });
     const pictureIds = [user.avatarId, ...ownedServers.map((server) => server.iconId)].filter((id): id is string => Boolean(id));
+    // Whoever is in a voice room that goes with the account (their own place, and every room of a server they owned) is
+    // still connected to the media server when the rows go: they are read now and disconnected after
+    const voiceRows = await voiceConnectionsOfAccount(user.id);
     await prisma.$transaction([
       prisma.user.delete({ where: { id: user.id } }),
       // The database has set this person's side of each conversation to null; one with both sides gone has no reader left
       prisma.conversation.deleteMany({ where: { userOneId: null, userTwoId: null } }),
     ]);
     await removeStoredFiles([...fileIds, ...pictureIds]);
+    for (const row of voiceRows) await hangUp(row.channelId, row.userId);
     for (const member of memberships) {
       publish(member.serverId, { type: "member.removed", userId: member.userId, memberId: member.id });
     }

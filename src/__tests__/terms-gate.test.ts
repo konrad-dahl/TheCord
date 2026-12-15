@@ -34,6 +34,9 @@ vi.mock("@/lib/rbac", () => ({
   canReorderChannels: vi.fn(),
   canDeleteChannel: vi.fn(),
   getReadableAttachment: vi.fn(),
+  getVoiceAccess: vi.fn(),
+  resolveVoiceAction: vi.fn(),
+  canSpeakInVoice: vi.fn(),
 }));
 vi.mock("@/lib/rbac-message-edit", () => ({ canEditMessage: vi.fn() }));
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
@@ -47,6 +50,7 @@ vi.mock("@/lib/prisma", () => ({
     auditEntry: { findMany: vi.fn(async () => []) },
     conversation: { deleteMany: vi.fn() },
     member: { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), delete: vi.fn() },
+    voiceParticipant: { findMany: vi.fn(async () => []), findFirst: vi.fn(), findUnique: vi.fn(), upsert: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
     server: { findUnique: vi.fn(), findMany: vi.fn(async () => []), create: vi.fn() },
     channel: { findMany: vi.fn(), findFirst: vi.fn(), count: vi.fn(), aggregate: vi.fn() },
     message: { findMany: vi.fn(), findFirst: vi.fn() },
@@ -82,6 +86,9 @@ import { POST as UPLOAD_TO_CHANNEL } from "@/app/api/servers/[id]/channels/[chan
 import { POST as UPLOAD_TO_CONVERSATION } from "@/app/api/conversations/[id]/attachments/route";
 import { GET as DOWNLOAD_ATTACHMENT, DELETE as TAKE_BACK_ATTACHMENT } from "@/app/api/attachments/[id]/route";
 import { GET as USER_STREAM } from "@/app/api/me/stream/route";
+import { GET as LIST_VOICE } from "@/app/api/servers/[id]/voice/route";
+import { POST as JOIN_VOICE, DELETE as LEAVE_VOICE, PATCH as VOICE_STATE } from "@/app/api/servers/[id]/channels/[channelId]/voice/route";
+import { PATCH as MODERATE_VOICE } from "@/app/api/servers/[id]/members/[memberId]/voice/route";
 import {
   PATCH as EDIT_MESSAGE,
   DELETE as DELETE_MESSAGE,
@@ -146,6 +153,11 @@ const gated: [string, Handler, () => NextRequest][] = [
   ["GET /api/attachments/[id]", DOWNLOAD_ATTACHMENT as Handler, () => request("GET")],
   ["DELETE /api/attachments/[id]", TAKE_BACK_ATTACHMENT as Handler, () => request("DELETE")],
   ["GET /api/me/stream", USER_STREAM as Handler, () => request("GET")],
+  ["GET /api/servers/[id]/voice", LIST_VOICE as Handler, () => request("GET")],
+  ["POST /api/servers/[id]/channels/[channelId]/voice", JOIN_VOICE as Handler, () => request("POST")],
+  ["DELETE /api/servers/[id]/channels/[channelId]/voice", LEAVE_VOICE as Handler, () => request("DELETE")],
+  ["PATCH /api/servers/[id]/channels/[channelId]/voice", VOICE_STATE as Handler, () => request("PATCH", { muted: true })],
+  ["PATCH /api/servers/[id]/members/[memberId]/voice", MODERATE_VOICE as Handler, () => request("PATCH", { muted: true })],
 ];
 
 beforeEach(() => {
@@ -386,6 +398,7 @@ describe("no route can forget the gate", () => {
     "api/user/terms/route.ts": "the way through the gate",
     "api/user/export/route.ts": "the person's data stays theirs to take",
     "api/user/delete/route.ts": "the person's account stays theirs to erase",
+    "api/voice/webhook/route.ts": "called by the media server, which signs it; no person is behind it",
   };
 
   const routeFiles = (dir: string): string[] =>

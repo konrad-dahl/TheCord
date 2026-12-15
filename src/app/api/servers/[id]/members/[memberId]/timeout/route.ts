@@ -9,6 +9,7 @@ import { cleanReason } from "@/lib/moderation";
 import { toTimeoutWire, writeAudit } from "@/lib/moderation-db";
 import { readOptionalBody } from "@/lib/read-body";
 import { publish } from "@/lib/realtime/bus";
+import { dropVoice } from "@/lib/voice-db";
 
 type Context = { params: Promise<{ id: string; memberId: string }> };
 
@@ -59,6 +60,8 @@ export const PUT = withStorableParams(async function PUT(request: NextRequest, c
     ]);
 
     publish(serverId, { type: "member.timedout", userId: targetUserId, ...toTimeoutWire(timeout) });
+    // They may not speak while it lasts: a voice channel they are in lets go of them (the join route refuses them until it ends)
+    await dropVoice(serverId, [targetUserId]);
 
     return NextResponse.json({ success: true, timeout: { userId: targetUserId, ...toTimeoutWire(timeout) } });
   } catch (error) {

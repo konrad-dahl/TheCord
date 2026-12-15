@@ -11,6 +11,7 @@ import { channelAudience, listedMemberIds, listReadableChannels, UnknownMemberEr
 import { createChannelSchema } from "@/lib/validations/channel";
 import { publish } from "@/lib/realtime/bus";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
+import { readVoiceConfig } from "@/lib/voice/config";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -58,8 +59,10 @@ const MAX_POSITION_RETRIES = 10;
 
 /**
  * POST /api/servers/[id]/channels
- * Create a channel at the end of the list. `isPrivate` makes it private, and `userIds` lists the members of the server who
- * read it besides the owner and the moderators (who read every channel).
+ * Create a channel at the end of the list. Body: `{ name, kind?, isPrivate?, userIds? }`; the kind is TEXT (the default) or
+ * VOICE, a room people talk in. A voice channel is refused (503) when voice is not set up on this installation, so nobody
+ * makes a room that cannot be joined. `isPrivate` makes it private, and `userIds` lists the members of the server who
+ * read it besides the owner and the moderators (who read every channel); both kinds can be private.
  * Authorization: Owner only
  */
 export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
@@ -101,6 +104,9 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     // The people a private channel lists have to be members of this server (a public channel lists nobody); they are
     // looked up inside the same locked section as the write.
     const isPrivate = validatedData.isPrivate === true;
+    if (validatedData.kind === "VOICE" && !readVoiceConfig()) {
+      return NextResponse.json({ error: "Voice is not available" }, { status: 503 });
+    }
     let channel;
     for (let attempt = 0; ; attempt++) {
       try {
@@ -117,6 +123,7 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
             data: {
               serverId,
               name: validatedData.name,
+              kind: validatedData.kind,
               position: (last._max.position ?? -1) + 1,
               ...(isPrivate && { isPrivate, members: { create: listed.map((memberId) => ({ memberId })) } }),
             },

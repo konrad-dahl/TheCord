@@ -117,7 +117,7 @@ describe("POST /api/servers/[id]/channels", () => {
   it("makes the name of what was typed and puts the channel after the last one", async () => {
     const res = await CREATE(request("POST", { name: "Gear Talk" }), ctx({ id: "s1" }));
     expect(res.status).toBe(201);
-    expect(vi.mocked(prisma.channel.create).mock.calls[0][0].data).toEqual({ serverId: "s1", name: "gear-talk", position: 3 });
+    expect(vi.mocked(prisma.channel.create).mock.calls[0][0].data).toEqual({ serverId: "s1", name: "gear-talk", kind: "TEXT", position: 3 });
   });
 
   it("puts the first channel of a server at position 0", async () => {

@@ -7,6 +7,7 @@ import { resolveMemberAction } from "@/lib/rbac";
 import { banMemberSchema } from "@/lib/validations/moderation";
 import { MemberGoneError, writeAudit } from "@/lib/moderation-db";
 import { publish } from "@/lib/realtime/bus";
+import { dropVoice } from "@/lib/voice-db";
 
 /**
  * POST /api/servers/[id]/members/[memberId]/ban
@@ -72,6 +73,8 @@ export const POST = withStorableParams(async function POST(
 
     // The membership is gone: their stream ends, and their messages lose the author in every open list
     publish(serverId, { type: "member.removed", userId: targetUserId, memberId });
+    // ...and so is their place in a voice channel
+    await dropVoice(serverId, [targetUserId]);
 
     return NextResponse.json({
       success: true,

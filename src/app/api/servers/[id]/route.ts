@@ -10,6 +10,7 @@ import { ZodError } from "zod";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { attachmentIdsWhere } from "@/lib/attachments-db";
 import { removeStoredFiles } from "@/lib/uploads";
+import { closeRooms, voiceChannelIdsOf } from "@/lib/voice-db";
 
 /**
  * GET /api/servers/[id]
@@ -194,10 +195,13 @@ export const DELETE = withStorableParams(async function DELETE(
   });
   const fileIds = await attachmentIdsWhere({ channel: { serverId } });
   const icon = await prisma.server.findUnique({ where: { id: serverId }, select: { iconId: true } });
+  // The rooms of its voice channels are closed once the rows are gone, which disconnects whoever is in them
+  const voiceChannelIds = await voiceChannelIdsOf(serverId);
   await prisma.server.delete({
     where: { id: serverId },
   });
   await removeStoredFiles(icon?.iconId ? [...fileIds, icon.iconId] : fileIds);
+  await closeRooms(voiceChannelIds);
   for (const member of members) {
     publish(serverId, { type: "member.removed", userId: member.userId, memberId: member.id });
   }

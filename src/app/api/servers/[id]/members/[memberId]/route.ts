@@ -14,6 +14,7 @@ import { PUBLIC_USER_SELECT, toPublicMember } from "@/lib/public-user";
 import { publish } from "@/lib/realtime/bus";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { roleCanModerate } from "@/lib/moderation";
+import { dropVoice } from "@/lib/voice-db";
 
 /**
  * PATCH /api/servers/[id]/members/[memberId]
@@ -190,6 +191,8 @@ export const DELETE = withStorableParams(async function DELETE(
 
     // Step 5: Tell the server's open clients: the removed member's stream ends, and their messages lose the author
     publish(serverId, { type: "member.removed", userId: action.target.userId, memberId });
+    // A kicked person leaves the voice channel they were in
+    await dropVoice(serverId, [action.target.userId]);
 
     // Step 6: Return success
     return NextResponse.json({

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
+import { registerStream } from "@/lib/limits";
 
 // A long-lived response held in this process: it needs Node, and it must never be cached or prerendered.
 export const runtime = "nodejs";
@@ -48,11 +49,15 @@ export async function GET(req: NextRequest) {
 
         const unsubscribe = subscribeUser(user.id, (event) => send(frame(event)));
 
+        // Counted in the person's total of open streams: past the most, their oldest one is closed (see lib/limits.ts)
+        const forgetStream = registerStream(user.id, null, () => finish());
+
         finish = () => {
           if (finished) return;
           finished = true;
           clearInterval(heartbeat);
           unsubscribe();
+          forgetStream();
           req.signal.removeEventListener("abort", finish);
           try {
             controller.close();

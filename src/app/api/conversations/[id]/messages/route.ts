@@ -17,6 +17,7 @@ import { publishToUsers } from "@/lib/realtime/direct";
 import { createDirectMessageSchema } from "@/lib/validations/direct";
 import type { Prisma } from "@prisma/client";
 import { AttachmentClaimError, claimUploads } from "@/lib/attachments-db";
+import { markBlockedAuthors } from "@/lib/blocks";
 import { MESSAGE_RATE, rateRefusal } from "@/lib/limits";
 
 interface RouteContext {
@@ -26,7 +27,9 @@ interface RouteContext {
 /**
  * GET /api/conversations/[id]/messages
  * The messages of a conversation, oldest first, with cursor pagination (`before=<messageId>`, `limit` up to 100).
- * Only the two participants may read; anyone else gets 404. Reading stays open after the two stop sharing a server.
+ * Only the two participants may read; anyone else gets 404. Reading stays open after the two stop sharing a server, and
+ * after a block, in either direction. A message by a person the caller has blocked carries `authorBlocked: true`, its text
+ * left in place; the blocked person's own read has no mark, and nothing in it says they are blocked.
  */
 export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
@@ -69,7 +72,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
       take: limit,
     });
 
-    return NextResponse.json({ messages: messages.reverse().map(toDirectMessageWire) });
+    return NextResponse.json({ messages: await markBlockedAuthors(user.id, messages.reverse().map(toDirectMessageWire)) });
   } catch (error) {
     console.error("GET /api/conversations/[id]/messages error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

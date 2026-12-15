@@ -29,6 +29,8 @@ export interface DirectMessageWire {
   author: PublicUser | null;
   /** The files on the message, in the order they were attached. Their bytes are fetched from /api/attachments/[id]. */
   attachments: AttachmentWire[];
+  /** Set to true, and only then present, in a read by a person who has blocked the author. A live event never carries it. */
+  authorBlocked?: true;
 }
 
 /**

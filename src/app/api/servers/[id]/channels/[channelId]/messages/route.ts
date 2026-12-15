@@ -17,6 +17,7 @@ import { AttachmentClaimError, claimUploads } from "@/lib/attachments-db";
 import { timeoutRefusal } from "@/lib/moderation-db";
 import { MESSAGE_RATE, rateRefusal } from "@/lib/limits";
 import { readBaseline } from "@/lib/unread";
+import { markBlockedAuthors } from "@/lib/blocks";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -52,6 +53,9 @@ function newerThan(at: { sentAt: Date; sequence: number; id: string }): Prisma.M
  * `limit` (default 50) older messages, the message itself and up to half newer ones, oldest first, as
  * `{ messages, hasOlder, hasNewer }`. A message that is not in this channel answers 404. This is how a search hit
  * opens in its place.
+ *
+ * Every message whose author the caller has blocked carries `authorBlocked: true` (and so does the quote of a reply to
+ * one), the text left in place for the page to put behind a notice; no other message has the key.
  *
  * The newest page also carries `readAt`: how far the caller had read the channel when they asked (their read marker, never
  * earlier than their membership), so the list can put its New divider before the first message after it.
@@ -122,7 +126,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
 
       const window = [...older.slice(0, half).reverse(), target, ...newer.slice(0, half)];
       return NextResponse.json({
-        messages: window.map(toPublicMessage),
+        messages: await markBlockedAuthors(user.id, window.map(toPublicMessage)),
         hasOlder: older.length > half,
         hasNewer: newer.length > half,
       });
@@ -173,7 +177,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
       readAt = readBaseline(member.createdAt, read?.lastReadAt).toISOString();
     }
 
-    return NextResponse.json({ messages: orderedMessages.map(toPublicMessage), ...(readAt && { readAt }) });
+    return NextResponse.json({ messages: await markBlockedAuthors(user.id, orderedMessages.map(toPublicMessage)), ...(readAt && { readAt }) });
   } catch (error) {
     console.error("GET /api/servers/[id]/channels/[channelId]/messages error:", error);
     return NextResponse.json(

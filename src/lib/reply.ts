@@ -13,6 +13,8 @@ export interface ReplyQuote {
   excerpt: string;
   /** The original's author in the public shape; null when their account is gone. */
   author: PublicUser | null;
+  /** Set to true, and only then present, in a read by a person who has blocked the original's author. */
+  authorBlocked?: true;
 }
 
 /**

@@ -50,6 +50,8 @@ export interface PublicMessage {
   reactions: ReactionGroup[];
   /** The files on the message (their bytes are fetched from /api/attachments/[id]). */
   attachments: AttachmentWire[];
+  /** Set to true, and only then present, in a read by a person who has blocked the author; the page hides the text behind a notice. */
+  authorBlocked?: true;
 }
 
 /**

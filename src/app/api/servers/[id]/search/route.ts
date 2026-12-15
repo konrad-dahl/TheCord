@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { getServerMember } from "@/lib/rbac";
 import { readableChannelIds } from "@/lib/channel-access";
 import { toPublicMessage } from "@/lib/public-user";
+import { markBlockedAuthors } from "@/lib/blocks";
 import { messageWithAuthor } from "@/lib/realtime/message";
 import {
   SEARCH_PAGE_SIZE,
@@ -37,7 +38,8 @@ interface RouteContext {
  *
  * Each hit is `{ message, channel, snippet }`: the message in its public shape (no email address; the author is null
  * for a message whose account is gone, and stays null whatever `from` says), the channel's id and name, and the
- * snippet as parts of plain text with the matched words marked (`{ text, match }`); no part holds markup.
+ * snippet as parts of plain text with the matched words marked (`{ text, match }`); no part holds markup. A hit whose
+ * author the caller has blocked has `authorBlocked: true` on its message, as in the channel's own list.
  */
 export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
@@ -98,7 +100,9 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
       return [{ message: toPublicMessage(message), channel: channelOfMessage, snippet: markCuts(toSnippetParts(row.snippet), message.content) }];
     });
 
-    return NextResponse.json({ results, nextCursor });
+    // A hit written by a person the caller has blocked is marked like the same message in the channel's list
+    const marked = await markBlockedAuthors(user.id, results.map((result) => result.message));
+    return NextResponse.json({ results: results.map((result, i) => ({ ...result, message: marked[i] })), nextCursor });
   } catch (error) {
     console.error("GET /api/servers/[id]/search error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

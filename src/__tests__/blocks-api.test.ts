@@ -180,6 +180,31 @@ describe("a block works both ways for direct messages", () => {
     }
   });
 
+  it("marks the blocked person's messages for the blocker's own read, and for nobody else's", async () => {
+    const id = (await open("alice", "bob")).body.conversation.id;
+    await send("alice", id, "hello");
+    await send("bob", id, "hi");
+    await block("alice", "bob");
+
+    const mine = (await history("alice", id)).body.messages as { content: string; authorBlocked?: boolean }[];
+    expect(mine.map((m) => [m.content, m.authorBlocked ?? false])).toEqual([["hello", false], ["hi", true]]);
+    // The text is still there, so the blocker can open it; the blocked person's own read holds no trace of the block
+    expect(mine[1].content).toBe("hi");
+    expect(JSON.stringify((await history("bob", id)).body)).not.toContain("authorBlocked");
+  });
+
+  it("marks only in the direction of the block, and stops when it is lifted", async () => {
+    const id = (await open("alice", "bob")).body.conversation.id;
+    await send("alice", id, "hello");
+    await send("bob", id, "hi");
+    await block("bob", "alice");
+    const bobsRead = (await history("bob", id)).body.messages as { content: string; authorBlocked?: boolean }[];
+    expect(bobsRead.filter((m) => m.authorBlocked).map((m) => m.content)).toEqual(["hello"]);
+    expect(JSON.stringify((await history("alice", id)).body)).not.toContain("authorBlocked");
+    await unblock("bob", "alice");
+    expect(JSON.stringify((await history("bob", id)).body)).not.toContain("authorBlocked");
+  });
+
   it("lets both write again once the block is lifted", async () => {
     const id = (await open("alice", "bob")).body.conversation.id;
     await block("alice", "bob");

@@ -7,7 +7,7 @@ import { displayName } from "@/lib/display-name";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { ago } from "@/lib/relative-time";
 import { mentionsAsText, tokenIds } from "@/lib/mentions";
-import { unreadByChannel, serverUnread } from "@/lib/unread";
+import { channelsForUnread, readableChannels, unreadByChannel, serverUnread } from "@/lib/unread";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
@@ -49,16 +49,7 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
           _count: {
             select: { members: true },
           },
-          channels: { select: { id: true } },
-          messages: {
-            orderBy: [{ sentAt: "desc" }, { sequence: "desc" }],
-            take: 1,
-            select: {
-              content: true,
-              sentAt: true,
-              member: { select: { user: { select: PUBLIC_USER_SELECT } } },
-            },
-          },
+          channels: channelsForUnread(user.id),
         },
       },
     },
@@ -66,8 +57,25 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
 
   const byChannel = await unreadByChannel(memberships);
 
+  // The newest message of each server, from the channels the person reads: a private channel they are not on is never
+  // the line under a server's name
+  const newest = await Promise.all(
+    memberships.map((m) =>
+      prisma.message.findFirst({
+        where: { serverId: m.serverId, channelId: { in: readableChannels(m).map((channel) => channel.id) } },
+        orderBy: [{ sentAt: "desc" }, { sequence: "desc" }],
+        select: {
+          content: true,
+          sentAt: true,
+          member: { select: { user: { select: PUBLIC_USER_SELECT } } },
+        },
+      }),
+    ),
+  );
+  const lastOf = new Map(memberships.map((m, index) => [m.serverId, newest[index]]));
+
   // A mention in the newest message of a server reads as @Name, from that server's members
-  const mentioned = memberships.flatMap((m) => tokenIds(m.server.messages[0]?.content ?? "").map((userId) => ({ userId, serverId: m.serverId })));
+  const mentioned = memberships.flatMap((m) => tokenIds(lastOf.get(m.serverId)?.content ?? "").map((userId) => ({ userId, serverId: m.serverId })));
   const mentionedMembers = mentioned.length
     ? await prisma.member.findMany({
         where: { OR: mentioned },
@@ -78,7 +86,7 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
   // The server with the newest message first; a server nobody has written in yet sorts by the day the person joined.
   const servers: ServerSummary[] = memberships
     .map((m) => {
-      const last = m.server.messages[0];
+      const last = lastOf.get(m.serverId);
       const names = new Map(
         mentionedMembers.filter((member) => member.serverId === m.serverId).map((member) => [member.userId, toPublicUser(member.user).name]),
       );

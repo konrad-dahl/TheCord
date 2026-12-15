@@ -4,6 +4,7 @@ import { readJson } from "@/lib/read-body";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getMessageRemoval } from "@/lib/rbac";
+import { channelAudience, findReadableChannel } from "@/lib/channel-access";
 import { canEditMessage } from "@/lib/rbac-message-edit";
 import { publish } from "@/lib/realtime/bus";
 import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
@@ -17,7 +18,8 @@ import { removeMessageSchema } from "@/lib/validations/moderation";
  * PATCH /api/servers/[id]/channels/[channelId]/messages/[messageId]
  * Edit a message; the message gets its editedAt time
  * Authorization: Only message author can edit. A member who is timed out cannot: an edit puts new text in front of
- * the server, which is posting (403 `timed_out`, with when it ends and why).
+ * the server, which is posting (403 `timed_out`, with when it ends and why). Someone who may not read the channel (a
+ * private one they are not on, which includes an author who has been taken off it) gets 404, as for a missing channel.
  */
 export const PATCH = withStorableParams(async function PATCH(
   request: NextRequest,
@@ -37,6 +39,11 @@ export const PATCH = withStorableParams(async function PATCH(
       );
     }
 
+    // Step 1b: A private channel is a missing one to whoever may not read it
+    if (!(await findReadableChannel(user.id, serverId, channelId))) {
+      return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+    }
+
     // Step 2: A timed-out member reads and does not write
     const timedOut = await timeoutRefusal(user.id, serverId);
     if (timedOut) return timedOut;
@@ -54,7 +61,7 @@ export const PATCH = withStorableParams(async function PATCH(
     }
 
     // A mention token stays only for a member of this server; any other stays plain text
-    const { content, mentioned } = await keepMemberMentions(validation.data.content, serverId, user.id);
+    const { content, mentioned } = await keepMemberMentions(validation.data.content, serverId, user.id, channelId);
 
     // Step 3: Check if user can edit this message
     const canEdit = await canEditMessage(user.id, messageId, serverId, channelId);
@@ -81,7 +88,7 @@ export const PATCH = withStorableParams(async function PATCH(
 
     // Step 5: Tell every open client of this server, then return the updated message (the same shape the event carries)
     const message = toRealtimeMessage(updatedMessage);
-    publish(serverId, { type: "message.updated", message });
+    publish(serverId, { type: "message.updated", message, audience: await channelAudience(channelId) });
 
     return NextResponse.json({ message });
   } catch (error) {
@@ -102,6 +109,7 @@ export const PATCH = withStorableParams(async function PATCH(
  * - Moderator can delete the messages of guests
  * - Nobody removes the message of an equal or a higher role
  * - Owner and Moderator can delete a message whose author has left (kicked, banned or an account deleted)
+ * - Nobody who may not read the channel (a private one they are not on) deletes anything in it: 404, as for a missing channel
  * Removing someone else's message is a moderation action: the body has to carry `{ reason }` (400 without it), and
  * the delete and its audit entry are written in one transaction. Deleting your own message needs no reason and
  * leaves no entry.
@@ -122,6 +130,11 @@ export const DELETE = withStorableParams(async function DELETE(
         { error: "Unauthorized: No valid session" },
         { status: 401 }
       );
+    }
+
+    // Step 1b: A private channel is a missing one to whoever may not read it
+    if (!(await findReadableChannel(user.id, serverId, channelId))) {
+      return NextResponse.json({ error: "Channel not found" }, { status: 404 });
     }
 
     // Step 2: Check if user can delete this message (RBAC)
@@ -162,7 +175,7 @@ export const DELETE = withStorableParams(async function DELETE(
     await removeStoredFiles((deletedMessage.attachments ?? []).map((file) => file.id));
 
     // Step 5: Tell every open client of this server
-    publish(serverId, { type: "message.deleted", message: toRealtimeMessage(deletedMessage) });
+    publish(serverId, { type: "message.deleted", message: toRealtimeMessage(deletedMessage), audience: await channelAudience(channelId) });
 
     // Step 6: Return success
     return NextResponse.json({

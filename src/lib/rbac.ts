@@ -1,6 +1,7 @@
 import { prisma } from "./prisma";
 import { MemberRole } from "@prisma/client";
 import { ATTACHMENT_SELECT } from "./attachments";
+import { canReadChannel } from "./channel-access";
 import { findConversationFor } from "./direct";
 import { outranks } from "./moderation";
 
@@ -224,6 +225,14 @@ export async function canCreateChannel(userId: string, serverId: string): Promis
 }
 
 /**
+ * Check if user can make a channel private or public and choose who reads a private one
+ * Rule: Owner and Moderator (the other channel settings stay with the owner)
+ */
+export async function canManageChannelAccess(userId: string, serverId: string): Promise<boolean> {
+  return await canModerate(userId, serverId);
+}
+
+/**
  * Check if user can rename a channel
  * Rule: Owner only
  */
@@ -266,7 +275,8 @@ export async function canDeleteChannel(
 /**
  * The attachment if this person may read it, otherwise null (the route answers 404 for both, so an id tells nothing).
  * The rule is the rule for reading the message the file is on, asked again on every request:
- * - on a channel message: a member of the channel's server (every member reads every channel);
+ * - on a channel message: whoever may read the channel it is in (canReadChannel: a member of its server, and for a
+ *   private channel the owner, the moderators and the members listed on it);
  * - on a direct message: one of the conversation's two participants, which holds after they stop sharing a server;
  * - on no message yet (a file waiting in a composer): only the person who uploaded it.
  */
@@ -277,9 +287,9 @@ export async function getReadableAttachment(userId: string, attachmentId: string
       ...ATTACHMENT_SELECT,
       uploaderId: true,
       conversationId: true,
+      channelId: true,
       messageId: true,
       directMessageId: true,
-      channel: { select: { serverId: true } },
     },
   });
   if (!attachment) return null;
@@ -287,8 +297,8 @@ export async function getReadableAttachment(userId: string, attachmentId: string
   if (!attachment.messageId && !attachment.directMessageId) {
     return attachment.uploaderId === userId ? attachment : null;
   }
-  if (attachment.messageId && attachment.channel) {
-    return (await getServerMember(userId, attachment.channel.serverId)) ? attachment : null;
+  if (attachment.messageId && attachment.channelId) {
+    return (await canReadChannel(userId, attachment.channelId)) ? attachment : null;
   }
   if (attachment.directMessageId && attachment.conversationId) {
     return (await findConversationFor(userId, attachment.conversationId)) ? attachment : null;

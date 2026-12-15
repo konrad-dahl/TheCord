@@ -12,6 +12,8 @@ import { MemberGoneError, writeAudit } from "@/lib/moderation-db";
 import { readOptionalBody } from "@/lib/read-body";
 import { PUBLIC_USER_SELECT, toPublicMember } from "@/lib/public-user";
 import { publish } from "@/lib/realtime/bus";
+import { toRealtimeChannel } from "@/lib/realtime/channel";
+import { roleCanModerate } from "@/lib/moderation";
 
 /**
  * PATCH /api/servers/[id]/members/[memberId]
@@ -95,6 +97,22 @@ export const PATCH = withStorableParams(async function PATCH(
       data: { role },
       include: { user: { select: PUBLIC_USER_SELECT } },
     });
+
+    // Step 8b: The owner and the moderators read every channel and a guest only the ones they are on, so a change between
+    // the two changes what the person reads at once: the private channels they are not on come into their list or leave it
+    if (roleCanModerate(targetMember.role) !== roleCanModerate(role)) {
+      const privateChannels = await prisma.channel.findMany({
+        where: { serverId, isPrivate: true },
+        include: { members: { where: { memberId }, select: { memberId: true } } },
+      });
+      for (const channel of privateChannels.filter((c) => c.members.length === 0)) {
+        publish(serverId, {
+          type: roleCanModerate(role) ? "channel.updated" : "channel.deleted",
+          channel: toRealtimeChannel(channel),
+          audience: [targetMember.userId],
+        });
+      }
+    }
 
     // Step 9: Return success
     return NextResponse.json({

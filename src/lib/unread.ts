@@ -1,5 +1,6 @@
-import type { Prisma } from "@prisma/client";
+import type { MemberRole, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { mayReadChannel } from "@/lib/channel-access";
 
 /**
  * Unread state, computed on the server for one member. A message is unread for a member when its server-set
@@ -13,14 +14,26 @@ export interface ChannelUnread {
   mentions: number;
 }
 
-/** What the queries need of a membership: who it is, its day, the channels of its server and its read markers. */
+/**
+ * What the queries need of a membership: who it is, its role and its day, the channels of its server and its read
+ * markers. A channel comes with whether it is private and whether this person is listed on it (`members`, read for this
+ * person alone), because a channel the person cannot read has no unread state and is left out of every count.
+ */
 export interface MembershipForUnread {
   id: string;
   userId: string;
   serverId: string;
+  role: MemberRole;
   createdAt: Date;
   reads: { channelId: string; lastReadAt: Date }[];
-  server: { channels: { id: string }[] };
+  server: { channels: { id: string; isPrivate: boolean; members: { memberId: string }[] }[] };
+}
+
+/** The channels of a membership's server that its person may read: the rule of canReadChannel, applied to what was loaded. */
+export function readableChannels(member: MembershipForUnread): { id: string }[] {
+  return member.server.channels.filter((channel) =>
+    mayReadChannel({ isPrivate: channel.isPrivate, role: member.role, listed: channel.members.length > 0 }),
+  );
 }
 
 /** The moment a member has read up to in one channel: their marker, never earlier than their membership began. */
@@ -32,7 +45,7 @@ export function readBaseline(memberCreatedAt: Date, lastReadAt: Date | null | un
 export function unreadWhere(memberships: MembershipForUnread[]): Prisma.MessageWhereInput {
   return {
     OR: memberships.flatMap((member) =>
-      member.server.channels.map((channel) => ({
+      readableChannels(member).map((channel) => ({
         channelId: channel.id,
         createdAt: {
           gt: readBaseline(member.createdAt, member.reads.find((r) => r.channelId === channel.id)?.lastReadAt),
@@ -47,12 +60,13 @@ export function unreadWhere(memberships: MembershipForUnread[]): Prisma.MessageW
 /**
  * Unread state of every channel of the given memberships, which must all belong to one person. Two grouped queries
  * (unread messages per channel, and those among them that mention the person), whatever the number of servers.
- * The result is keyed by channel id, with a row for every channel of every server given.
+ * The result is keyed by channel id, with a row for every channel of every server given that the person may read: a
+ * private channel they are not on has no row, so it is in no count and no mark.
  */
 export async function unreadByChannel(memberships: MembershipForUnread[]): Promise<Map<string, ChannelUnread>> {
   const result = new Map<string, ChannelUnread>();
   for (const member of memberships) {
-    for (const channel of member.server.channels) result.set(channel.id, { unread: false, mentions: 0 });
+    for (const channel of readableChannels(member)) result.set(channel.id, { unread: false, mentions: 0 });
   }
   if (result.size === 0) return result;
 
@@ -95,12 +109,22 @@ export function serverUnread(
   return { unread, mentions };
 }
 
-/** What a query reads to know a membership's channels and markers. */
-export const membershipForUnread = {
-  id: true,
-  userId: true,
-  serverId: true,
-  createdAt: true,
-  reads: { select: { channelId: true, lastReadAt: true } },
-  server: { select: { channels: { select: { id: true } } } },
-} satisfies Prisma.MemberSelect;
+/** What a query reads of a server's channels for this person: whether each is private and whether they are listed on it. */
+export function channelsForUnread(userId: string) {
+  return {
+    select: { id: true, isPrivate: true, members: { where: { member: { userId } }, select: { memberId: true } } },
+  } satisfies Prisma.Server$channelsArgs;
+}
+
+/** What a query reads to know a person's membership, its channels and its markers. */
+export function membershipForUnread(userId: string) {
+  return {
+    id: true,
+    userId: true,
+    serverId: true,
+    role: true,
+    createdAt: true,
+    reads: { select: { channelId: true, lastReadAt: true } },
+    server: { select: { channels: channelsForUnread(userId) } },
+  } satisfies Prisma.MemberSelect;
+}

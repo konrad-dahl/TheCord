@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { attachmentUrl, cleanFileName } from "@/lib/attachments";
 import { pictureUrl } from "@/lib/pictures";
+import { readableChannelIds } from "@/lib/channel-access";
 
 /**
  * GET /api/user/export
@@ -19,7 +20,8 @@ import { pictureUrl } from "@/lib/pictures";
  * version of the terms the person accepted and when
  * (null before they accept), the moderation that concerns the person (the bans and time-outs they are under, and the
  * actions they took or that were taken on them, with the server, the action, the reason and the time, and no name or
- * address of the other person), and stays open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
+ * address of the other person), a private channel the person does not read (they were taken off it) left out of the read
+ * markers and the mentions and not named over their own messages and files, which stay because they wrote them, and stays open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
  */
 export async function GET(request: NextRequest) {
   const user = await getAuthenticatedUser(request.headers);
@@ -50,11 +52,12 @@ export async function GET(request: NextRequest) {
                 createdAt: true,
                 replyToId: true,
                 editedAt: true,
+                channelId: true,
                 channel: { select: { name: true } },
               },
             },
             reads: {
-              select: { lastReadAt: true, channel: { select: { name: true } } },
+              select: { lastReadAt: true, channelId: true, channel: { select: { name: true } } },
               orderBy: { lastReadAt: "asc" },
             },
           },
@@ -65,7 +68,7 @@ export async function GET(request: NextRequest) {
         },
         mentions: {
           select: {
-            message: { select: { sentAt: true, channel: { select: { name: true } }, server: { select: { id: true, name: true } } } },
+            message: { select: { sentAt: true, channelId: true, channel: { select: { name: true } }, server: { select: { id: true, name: true } } } },
           },
         },
         servers: {
@@ -121,12 +124,22 @@ export async function GET(request: NextRequest) {
         messageId: true,
         directMessageId: true,
         conversationId: true,
+        channelId: true,
         channel: { select: { name: true, server: { select: { id: true, name: true } } } },
         conversation: {
           select: { userOneId: true, userOne: { select: PUBLIC_USER_SELECT }, userTwo: { select: PUBLIC_USER_SELECT } },
         },
       },
     });
+
+    // The channels the person reads. A private channel they are not on (they were taken off it, or lost the role that read
+    // every channel) is not in the export by name: not as a read marker, not as the channel a mention was in, and not as
+    // the name over their own messages and files, which stay because they wrote them.
+    const readable = new Set(
+      (await Promise.all(userData.memberships.map((m) => readableChannelIds(user.id, m.server.id)))).flat(),
+    );
+    const channelNameIfReadable = (channelId: string | null, name: string | undefined) =>
+      channelId !== null && name !== undefined && readable.has(channelId) ? name : null;
 
     // The moderation that concerns the person: what was done to them and what they did. The other person in an entry is not
     // named: the person reads what was said to them and by which action, not who the moderator was.
@@ -195,7 +208,7 @@ export async function GET(request: NextRequest) {
       })),
       // How far the person has read each channel; it is what shows a channel as new or read
       readMarkers: userData.memberships.flatMap((m) =>
-        m.reads.map((read) => ({
+        m.reads.filter((read) => readable.has(read.channelId)).map((read) => ({
           serverId: m.server.id,
           serverName: m.server.name,
           channelName: read.channel.name,
@@ -204,6 +217,7 @@ export async function GET(request: NextRequest) {
       ),
       // The messages that mention the person: where and when
       mentions: userData.mentions
+        .filter((mention) => readable.has(mention.message.channelId))
         .map((mention) => ({
           serverId: mention.message.server.id,
           serverName: mention.message.server.name,
@@ -242,7 +256,7 @@ export async function GET(request: NextRequest) {
           messageId: file.messageId ?? file.directMessageId ?? null,
           serverId: file.channel?.server.id ?? null,
           serverName: file.channel?.server.name ?? null,
-          channelName: file.channel?.name ?? null,
+          channelName: channelNameIfReadable(file.channelId, file.channel?.name),
           conversationId: file.conversationId ?? null,
           withName: file.conversation ? (other ? toPublicUser(other).name : null) : null,
           downloadPath: attachmentUrl(file.id, true),
@@ -280,7 +294,7 @@ export async function GET(request: NextRequest) {
           id: msg.id,
           serverId: m.server.id,
           serverName: m.server.name,
-          channelName: msg.channel.name,
+          channelName: channelNameIfReadable(msg.channelId, msg.channel.name),
           content: msg.content,
           sentAt: msg.sentAt,
           replyToId: msg.replyToId,

@@ -21,8 +21,9 @@ import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
 import TermsGate from "@/site/pages/TermsGate";
 import { PUBLIC_USER_SELECT, toPublicMember, toPublicUser } from "@/lib/public-user";
-import { channelOrder, toRealtimeChannel } from "@/lib/realtime/channel";
-import { membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
+import { toRealtimeChannel } from "@/lib/realtime/channel";
+import { listReadableChannels } from "@/lib/channel-access";
+import { channelsForUnread, membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
 
 interface ServerChatPageProps {
   lang: Lang;
@@ -83,7 +84,6 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
           { createdAt: "asc" },
         ],
       },
-      channels: { orderBy: channelOrder },
     },
   });
 
@@ -106,13 +106,14 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
     );
   }
 
-  const channels = server.channels.map(toRealtimeChannel);
+  // The channels this person reads: a private channel they are not on is not in the list, and its address is a missing page
+  const channels = (await listReadableChannels(user.id, serverId)).map(toRealtimeChannel);
 
   if (!channelId) {
     // The server's own address shows its first channel, at that channel's address.
     if (channels[0]) redirect(pathTo(lang, "channel", { id: serverId, channelId: channels[0].id }));
   } else if (!channels.some((c) => c.id === channelId)) {
-    // A channel id the server does not have, or one that belongs to another server
+    // A channel id the server does not have, one that belongs to another server, or a private one this person does not read
     notFound();
   }
 
@@ -121,7 +122,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
   const memberships = await prisma.member.findMany({
     where: { userId: user.id },
     orderBy: { createdAt: "asc" }, // the rail keeps the order the person joined in, so its tiles stay where they are
-    select: { ...membershipForUnread, server: { select: { name: true, iconId: true, channels: { select: { id: true } } } } },
+    select: { ...membershipForUnread(user.id), server: { select: { name: true, iconId: true, channels: channelsForUnread(user.id) } } },
   });
   const unreadMap = await unreadByChannel(memberships);
   const initialUnread = Object.fromEntries(channels.map((c) => [c.id, unreadMap.get(c.id) ?? { unread: false, mentions: 0 }]));
@@ -202,6 +203,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
           }}
           isRestricted={server.isRestricted}
           initialMembers={server.members.map((m) => toPublicUser(m.user))}
+          initialRoles={Object.fromEntries(server.members.map((m) => [m.userId, m.role]))}
           initialUnread={initialUnread}
           otherMentions={otherMentions}
           initialTimeout={ownTimeout ? toTimeoutWire(ownTimeout) : null}

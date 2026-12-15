@@ -6,6 +6,7 @@ import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getServerMember, canPost } from "@/lib/rbac";
+import { channelAudience, findReadableChannel } from "@/lib/channel-access";
 import { createMessageSchema } from "@/lib/validations/message";
 import { Prisma } from "@prisma/client";
 import { toPublicMessage } from "@/lib/public-user";
@@ -42,7 +43,8 @@ function newerThan(at: { sentAt: Date; sequence: number; id: string }): Prisma.M
 
 /**
  * GET /api/servers/[id]/channels/[channelId]/messages
- * List the messages of one channel (requires membership). The cursor and the page size work inside the channel.
+ * List the messages of one channel (requires membership and, for a private channel, being on its list or an owner or a
+ * moderator: anyone else gets 404, as for a channel that does not exist). The cursor and the page size work inside the channel.
  *
  * With `around=<messageId>` the newest page is left out and the answer is the window around that message: up to half of
  * `limit` (default 50) older messages, the message itself and up to half newer ones, oldest first, as
@@ -70,11 +72,8 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
       );
     }
 
-    // The channel has to be one of this server's
-    const channel = await prisma.channel.findFirst({
-      where: { id: channelId, serverId },
-      select: { id: true },
-    });
+    // The channel has to be one of this server's, and one this person reads: a private channel is a missing one to anyone else
+    const channel = await findReadableChannel(user.id, serverId, channelId);
     if (!channel) {
       return NextResponse.json({ error: "Channel not found" }, { status: 404 });
     }
@@ -171,7 +170,8 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
 
 /**
  * POST /api/servers/[id]/channels/[channelId]/messages
- * Create a new message in a channel (requires post permission, and no timeout: 403 `timed_out` with `until` and `reason`). `replyToId` makes it a reply to a message of the same channel.
+ * Create a new message in a channel (requires post permission, and no timeout: 403 `timed_out` with `until` and `reason`; and
+ * the right to read the channel, else 404). `replyToId` makes it a reply to a message of the same channel.
  * The stored `sentAt` is the server's time at the write; a `sentAt` in the body is ignored. `attachmentIds` puts files the sender uploaded earlier on it (at most 5; each has to be theirs, from this channel and
  * not yet sent), and the text may then be empty. The files are claimed in the same transaction that creates the message.
  */
@@ -209,11 +209,8 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     const timedOut = await timeoutRefusal(user.id, serverId);
     if (timedOut) return timedOut;
 
-    // The channel has to be one of this server's
-    const channel = await prisma.channel.findFirst({
-      where: { id: channelId, serverId },
-      select: { id: true },
-    });
+    // The channel has to be one of this server's, and one this person reads: a private channel is a missing one to anyone else
+    const channel = await findReadableChannel(user.id, serverId, channelId);
     if (!channel) {
       return NextResponse.json({ error: "Channel not found" }, { status: 404 });
     }
@@ -230,8 +227,8 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
       );
     }
 
-    // A mention token stays only for a member of this server; any other stays plain text
-    const { content, mentioned } = await keepMemberMentions(validation.data.content, serverId, user.id);
+    // A mention token stays only for a member of this server who reads this channel; any other stays plain text
+    const { content, mentioned } = await keepMemberMentions(validation.data.content, serverId, user.id, channelId);
 
     const replyToId = validation.data.replyToId ?? null;
     const attachmentIds = [...new Set(validation.data.attachmentIds ?? [])];
@@ -318,9 +315,9 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
       throw error;
     }
 
-    // The write has committed: tell every open client of this server (the message carries its channel).
+    // The write has committed: tell every open client of this server that reads the channel (the message carries its channel).
     const realtime = toRealtimeMessage(message);
-    publish(serverId, { type: "message.created", message: realtime });
+    publish(serverId, { type: "message.created", message: realtime, audience: await channelAudience(channelId) });
 
     // Each mentioned person hears of it on their own stream too, so a browser notification reaches them on any page
     if (realtime.member) {

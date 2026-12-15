@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ATTACHMENT_SELECT, PENDING_TTL_MS } from "@/lib/attachments";
+import { canReadChannel } from "@/lib/channel-access";
 import { removeStoredFiles } from "@/lib/uploads";
 
 /**
@@ -60,7 +61,9 @@ export class AttachmentClaimError extends Error {
  * Put waiting uploads on a message that has just been created, inside the transaction that creates it. Each file has to
  * be the sender's own, uploaded for this very channel or conversation, and on no message yet; the update says so in its
  * condition and the count says whether every one of them matched, so two messages that ask for the same file cannot both
- * get it. When one does not match, the error rolls the message back with it.
+ * get it. When one does not match, the error rolls the message back with it. A file for a channel is claimed only by
+ * someone who still reads the channel (asked inside the transaction), so a file uploaded before a person was taken off
+ * a private channel cannot be sent into it afterwards.
  *
  * @returns the files now on the message, in the order they were uploaded
  */
@@ -73,6 +76,7 @@ export async function claimUploads(
   },
 ) {
   const { ids, uploaderId, place } = input;
+  if ("channelId" in place && !(await canReadChannel(uploaderId, place.channelId, tx))) throw new AttachmentClaimError();
   const claimed = await tx.attachment.updateMany({
     where:
       "channelId" in place

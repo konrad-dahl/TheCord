@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { withStorableParams } from "@/lib/path-params";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import { getServerMember, canPost } from "@/lib/rbac";
+import { channelAudience, findReadableChannel } from "@/lib/channel-access";
 import { timeoutRefusal } from "@/lib/moderation-db";
 import { publish } from "@/lib/realtime/bus";
 import { takeTypingSlot } from "@/lib/realtime/typing-limit";
@@ -44,8 +44,8 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     const timedOut = await timeoutRefusal(user.id, serverId);
     if (timedOut) return timedOut;
 
-    // The channel has to be one of this server's
-    const channel = await prisma.channel.findFirst({ where: { id: channelId, serverId }, select: { id: true } });
+    // The channel has to be one of this server's, and one this person reads
+    const channel = await findReadableChannel(user.id, serverId, channelId);
     if (!channel) {
       return NextResponse.json({ error: "Channel not found" }, { status: 404 });
     }
@@ -58,7 +58,7 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
       );
     }
 
-    publish(serverId, { type: "typing", channelId, userId: user.id });
+    publish(serverId, { type: "typing", channelId, userId: user.id, audience: await channelAudience(channelId) });
 
     return new NextResponse(null, { status: 204 });
   } catch (error) {

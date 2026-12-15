@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getServerMember } from "@/lib/rbac";
+import { findReadableChannel } from "@/lib/channel-access";
 import { readChannelSchema } from "@/lib/validations/read";
 import { publish } from "@/lib/realtime/bus";
 import { readBaseline } from "@/lib/unread";
@@ -44,8 +45,8 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
       return NextResponse.json({ error: validation.error.issues[0].message }, { status: 400 });
     }
 
-    // The channel has to be one of this server's, and the message one of this channel's
-    const channel = await prisma.channel.findFirst({ where: { id: channelId, serverId }, select: { id: true } });
+    // The channel has to be one of this server's and one this person reads, and the message one of this channel's
+    const channel = await findReadableChannel(user.id, serverId, channelId);
     if (!channel) {
       return NextResponse.json({ error: "Channel not found" }, { status: 404 });
     }

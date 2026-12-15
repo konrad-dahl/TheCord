@@ -3,6 +3,7 @@ import { withStorableParams } from "@/lib/path-params";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getServerMember } from "@/lib/rbac";
+import { channelAudience, findReadableChannel } from "@/lib/channel-access";
 import { normalizeEmoji } from "@/lib/emoji";
 import { toPublicUser } from "@/lib/public-user";
 import { publish } from "@/lib/realtime/bus";
@@ -50,6 +51,10 @@ export const DELETE = withStorableParams(async function DELETE(req: NextRequest,
       return NextResponse.json({ error: "A reaction must be a single emoji" }, { status: 400 });
     }
 
+    // The channel has to be one this person reads: someone taken off a private channel can no longer react or take a reaction back
+    if (!(await findReadableChannel(user.id, serverId, channelId))) {
+      return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+    }
     const message = await prisma.message.findFirst({
       where: { id: messageId, channelId, serverId },
       select: { id: true },
@@ -67,6 +72,7 @@ export const DELETE = withStorableParams(async function DELETE(req: NextRequest,
         channelId,
         emoji,
         user: toPublicUser(user),
+        audience: await channelAudience(channelId),
       });
     }
 

@@ -43,9 +43,24 @@ export const channelNameSchema = z
       .regex(CHANNEL_NAME_PATTERN, "Channel name may only use lowercase letters, digits and dashes"),
   );
 
-/** Create Channel validation schema: the name. */
+/** The most people one private channel lists. */
+export const CHANNEL_MEMBERS_MAX = 500;
+
+/** The people who may read a private channel, as user ids of members of the server; the owner and the moderators need no entry. */
+export const channelUserIdsSchema = z
+  .array(z.string("A person is named by their id").min(1, "A person is named by their id").max(64, "A person is named by their id"))
+  .max(CHANNEL_MEMBERS_MAX, `A channel lists at most ${CHANNEL_MEMBERS_MAX} people`);
+
+/**
+ * Create Channel validation schema
+ * - name: a valid channel name
+ * - isPrivate: optional, true for a channel only the owner, the moderators and the listed members read
+ * - userIds: optional, the members of the server who read it besides the owner and the moderators (only for a private channel)
+ */
 export const createChannelSchema = z.object({
   name: channelNameSchema,
+  isPrivate: z.boolean("isPrivate must be true or false").optional(),
+  userIds: channelUserIdsSchema.optional(),
 });
 
 /**
@@ -53,6 +68,8 @@ export const createChannelSchema = z.object({
  * - name: optional, a valid channel name
  * - position: optional, the place the channel takes in the list, counted from 0 (the list is renumbered around it)
  * - topic: optional plain text of up to 120 characters; an empty one clears it (null)
+ * - isPrivate: optional, makes the channel private (true) or public (false)
+ * - userIds: optional, the people who read a private channel besides the owner and the moderators; it replaces the list
  * - At least one field must be provided
  */
 export const updateChannelSchema = z
@@ -64,10 +81,18 @@ export const updateChannelSchema = z
       .min(0, "Position must be 0 or more")
       .optional(),
     topic: plainTextSchema(CHANNEL_TOPIC_MAX, "Topic must be 120 characters or less").optional(),
+    isPrivate: z.boolean("isPrivate must be true or false").optional(),
+    userIds: channelUserIdsSchema.optional(),
   })
-  .refine((data) => data.name !== undefined || data.position !== undefined || data.topic !== undefined, {
-    message: "At least one field must be provided",
-  });
+  .refine(
+    (data) =>
+      data.name !== undefined ||
+      data.position !== undefined ||
+      data.topic !== undefined ||
+      data.isPrivate !== undefined ||
+      data.userIds !== undefined,
+    { message: "At least one field must be provided" },
+  );
 
 export type CreateChannelInput = z.infer<typeof createChannelSchema>;
 export type UpdateChannelInput = z.infer<typeof updateChannelSchema>;

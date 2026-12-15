@@ -1,11 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
-import { Prisma, type Channel } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { ZodError } from "zod";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { canRenameChannel, canReorderChannels, canDeleteChannel, isServerOwner } from "@/lib/rbac";
+import { canManageChannelAccess, canRenameChannel, canReorderChannels, canDeleteChannel, isServerOwner } from "@/lib/rbac";
+import {
+  audienceIds,
+  channelAudience,
+  listedMemberIds,
+  serverUserIds,
+  setChannelMembers,
+  UnknownMemberError,
+} from "@/lib/channel-access";
 import { updateChannelSchema } from "@/lib/validations/channel";
 import { publish } from "@/lib/realtime/bus";
 import { channelOrder, moveChannel, toRealtimeChannel } from "@/lib/realtime/channel";
@@ -15,12 +23,32 @@ interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
 }
 
+/** The last public channel of a server cannot be made private: the guests would be left with nothing to read. */
+class LastPublicChannelError extends Error {
+  constructor() {
+    super("A server must keep at least one public channel");
+    this.name = "LastPublicChannelError";
+  }
+}
+
+/** The channel was deleted between the first look and the locked write. */
+class ChannelGoneError extends Error {
+  constructor() {
+    super("Channel not found");
+    this.name = "ChannelGoneError";
+  }
+}
+
 /**
  * PATCH /api/servers/[id]/channels/[channelId]
  * Rename a channel (name), set or clear its topic (plain text of up to 120 characters, "" clears it) and move it in the
  * list (position, counted from 0). The channels around it are renumbered, and every channel that changed gets its own
- * channel.updated event.
- * Authorization: Owner only
+ * channel.updated event, sent only to the people who may read that channel.
+ * `isPrivate` makes the channel private or public, and `userIds` is the list of the members of the server who read a
+ * private channel besides the owner and the moderators (the list replaces the old one; making a channel public clears
+ * it). The flag cannot be set on the last public channel of the server (409). Whoever stops reading the channel is sent
+ * channel.deleted on their own stream, so it leaves their list at once; whoever starts gets it as channel.updated.
+ * Authorization: name, topic and position are for the Owner only; isPrivate and userIds are for the Owner and the moderators
  */
 export const PATCH = withStorableParams(async function PATCH(request: NextRequest, context: RouteContext) {
   try {
@@ -70,6 +98,14 @@ export const PATCH = withStorableParams(async function PATCH(request: NextReques
       );
     }
 
+    const wantsAccess = validatedData.isPrivate !== undefined || validatedData.userIds !== undefined;
+    if (wantsAccess && !(await canManageChannelAccess(user.id, serverId))) {
+      return NextResponse.json(
+        { error: "Forbidden: Only the server owner and the moderators can change who reads a channel" },
+        { status: 403 }
+      );
+    }
+
     // Step 4: Find the channel among its server's channels
     const channels = await prisma.channel.findMany({
       where: { serverId },
@@ -87,6 +123,21 @@ export const PATCH = withStorableParams(async function PATCH(request: NextReques
     const after =
       validatedData.position === undefined ? wire : moveChannel(wire, channelId, validatedData.position);
 
+    // Who reads it afterwards: private or public, and for a private one the memberships on its list (the list is kept
+    // when only the flag is sent, and made empty for a channel that has just become private)
+    const nextPrivate = validatedData.isPrivate ?? channel.isPrivate;
+    let listed: string[] | null = null;
+    if (nextPrivate && (validatedData.userIds !== undefined || !channel.isPrivate)) {
+      try {
+        listed = await listedMemberIds(serverId, validatedData.userIds ?? []);
+      } catch (error) {
+        if (error instanceof UnknownMemberError) {
+          return NextResponse.json({ error: "A person on the list is not a member of this server" }, { status: 400 });
+        }
+        throw error;
+      }
+    }
+
     const changes = after
       .map((c) => ({
         id: c.id,
@@ -97,31 +148,51 @@ export const PATCH = withStorableParams(async function PATCH(request: NextReques
           ...(c.id === channelId && validatedData.topic !== undefined && validatedData.topic !== c.topic
             ? { topic: validatedData.topic }
             : {}),
+          ...(c.id === channelId && nextPrivate !== channel.isPrivate ? { isPrivate: nextPrivate } : {}),
           ...(c.position !== wire.find((w) => w.id === c.id)!.position ? { position: c.position } : {}),
         },
       }))
       .filter((change) => Object.keys(change.data).length > 0);
 
-    if (changes.length === 0) {
+    if (changes.length === 0 && !wantsAccess) {
       return NextResponse.json({ channel: target });
     }
 
-    // Step 6: Update, all or none
-    let updated: Channel[];
+    // Step 6: Update, all or none. The server's row is locked first, so reorders, creates and changes of who reads a
+    // channel of one server go one after the other: left to run together, their row and index waits form a cycle and
+    // Postgres ends one of them with a deadlock (a 500), and two changes of access could both pass the check that a
+    // public channel is left.
+    let result;
     try {
       // (serverId, position) is unique and checked on every row, so a swap would meet itself half way: the channels that
       // move first step to a negative position (free, since positions count from 0), then take their own.
       const moved = changes.filter((change) => change.data.position !== undefined);
-      // The server's row is locked first, so reorders and creates of one server go one after the other: left to run
-      // together, their row and index waits form a cycle and Postgres ends one of them with a deadlock (a 500).
-      const written = await prisma.$transaction([
-        prisma.$queryRaw`SELECT "id" FROM "Server" WHERE "id" = ${serverId} FOR UPDATE`,
-        ...moved.map((change) =>
-          prisma.channel.update({ where: { id: change.id }, data: { position: -1 - change.data.position! } })
-        ),
-        ...changes.map((change) => prisma.channel.update({ where: { id: change.id }, data: change.data })),
-      ]);
-      updated = written.slice(1 + moved.length) as Channel[];
+      result = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "Server" WHERE "id" = ${serverId} FOR UPDATE`;
+
+        // The flag is read again under the lock: another change may have made this channel private since Step 4
+        const current = await tx.channel.findFirst({ where: { id: channelId, serverId }, select: { isPrivate: true } });
+        if (!current) throw new ChannelGoneError();
+
+        const audienceBefore = wantsAccess ? await channelAudience(channelId, tx) : null;
+        if (wantsAccess && nextPrivate && !current.isPrivate) {
+          const publicLeft = await tx.channel.count({ where: { serverId, isPrivate: false, id: { not: channelId } } });
+          if (publicLeft === 0) throw new LastPublicChannelError();
+        }
+
+        for (const change of moved) {
+          await tx.channel.update({ where: { id: change.id }, data: { position: -1 - change.data.position! } });
+        }
+        const rows = [];
+        for (const change of changes) rows.push(await tx.channel.update({ where: { id: change.id }, data: change.data }));
+
+        if (wantsAccess) {
+          if (!nextPrivate) await setChannelMembers(channelId, [], tx);
+          else if (listed) await setChannelMembers(channelId, listed, tx);
+        }
+        const audienceAfter = wantsAccess ? await channelAudience(channelId, tx) : null;
+        return { rows, audienceBefore, audienceAfter };
+      });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         // Another reorder or create took a position in between; nothing was written
@@ -140,14 +211,43 @@ export const PATCH = withStorableParams(async function PATCH(request: NextReques
           { status: 409 }
         );
       }
+      if (error instanceof LastPublicChannelError) {
+        return NextResponse.json({ error: error.message }, { status: 409 });
+      }
+      if (error instanceof ChannelGoneError) {
+        return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+      }
       throw error;
     }
 
-    // Step 7: The writes have committed: tell every open client of this server, then return the channel
-    const changed = updated.map(toRealtimeChannel);
-    for (const channelNow of changed) publish(serverId, { type: "channel.updated", channel: channelNow });
+    // Step 7: The writes have committed: tell the people who may read each channel that changed, then return the channel
+    const changed = result.rows.map(toRealtimeChannel);
+    const targetNow = changed.find((c) => c.id === channelId) ?? { ...target, isPrivate: nextPrivate };
 
-    return NextResponse.json({ channel: changed.find((c) => c.id === channelId) ?? target });
+    // Whoever read the channel before and does not now loses it from their list at once; whoever reads it now is told
+    // of it (a client that already has it takes it as no change)
+    let lost: string[] = [];
+    let accessChanged = false;
+    if (wantsAccess) {
+      const everyone =
+        result.audienceBefore === null || result.audienceAfter === null ? await serverUserIds(serverId) : [];
+      const before = audienceIds(result.audienceBefore, everyone);
+      const now = new Set(audienceIds(result.audienceAfter, everyone));
+      lost = before.filter((id) => !now.has(id));
+      accessChanged = lost.length > 0 || now.size !== before.length || nextPrivate !== channel.isPrivate;
+    }
+
+    for (const channelNow of changed) {
+      const wireNow = channelNow.id === channelId ? targetNow : channelNow;
+      publish(serverId, { type: "channel.updated", channel: wireNow, audience: await channelAudience(channelNow.id) });
+    }
+    // A change of who reads the channel that touched no column of the row (only its list) is still told to whoever reads it now
+    if (accessChanged && !changed.some((c) => c.id === channelId)) {
+      publish(serverId, { type: "channel.updated", channel: targetNow, audience: await channelAudience(channelId) });
+    }
+    if (lost.length > 0) publish(serverId, { type: "channel.deleted", channel: targetNow, audience: lost });
+
+    return NextResponse.json({ channel: targetNow });
   } catch (error) {
     console.error("PATCH /api/servers/[id]/channels/[channelId] error:", error);
     return NextResponse.json(
@@ -159,7 +259,8 @@ export const PATCH = withStorableParams(async function PATCH(request: NextReques
 
 /**
  * DELETE /api/servers/[id]/channels/[channelId]
- * Delete a channel, its messages and their files. A server always keeps at least one channel, so the last one is refused.
+ * Delete a channel, its messages and their files. A server always keeps at least one channel, and at least one public
+ * channel, so the last one of either kind is refused (409).
  * Authorization: Owner only
  */
 export const DELETE = withStorableParams(async function DELETE(request: NextRequest, context: RouteContext) {
@@ -202,38 +303,52 @@ export const DELETE = withStorableParams(async function DELETE(request: NextRequ
     }
 
     // Step 3: Delete the channel (the database removes its messages and the rows of their files; the deleted row comes
-    // back, for the event, with the ids of the files, read before the delete). The server's row is locked while the
-    // channels are counted, so two deletes at once cannot both leave the server with none: the second one waits, counts
-    // again and is refused.
+    // back, for the event, with the ids of the files, read before the delete, and with the people who read the channel
+    // before it went). The server's row is locked while the channels are counted, so two deletes at once cannot both
+    // leave the server with none: the second one waits, counts again and is refused. The same goes for the last public
+    // channel: a server keeps one, so its guests always have a channel to read.
     let deleted;
     try {
       deleted = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "Server" WHERE "id" = ${serverId} FOR UPDATE`;
         const remaining = await tx.channel.count({ where: { serverId } });
-        if (remaining <= 1) return null;
+        if (remaining <= 1) return "last" as const;
+        const target = await tx.channel.findFirst({ where: { id: channelId, serverId }, select: { isPrivate: true } });
+        if (!target) throw new ChannelGoneError();
+        if (!target.isPrivate) {
+          const publicLeft = await tx.channel.count({ where: { serverId, isPrivate: false, id: { not: channelId } } });
+          if (publicLeft === 0) return "last-public" as const;
+        }
+        const audience = await channelAudience(channelId, tx);
         const files = await tx.attachment.findMany({ where: { channelId }, select: { id: true } });
         const channel = await tx.channel.delete({ where: { id: channelId } });
-        return { channel, fileIds: files.map((file) => file.id) };
+        return { channel, audience, fileIds: files.map((file) => file.id) };
       });
     } catch (error) {
       // The same channel was deleted by another request a moment ago
+      if (error instanceof ChannelGoneError) {
+        return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+      }
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
         return NextResponse.json({ error: "Channel not found" }, { status: 404 });
       }
       throw error;
     }
-    if (!deleted) {
+    if (deleted === "last") {
       return NextResponse.json(
         { error: "A server must keep at least one channel" },
         { status: 409 }
       );
+    }
+    if (deleted === "last-public") {
+      return NextResponse.json({ error: "A server must keep at least one public channel" }, { status: 409 });
     }
 
     // Step 4: The delete has committed: the files of the channel go now
     await removeStoredFiles(deleted.fileIds);
 
     // Step 5: Tell every open client of this server
-    publish(serverId, { type: "channel.deleted", channel: toRealtimeChannel(deleted.channel) });
+    publish(serverId, { type: "channel.deleted", channel: toRealtimeChannel(deleted.channel), audience: deleted.audience });
 
     // Step 6: Return success
     return NextResponse.json({

@@ -13,7 +13,7 @@ interface RouteContext {
 /**
  * GET /api/servers/[id]/unread
  * What the caller has not read in each channel of the server (requires membership): `channels` maps a channel id to
- * `{ unread, mentions }`, with an entry for every channel. A message is unread when it is newer than the caller's read
+ * `{ unread, mentions }`, with an entry for every channel the caller may read (a private channel they are not on has none). A message is unread when it is newer than the caller's read
  * marker for the channel and someone else wrote it; `mentions` counts the unread ones that mention the caller.
  */
 export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
@@ -35,7 +35,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
 
     const membership = await prisma.member.findUnique({
       where: { id: member.id },
-      select: membershipForUnread,
+      select: membershipForUnread(user.id),
     });
     if (!membership) {
       return NextResponse.json({ error: "You are not a member of this server" }, { status: 403 });

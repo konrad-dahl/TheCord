@@ -14,10 +14,20 @@ import type { PresenceState } from "./presence-state";
  * two functions to reimplement (on Postgres LISTEN/NOTIFY, say); no route and no component changes.
  */
 
+/**
+ * Who may hear an event about a channel: the user ids of the people who read the channel, or null for a public channel,
+ * which every member of the server reads. The route that publishes the event works it out (channelAudience in
+ * lib/channel-access.ts) at the moment of the write, and every connection is held to it (see isFor), so an event about a
+ * private channel reaches nobody else. It decides the delivery and is left off the wire.
+ */
+export type Audience = readonly string[] | null;
+
 /** A channel as the clients see it: the shape the channels routes return, with the date as an ISO string. */
 export interface RealtimeChannel {
   id: string;
   name: string;
+  /** Whether only the owner, the moderators and the members listed on it read it; the list shows a lock for it. */
+  isPrivate: boolean;
   /** Orders the server's list: sorted by it, then by createdAt. A move numbers the list from 0; a delete leaves a gap. */
   position: number;
   /** What the channel is for, plain text of up to 120 characters; null for none. */
@@ -60,19 +70,23 @@ export interface RealtimeMessage {
 }
 
 export type RealtimeEvent =
-  | { type: "message.created"; message: RealtimeMessage }
-  | { type: "message.updated"; message: RealtimeMessage }
-  | { type: "message.deleted"; message: RealtimeMessage }
+  /**
+   * The events about a channel carry their `audience` (see Audience): the stream delivers each of them only to the
+   * connections of the people in it. The field is required, so a publisher cannot forget it.
+   */
+  | { type: "message.created"; message: RealtimeMessage; audience: Audience }
+  | { type: "message.updated"; message: RealtimeMessage; audience: Audience }
+  | { type: "message.deleted"; message: RealtimeMessage; audience: Audience }
   /** Someone reacted. The person is in the public shape ({ id, name }); the event holds no email address. */
-  | { type: "reaction.added"; messageId: string; channelId: string; emoji: string; user: PublicUser }
+  | { type: "reaction.added"; messageId: string; channelId: string; emoji: string; user: PublicUser; audience: Audience }
   /** Someone took their reaction back. Same shape as reaction.added. */
-  | { type: "reaction.removed"; messageId: string; channelId: string; emoji: string; user: PublicUser }
-  /** A channel was added. */
-  | { type: "channel.created"; channel: RealtimeChannel }
-  /** A channel was renamed or moved. A move that shifts other channels sends one of these for each channel that changed place. */
-  | { type: "channel.updated"; channel: RealtimeChannel }
-  /** A channel and its messages are gone. */
-  | { type: "channel.deleted"; channel: RealtimeChannel }
+  | { type: "reaction.removed"; messageId: string; channelId: string; emoji: string; user: PublicUser; audience: Audience }
+  /** A channel was added, or a person was let in to a private one: it joins the list of whoever the audience names. */
+  | { type: "channel.created"; channel: RealtimeChannel; audience: Audience }
+  /** A channel was renamed, moved or made private or public. A move that shifts other channels sends one of these for each channel that changed place. */
+  | { type: "channel.updated"; channel: RealtimeChannel; audience: Audience }
+  /** A channel and its messages are gone, or the audience can no longer read it: it leaves their list, whichever it was. */
+  | { type: "channel.deleted"; channel: RealtimeChannel; audience: Audience }
   /** The server's name changed. Every open client asks the page again, so the new name shows in the header and the lists. */
   | { type: "server.updated"; name: string }
   /** A membership ended (kick, ban, deleted account, deleted server). The messages of that member lose their author. */
@@ -98,21 +112,34 @@ export type RealtimeEvent =
    * A member is typing in a channel. A signal that lasts a few seconds on the clients and is never stored; the person
    * is named by id only, and the client reads the name from the member list it already has.
    */
-  | { type: "typing"; channelId: string; userId: string };
+  | { type: "typing"; channelId: string; userId: string; audience: Audience };
 
-/** An event as a client receives it: channel.read arrives without the userId it was routed by. */
-export type WireEvent = Exclude<RealtimeEvent, { type: "channel.read" }> | { type: "channel.read"; channelId: string; lastReadAt: string };
+/** An event as a client receives it: channel.read arrives without the userId it was routed by, and an event about a channel without its audience. */
+export type WireEvent = Exclude<RealtimeEvent, { type: "channel.read" | ChannelEvent["type"] }> | OmitAudience<ChannelEvent> | { type: "channel.read"; channelId: string; lastReadAt: string };
 
-/** Whether a connection of this person may receive this event: channel.read and member.timedout are about one person alone. */
+/** The events that carry an audience. */
+type ChannelEvent = Extract<RealtimeEvent, { audience: Audience }>;
+type OmitAudience<E> = E extends unknown ? Omit<E, "audience"> : never;
+
+/**
+ * Whether a connection of this person may receive this event: channel.read and member.timedout are about one person
+ * alone, and an event about a channel goes only to its audience (everyone for a public channel).
+ */
 export function isFor(event: RealtimeEvent, userId: string): boolean {
   if (event.type === "channel.read" || event.type === "member.timedout") return event.userId === userId;
+  if ("audience" in event) return event.audience === null || event.audience.includes(userId);
   return true;
 }
 
-/** The event as it goes to the client: without the id it was routed by. */
+/** The event as it goes to the client: without the id or the audience it was routed by. */
 export function toWire(event: RealtimeEvent): WireEvent {
-  if (event.type !== "channel.read") return event;
-  return { type: "channel.read", channelId: event.channelId, lastReadAt: event.lastReadAt };
+  if (event.type === "channel.read") return { type: "channel.read", channelId: event.channelId, lastReadAt: event.lastReadAt };
+  if ("audience" in event) {
+    const { audience, ...rest } = event;
+    void audience;
+    return rest;
+  }
+  return event;
 }
 
 export type RealtimeHandler = (event: RealtimeEvent) => void;

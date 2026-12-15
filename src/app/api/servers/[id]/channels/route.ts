@@ -7,9 +7,10 @@ import { ZodError } from "zod";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getServerMember, canCreateChannel } from "@/lib/rbac";
+import { channelAudience, listedMemberIds, listReadableChannels, UnknownMemberError } from "@/lib/channel-access";
 import { createChannelSchema } from "@/lib/validations/channel";
 import { publish } from "@/lib/realtime/bus";
-import { channelOrder, toRealtimeChannel } from "@/lib/realtime/channel";
+import { toRealtimeChannel } from "@/lib/realtime/channel";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -17,7 +18,8 @@ interface RouteContext {
 
 /**
  * GET /api/servers/[id]/channels
- * List the channels of a server in the order they are shown (requires membership)
+ * List the channels of a server in the order they are shown (requires membership). A private channel is in the list only
+ * for the owner, the moderators and the members listed on it; for everyone else it is not there.
  */
 export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
@@ -40,10 +42,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
       );
     }
 
-    const channels = await prisma.channel.findMany({
-      where: { serverId },
-      orderBy: channelOrder,
-    });
+    const channels = await listReadableChannels(user.id, serverId);
 
     return NextResponse.json({ channels: channels.map(toRealtimeChannel) });
   } catch (error) {
@@ -59,7 +58,8 @@ const MAX_POSITION_RETRIES = 10;
 
 /**
  * POST /api/servers/[id]/channels
- * Create a channel at the end of the list
+ * Create a channel at the end of the list. `isPrivate` makes it private, and `userIds` lists the members of the server who
+ * read it besides the owner and the moderators (who read every channel).
  * Authorization: Owner only
  */
 export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
@@ -98,6 +98,9 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
 
     // The new channel goes last. Creates of one server run one after the other under a lock on the server's row; should
     // one still meet a taken position (serverId, position is unique), the insert fails with P2002 and it reads again.
+    // The people a private channel lists have to be members of this server (a public channel lists nobody); they are
+    // looked up inside the same locked section as the write.
+    const isPrivate = validatedData.isPrivate === true;
     let channel;
     for (let attempt = 0; ; attempt++) {
       try {
@@ -105,6 +108,7 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
         // create reads the position the one before it took; the unique index stays as the backstop
         channel = await prisma.$transaction(async (tx) => {
           await tx.$queryRaw`SELECT "id" FROM "Server" WHERE "id" = ${serverId} FOR UPDATE`;
+          const listed = isPrivate ? await listedMemberIds(serverId, validatedData.userIds ?? [], tx) : [];
           const last = await tx.channel.aggregate({
             where: { serverId },
             _max: { position: true },
@@ -114,11 +118,19 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
               serverId,
               name: validatedData.name,
               position: (last._max.position ?? -1) + 1,
+              ...(isPrivate && { isPrivate, members: { create: listed.map((memberId) => ({ memberId })) } }),
             },
           });
         });
         break;
       } catch (error) {
+        if (error instanceof UnknownMemberError) {
+          return NextResponse.json({ error: "A person on the list is not a member of this server" }, { status: 400 });
+        }
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+          // A person on the list left the server between the check and the write
+          return NextResponse.json({ error: "A person on the list is not a member of this server" }, { status: 400 });
+        }
         if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
         // The name is unique inside a server
         const sameName = await prisma.channel.findFirst({
@@ -136,9 +148,9 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
       }
     }
 
-    // The write has committed: tell every open client of this server.
+    // The write has committed: tell every open client of this server that may read the channel.
     const wire = toRealtimeChannel(channel);
-    publish(serverId, { type: "channel.created", channel: wire });
+    publish(serverId, { type: "channel.created", channel: wire, audience: await channelAudience(channel.id) });
 
     return NextResponse.json({ channel: wire }, { status: 201 });
   } catch (error) {

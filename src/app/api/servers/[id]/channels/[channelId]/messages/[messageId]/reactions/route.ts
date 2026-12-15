@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { canPost, getServerMember } from "@/lib/rbac";
+import { channelAudience, findReadableChannel } from "@/lib/channel-access";
 import { timeoutRefusal } from "@/lib/moderation-db";
 import { MAX_REACTIONS_PER_MESSAGE, normalizeEmoji } from "@/lib/emoji";
 import { toPublicUser } from "@/lib/public-user";
@@ -58,7 +59,10 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
       return NextResponse.json({ error: "A reaction must be a single emoji" }, { status: 400 });
     }
 
-    // The message has to be in this channel of this server
+    // The channel has to be one this person reads, and the message in it
+    if (!(await findReadableChannel(user.id, serverId, channelId))) {
+      return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+    }
     const message = await prisma.message.findFirst({
       where: { id: messageId, channelId, serverId },
       select: { id: true },
@@ -100,6 +104,7 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
       channelId,
       emoji,
       user: toPublicUser(user),
+      audience: await channelAudience(channelId),
     });
 
     return NextResponse.json({ messageId, emoji, added: true }, { status: 201 });

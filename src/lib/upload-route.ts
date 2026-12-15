@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ATTACHMENT_SELECT, cleanFileName, MAX_FILE_BYTES, MAX_PENDING_PER_USER, toAttachmentWire } from "@/lib/attachments";
 import { sweepStaleUploads } from "@/lib/attachments-db";
+import { canReadChannel } from "@/lib/channel-access";
 import { sniffType } from "@/lib/file-type";
 import { EmptyUploadError, removeStoredFiles, storeUpload, UploadTooLargeError } from "@/lib/uploads";
 
@@ -14,6 +15,8 @@ export const TOO_LARGE = "The file is larger than 25 MB";
 
 /**
  * The part of an upload the two upload routes share, once each has checked that the person may write in its place.
+ * For a channel it asks once more whether the person may read it (canReadChannel), so a file can never be put in a
+ * private channel by someone it is closed to, whatever route calls this; the answer is 404 "Channel not found".
  *
  * The request body is the file itself, not a form: `POST ...?name=<file name>` with the bytes as the body. That is what
  * lets the server refuse a file that is too large before it has taken it. A declared Content-Length over the limit is
@@ -25,6 +28,10 @@ export const TOO_LARGE = "The file is larger than 25 MB";
  * and one that is never sent is removed after a day by the next upload's sweep.
  */
 export async function receiveUpload(req: NextRequest, uploaderId: string, place: UploadPlace): Promise<NextResponse> {
+  if (place.channelId && !(await canReadChannel(uploaderId, place.channelId))) {
+    return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+  }
+
   const declared = Number(req.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > MAX_FILE_BYTES) {
     return NextResponse.json({ error: TOO_LARGE }, { status: 413 });

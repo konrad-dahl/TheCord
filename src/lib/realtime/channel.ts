@@ -12,6 +12,8 @@ interface ChannelRow {
   name: string;
   position: number;
   topic?: string | null;
+  /** Left off by a query that never read it, which is a public channel (the column's default). */
+  isPrivate?: boolean;
   serverId: string;
   createdAt: Date;
 }
@@ -30,6 +32,7 @@ export function toRealtimeChannel(channel: ChannelRow): RealtimeChannel {
     name: channel.name,
     position: channel.position,
     topic: channel.topic ?? null,
+    isPrivate: channel.isPrivate ?? false,
     serverId: channel.serverId,
     createdAt: channel.createdAt.toISOString(),
   };
@@ -85,5 +88,5 @@ export function applyChannelEvent(list: RealtimeChannel[], event: WireEvent): Re
 }
 
 function sameChannel(a: RealtimeChannel, b: RealtimeChannel): boolean {
-  return a.name === b.name && a.position === b.position && a.topic === b.topic && a.createdAt === b.createdAt && a.serverId === b.serverId;
+  return a.name === b.name && a.position === b.position && a.topic === b.topic && a.isPrivate === b.isPrivate && a.createdAt === b.createdAt && a.serverId === b.serverId;
 }

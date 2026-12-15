@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getServerMember } from "@/lib/rbac";
+import { readableChannelIds } from "@/lib/channel-access";
 import { toPublicMessage } from "@/lib/public-user";
 import { messageWithAuthor } from "@/lib/realtime/message";
 import {
@@ -24,7 +25,9 @@ interface RouteContext {
 
 /**
  * GET /api/servers/[id]/search?q=&from=&channel=&before=&after=&cursor=
- * Search the messages of every channel of the server (requires membership; every member reads every channel).
+ * Search the messages of every channel of the server the caller reads (requires membership; a private channel is
+ * searched only for the owner, the moderators and the members listed on it, and for anyone else its messages are never
+ * hits and its name is never in a result; a `channel` filter naming one finds nothing, as for a channel that does not exist).
  *
  * `q` is matched with Postgres full-text search in the 'simple' configuration: every word must be in the message and
  * the last one matches as a prefix. A query under two characters finds nothing. `from` is a user id (what that person
@@ -68,15 +71,16 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
       return NextResponse.json({ results: [], nextCursor: null });
     }
 
-    const rows = await searchRows(prisma, { serverId, query, from, channelId: channel, before, after, cursor });
+    const channelIds = await readableChannelIds(user.id, serverId);
+    const rows = await searchRows(prisma, { serverId, channelIds, query, from, channelId: channel, before, after, cursor });
     const page = rows.slice(0, SEARCH_PAGE_SIZE);
     const last = page[page.length - 1];
     const nextCursor =
       rows.length > SEARCH_PAGE_SIZE && last ? encodeCursor({ sentAt: last.sentAt, sequence: last.sequence, id: last.id }) : null;
 
     const [messages, channels] = await Promise.all([
-      prisma.message.findMany({ where: { id: { in: page.map((row) => row.id) }, serverId }, include: messageWithAuthor }),
-      prisma.channel.findMany({ where: { serverId }, select: { id: true, name: true } }),
+      prisma.message.findMany({ where: { id: { in: page.map((row) => row.id) }, serverId, channelId: { in: channelIds } }, include: messageWithAuthor }),
+      prisma.channel.findMany({ where: { serverId, id: { in: channelIds } }, select: { id: true, name: true } }),
     ]);
     const byId = new Map(messages.map((message) => [message.id, message]));
     const channelById = new Map(channels.map((c) => [c.id, c]));

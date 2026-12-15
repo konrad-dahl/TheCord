@@ -1,9 +1,15 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { MARK_END, MARK_START, SEARCH_PAGE_SIZE, type ParsedQuery, type SearchCursor } from "./search";
 
-/** What narrows a search. The server is always one of them: a search never leaves it. */
+/** What narrows a search. The server is always one of them: a search never leaves it, and neither does it leave the channels the person reads. */
 export interface SearchFilters {
   serverId: string;
+  /**
+   * The channels of the server the person may read (readableChannelIds in lib/channel-access.ts). Required, so a search
+   * cannot be written without saying whose eyes it is for; a message of any other channel is never a hit, and none
+   * at all means no hits.
+   */
+  channelIds: readonly string[];
   query: ParsedQuery;
   /** A user id: only what this person wrote as a member of the server. */
   from?: string;
@@ -34,12 +40,17 @@ export interface SearchRow {
 export async function searchRows(db: Pick<PrismaClient, "$queryRaw">, filters: SearchFilters): Promise<SearchRow[]> {
   // Prisma sends a Date as a timestamp with zone; the column holds UTC, so the comparison is made in UTC whatever the session's zone is
   const utc = (date: Date) => Prisma.sql`(${date}::timestamptz AT TIME ZONE 'UTC')`;
-  const { serverId, query, from, channelId, before, after, cursor } = filters;
+  const { serverId, channelIds, query, from, channelId, before, after, cursor } = filters;
+  if (channelIds.length === 0) return [];
   const tsquery = query.head
     ? Prisma.sql`(plainto_tsquery('simple', ${query.head}) && to_tsquery('simple', ${query.tail}))`
     : Prisma.sql`to_tsquery('simple', ${query.tail})`;
 
-  const where: Prisma.Sql[] = [Prisma.sql`m."serverId" = ${serverId}`, Prisma.sql`m."searchVector" @@ ${tsquery}`];
+  const where: Prisma.Sql[] = [
+    Prisma.sql`m."serverId" = ${serverId}`,
+    Prisma.sql`m."channelId" IN (${Prisma.join([...channelIds])})`,
+    Prisma.sql`m."searchVector" @@ ${tsquery}`,
+  ];
   // A message whose author is gone has no member, so it matches no author
   if (from) where.push(Prisma.sql`m."memberId" IN (SELECT id FROM "Member" WHERE "userId" = ${from} AND "serverId" = ${serverId})`);
   if (channelId) where.push(Prisma.sql`m."channelId" = ${channelId}`);

@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import DirectWorkspace, { type ActiveConversation } from "@/components/direct/DirectWorkspace";
 import ServerRail from "@/components/chat/ServerRail";
 import { PanelTrack } from "@/components/chat/Panels";
-import { membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
+import { channelsForUnread, membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
 import { findConversationFor, listConversations, otherParticipantId, sharesServer } from "@/lib/direct";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { pathTo } from "@/site/routes";
@@ -49,7 +49,7 @@ export default async function MessagesPage({ lang, params }: { lang: Lang; param
     .findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "asc" }, // the order the person joined in, as on a server's page
-      select: { ...membershipForUnread, server: { select: { name: true, iconId: true, channels: { select: { id: true } } } } },
+      select: { ...membershipForUnread(user.id), server: { select: { name: true, iconId: true, channels: channelsForUnread(user.id) } } },
     })
     .then(async (memberships) => {
       const unreadMap = await unreadByChannel(memberships);

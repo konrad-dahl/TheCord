@@ -100,6 +100,8 @@ export default function MessageList({
   // Removing someone else's message asks for a reason first: the message it is for, and what has been typed
   const [removingMessageId, setRemovingMessageId] = useState<string | null>(null);
   const [removeReason, setRemoveReason] = useState("");
+  // Deleting one's own message asks first, inline under the message the way the servers list asks about a server
+  const [confirmingMessageId, setConfirmingMessageId] = useState<string | null>(null);
   const [hoveredMessageId, setHoveredMessageId] = useState<string | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
@@ -288,10 +290,6 @@ export default function MessageList({
 
   /** Delete a message. A moderator's removal of another person's message carries the reason the moderation log keeps. */
   const handleDeleteMessage = async (messageId: string, reason?: string) => {
-    if (reason === undefined && !confirm(t.chat.confirmDelete)) {
-      return;
-    }
-
     setDeletingMessageId(messageId);
     try {
       const res = await fetch(`${messagesPath}/${messageId}`, {
@@ -317,6 +315,7 @@ export default function MessageList({
 
       // Remove from local state (the replies to it keep their place and read "Original message deleted")
       setRemovingMessageId(null);
+      setConfirmingMessageId(null);
       setMessages((prev) => withoutMessage(prev, messageId));
     } catch (error) {
       console.error("Failed to delete message:", error);
@@ -686,14 +685,16 @@ export default function MessageList({
                     onClick={(e) => {
                       e.stopPropagation();
                       if (needsReason) {
+                        setConfirmingMessageId(null);
                         setRemoveReason("");
                         setRemovingMessageId(message.id);
                       } else {
-                        handleDeleteMessage(message.id);
+                        setRemovingMessageId(null);
+                        setConfirmingMessageId(message.id);
                       }
                     }}
                     disabled={isDeleting}
-                    className="btn btn-ghost btn-icon btn-danger-quiet"
+                    className="btn btn-ghost btn-icon btn-danger-quiet message-action-delete"
                     title={isDebug && !canDelete ? t.members.blocked : t.chat.delete}
                     aria-label={t.chat.delete}
                   >
@@ -862,6 +863,39 @@ export default function MessageList({
                     </button>
                   </div>
                 </form>
+              )}
+              {confirmingMessageId === message.id && (
+                <div
+                  className="message-confirm"
+                  role="alert"
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.stopPropagation();
+                      setConfirmingMessageId(null);
+                    }
+                  }}
+                >
+                  <p>{t.chat.confirmDelete}</p>
+                  <div className="message-confirm-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => setConfirmingMessageId(null)}
+                      disabled={isDeleting}
+                      autoFocus
+                    >
+                      {t.chat.keep}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => void handleDeleteMessage(message.id)}
+                      disabled={isDeleting}
+                    >
+                      {t.chat.delete}
+                    </button>
+                  </div>
+                </div>
               )}
               {!isEditing && message.attachments && message.attachments.length > 0 && (
                 <MessageAttachments

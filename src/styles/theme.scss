@@ -2503,6 +2503,27 @@ input[type="radio"] {
   justify-content: flex-end;
 }
 
+// Deleting one's own message: the question sits under the message, as on a server's row in the servers list
+.message-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-lg);
+  margin-top: var(--space-xs);
+
+  p {
+    margin: 0;
+    font-size: var(--font-size-sm);
+    color: var(--color-text-primary);
+  }
+}
+
+.message-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
 // New Messages Popup
 .new-messages-popup {
   position: absolute;

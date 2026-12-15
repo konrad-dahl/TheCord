@@ -85,10 +85,10 @@ TheCord runs as one container next to a PostgreSQL database, behind a reverse pr
    ```bash
    docker build -f Dockerfile.deploy \
      --build-arg NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="pk_live_..." \
-     --build-arg DATABASE_URL="$DATABASE_URL" \
-     --build-arg DIRECT_URL="$DATABASE_URL" \
      -t thecord .
    ```
+
+   The build never touches the database.
 
 4. **Apply the migrations** from a checkout of the same commit. The runtime image carries only the app.
 

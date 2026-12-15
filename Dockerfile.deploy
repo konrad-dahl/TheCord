@@ -4,11 +4,7 @@ RUN corepack enable && corepack prepare pnpm@10 --activate
 WORKDIR /app
 COPY . .
 ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
-ARG DATABASE_URL
-ARG DIRECT_URL
 ENV NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
-ENV DATABASE_URL=$DATABASE_URL
-ENV DIRECT_URL=$DIRECT_URL
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm install --frozen-lockfile
 # Gate: a known-vulnerable tree must not become an image.

@@ -162,9 +162,32 @@ describe("sending", () => {
     expect((await send("alice", id, "twice", { clientId })).status).toBe(409);
   });
 
-  it("refuses a clock more than five minutes off (400) and an empty text (400)", async () => {
-    expect((await send("alice", id, "late", { sentAt: new Date(Date.now() - 10 * 60_000).toISOString() })).status).toBe(400);
+  it("refuses an empty text (400)", async () => {
     expect((await send("alice", id, "   ")).status).toBe(400);
+  });
+
+  it("stores the server's time whatever time the body names: four minutes ahead, four behind, ten behind, or none", async () => {
+    for (const offset of [4 * 60_000, -4 * 60_000, -10 * 60_000]) {
+      const sent = await send("alice", id, `at ${offset}`, { sentAt: new Date(Date.now() + offset).toISOString() });
+      expect(sent.status).toBe(201);
+      expect(Math.abs(new Date(sent.body.sentAt).getTime() - Date.now())).toBeLessThan(1000);
+    }
+    const bare = await call("alice", () =>
+      SEND(new NextRequest(url, json("POST", { clientId: crypto.randomUUID(), content: "no time", sequence: 1 })), ctx({ id })),
+    );
+    expect(bare.status).toBe(201);
+    expect(Math.abs(new Date(bare.body.sentAt).getTime() - Date.now())).toBeLessThan(1000);
+    expect(db.messages.every((m) => Math.abs(m.sentAt.getTime() - Date.now()) < 1000)).toBe(true);
+  });
+
+  it("a message sent with a time ahead does not stay below the ones sent after it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await send("alice", id, "first", { sequence: 1, sentAt: new Date(Date.now() + 4 * 60_000).toISOString() });
+    vi.advanceTimersByTime(1000);
+    await send("bob", id, "second", { sequence: 1, sentAt: new Date(Date.now() - 4 * 60_000).toISOString() });
+    vi.useRealTimers();
+    const all = await history("alice", id);
+    expect(all.body.messages.map((m: { content: string }) => m.content)).toEqual(["first", "second"]);
   });
 
   it("needs a shared server at the moment of sending: 403 once the last one is left, history still readable", async () => {
@@ -337,8 +360,11 @@ describe("unread and read", () => {
 
   it("lists the conversation with the newest message first and the start of its text", async () => {
     const carla = (await open("alice", "carla")).body.conversation.id;
-    await send("alice", id, "older", { sentAt: new Date(Date.now() - 60_000).toISOString() });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await send("alice", id, "older");
+    vi.advanceTimersByTime(60_000);
     await send("alice", carla, "newer\n  with   a second line");
+    vi.useRealTimers();
     const rows = (await list("alice")).body.conversations;
     expect(rows.map((r: { id: string }) => r.id)).toEqual([carla, id]);
     expect(rows[0]).toMatchObject({ other: { id: "carla", name: "Carla" }, last: { excerpt: "newer with a second line", authorId: "alice" } });

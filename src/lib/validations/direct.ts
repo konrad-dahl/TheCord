@@ -12,7 +12,6 @@ export const createDirectMessageSchema = z
   .object({
     clientId: z.string().uuid("Invalid client ID format"),
     content: messageTextSchema,
-    sentAt: z.string().datetime("Invalid timestamp format"),
     sequence: sequenceSchema,
     attachmentIds: attachmentIdsSchema,
   })

@@ -8,8 +8,17 @@ import type { WireEvent } from "./bus";
  * Messages are matched by id; an optimistic message that is still being sent is matched by its clientId.
  */
 
-/** Oldest first: sent time, then the sender's sequence, then clientId (the order the list has always had). */
+/**
+ * Oldest first: sent time, then the sender's sequence, then clientId. The time is the server's, stamped when the
+ * message is written. A message this client is still sending, or failed to send, has none yet (its time is the
+ * device's clock, which may be minutes off): it stays below everything the server has stamped, in the order it was
+ * typed, so it does not move when the server's copy takes its place.
+ */
 export function compareMessages(a: ClientMessage, b: ClientMessage): number {
+  const unsentA = a.status !== "SENT";
+  const unsentB = b.status !== "SENT";
+  if (unsentA !== unsentB) return unsentA ? 1 : -1;
+  // Two unsent ones keep the order they were typed in: the same device's clock, then its sequence
   const timeA = new Date(a.sentAt).getTime();
   const timeB = new Date(b.sentAt).getTime();
   if (timeA !== timeB) return timeA - timeB;

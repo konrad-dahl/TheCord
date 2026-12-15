@@ -204,19 +204,11 @@ describe('Input Validation - Message Schemas', () => {
       }
     });
 
-    it('should reject invalid timestamp format', () => {
-      const input = {
-        clientId: validClientId,
-        content: 'Valid message',
-        sentAt: 'not-a-timestamp',
-        sequence: 1,
-      };
-
-      const result = createMessageSchema.safeParse(input);
-
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.error.issues[0].message).toContain('Invalid timestamp format');
+    it('should not read a sentAt from the body: the server stamps the time', () => {
+      for (const sentAt of ['not-a-timestamp', new Date().toISOString(), undefined]) {
+        const result = createMessageSchema.safeParse({ clientId: validClientId, content: 'Valid message', sentAt, sequence: 1 });
+        expect(result.success).toBe(true);
+        if (result.success) expect(result.data).not.toHaveProperty('sentAt');
       }
     });
 

@@ -79,7 +79,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * POST /api/conversations/[id]/messages
  * Send a message. It needs at least one server the two people share at this moment (403 otherwise); a conversation
  * whose other person is gone has none. A repeated clientId with the same content answers the stored message. The
- * message is published to the two participants' user streams once it is saved. `attachmentIds` puts files the sender
+ * stored `sentAt` is the server's time at the write. The message is published to the two participants' user streams once it is saved. `attachmentIds` puts files the sender
  * uploaded earlier on it (at most 5; each has to be theirs, from this conversation and not yet sent), and the text may
  * then be empty.
  */
@@ -109,12 +109,6 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     const { clientId, content, sequence } = validation.data;
     const attachmentIds = [...new Set(validation.data.attachmentIds ?? [])];
 
-    // Clock skew validation (±5 minutes), as for a channel message
-    const sentAt = new Date(validation.data.sentAt);
-    if (Math.abs(Date.now() - sentAt.getTime()) > 5 * 60 * 1000) {
-      return NextResponse.json({ error: "Client clock skew too large. Please sync your system clock." }, { status: 400 });
-    }
-
     // Idempotency: the same send repeated answers the stored message
     const existing = await prisma.directMessage.findUnique({ where: { clientId }, include: directMessageWithAuthor });
     if (existing) {
@@ -135,7 +129,8 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
       return NextResponse.json({ error: "You share no server with this person" }, { status: 403 });
     }
 
-    const data = { clientId, content, sentAt, sequence, authorId: user.id, conversationId };
+    // The server's clock at the write orders the conversation; a `sentAt` in the body is ignored
+    const data = { clientId, content, sentAt: new Date(), sequence, authorId: user.id, conversationId };
     let message;
     if (attachmentIds.length === 0) {
       message = await prisma.directMessage.create({ data, include: directMessageWithAuthor });

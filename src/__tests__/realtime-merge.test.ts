@@ -188,6 +188,24 @@ describe("Taking in the recent page on (re)connect", () => {
     expect(ids(result)).toEqual(["a", "b", "client-p", "client-f"]);
   });
 
+  it("keeps a message being sent last when the device clock is ahead of the server's, and leaves it in place when the server's copy arrives", () => {
+    // The device says 10:09, four minutes past the newest message the server has stamped (10:05)
+    const pending = listed("temp", 9, { id: "client-p", clientId: "client-p", status: "PENDING", sequence: 7 });
+    const before = [listed("a", 1), listed("b", 5), pending];
+    expect(ids(mergeSnapshot(before, [listed("a", 1), listed("b", 5)]))).toEqual(["a", "b", "client-p"]);
+    // A message of someone else arrives while it is sent: still above it
+    const withOther = applyRealtimeEvent(before, created(wire("c", 6)));
+    expect(ids(withOther)).toEqual(["a", "b", "c", "client-p"]);
+    // The server stamped it 10:07: same place, now under its own id
+    const sent = applyRealtimeEvent(withOther, created(wire("p", 7, { clientId: "client-p", sequence: 7 })));
+    expect(ids(sent)).toEqual(["a", "b", "c", "p"]);
+  });
+
+  it("keeps a message being sent last when the device clock is behind the server's", () => {
+    const pending = listed("temp", 0, { id: "client-p", clientId: "client-p", status: "PENDING", sequence: 7 });
+    expect(ids(mergeSnapshot([pending], [listed("a", 1), listed("b", 5)]))).toEqual(["a", "b", "client-p"]);
+  });
+
   it("does not show a message twice when the page already holds the one still being sent", () => {
     const pending = listed("temp", 2, { id: "client-b", clientId: "client-b", status: "PENDING" });
     const result = mergeSnapshot([pending], [listed("b", 2, { clientId: "client-b" })]);

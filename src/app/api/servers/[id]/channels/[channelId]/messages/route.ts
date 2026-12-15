@@ -172,7 +172,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
 /**
  * POST /api/servers/[id]/channels/[channelId]/messages
  * Create a new message in a channel (requires post permission, and no timeout: 403 `timed_out` with `until` and `reason`). `replyToId` makes it a reply to a message of the same channel.
- * `attachmentIds` puts files the sender uploaded earlier on it (at most 5; each has to be theirs, from this channel and
+ * The stored `sentAt` is the server's time at the write; a `sentAt` in the body is ignored. `attachmentIds` puts files the sender uploaded earlier on it (at most 5; each has to be theirs, from this channel and
  * not yet sent), and the text may then be empty. The files are claimed in the same transaction that creates the message.
  */
 export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
@@ -236,18 +236,6 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     const replyToId = validation.data.replyToId ?? null;
     const attachmentIds = [...new Set(validation.data.attachmentIds ?? [])];
 
-    // Clock skew validation (±5 minutes)
-    const serverTime = new Date();
-    const clientTime = new Date(validation.data.sentAt);
-    const skewMs = Math.abs(serverTime.getTime() - clientTime.getTime());
-
-    if (skewMs > 5 * 60 * 1000) {
-      return NextResponse.json(
-        { error: "Client clock skew too large. Please sync your system clock." },
-        { status: 400 }
-      );
-    }
-
     // Idempotency check: Check if message with this clientId already exists
     const existing = await prisma.message.findUnique({
       where: { clientId: validation.data.clientId },
@@ -290,7 +278,8 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     const data = {
       clientId: validation.data.clientId,
       content,
-      sentAt: clientTime,
+      // The server's clock at the write orders the channel; the client's time is not asked for
+      sentAt: new Date(),
       sequence: validation.data.sequence,
       memberId: member.id,
       serverId,

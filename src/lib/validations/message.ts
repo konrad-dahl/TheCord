@@ -23,12 +23,13 @@ export const editedTextSchema = messageTextSchema.pipe(z.string().min(1, "Messag
 
 /**
  * Validation schema for creating a message. The text may be empty when the message carries files; it may not be both.
+ * The body may still carry a `sentAt` from an older client: it is not read (the object drops unknown keys) and the
+ * route stores the server's time instead.
  */
 export const createMessageSchema = z
   .object({
     clientId: z.string().uuid("Invalid client ID format"),
     content: messageTextSchema,
-    sentAt: z.string().datetime("Invalid timestamp format"),
     sequence: sequenceSchema,
     // The message this one answers; the route checks that it sits in the same channel
     replyToId: z.string().min(1).max(64).nullish(),

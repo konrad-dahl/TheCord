@@ -1865,7 +1865,6 @@ const svErrors: Record<string, string> = {
   "Invalid input": "Ogiltiga uppgifter",
   "Internal server error": "Internt serverfel",
   "Duplicate clientId with different content/sequence": "Samma klient-ID finns redan med annat innehåll eller annan ordning",
-  "Client clock skew too large. Please sync your system clock.": "Klockan på din enhet går för mycket fel. Ställ in den rätt.",
   "Server name must be at least 3 characters": "Servernamnet måste vara minst 3 tecken",
   "Server name must be 100 characters or less": "Servernamnet får vara högst 100 tecken",
   "At least one field must be provided": "Minst ett fält måste fyllas i",

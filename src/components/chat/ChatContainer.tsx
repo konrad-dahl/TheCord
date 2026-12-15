@@ -153,6 +153,7 @@ export default function ChatContainer({
       const sequence = messageSequenceRef.current;
 
       const clientId = crypto.randomUUID();
+      // Only the optimistic copy carries this time, for its label while it is sent; the server stamps the stored one
       const sentAt = new Date().toISOString();
 
       const optimisticMessage: ClientMessage = {
@@ -185,7 +186,6 @@ export default function ChatContainer({
           body: JSON.stringify({
             clientId,
             content,
-            sentAt,
             sequence,
             ...(reply && { replyToId: reply.id }),
             ...(attachments.length > 0 && { attachmentIds: attachments.map((file) => file.id) }),
@@ -265,7 +265,6 @@ export default function ChatContainer({
           body: JSON.stringify({
             clientId: message.clientId,
             content: message.content,
-            sentAt: message.sentAt,
             sequence: message.sequence,
             ...(message.replyToId && { replyToId: message.replyToId }),
             ...(message.attachments && message.attachments.length > 0 && { attachmentIds: message.attachments.map((file) => file.id) }),

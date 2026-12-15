@@ -275,6 +275,35 @@ export async function canDeleteChannel(
 }
 
 /**
+ * Whether someone with this role sends sound in a voice channel. The rule of canPost: a guest of a restricted server
+ * listens and does not speak. A member an owner or a moderator muted listens too, until it is lifted.
+ */
+export function canSpeakInVoice(role: MemberRole, isRestricted: boolean, voiceMuted: boolean): boolean {
+  if (voiceMuted) return false;
+  return !(isRestricted && role === MemberRole.GUEST);
+}
+
+/**
+ * How a person stands to voice in a server, or null when they may not join at all (they are not a member). Every member
+ * may join a voice channel and hear it; `canSpeak` says whether they also send sound. A member who is timed out is
+ * refused by the route (timeoutRefusal), which also says when it ends.
+ */
+export async function getVoiceAccess(userId: string, serverId: string) {
+  const member = await getServerMember(userId, serverId);
+  if (!member) return null;
+  return { member, canSpeak: canSpeakInVoice(member.role, member.server.isRestricted, member.voiceMuted) };
+}
+
+/**
+ * Check if actor can mute or move target member in voice: the ladder of canKickMember. An owner mutes and moves
+ * moderators and guests, a moderator guests; nobody acts on themselves, an equal role or a higher one.
+ * @returns both memberships when the actor may, otherwise null
+ */
+export async function resolveVoiceAction(actorId: string, targetMemberId: string, serverId: string) {
+  return resolveMemberAction(actorId, targetMemberId, serverId);
+}
+
+/**
  * The attachment if this person may read it, otherwise null (the route answers 404 for both, so an id tells nothing).
  * The rule is the rule for reading the message the file is on, asked again on every request:
  * - on a channel message: whoever may read the channel it is in (canReadChannel: a member of its server, and for a

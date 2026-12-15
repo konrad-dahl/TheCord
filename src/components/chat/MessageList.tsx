@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, Dispatch, SetStateAction, useState } from "react";
+import { Fragment, useEffect, useRef, Dispatch, SetStateAction, useState } from "react";
 import { MemberRole } from "@prisma/client";
 import type { ClientMessage } from "./ChatContainer";
 import { useDebug } from "@/contexts/DebugContext";
@@ -21,6 +21,7 @@ import ImageViewer from "./ImageViewer";
 import { isImageAttachment } from "@/lib/attachments";
 import { outranks, REASON_MAX } from "@/lib/moderation";
 import { messageAuthor } from "@/lib/message-author";
+import { findFirstUnread } from "@/lib/first-unread";
 
 /** How long the message a quote was clicked for stays highlighted. */
 const FLASH_MS = 1400;
@@ -60,6 +61,11 @@ interface MessageListProps {
    */
   anchor?: { id: string; n: number } | null;
   /**
+   * How far the person had read this channel when it was opened (their read marker, from the server). The first message
+   * after it by someone else gets the New divider. Absent or null: no divider.
+   */
+  readAt?: string | null;
+  /**
    * A direct conversation shown in place of a channel: the messages route to read, edit and delete through (the
    * channel's own is built from serverId and channelId when it is not given), how a fetched message becomes a list
    * message, and the empty-state text. A direct list has no replies and no reactions, and only the author deletes.
@@ -91,6 +97,7 @@ export default function MessageList({
   replyingToId,
   onCancelReply,
   anchor = null,
+  readAt = null,
   direct,
 }: MessageListProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -130,6 +137,16 @@ export default function MessageList({
   const jumpingRef = useRef(false);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const wasAtBottomRef = useRef(anchor === null);
+  // Where the unread messages began when the channel opened. Taken once, so a message that arrives while the person reads
+  // does not move it; looked at again only while older pages could still hold the real first unread message.
+  const [unreadStart, setUnreadStart] = useState<{ id: string | null; known: boolean } | null>(null);
+  const [dividerPlace, setDividerPlace] = useState<"below" | "visible" | "above">("below");
+  const [dividerScroll, setDividerScroll] = useState(0);
+  const landedRef = useRef(false);
+  if (readAt && !anchor && loaded && messages.length > 0 && (unreadStart === null || !unreadStart.known)) {
+    const found = findFirstUnread(messages, readAt, currentMember.user.id, hasMoreMessages);
+    if (!unreadStart || unreadStart.id !== found.id || unreadStart.known !== found.known) setUnreadStart(found);
+  }
   const { isDebug, logAction } = useDebug();
   const { t, err } = useI18n();
 
@@ -138,6 +155,18 @@ export default function MessageList({
     const container = scrollContainerRef.current;
     if (!container) return;
     container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+  };
+
+  const dividerElement = () => scrollContainerRef.current?.querySelector<HTMLElement>("[data-unread-divider]") ?? null;
+
+  /** Where the divider is in relation to the visible part of the list. */
+  const measureDivider = () => {
+    const container = scrollContainerRef.current;
+    const element = dividerElement();
+    if (!container || !element) return;
+    const box = container.getBoundingClientRect();
+    const at = element.getBoundingClientRect();
+    setDividerPlace(at.bottom < box.top ? "above" : at.top > box.bottom ? "below" : "visible");
   };
 
   const messagesPath = direct?.messagesPath ?? `/api/servers/${serverId}/channels/${channelId}/messages`;
@@ -394,6 +423,28 @@ export default function MessageList({
     );
   };
 
+  // The person reading on past the divider is what clears it and the button; the scroll tells where it is
+  const dividerId = unreadStart?.known ? unreadStart.id : null;
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container || !dividerId) return;
+    container.addEventListener("scroll", measureDivider, { passive: true });
+    measureDivider();
+    return () => container.removeEventListener("scroll", measureDivider);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dividerId, loaded]);
+
+  // After a jump: scroll to the divider once it is in the list
+  useEffect(() => {
+    if (dividerScroll === 0) return;
+    const container = scrollContainerRef.current;
+    const element = dividerElement();
+    if (!container || !element) return;
+    const top = container.scrollTop + (element.getBoundingClientRect().top - container.getBoundingClientRect().top) - 12;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    container.scrollTo({ top: Math.max(top, 0), behavior: reduced ? "auto" : "smooth" });
+  }, [dividerScroll]);
+
   // Track scroll position and mark messages as read
   useEffect(() => {
     const container = scrollContainerRef.current;
@@ -422,6 +473,23 @@ export default function MessageList({
   useEffect(() => {
     // While the list is filled upward to reach the original of a reply, it stays where it is
     if (jumpingRef.current || jumpTarget) return;
+
+    // The first time the channel has its messages and its read marker: when the unread messages fit in one screen the
+    // list opens at the divider, and otherwise at the newest message, with the button to jump
+    if (!landedRef.current && readAt && !anchor && loaded && messages.length > 1) {
+      landedRef.current = true;
+      const container = scrollContainerRef.current;
+      const element = dividerElement();
+      if (container && element) {
+        const box = container.getBoundingClientRect();
+        const top = container.scrollTop + (element.getBoundingClientRect().top - box.top);
+        if (container.scrollHeight - top <= container.clientHeight) {
+          container.scrollTo({ top: Math.max(top - 12, 0), behavior: "auto" });
+          wasAtBottomRef.current = isUserAtBottom();
+          return;
+        }
+      }
+    }
     if (wasAtBottomRef.current || messages.length === 1) {
       scrollToBottom();
       // Mark as read
@@ -514,6 +582,39 @@ export default function MessageList({
   // The pictures of the message the viewer is on (none once that message is gone, which closes the viewer)
   const viewerImages = viewer ? (messages.find((m) => m.id === viewer.messageId)?.attachments ?? []).filter(isImageAttachment) : [];
 
+  // The button is offered while the first unread message is out of sight; reading on past it, or reaching it, ends it
+  const showJump = unreadStart?.id != null && dividerPlace === "below";
+  const jumpToFirstUnread = async () => {
+    if (unreadStart?.known) {
+      setDividerScroll((n) => n + 1);
+      return;
+    }
+    if (jumpingRef.current || loadingOlder) return;
+    jumpingRef.current = true;
+    // The list must not follow new messages to the bottom while it is being filled upward
+    wasAtBottomRef.current = false;
+    setFinding(true);
+    try {
+      let all = messages;
+      let before = messages.find((m) => m.status === "SENT")?.id;
+      while (before) {
+        const page = await fetchOlder(before);
+        all = [...page, ...all];
+        if (findFirstUnread(all, readAt, currentMember.user.id, page.length >= 50).known) break;
+        if (page.length < 50) break;
+        before = page[0].id;
+      }
+      setDividerPlace("below");
+      setDividerScroll((n) => n + 1);
+    } catch (error) {
+      console.error("Failed to find the first unread message:", error);
+    } finally {
+      jumpingRef.current = false;
+      setFinding(false);
+      wasAtBottomRef.current = isUserAtBottom();
+    }
+  };
+
   const handleScrollToBottom = () => {
     scrollToBottom();
     setShowNewMessagesPopup(false);
@@ -595,8 +696,18 @@ export default function MessageList({
         const quoteText = quote ? mentionsAsText(quote.excerpt, names, t.chat.deletedUser) || t.chat.attachmentFallback : "";
 
         return (
+          <Fragment key={message.id}>
+          {dividerId === message.id && (
+            <div
+              data-unread-divider
+              role="separator"
+              aria-label={t.chat.newDivider}
+              className={`unread-divider${dividerPlace === "above" ? " is-read" : ""}`}
+            >
+              <span aria-hidden="true">{t.chat.newDivider}</span>
+            </div>
+          )}
           <div
-            key={message.id}
             data-message-id={message.id}
             tabIndex={(rovingId && messages.some((m) => m.id === rovingId) ? rovingId : messages[messages.length - 1]?.id) === message.id ? 0 : -1}
             aria-keyshortcuts={isSent && mayPost ? "r" : undefined}
@@ -916,6 +1027,7 @@ export default function MessageList({
               )}
             </div>
           </div>
+          </Fragment>
         );
       })}
         <div ref={messagesEndRef} />
@@ -941,6 +1053,19 @@ export default function MessageList({
             if (restoreFocus) anchor.focus();
           }}
         />
+      )}
+
+      {showJump && dividerPlace === "below" && (
+        <button
+          type="button"
+          onClick={() => void jumpToFirstUnread()}
+          className={`jump-unread${reconnecting ? " is-below-note" : ""}`}
+        >
+          <span className="jump-unread-icon" aria-hidden="true">
+            <Icon name="arrow-down" size={16} />
+          </span>
+          {t.chat.jumpToFirstUnread}
+        </button>
       )}
 
       {/* New messages popup */}

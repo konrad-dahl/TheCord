@@ -74,6 +74,8 @@ interface ChatContainerProps {
   onAtBottomChange: (atBottom: boolean) => void;
   /** The message to open at and highlight (a search hit); see MessageList. */
   anchor?: { id: string; n: number } | null;
+  /** How far the person had read this channel when it opened: the New divider goes after it. */
+  readAt?: string | null;
   /** The time-out the person is under (when it ends and why): the composer shows it in place of the box, and nothing can be posted. */
   timedOut?: { until: string; reason: string } | null;
   /** The server refused a post because of a time-out the page did not know of (403 `timed_out`): it says when it ends and why. */
@@ -109,6 +111,7 @@ export default function ChatContainer({
   typingNames,
   onAtBottomChange,
   anchor = null,
+  readAt = null,
   timedOut = null,
   onTimedOut,
   direct,
@@ -332,6 +335,7 @@ export default function ChatContainer({
           replyingToId={replyingTo?.id ?? null}
           onCancelReply={() => setReplyingTo(null)}
           anchor={anchor}
+          readAt={readAt}
           direct={direct}
         />
       </div>

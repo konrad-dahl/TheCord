@@ -61,6 +61,9 @@ interface Page {
   roles: Record<string, MemberRole> | null;
   /** Null when the unread state could not be fetched: the picture the workspace has stays. */
   unread: UnreadMap | null;
+  /** The channel the messages are of and the person's read marker for it when they were fetched (a newest page only). */
+  channelId: string | null;
+  readAt: string | null;
 }
 
 /** The key that focuses the search box when no field has the focus (written as an escape so it is no page address to the path check). */
@@ -107,6 +110,8 @@ export default function ServerWorkspace({
   const [members, setMembers] = useState(initialMembers);
   const [roles, setRoles] = useState(initialRoles);
   const [unread, setUnread] = useState(initialUnread);
+  // How far the person had read the open channel when it was opened, for the New divider
+  const [openedAt, setOpenedAt] = useState<{ channelId: string; readAt: string } | null>(null);
   // A time-out the person is under: the composer says so while it holds. It ends by itself at its time (one timer set for
   // that instant, not a check that repeats), or earlier when a moderator lifts it (member.timedout with no end).
   const [timedOut, setTimedOut] = useState(initialTimeout);
@@ -214,6 +219,8 @@ export default function ServerWorkspace({
     return {
       channels: channelsData.channels || [],
       messages: messagesData?.messages || [],
+      channelId,
+      readAt: !windowed && typeof messagesData?.readAt === "string" ? messagesData.readAt : null,
       window: windowed && messagesData ? { hasOlder: Boolean(messagesData.hasOlder), hasNewer: Boolean(messagesData.hasNewer) } : null,
       members: membersData?.members ? membersData.members.map((m: { user: PublicUser }) => m.user) : null,
       roles: membersData?.members
@@ -245,6 +252,12 @@ export default function ServerWorkspace({
     if (page.members) setMembers(page.members);
     if (page.roles) setRoles(page.roles);
     if (page.unread) setUnread(page.unread);
+    // The marker of the first page a channel is opened with stays for as long as it is open: a later page (a reconnect)
+    // holds a marker that has moved on, and the divider must not
+    const pageChannel = page.channelId;
+    if (pageChannel && page.readAt) {
+      setOpenedAt((prev) => (prev?.channelId === pageChannel ? prev : { channelId: pageChannel, readAt: page.readAt as string }));
+    }
   };
 
   const applyEvent = (event: WireEvent) => {
@@ -345,6 +358,7 @@ export default function ServerWorkspace({
   useEffect(() => {
     if (fetchedFor.current === channelId) return;
     fetchedFor.current = channelId;
+    setOpenedAt(null);
     reload();
   }, [channelId, reload]);
 
@@ -640,6 +654,7 @@ export default function ServerWorkspace({
                 timedOut={timedOut}
                 onTimedOut={setTimedOut}
                 anchor={anchor && anchor.channelId === active.id ? { id: anchor.id, n: anchor.n } : null}
+                readAt={openedAt?.channelId === active.id ? openedAt.readAt : null}
               />
             </>
           ) : !channelId ? (

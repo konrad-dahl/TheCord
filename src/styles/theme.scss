@@ -2558,6 +2558,87 @@ input[type="radio"] {
   z-index: 10;
 }
 
+// The line before the first message that was unread when the channel opened. It fades out once the person has read
+// past it and keeps its height, so nothing under it moves.
+.unread-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  flex-shrink: 0;
+  color: var(--color-accent);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  transition: opacity 300ms var(--ease-out);
+
+  &::before,
+  &::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: currentColor;
+    opacity: 0.55;
+  }
+
+  &.is-read {
+    opacity: 0;
+  }
+}
+
+// Offered while the first unread message is out of sight. It hangs from the top of the list, so the composer and a
+// phone keyboard (which both sit below the list) never cover it.
+.jump-unread {
+  position: absolute;
+  top: var(--space-md);
+  left: 0;
+  right: 0;
+  width: fit-content;
+  max-width: calc(100% - var(--space-lg) * 2);
+  margin-inline: auto;
+  min-height: 36px;
+  padding: 0 var(--space-lg);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  border: none;
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  z-index: 10;
+  transition: transform 160ms var(--ease-out);
+  animation: jump-unread-in 200ms var(--ease-out);
+
+  &:active {
+    transform: scale(0.97);
+  }
+
+  &.is-below-note {
+    top: 3rem;
+  }
+
+  .jump-unread-icon {
+    display: inline-flex;
+    transform: rotate(180deg);
+  }
+
+  @media (max-width: 768px) {
+    min-height: 44px;
+  }
+}
+
+@keyframes jump-unread-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
 // The members move below the chat on a narrow screen, so the page scrolls and the chat keeps its own scroll
 @media (max-width: 768px) {
   .server-chat-page {

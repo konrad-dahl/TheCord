@@ -309,7 +309,7 @@ const reportEn: LegalDoc = {
     {
       title: "Report inside TheCord",
       blocks: [
-        "You can report a message, or a member, without leaving the app. Press the flag on a message, or the three dots on a member in the member list, pick a reason from the list and add a line if you like.",
+        "You can report a message, or a member, without leaving the app. Press the flag on a message, or the three dots on a member in the member list or in the bar of a conversation, pick a reason from the list and add a line if you like.",
         [
           "A report of a message or a member in a server goes to the owner and the moderators of that server, on a page of their own. They see who reported, the reason, your line and the text of the message as it was when you reported it.",
           "The person you report is never told, and cannot see the report. A report about a moderator or an owner is not shown to that person.",
@@ -320,14 +320,14 @@ const reportEn: LegalDoc = {
     {
       title: "Report a direct message",
       blocks: [
-        "Only the two people in a direct message can read it, so the owners and moderators of a server cannot act on one. Report it with the flag on the message: the report goes to the person who runs TheCord and to nobody else, with the text of the message as it was when you reported it. You can also write to [contact@konradsystems.se](mail) and include:",
+        "Only the two people in a direct message can read it, so the owners and moderators of a server cannot act on one. Report it with the flag on the message, or report the person with the three dots in the bar of the conversation: the report goes to the person who runs TheCord and to nobody else, with the text of the message, if it is one, as it was when you reported it. You can also write to [contact@konradsystems.se](mail) and include:",
         [
           "the display name of the other person, and the name of a server you both belong to",
           "roughly when the message was sent and what it said",
           "a description of what happened and why you think it breaks the [community guidelines](guidelines) or the [terms](terms)",
         ],
         "A screenshot helps when you write to us. We look at a direct message in the conversation only to handle a report about it.",
-        "You can also stop the messages yourself. Block the person from the message or from the member list: neither of you can then open a conversation with the other or send a message in one, you can still read what was sent, and their messages in servers are hidden from you behind a notice you can open. They are not told. You take the block back under Settings.",
+        "You can also stop the messages yourself. Block the person from a message, from the member list or with the three dots in the bar of a conversation: neither of you can then open a conversation with the other or send a message in one, you can still read what was sent, and their messages in servers are hidden from you behind a notice you can open. They are not told. You take the block back under Settings.",
       ],
     },
     {
@@ -705,7 +705,7 @@ const reportSv: LegalDoc = {
     {
       title: "Rapportera i TheCord",
       blocks: [
-        "Du kan rapportera ett meddelande, eller en medlem, utan att lämna appen. Tryck på flaggan på ett meddelande, eller på de tre prickarna vid en medlem i medlemslistan, välj en orsak i listan och skriv gärna en rad.",
+        "Du kan rapportera ett meddelande, eller en medlem, utan att lämna appen. Tryck på flaggan på ett meddelande, eller på de tre prickarna vid en medlem i medlemslistan eller i fältet överst i en konversation, välj en orsak i listan och skriv gärna en rad.",
         [
           "En rapport om ett meddelande eller en medlem i en server går till den serverns ägare och moderatorer, på en egen sida. De ser vem som rapporterade, orsaken, din rad och meddelandets text så som den var när du rapporterade.",
           "Den du rapporterar får aldrig veta det och kan inte se rapporten. En rapport om en moderator eller en ägare visas inte för den personen.",
@@ -716,14 +716,14 @@ const reportSv: LegalDoc = {
     {
       title: "Rapportera ett direktmeddelande",
       blocks: [
-        "Bara de två personerna i ett direktmeddelande kan läsa det, så en servers ägare och moderatorer kan inte agera på ett. Rapportera det med flaggan på meddelandet: rapporten går till den som driver TheCord och till ingen annan, med meddelandets text så som den var när du rapporterade. Du kan också skriva till [contact@konradsystems.se](mail) och ta med:",
+        "Bara de två personerna i ett direktmeddelande kan läsa det, så en servers ägare och moderatorer kan inte agera på ett. Rapportera det med flaggan på meddelandet, eller rapportera personen med de tre prickarna överst i konversationen: rapporten går till den som driver TheCord och till ingen annan, med meddelandets text, om det är ett meddelande, så som den var när du rapporterade. Du kan också skriva till [contact@konradsystems.se](mail) och ta med:",
         [
           "den andra personens visningsnamn, och namnet på en server ni båda tillhör",
           "ungefär när meddelandet skickades och vad det sa",
           "en beskrivning av vad som hände och varför du tycker att det bryter mot [riktlinjerna för gemenskapen](guidelines) eller [villkoren](terms)",
         ],
         "En skärmbild hjälper när du skriver till oss. Vi tittar på ett direktmeddelande i konversationen bara för att hantera en rapport om det.",
-        "Du kan också stoppa meddelandena själv. Blockera personen från meddelandet eller från medlemslistan: ingen av er kan då öppna en konversation med den andra eller skicka ett meddelande i en, du kan fortfarande läsa det som skickats, och personens meddelanden i servrar döljs för dig bakom en ruta som du kan öppna. Personen får inget besked. Du tar tillbaka blockeringen under Inställningar.",
+        "Du kan också stoppa meddelandena själv. Blockera personen från ett meddelande, från medlemslistan eller med de tre prickarna överst i en konversation: ingen av er kan då öppna en konversation med den andra eller skicka ett meddelande i en, du kan fortfarande läsa det som skickats, och personens meddelanden i servrar döljs för dig bakom en ruta som du kan öppna. Personen får inget besked. Du tar tillbaka blockeringen under Inställningar.",
       ],
     },
     {
@@ -1254,7 +1254,7 @@ const en = {
     sendReport: "Send report",
     sendingReport: "Sending...",
     reportInServer: "The owner and the moderators of this server read your report. The person is not told, and cannot see it.",
-    reportToSiteOwner: "Only the person who runs TheCord reads a report of a direct message. The person is not told, and cannot see it.",
+    reportToSiteOwner: "Only the person who runs TheCord reads a report from a direct conversation. The person is not told, and cannot see it.",
     reportSent: "Report sent. Thank you.",
     reportFailed: "The report was not sent. Try again.",
     reportOwnMessage: "This is your own message.",
@@ -1926,7 +1926,7 @@ const sv: Dict = {
     sendReport: "Skicka rapport",
     sendingReport: "Skickar...",
     reportInServer: "Serverns ägare och moderatorer läser din rapport. Personen får inget besked och kan inte se den.",
-    reportToSiteOwner: "Bara den som driver TheCord läser en rapport om ett direktmeddelande. Personen får inget besked och kan inte se den.",
+    reportToSiteOwner: "Bara den som driver TheCord läser en rapport från en direktkonversation. Personen får inget besked och kan inte se den.",
     reportSent: "Rapporten är skickad. Tack.",
     reportFailed: "Rapporten skickades inte. Försök igen.",
     reportOwnMessage: "Det här är ditt eget meddelande.",

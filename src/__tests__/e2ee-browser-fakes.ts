@@ -1,0 +1,95 @@
+// What the tests of the browser half of the end-to-end encryption share: the wasm module loaded from its file, Web Locks
+// (a fair queue with shared and exclusive holders), and a device (an engine with its own store) that can be "reloaded".
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { E2eeApi, type Fetch } from "@/lib/e2ee/api";
+import { E2eeEngine, type MlsClass } from "@/lib/e2ee/engine";
+import type { LockMode, LockProvider } from "@/lib/e2ee/locks";
+import { MemoryStateStore, type StateStore } from "@/lib/e2ee/store";
+import { MemoryKeyStore, Vault } from "@/lib/e2ee/vault";
+import { loadMls } from "@/lib/e2ee/wasm";
+
+export const WASM_DIR = path.resolve(__dirname, "../lib/e2ee/wasm");
+
+export function wasmBytes(file = "pkg/mls_bg.wasm"): Uint8Array {
+  return new Uint8Array(readFileSync(path.join(WASM_DIR, file)));
+}
+
+export function loadModule(): Promise<MlsClass> {
+  return loadMls(wasmBytes());
+}
+
+/** The Web Locks API in memory: requests for one name are granted in order; shared ones together, exclusive ones alone. */
+export class MemoryLocks implements LockProvider {
+  private queues = new Map<string, { mode: LockMode; run: () => void }[]>();
+  private holders = new Map<string, { exclusive: boolean; count: number }>();
+  /** The most holders of one name at once, and the most exclusive ones at once (must stay 1). */
+  maxExclusive = 0;
+
+  request<T>(name: string, mode: LockMode, fn: () => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const queue = this.queues.get(name) ?? [];
+      this.queues.set(name, queue);
+      queue.push({
+        mode,
+        run: () => {
+          const held = this.holders.get(name) ?? { exclusive: false, count: 0 };
+          held.count += 1;
+          held.exclusive = mode === "exclusive";
+          this.holders.set(name, held);
+          if (mode === "exclusive") this.maxExclusive = Math.max(this.maxExclusive, held.count);
+          fn().then(resolve, reject).finally(() => {
+            held.count -= 1;
+            this.pump(name);
+          });
+        },
+      });
+      this.pump(name);
+    });
+  }
+
+  private pump(name: string) {
+    const queue = this.queues.get(name) ?? [];
+    for (;;) {
+      const next = queue[0];
+      const held = this.holders.get(name);
+      const count = held?.count ?? 0;
+      if (!next) return;
+      if (count > 0 && (next.mode === "exclusive" || held?.exclusive)) return;
+      queue.shift();
+      next.run();
+    }
+  }
+}
+
+export interface Browser {
+  store: StateStore;
+  keys: MemoryKeyStore;
+  locks: MemoryLocks;
+}
+
+/** What one browser profile holds that outlives a page: its database and its locks. */
+export function newBrowser(): Browser {
+  return { store: new MemoryStateStore(), keys: new MemoryKeyStore(), locks: new MemoryLocks() };
+}
+
+/** A tab: a new engine (and so a new wasm instance, nothing in memory) on a browser's database. */
+export async function openTab(browser: Browser, fetchFn: Fetch, options: { profile?: string; enabled?: boolean; uuid?: () => string } = {}) {
+  const Mls = await loadModule();
+  return E2eeEngine.create({
+    enabled: options.enabled ?? true,
+    profile: options.profile ?? "profile",
+    Mls,
+    store: browser.store,
+    vault: new Vault(browser.keys),
+    locks: browser.locks,
+    api: new E2eeApi(fetchFn),
+    ...(options.uuid ? { randomUUID: options.uuid } : {}),
+  });
+}
+
+export const asUser = (service: { fetch: (i: string, init?: RequestInit) => Promise<Response> }, user: string): Fetch => (input, init) =>
+  service.fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string>), "x-mock-user": user } });
+
+export const bytes = (text: string) => new TextEncoder().encode(text);
+export const str = (b: Uint8Array | null) => (b ? new TextDecoder().decode(b) : null);

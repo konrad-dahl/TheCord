@@ -1,0 +1,34 @@
+import type { E2eeEngine } from "./engine";
+import { requireE2ee } from "./flag";
+import { METHODS, type Method, type Reply, type Request, type StartOptions } from "./rpc";
+
+/**
+ * What the worker does with a request, apart from the worker itself, so it can be run and tested anywhere. `start` makes the
+ * engine and is the first thing the switch is checked on; nothing it builds (the wasm module, the database, the locks) is
+ * touched before that.
+ */
+export function createHandler(start: (options: StartOptions) => Promise<E2eeEngine>) {
+  let engine: E2eeEngine | null = null;
+
+  async function run(request: Request): Promise<unknown> {
+    if (request.method === "start") {
+      const [options] = request.args;
+      requireE2ee(options.enabled);
+      engine = await start(options);
+      return null;
+    }
+    if (!engine) throw new Error("The worker has not been started");
+    if (!METHODS.includes(request.method as Method)) throw new Error(`Unknown method ${request.method}`);
+    const call = engine[request.method as Method] as (...args: unknown[]) => Promise<unknown>;
+    return call.apply(engine, request.args);
+  }
+
+  return async function handle(request: Request): Promise<Reply> {
+    try {
+      return { id: request.id, ok: true, value: await run(request) };
+    } catch (error) {
+      const e = error as { name?: string; message?: string; status?: number };
+      return { id: request.id, ok: false, error: { name: e?.name ?? "Error", message: e?.message ?? String(error), ...(typeof e?.status === "number" ? { status: e.status } : {}) } };
+    }
+  };
+}

@@ -1,0 +1,119 @@
+import type { GroupSummary, Received } from "./engine";
+import { E2eeDisabledError, requireE2ee } from "./flag";
+import type { Reply, Request } from "./rpc";
+
+export { E2eeDisabledError };
+
+export interface OpenOptions {
+  /** The switch: what the server says `E2EE_ENABLED` is. Off, nothing is started. */
+  enabled: boolean;
+  /** Names this person's device state in the browser (a user id): two profiles never share a record. */
+  profile: string;
+  /** Where the routes are (default `/api/e2ee`). */
+  apiBase?: string;
+  /** For tests: makes the worker. */
+  createWorker?: () => Worker;
+}
+
+export class E2eeRemoteError extends Error {
+  constructor(
+    name: string,
+    message: string,
+    public status?: number,
+  ) {
+    super(message);
+    this.name = name;
+  }
+}
+
+/**
+ * The page's side: a thin handle on the worker. Every method is a request to the worker, which does the work under the
+ * profile's lock. Another tab that opens the same profile gets its own worker and the same stored state.
+ */
+export class E2eeClient {
+  private next = 1;
+  private waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+
+  private constructor(
+    private worker: Worker,
+    public readonly deviceId: string,
+  ) {
+    worker.onmessage = (event: MessageEvent<Reply>) => this.reply(event.data);
+  }
+
+  /** The only way in. Throws `E2eeDisabledError` before it makes a worker when the switch is off. */
+  static async open(options: OpenOptions): Promise<E2eeClient> {
+    requireE2ee(options.enabled);
+    const worker = options.createWorker ? options.createWorker() : new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+    const early = new E2eeClient(worker, "");
+    try {
+      await early.call({ method: "start", args: [{ enabled: options.enabled, profile: options.profile, apiBase: options.apiBase }] });
+      const { deviceId } = (await early.call({ method: "open", args: [] })) as { deviceId: string };
+      return Object.assign(early, { deviceId });
+    } catch (error) {
+      worker.terminate();
+      throw error;
+    }
+  }
+
+  private reply(reply: Reply) {
+    const w = this.waiting.get(reply.id);
+    if (!w) return;
+    this.waiting.delete(reply.id);
+    if (reply.ok) w.resolve(reply.value);
+    else w.reject(new E2eeRemoteError(reply.error?.name ?? "Error", reply.error?.message ?? "", reply.error?.status));
+  }
+
+  private call(request: Omit<Request, "id">): Promise<unknown> {
+    const id = this.next++;
+    return new Promise((resolve, reject) => {
+      this.waiting.set(id, { resolve, reject });
+      this.worker.postMessage({ ...request, id });
+    });
+  }
+
+  close() {
+    this.worker.terminate();
+    for (const w of this.waiting.values()) w.reject(new Error("closed"));
+    this.waiting.clear();
+  }
+
+  /** Makes a group with this device alone in it. */
+  createGroup(serverId?: string | null) {
+    return this.call({ method: "createGroup", args: [serverId] }) as Promise<{ groupId: string; epoch: number }>;
+  }
+  groups() {
+    return this.call({ method: "groups", args: [] }) as Promise<GroupSummary[]>;
+  }
+  /** Looks for welcomes (groups this device was added to). */
+  joinWelcomes() {
+    return this.call({ method: "joinWelcomesNow", args: [] }) as Promise<GroupSummary[]>;
+  }
+  requestJoin(groupId: string) {
+    return this.call({ method: "requestJoin", args: [groupId] }) as Promise<void>;
+  }
+  /** Adds a person's devices (all of them, or the ones named) to a group. */
+  addDevices(groupId: string, userId: string, deviceIds?: string[]) {
+    return this.call({ method: "addDevices", args: [groupId, userId, deviceIds] }) as Promise<{ epoch: number; added: string[]; missing: string[] }>;
+  }
+  removeDevices(groupId: string, deviceIds: string[]) {
+    return this.call({ method: "removeDevices", args: [groupId, deviceIds] }) as Promise<{ epoch: number }>;
+  }
+  /** Renews this device's keys in the group. */
+  commit(groupId: string) {
+    return this.call({ method: "commit", args: [groupId] }) as Promise<{ epoch: number }>;
+  }
+  admitPending(groupId: string) {
+    return this.call({ method: "admitPending", args: [groupId] }) as Promise<{ added: string[] }>;
+  }
+  send(groupId: string, plaintext: Uint8Array) {
+    return this.call({ method: "send", args: [groupId, plaintext] }) as Promise<{ clientId: string; seq: number }>;
+  }
+  /** Catches up with the group and answers the messages not yet acknowledged. */
+  receive(groupId: string) {
+    return this.call({ method: "receive", args: [groupId] }) as Promise<Received[]>;
+  }
+  ack(groupId: string, seq: number) {
+    return this.call({ method: "ack", args: [groupId, seq] }) as Promise<void>;
+  }
+}

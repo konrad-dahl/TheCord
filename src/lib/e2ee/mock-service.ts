@@ -1,0 +1,324 @@
+/**
+ * A stand-in for the /api/e2ee routes, kept to their contract (docs/architecture.md, "End-to-end encryption store"): the same
+ * paths, JSON, status codes and rules, in memory. It is for the tests of this package and for the two-browser check
+ * (e2e/e2ee-browsers.mjs), which cannot have a database. It is not a second implementation of the server: the tests that run
+ * the engine against the real routes (src/__tests__/e2ee-engine-routes.test.ts) hold it to the same behaviour.
+ *
+ * Not mocked: the blobs and the key log (the engine does not use them). Who is calling is the `x-mock-user` header, or the
+ * `mock-user` cookie of a browser; the people of a server are set with `addMember`.
+ */
+type Json = Record<string, unknown>;
+
+interface Device {
+  id: string;
+  userId: string;
+  certificate: string;
+  createdAt: string;
+  revokedAt: string | null;
+}
+interface KeyPackage {
+  deviceId: string;
+  ref: string;
+  keyPackage: string;
+  lastResort: boolean;
+  expiresAt: number;
+  claimed: boolean;
+}
+interface Group {
+  id: string;
+  serverId: string | null;
+  epoch: number;
+  nextSeq: number;
+  members: { deviceId: string; userId: string; addedEpoch: number }[];
+  commits: { epoch: number; commit: string; createdAt: string }[];
+  messages: { id: string; seq: number; epoch: number; clientId: string; ciphertext: string; createdAt: string }[];
+  pending: { deviceId: string; userId: string; createdAt: string }[];
+}
+interface Welcome {
+  id: string;
+  groupId: string;
+  deviceId: string;
+  epoch: number;
+  welcome: string;
+  createdAt: string;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const json = (data: Json, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+const fail = (status: number, error: string, extra: Json = {}) => json({ error, ...extra }, status);
+const notFound = (what = "Not found") => fail(404, what);
+
+export class MockE2eeService {
+  private devices = new Map<string, Device>();
+  private keyPackages: KeyPackage[] = [];
+  private groups = new Map<string, Group>();
+  private welcomes: Welcome[] = [];
+  private servers = new Map<string, Map<string, "OWNER" | "MODERATOR" | "GUEST">>();
+  private counter = 0;
+  /** Every request seen, for tests that check what travelled. */
+  readonly log: { method: string; path: string; body: unknown }[] = [];
+
+  /** With `enabled: false` it is the server with the switch off: every route answers 404 once there is a person. */
+  constructor(private options: { enabled: boolean } = { enabled: true }) {}
+
+  addMember(serverId: string, userId: string, role: "OWNER" | "MODERATOR" | "GUEST" = "GUEST") {
+    if (!this.servers.has(serverId)) this.servers.set(serverId, new Map());
+    this.servers.get(serverId)!.set(userId, role);
+  }
+
+  /** What the server has stored, as text, for a test that looks for plaintext in it. */
+  dump(): string {
+    return JSON.stringify({ devices: [...this.devices.values()], keyPackages: this.keyPackages, groups: [...this.groups.values()], welcomes: this.welcomes });
+  }
+
+  private id() {
+    this.counter += 1;
+    const hex = (this.counter + 0x1000).toString(16).padStart(12, "0");
+    return `00000000-0000-4000-8000-${hex}`;
+  }
+  private shares(a: string, b: string) {
+    if (a === b) return true;
+    return [...this.servers.values()].some((m) => m.has(a) && m.has(b));
+  }
+  private isMember(userId: string, serverId: string) {
+    return this.servers.get(serverId)?.has(userId) === true;
+  }
+  private live(userId: string, deviceId: string) {
+    const d = this.devices.get(deviceId);
+    return d && d.userId === userId && !d.revokedAt ? d : null;
+  }
+  private groupFor(userId: string, groupId: string) {
+    const g = this.groups.get(groupId);
+    if (!g) return null;
+    if (!g.members.some((m) => m.userId === userId)) return null;
+    if (g.serverId && !this.isMember(userId, g.serverId)) return null;
+    return g;
+  }
+
+  /** The `fetch` of a page or a worker, answered here. `origin` is only used to read the URL. */
+  fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const request = input instanceof Request ? input : new Request(new URL(String(input), "http://mock.test"), init);
+    return this.handle(request);
+  };
+
+  async handle(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const user = request.headers.get("x-mock-user") ?? /(?:^|;\s*)mock-user=([^;]+)/.exec(request.headers.get("cookie") ?? "")?.[1] ?? null;
+    if (!user) return fail(401, "Unauthorized");
+    if (!this.options.enabled) return notFound();
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      // The origin guard of the real routes: a write from another origin is refused.
+      const fetchSite = request.headers.get("sec-fetch-site");
+      if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") return fail(403, "Forbidden");
+    }
+    let body: unknown;
+    if (request.method === "POST") {
+      const text = await request.text();
+      body = text ? JSON.parse(text) : undefined;
+    }
+    const path = url.pathname.replace(/^\/api\/e2ee/, "") || "/";
+    this.log.push({ method: request.method, path: path + url.search, body });
+    return this.route(request.method, path, url.searchParams, user, (body ?? {}) as Json);
+  }
+
+  private route(method: string, path: string, q: URLSearchParams, user: string, body: Json): Response {
+    const parts = path.split("/").filter(Boolean);
+    const [a, b, c, d] = parts;
+    const is = (m: string, n: number) => method === m && parts.length === n;
+
+    if (a === "devices") {
+      if (is("GET", 1)) {
+        return json({ devices: [...this.devices.values()].filter((x) => x.userId === user).map((x) => ({ deviceId: x.id, certificate: x.certificate, createdAt: x.createdAt, revokedAt: x.revokedAt })) });
+      }
+      if (is("POST", 1)) {
+        const deviceId = String(body.deviceId ?? "");
+        if (!UUID.test(deviceId) || typeof body.certificate !== "string" || !body.certificate) return fail(400, "Invalid input");
+        if ([...this.devices.values()].filter((x) => x.userId === user && !x.revokedAt).length >= 10) return fail(409, "A person can have at most 10 devices");
+        if (this.devices.has(deviceId)) return fail(409, "That device id is taken");
+        const device = { id: deviceId, userId: user, certificate: body.certificate, createdAt: new Date().toISOString(), revokedAt: null };
+        this.devices.set(deviceId, device);
+        return json({ deviceId, createdAt: device.createdAt }, 201);
+      }
+      if (is("DELETE", 2)) {
+        const device = this.live(user, b);
+        if (!device) return notFound("Device not found");
+        device.revokedAt = new Date().toISOString();
+        this.keyPackages = this.keyPackages.filter((k) => k.deviceId !== b);
+        this.welcomes = this.welcomes.filter((w) => w.deviceId !== b);
+        for (const g of this.groups.values()) g.members = g.members.filter((m) => m.deviceId !== b);
+        return json({ revoked: true });
+      }
+      if (c === "key-packages" && parts.length === 3) {
+        if (!this.live(user, b)) return notFound("Device not found");
+        if (method === "GET") {
+          const open = this.keyPackages.filter((k) => k.deviceId === b && !k.claimed && k.expiresAt > Date.now());
+          return json({ available: open.filter((k) => !k.lastResort).length, lastResort: open.some((k) => k.lastResort) });
+        }
+        if (method === "POST") {
+          const list = body.keyPackages as { ref: string; keyPackage: string; lastResort?: boolean; expiresAt: string }[] | undefined;
+          if (!Array.isArray(list) || list.length < 1 || list.length > 50) return fail(400, "Invalid input");
+          if (list.filter((p) => p.lastResort).length > 1) return fail(400, "Only one key package can be the last resort one");
+          const now = Date.now();
+          if (list.some((p) => Date.parse(p.expiresAt) <= now || Date.parse(p.expiresAt) > now + 90 * 86_400_000)) return fail(400, "A key package must expire in the future, within 90 days");
+          if (new Set(list.map((p) => p.ref)).size !== list.length || list.some((p) => this.keyPackages.some((k) => k.ref === p.ref))) return fail(409, "A key package with that ref is already stored");
+          if (list.some((p) => p.lastResort)) this.keyPackages = this.keyPackages.filter((k) => !(k.deviceId === b && k.lastResort));
+          if (this.keyPackages.filter((k) => k.deviceId === b && !k.claimed).length + list.length > 100) return fail(409, "A device holds at most 100 key packages that nobody has claimed");
+          for (const p of list) this.keyPackages.push({ deviceId: b, ref: p.ref, keyPackage: p.keyPackage, lastResort: p.lastResort === true, expiresAt: Date.parse(p.expiresAt), claimed: false });
+          return json({ stored: list.length }, 201);
+        }
+      }
+    }
+
+    if (a === "users" && parts.length >= 3) {
+      if (!this.shares(user, b)) return notFound("Person not found");
+      const theirs = [...this.devices.values()].filter((x) => x.userId === b && !x.revokedAt);
+      if (is("GET", 3) && c === "devices") return json({ devices: theirs.map((x) => ({ deviceId: x.id, certificate: x.certificate })) });
+      if (method === "POST" && c === "key-packages" && d === "claim") {
+        const only = body.deviceIds as string[] | undefined;
+        const claimed: Json[] = [];
+        const missing: string[] = [];
+        for (const device of theirs.filter((x) => !only || only.includes(x.id))) {
+          const mine = this.keyPackages.filter((k) => k.deviceId === device.id && !k.claimed && k.expiresAt > Date.now());
+          const taken = mine.find((k) => !k.lastResort) ?? mine.find((k) => k.lastResort);
+          if (!taken) {
+            missing.push(device.id);
+            continue;
+          }
+          if (!taken.lastResort) taken.claimed = true;
+          claimed.push({ deviceId: device.id, certificate: device.certificate, keyPackage: taken.keyPackage, ref: taken.ref, lastResort: taken.lastResort });
+        }
+        return json({ devices: claimed, missing });
+      }
+    }
+
+    if (a === "groups") {
+      if (is("GET", 1)) {
+        const deviceId = q.get("deviceId") ?? "";
+        if (!UUID.test(deviceId)) return fail(400, "A deviceId is needed");
+        if (!this.live(user, deviceId)) return notFound("Device not found");
+        const list = [...this.groups.values()].filter((g) => g.members.some((m) => m.deviceId === deviceId) && (!g.serverId || this.isMember(user, g.serverId)));
+        return json({ groups: list.map((g) => ({ groupId: g.id, serverId: g.serverId, epoch: g.epoch })) });
+      }
+      if (is("POST", 1)) {
+        const deviceId = String(body.deviceId ?? "");
+        const serverId = (body.serverId as string | null | undefined) ?? null;
+        if (!UUID.test(deviceId)) return fail(400, "Invalid input");
+        if (!this.live(user, deviceId)) return notFound("Device not found");
+        if (serverId && !this.isMember(user, serverId)) return notFound("Server not found");
+        const g: Group = { id: this.id(), serverId, epoch: 0, nextSeq: 1, members: [{ deviceId, userId: user, addedEpoch: 0 }], commits: [], messages: [], pending: [] };
+        this.groups.set(g.id, g);
+        return json({ groupId: g.id, serverId, epoch: 0 }, 201);
+      }
+      const g = b ? this.groupFor(user, b) : null;
+      if (b && !g && parts.length >= 2 && !(c === "pending-joins" && method === "POST")) return notFound("Group not found");
+      if (is("GET", 2) && g) return json({ groupId: g.id, serverId: g.serverId, epoch: g.epoch, lastSeq: g.nextSeq - 1, devices: g.members });
+      if (c === "commits" && g) return this.commits(method, g, q, user, body);
+      if (c === "messages" && g) return this.messages(method, g, q, user, body);
+      if (c === "pending-joins") return this.pendingJoins(method, parts, b, user, body);
+    }
+
+    if (a === "welcomes") {
+      if (is("GET", 1)) {
+        const deviceId = q.get("deviceId") ?? "";
+        if (!this.live(user, deviceId)) return notFound("Device not found");
+        return json({ welcomes: this.welcomes.filter((w) => w.deviceId === deviceId).map((w) => ({ id: w.id, groupId: w.groupId, epoch: w.epoch, welcome: w.welcome, createdAt: w.createdAt })) });
+      }
+      if (is("DELETE", 2)) {
+        const w = this.welcomes.find((x) => x.id === b);
+        if (!w || this.devices.get(w.deviceId)?.userId !== user) return notFound("Welcome not found");
+        this.welcomes = this.welcomes.filter((x) => x !== w);
+        return json({ deleted: true });
+      }
+    }
+    return notFound();
+  }
+
+  private commits(method: string, g: Group, q: URLSearchParams, user: string, body: Json): Response {
+    if (method === "GET") {
+      const after = Number(q.get("after") ?? 0);
+      const limit = Math.min(Number(q.get("limit") ?? 100), 100);
+      if (!Number.isInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1) return fail(400, "Invalid query");
+      const rows = g.commits.filter((c) => c.epoch >= after);
+      return json({ epoch: g.epoch, commits: rows.slice(0, limit), hasMore: rows.length > limit });
+    }
+    const deviceId = String(body.deviceId ?? "");
+    const epoch = body.epoch;
+    const adds = (body.adds ?? []) as { deviceId: string; welcome: string }[];
+    const removes = (body.removes ?? []) as string[];
+    if (!UUID.test(deviceId) || typeof epoch !== "number" || !Number.isInteger(epoch) || typeof body.commit !== "string" || !body.commit) return fail(400, "Invalid input");
+    if (!this.live(user, deviceId) || !g.members.some((m) => m.deviceId === deviceId)) return fail(403, "That device is not in the group");
+    const addIds = adds.map((x) => x.deviceId);
+    if (new Set(addIds).size !== addIds.length || new Set(removes).size !== removes.length || addIds.some((i) => removes.includes(i))) return fail(400, "A device is named twice");
+    if (epoch !== g.epoch) return fail(409, "The group has moved on", { epoch: g.epoch });
+    const incoming = addIds.map((i) => this.devices.get(i)).filter((x): x is Device => !!x && !x.revokedAt);
+    if (incoming.length !== addIds.length) return fail(400, "A device to add does not exist or is revoked");
+    for (const device of incoming) {
+      const allowed = g.serverId ? this.isMember(device.userId, g.serverId) : device.userId === user;
+      if (!allowed) return fail(403, "A device to add belongs to someone who may not join this group");
+    }
+    if (removes.length) {
+      const leaving = g.members.filter((m) => removes.includes(m.deviceId));
+      if (leaving.length !== removes.length) return fail(400, "A device to remove is not in the group");
+      if (leaving.some((m) => m.userId !== user)) {
+        const role = g.serverId ? this.servers.get(g.serverId)?.get(user) : undefined;
+        if (!role || role === "GUEST") return fail(403, "Only the owner or a moderator of the server removes someone else's device");
+      }
+    }
+    if (incoming.some((x) => g.members.some((m) => m.deviceId === x.id))) return fail(409, "A device to add is already in the group");
+    g.commits.push({ epoch, commit: body.commit, createdAt: new Date().toISOString() });
+    g.epoch = epoch + 1;
+    g.members = g.members.filter((m) => !removes.includes(m.deviceId));
+    this.welcomes = this.welcomes.filter((w) => !(w.groupId === g.id && removes.includes(w.deviceId)));
+    for (const device of incoming) {
+      g.members.push({ deviceId: device.id, userId: device.userId, addedEpoch: g.epoch });
+      this.welcomes.push({ id: this.id(), groupId: g.id, deviceId: device.id, epoch: g.epoch, welcome: adds.find((x) => x.deviceId === device.id)!.welcome, createdAt: new Date().toISOString() });
+    }
+    g.pending = g.pending.filter((p) => !addIds.includes(p.deviceId));
+    return json({ epoch: g.epoch }, 201);
+  }
+
+  private messages(method: string, g: Group, q: URLSearchParams, user: string, body: Json): Response {
+    if (method === "GET") {
+      const after = Number(q.get("after") ?? 0);
+      const limit = Math.min(Number(q.get("limit") ?? 50), 100);
+      if (!Number.isInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1) return fail(400, "Invalid query");
+      const rows = g.messages.filter((m) => m.seq > after);
+      return json({ messages: rows.slice(0, limit).map((m) => ({ id: m.id, seq: m.seq, epoch: m.epoch, ciphertext: m.ciphertext, createdAt: m.createdAt })), hasMore: rows.length > limit });
+    }
+    const { deviceId, epoch, clientId, ciphertext } = body as { deviceId: string; epoch: number; clientId: string; ciphertext: string };
+    if (!UUID.test(String(deviceId)) || !UUID.test(String(clientId)) || !Number.isInteger(epoch) || typeof ciphertext !== "string" || !ciphertext) return fail(400, "Invalid input");
+    if (!this.live(user, deviceId) || !g.members.some((m) => m.deviceId === deviceId)) return fail(403, "That device is not in the group");
+    const again = g.messages.find((m) => m.clientId === clientId);
+    if (again) return json({ id: again.id, seq: again.seq, epoch: again.epoch });
+    if (epoch !== g.epoch) return fail(409, "The group has moved on", { epoch: g.epoch });
+    const m = { id: this.id(), seq: g.nextSeq++, epoch, clientId, ciphertext, createdAt: new Date().toISOString() };
+    g.messages.push(m);
+    return json({ id: m.id, seq: m.seq, epoch: m.epoch }, 201);
+  }
+
+  private pendingJoins(method: string, parts: string[], groupId: string, user: string, body: Json): Response {
+    const g = this.groups.get(groupId);
+    if (method === "GET" && parts.length === 3) {
+      const own = this.groupFor(user, groupId);
+      if (!own) return notFound("Group not found");
+      return json({ pending: own.pending });
+    }
+    if (method === "POST" && parts.length === 3) {
+      const deviceId = String(body.deviceId ?? "");
+      if (!UUID.test(deviceId)) return fail(400, "Invalid input");
+      if (!g || !g.serverId || !this.isMember(user, g.serverId)) return notFound("Group not found");
+      if (!this.live(user, deviceId)) return notFound("Device not found");
+      if (g.members.some((m) => m.deviceId === deviceId)) return fail(409, "That device is already in the group");
+      if (!g.pending.some((p) => p.deviceId === deviceId)) g.pending.push({ deviceId, userId: user, createdAt: new Date().toISOString() });
+      return json({ deviceId });
+    }
+    if (method === "DELETE" && parts.length === 4) {
+      if (!g) return notFound("Group not found");
+      const target = g.pending.find((p) => p.deviceId === parts[3]);
+      if (!target) return notFound("Not waiting");
+      g.pending = g.pending.filter((p) => p !== target);
+      return json({ deleted: true });
+    }
+    return notFound();
+  }
+}

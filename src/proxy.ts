@@ -2,22 +2,43 @@ import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server
 import { createClerkProxy } from '@konrad-dahl/clerk-kit/next';
 import { declaresTooLargeBody } from '@/lib/body-limit';
 import { withPath } from '@/site/request-path';
+import { DATA_CSP, PAGE_CSP_HEADER, generateNonce, pageCsp } from '@/lib/csp';
 
 // Clerk's proxy, or a pass-through in demo mode (the kit decides). It needs no store, so this file never imports the database.
 // Every request also carries its pathname in a header, which the 404 page reads to pick the language of the address.
-const clerkProxy = createClerkProxy().withMiddleware((request) =>
-  NextResponse.next({ request: { headers: withPath(request.headers, request.nextUrl.pathname) } }),
-);
+// A page also gets its Content-Security-Policy here, with a nonce that is new for every request. The policy goes on the
+// request as well as the response: Next puts the nonce on its own scripts, and Clerk on its, by reading it from there.
+// The routes under /api answer data, and next.config.ts gives them a policy that allows nothing.
+const clerkProxy = createClerkProxy().withMiddleware((request) => {
+  const headers = withPath(request.headers, request.nextUrl.pathname);
+  if (request.nextUrl.pathname.startsWith('/api/')) return NextResponse.next({ request: { headers } });
+  const csp = pageCsp({
+    nonce: generateNonce(),
+    publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+    voiceUrl: process.env.NEXT_PUBLIC_LIVEKIT_URL,
+    development: process.env.NODE_ENV !== 'production',
+  });
+  headers.set('content-security-policy', csp);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set(PAGE_CSP_HEADER, csp);
+  return response;
+});
 
 // Next copies a request body for this proxy before it runs, up to proxyClientMaxBodySize (1 MB, in next.config.ts), so
 // the copy a visitor who is not signed in can make us hold is 1 MB. A request that says it is bigger is answered here
 // before Clerk is asked anything, and the connection is closed so the rest of the body is not read. A body that does
 // not say its size (chunked) is cut at 1 MB by the copy and reaches the route cut, which refuses it as invalid.
-export default function proxy(request: NextRequest, event: NextFetchEvent) {
+export default async function proxy(request: NextRequest, event: NextFetchEvent) {
   if (declaresTooLargeBody(request.headers)) {
-    return NextResponse.json({ error: 'The request is larger than 1 MB' }, { status: 413, headers: { Connection: 'close' } });
+    return NextResponse.json(
+      { error: 'The request is larger than 1 MB' },
+      { status: 413, headers: { Connection: 'close', 'Content-Security-Policy': DATA_CSP } },
+    );
   }
-  return clerkProxy(request, event);
+  const response = await clerkProxy(request, event);
+  // What Clerk answers itself (a redirect to sign in, a handshake) is not a page, so it can load nothing.
+  if (response && !response.headers.has('Content-Security-Policy')) response.headers.set('Content-Security-Policy', DATA_CSP);
+  return response;
 }
 
 // The four upload routes are the only ones that take a body over 1 MB (25 MB for a file, 2 MB for a picture):

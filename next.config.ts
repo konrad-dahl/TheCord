@@ -1,12 +1,10 @@
 import type { NextConfig } from "next";
 
-// Security headers every response carries. HSTS is set by the server's edge
-// (Caddy), so it is not repeated here.
-const securityHeaders = [
-  { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "X-Frame-Options", value: "DENY" },
-  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-];
+import { BASE_HEADERS, DATA_CSP } from "./src/lib/csp";
+
+// HSTS is set by the server's edge (Caddy), so it is not repeated here. The Content-Security-Policy of a page holds a
+// nonce for each request, so the proxy sets it (src/proxy.ts); the routes under /api answer data and get the policy
+// that allows nothing, which also reaches the four upload routes that run outside the proxy.
 
 const nextConfig: NextConfig = {
   // A self-contained server bundle: the production image copies .next/standalone and runs server.js.
@@ -22,7 +20,10 @@ const nextConfig: NextConfig = {
     proxyClientMaxBodySize: "1mb",
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: [...BASE_HEADERS] },
+      { source: "/api/:path*", headers: [{ key: "Content-Security-Policy", value: DATA_CSP }] },
+    ];
   },
 };
 

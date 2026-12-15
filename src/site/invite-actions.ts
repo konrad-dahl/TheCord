@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { MemberRole } from "@prisma/client";
+import { MemberRole, Prisma } from "@prisma/client";
 import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { getBan } from "@/lib/moderation-db";
 import { prisma } from "@/lib/prisma";
@@ -33,7 +33,13 @@ export async function joinInvite(formData: FormData): Promise<void> {
   if (!member) {
     // A banned account is not admitted: the invite page shows the ban and its reason. A kick leaves no mark.
     if (await getBan(user.id, server.id)) return redirect(invitePath);
-    await prisma.member.create({ data: { userId: user.id, serverId: server.id, role: MemberRole.GUEST } });
+    try {
+      await prisma.member.create({ data: { userId: user.id, serverId: server.id, role: MemberRole.GUEST } });
+    } catch (error) {
+      // Two presses that overlap (two tabs, a replayed request) both pass the check above; the unique index on
+      // (userId, serverId) lets one insert win and the other lands here, where the person is a member all the same
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+    }
   }
 
   redirect(pathTo(lang, "server", { id: server.id }));

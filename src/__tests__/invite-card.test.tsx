@@ -1,6 +1,7 @@
 // The invite page is a card, not a join. Loading it (what a link preview, a prefetch or a scanner that carries a session
 // does) writes nothing; the person is added by the join action, which the card's button posts to.
 import type { ReactElement } from "react";
+import { Prisma } from "@prisma/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/i18n/I18nProvider";
@@ -96,6 +97,21 @@ describe("the join action (a POST)", () => {
   it("opens the server in Swedish for the Swedish card", async () => {
     await press("sv");
     expect(redirect).toHaveBeenCalledWith("/servers/s1");
+  });
+
+  it("lets the person in when an overlapping press has just added them (the unique index refuses the second insert)", async () => {
+    vi.mocked(prisma.member.create).mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "5" }),
+    );
+    await press("en");
+    expect(prisma.member.create).toHaveBeenCalledTimes(1);
+    expect(redirect).toHaveBeenCalledWith("/en/servers/s1");
+  });
+
+  it("does not hide any other database error", async () => {
+    vi.mocked(prisma.member.create).mockRejectedValueOnce(new Error("connection lost"));
+    await expect(press("en")).rejects.toThrow("connection lost");
+    expect(redirect).not.toHaveBeenCalled();
   });
 
   it("adds nobody twice", async () => {

@@ -146,6 +146,8 @@ model Member {
 
   createdAt DateTime @default(now())
 
+  // A person is a member of a server once: two overlapping presses of the invite card cannot add them twice
+  @@unique([userId, serverId])
   @@index([userId])
   @@index([serverId])
 }

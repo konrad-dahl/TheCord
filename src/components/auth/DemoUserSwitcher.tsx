@@ -1,8 +1,17 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { DEMO_SIGNED_OUT, DEMO_USERS } from "@/lib/auth-mode";
+import { DEMO_SIGNED_OUT } from "@/lib/auth-mode";
 import { useI18n } from "@/i18n/I18nProvider";
+import { clearDrafts } from "@/components/chat/draftStore";
+
+/**
+ * The invented users that prisma/preview-seed.sql creates. The first is the default when no cookie is set. Frida
+ * belongs to no server and has accepted no terms, and Eun accepted an older version: both show the acceptance screen.
+ * They are listed here, beside the only component that shows them, so a production build that leaves the switcher out
+ * leaves the list out with it.
+ */
+const DEMO_USERS = ["dev", "alice", "bob", "carla", "dmitri", "eun", "frida"] as const;
 
 /**
  * Demo login: picks one of the invented users, or "signed out", by setting the demo_user cookie that
@@ -19,6 +28,7 @@ export default function DemoUserSwitcher({ current }: { current: string }) {
       <select
         value={current}
         onChange={(event) => {
+          if (event.target.value === DEMO_SIGNED_OUT) clearDrafts();
           document.cookie = `demo_user=${event.target.value}; path=/; SameSite=Lax`;
           router.refresh();
         }}

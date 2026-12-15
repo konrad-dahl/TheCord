@@ -11,7 +11,7 @@ export default function LoginButton() {
 
   // The demo sign-in is /demo, a route handler that sets the demo cookie and leads on to the app: a plain link, so the
   // browser loads it as a document and the new cookie is read from the first request.
-  if (isDemoAuth) {
+  if (process.env.NODE_ENV !== "production" && isDemoAuth) {
     return (
       <a href={pathTo(lang, "demo")} className="btn">
         {t.landing.openDemo}

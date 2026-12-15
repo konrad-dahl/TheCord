@@ -42,7 +42,7 @@ export const storageAllowlist: StorageEntry[] = [
     key: "drafts",
     where: "localStorage",
     purpose:
-      "Keeps the text a person was typing in each channel and conversation (one JSON object, at most 50 drafts), so it is still there after a channel switch or a reload; each draft is filed under the signed-in person's id, so another person who signs in on the same browser never sees it; removed when the message is sent or the box is emptied. Essential: the person asks for it by typing and it never leaves the browser, so it needs no consent.",
+      "Keeps the text a person was typing in each channel and conversation (one JSON object, at most 50 drafts), so it is still there after a channel switch or a reload; each draft is filed under the signed-in person's id, so another person who signs in on the same browser never sees it; removed when the message is sent, the box is emptied or the person signs out (clearDrafts in draftStore.ts, called by the sign-out buttons and by ClearDraftsWhenSignedOut when Clerk reports nobody signed in). Essential: the person asks for it by typing and it never leaves the browser, so it needs no consent.",
     essential: true,
     inProduction: true,
   },

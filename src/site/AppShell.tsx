@@ -13,6 +13,7 @@ import ConditionalFooter from "@/components/ConditionalFooter";
 import { DebugProvider } from "@/contexts/DebugContext";
 import DirectProvider from "@/components/direct/DirectProvider";
 import NotificationBridge from "@/components/notifications/NotificationBridge";
+import ClearDraftsWhenSignedOut from "@/components/auth/ClearDraftsWhenSignedOut";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { unreadTotal } from "@/lib/direct";
 import { hasAcceptedTerms } from "@/lib/terms";
@@ -65,6 +66,7 @@ export default async function AppShell({ lang, children }: { lang: Lang; childre
               signInFallbackRedirectUrl={pathTo(lang, "servers")}
               signUpFallbackRedirectUrl={pathTo(lang, "servers")}
             >
+              <ClearDraftsWhenSignedOut />
               {page}
             </ClerkProvider>
           )}

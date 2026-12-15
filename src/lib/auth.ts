@@ -26,9 +26,9 @@ const store: AppUserStore<User> = {
 
 /**
  * AUTH_MODE=demo: the `demo_user=<name>` cookie picks one of the invented users that prisma/preview-seed.sql creates;
- * `demo_user=signed-out` shows the app to a visitor who is not signed in.
+ * `demo_user=signed-out` shows the app to a visitor who is not signed in. It is for development and the tests only.
  */
-const demo: DemoIdentity<User> = {
+const demoUsers: DemoIdentity<User> = {
   async resolve(headers) {
     const match = (headers.get("cookie") ?? "").match(/(?:^|;\s*)demo_user=([a-zA-Z0-9_-]{1,32})/);
     const name = match ? match[1] : "dev";
@@ -48,6 +48,13 @@ const demo: DemoIdentity<User> = {
     }
   },
 };
+
+/**
+ * The demo users exist in development and under the tests, and in no production build: `process.env.NODE_ENV` is a constant
+ * there, so the line below is `undefined`, `demoUsers` is unused and is removed from the output with the cookie it reads, and
+ * the kit, given no demo users, finds none (it refuses demo mode in production without AUTH_DEMO_IN_PRODUCTION=yes in any case).
+ */
+const demo = process.env.NODE_ENV === "production" ? undefined : demoUsers;
 
 export const appAuth = createClerkAuth<User>({ store, demo });
 

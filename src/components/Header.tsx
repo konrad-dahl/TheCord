@@ -12,7 +12,9 @@ import { pathTo } from "@/site/routes";
 export default function Header({ lang, user }: { lang: Lang; user: User | null }) {
   const { t } = getT(lang);
   // Demo builds run without Clerk: the control shows the demo switcher and mounts none of Clerk's parts.
-  const demo = isDemoAuth ? <DemoUserSwitcher current={user ? user.email.split("@")[0] : DEMO_SIGNED_OUT} /> : undefined;
+  // The NODE_ENV test stands here as well as inside isDemoAuth: the bundler folds it where it is written and does not follow an
+  // imported constant, so only this form takes the switcher out of a production build
+  const demo = process.env.NODE_ENV !== "production" && isDemoAuth ? <DemoUserSwitcher current={user ? user.email.split("@")[0] : DEMO_SIGNED_OUT} /> : undefined;
 
   return (
     <header className="header">

@@ -24,3 +24,12 @@ export function saveDraft(scope: string, text: string): void {
     // Storage is full or switched off: the draft is simply not kept
   }
 }
+
+/** Remove every draft: what a person was typing does not stay in the browser after they sign out. */
+export function clearDrafts(): void {
+  try {
+    localStorage.removeItem("drafts");
+  } catch {
+    // Storage is switched off: there is nothing kept to remove
+  }
+}

@@ -17,6 +17,13 @@ enum MemberRole {
   GUEST
 }
 
+// How much of a channel or a server a member wants to hear (see NotificationSetting).
+enum NotificationLevel {
+  ALL
+  MENTIONS
+  MUTED
+}
+
 enum MessageStatus {
   SENT
 }
@@ -134,6 +141,8 @@ model Channel {
   attachments Attachment[]
   members     ChannelMember[]
 
+  notificationSettings NotificationSetting[]
+
   createdAt DateTime @default(now())
 
   @@unique([serverId, name])
@@ -153,6 +162,7 @@ model Member {
   messages      Message[]
   reads         ChannelRead[]
   channelAccess ChannelMember[]
+  notifications NotificationSetting[]
 
   createdAt DateTime @default(now())
 
@@ -194,6 +204,29 @@ model ChannelRead {
 
   lastReadAt DateTime
   updatedAt  DateTime @updatedAt
+
+  @@unique([memberId, channelId])
+  @@index([channelId])
+}
+
+// What one member wants to hear: ALL messages, only MENTIONS (and replies to them) or nothing (MUTED). A row with a channel
+// is that channel's setting; a row with channelId null is the server's default for the member, which every channel of
+// the server without a row of its own follows. No row at all means ALL, as before the table existed. The row belongs to
+// the membership, so it goes with the member, the channel and the account, and a person who is removed from the server
+// takes it along. A setting only turns things down or up for a channel the person already reads: it never grants
+// access (canReadChannel in src/lib/channel-access.ts is asked first, everywhere). The partial unique index for the
+// server default (one row per member where channelId is null) is in the migration, since Prisma cannot write it here.
+model NotificationSetting {
+  id String @id @default(uuid())
+
+  memberId String
+  member   Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  channelId String?
+  channel   Channel? @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  level     NotificationLevel
+  updatedAt DateTime          @updatedAt
 
   @@unique([memberId, channelId])
   @@index([channelId])

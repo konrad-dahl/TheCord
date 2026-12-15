@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
+import { placePicker, samePlace, type PickerPlace } from "@/lib/picker-place";
 import { COMMON_EMOJI, EMOJI_ENTRIES, EMOJI_GROUPS, searchEmoji } from "@/lib/emoji-data";
 import { useI18n } from "@/i18n/I18nProvider";
 
@@ -13,9 +14,18 @@ interface EmojiPickerProps {
 }
 
 const COLUMNS = 8;
-const WIDTH = 328;
-const HEIGHT = 348;
-const MARGIN = 8;
+
+/** Where the picker goes now: against its button (see placePicker), in the part of the window that is visible. */
+function placeAt(anchor: HTMLElement): PickerPlace {
+  const rect = anchor.getBoundingClientRect();
+  const view = window.visualViewport;
+  return placePicker(rect, {
+    width: window.innerWidth,
+    height: window.innerHeight,
+    visibleTop: view?.offsetTop,
+    visibleBottom: view ? view.offsetTop + view.height : undefined,
+  });
+}
 
 /**
  * The reaction picker: a search box, the common emoji and the rest by group. It runs offline from the list in
@@ -48,15 +58,30 @@ export default function EmojiPicker({ anchor, onPick, onClose }: EmojiPickerProp
   const lastIndex = flat.length - 1;
   const current = Math.min(active, Math.max(lastIndex, 0));
 
-  // Beside the button: below it when there is room, above it otherwise, and never outside the window
-  const place = useMemo(() => {
-    const rect = anchor.getBoundingClientRect();
-    const left = Math.min(Math.max(rect.right - WIDTH, MARGIN), Math.max(window.innerWidth - WIDTH - MARGIN, MARGIN));
-    const below = window.innerHeight - rect.bottom >= HEIGHT + MARGIN || rect.top < HEIGHT + MARGIN;
-    return below
-      ? { top: Math.min(rect.bottom + 4, Math.max(window.innerHeight - HEIGHT - MARGIN, MARGIN)), left, origin: "top right" }
-      : { top: rect.top - HEIGHT - 4, left, origin: "bottom right" };
-  }, [anchor]);
+  // Against the button, and kept there: the list scrolling under it, the window resizing and the keyboard coming up move
+  // the button, so the place is worked out again when one of those happens (never on a timer). A button that has left the
+  // page takes the picker with it.
+  const [place, setPlace] = useState(() => placeAt(anchor));
+  useEffect(() => {
+    const follow = () => {
+      if (!anchor.isConnected) {
+        onClose(false);
+        return;
+      }
+      const next = placeAt(anchor);
+      setPlace((prev) => (samePlace(prev, next) ? prev : next));
+    };
+    window.addEventListener("resize", follow);
+    window.addEventListener("scroll", follow, true);
+    window.visualViewport?.addEventListener("resize", follow);
+    window.visualViewport?.addEventListener("scroll", follow);
+    return () => {
+      window.removeEventListener("resize", follow);
+      window.removeEventListener("scroll", follow, true);
+      window.visualViewport?.removeEventListener("resize", follow);
+      window.visualViewport?.removeEventListener("scroll", follow);
+    };
+  }, [anchor, onClose]);
 
   useEffect(() => {
     searchRef.current?.focus({ preventScroll: true });
@@ -109,7 +134,14 @@ export default function EmojiPicker({ anchor, onPick, onClose }: EmojiPickerProp
     }
   };
 
-  const style: CSSProperties = { top: place.top, left: place.left, width: WIDTH, maxHeight: HEIGHT, transformOrigin: place.origin };
+  const style: CSSProperties = {
+    top: place.top,
+    bottom: place.bottom,
+    left: place.left,
+    width: place.width,
+    maxHeight: place.maxHeight,
+    transformOrigin: place.origin,
+  };
 
   let index = 0;
   return (

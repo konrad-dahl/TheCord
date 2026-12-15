@@ -509,6 +509,14 @@ describe("removing a message", () => {
     expect(events).toEqual([]);
   });
 
+  it("answers a removal with no body in the words of a missing reason", async () => {
+    const bobs = db.post("c1", "bob", "Words");
+    as("carla");
+    const res = await REMOVE(new NextRequest(call(), json("DELETE")), ctx({ id: "s1", channelId: "c1", messageId: bobs.id }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "A reason is required" });
+  });
+
   it("follows the ladder: an owner removes a moderator's message, a moderator does not", async () => {
     const erins = db.post("c1", "erin", "Moderator words");
     as("carla");

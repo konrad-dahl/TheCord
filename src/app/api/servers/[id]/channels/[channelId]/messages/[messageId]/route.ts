@@ -144,7 +144,7 @@ export async function DELETE(
       } catch {
         // No body is a missing reason, answered below
       }
-      const reasonCheck = removeMessageSchema.safeParse(raw);
+      const reasonCheck = removeMessageSchema.safeParse(raw ?? {});
       if (!reasonCheck.success) {
         return NextResponse.json({ error: reasonCheck.error.issues[0].message }, { status: 400 });
       }

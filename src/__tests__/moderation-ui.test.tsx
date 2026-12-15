@@ -446,7 +446,7 @@ describe("the composer of a member who is timed out", () => {
     const note = container.querySelector(".notice")!.textContent!;
     expect(note).toContain("You are timed out until");
     expect(note).toContain("Reason: Cool off");
-    expect(note).toContain("You can read this server, but you cannot write in it");
+    expect(note).toContain("You can read here but cannot write until then");
     expect(container.querySelector("textarea")).toBeNull();
   });
 

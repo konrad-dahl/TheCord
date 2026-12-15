@@ -91,7 +91,7 @@ const privacyEn: LegalDoc = {
     {
       title: "Export and deletion",
       blocks: [
-        "Under Settings you download your data as a JSON file: your profile (with the version of the terms you accepted and when), your memberships, your read markers (the channel and the time), your reactions (the emoji, the message and the time), the messages that mention you (where and when), the servers you own, your messages (with the message each one answers) and the files you have uploaded (the name, type, size and time of each, where it went, and a path to download it while you are signed in; the contents of the files are not in the JSON file) and the moderation that concerns you (the bans and time-outs you are under, and the moderation actions you took or that were taken on you, each with the server, the action, the reason and the time; the other person is not named). The file also holds the direct messages you have written, each with its conversation id and the display name of the other person; it holds nothing the other person wrote.",
+        "Under Settings you download your data as a JSON file: your profile (with the version of the terms you accepted and when), your memberships, your read markers (the channel and the time), your reactions (the emoji, the message and the time), the messages that mention you (where and when), the servers you own, your messages (with the message each one answers), the files you have uploaded (the name, type, size and time of each, where it went, and a path to download it while you are signed in; the contents of the files are not in the JSON file) and the moderation that concerns you (the bans and time-outs you are under, and the moderation actions you took or that were taken on you, each with the server, the action, the reason and the time; the other person is not named). The file also holds the direct messages you have written, each with its conversation id and the display name of the other person; it holds nothing the other person wrote.",
         "You can also delete your account there. This happens in this order:",
         [
           "We delete you at Clerk. If that fails the deletion stops and nothing has been removed here, so you can try again.",
@@ -457,7 +457,7 @@ const privacySv: LegalDoc = {
           "**Meddelanden:** tills du, en moderator eller en ägare raderar dem, eller tills servern raderas. Redigerar du ett meddelande skrivs den gamla texten över, och ingen tidigare version sparas. Tas du bort ur en server, eller raderar du kontot, ligger dina meddelanden kvar där utan koppling till dig.",
           "**Direktmeddelanden:** tills författaren raderar dem eller konversationen raderas. Raderar du kontot ligger dina direktmeddelanden kvar i den andra personens konversation utan koppling till dig och visas som Raderad användare. En konversation raderas, med alla sina meddelanden, när båda personernas konton är borta.",
           "**Filer:** så länge meddelandet de sitter på finns. De raderas med meddelandet, kanalen, servern eller konversationen, och när du raderar kontot: varje fil du har laddat upp försvinner, var den än hamnat, och likaså varje fil i en server du äger. En fil du har bifogat och aldrig skickat tas bort när den är mer än ett dygn gammal; städningen sker när nästa fil laddas upp i tjänsten, så en lugn dag kan det dröja längre.",
-          "**Bannlysningar och tystningar:** en bannlysning finns kvar tills en ägare eller en moderator hävde den, servern raderas eller du raderar kontot. En tystning har ingen verkan längre när den upphör, högst en vecka efter att den gavs, och dess post finns kvar tills en ny tystning ersätter den eller servern eller ditt konto raderas.",
+          "**Bannlysningar och tystningar:** en bannlysning finns kvar tills en ägare eller en moderator häver den, servern raderas eller du raderar kontot. En tystning har ingen verkan längre när den upphör, högst en vecka efter att den gavs, och dess post finns kvar tills en ny tystning ersätter den eller servern eller ditt konto raderas.",
           "**Moderationslogg:** så länge servern finns. Raderar du kontot ligger de poster som nämner dig kvar i loggen utan koppling till dig och visas som Raderad användare.",
           "**Servrar:** tills ägaren raderar dem eller raderar sitt konto.",
           "**Serverlogg:** högst 14 dagar.",
@@ -468,7 +468,7 @@ const privacySv: LegalDoc = {
     {
       title: "Exportera och radera",
       blocks: [
-        "Under Inställningar laddar du ned dina uppgifter som en JSON-fil: din profil (med versionen av villkoren du godkände och när), dina medlemskap, dina läsmarkörer (kanalen och tidpunkten), dina reaktioner (emojin, meddelandet och tidpunkten), de meddelanden som nämner dig (var och när), servrarna du äger, dina meddelanden (med meddelandet var och ett svarar på) och filerna du har laddat upp (namn, typ, storlek och tid för var och en, vart den hamnade och en sökväg för att ladda ned den medan du är inloggad; filernas innehåll finns inte i JSON-filen) och moderationen som rör dig (de bannlysningar och tystningar du står under, och de moderationsåtgärder du utförde eller som utfördes mot dig, var och en med server, åtgärd, orsak och tidpunkt; den andra personen namnges inte). Filen har också de direktmeddelanden du har skrivit, vart och ett med konversationens id och den andra personens visningsnamn; den innehåller inget som den andra personen har skrivit.",
+        "Under Inställningar laddar du ned dina uppgifter som en JSON-fil: din profil (med versionen av villkoren du godkände och när), dina medlemskap, dina läsmarkörer (kanalen och tidpunkten), dina reaktioner (emojin, meddelandet och tidpunkten), de meddelanden som nämner dig (var och när), servrarna du äger, dina meddelanden (med meddelandet var och ett svarar på), filerna du har laddat upp (namn, typ, storlek och tid för var och en, vart den hamnade och en sökväg för att ladda ned den medan du är inloggad; filernas innehåll finns inte i JSON-filen) och moderationen som rör dig (de bannlysningar och tystningar du står under, och de moderationsåtgärder du utförde eller som utfördes mot dig, var och en med server, åtgärd, orsak och tidpunkt; den andra personen namnges inte). Filen har också de direktmeddelanden du har skrivit, vart och ett med konversationens id och den andra personens visningsnamn; den innehåller inget som den andra personen har skrivit.",
         "Där raderar du också kontot. Det sker i den här ordningen:",
         [
           "Vi raderar dig hos Clerk. Misslyckas det stoppas raderingen och inget har tagits bort hos oss, så du kan försöka igen.",
@@ -1089,12 +1089,12 @@ const en = {
     timeout: "Time out",
     timeoutTitle: "Let this member read but not write for a while",
     ban: "Ban",
-    banTitle: "Remove this member and refuse them at the invite link",
+    banTitle: "Remove this member and refuse the person at the invite link",
     liftTimeout: "Lift time-out",
     liftTitle: "Let this member write again now",
     reasonLabel: "Reason",
     reasonOptionalLabel: "Reason (optional)",
-    reasonPlaceholder: "Why? The member sees it, and so does the moderation log.",
+    reasonPlaceholder: "The member and the log read it",
     lengthLabel: "Length",
     confirmTimeout: (name: string) => `Time out ${name}`,
     confirmBan: (name: string) => `Ban ${name}`,
@@ -1106,11 +1106,11 @@ const en = {
     didBan: "Member banned",
     // A message removed by an owner or a moderator
     removeMessageLabel: "Why is this message removed?",
-    removeMessagePlaceholder: "The reason goes in the moderation log.",
+    removeMessagePlaceholder: "Kept in the moderation log",
     removeMessageConfirm: "Remove message",
     // The composer of a member who is timed out
     timedOutNotice: (until: string, reason: string) =>
-      `You are timed out until ${until}. You can read this server, but you cannot write in it until then. Reason: ${reason}`,
+      `You are timed out until ${until}. You can read here but cannot write until then. Reason: ${reason}`,
     // The page a banned person lands on
     bannedTitle: "You are banned from this server",
     bannedText: (server: string) => `An owner or a moderator of ${server} banned you, so its invite link no longer admits you.`,
@@ -1151,7 +1151,7 @@ const en = {
     older: "Older entries",
     newest: "Newest entries",
     bansTitle: "Banned members",
-    bansLead: "A banned person cannot join through the invite link. Lifting a ban lets them join again as a guest.",
+    bansLead: "A banned person cannot join through the invite link. Lifting a ban lets the person join again as a guest.",
     bansEmpty: "No one is banned.",
     bannedOn: "Banned",
     unban: "Lift ban",
@@ -1546,12 +1546,12 @@ const sv: Dict = {
     timeout: "Tysta",
     timeoutTitle: "Låt medlemmen läsa men inte skriva en stund",
     ban: "Bannlys",
-    banTitle: "Ta bort medlemmen och neka dem vid inbjudningslänken",
+    banTitle: "Ta bort medlemmen och neka personen tillträde via inbjudningslänken",
     liftTimeout: "Häv tystnad",
     liftTitle: "Låt medlemmen skriva igen nu",
     reasonLabel: "Orsak",
     reasonOptionalLabel: "Orsak (valfri)",
-    reasonPlaceholder: "Varför? Medlemmen ser den, och det gör moderationsloggen också.",
+    reasonPlaceholder: "Medlemmen och loggen läser den",
     lengthLabel: "Längd",
     confirmTimeout: (name) => `Tysta ${name}`,
     confirmBan: (name) => `Bannlys ${name}`,
@@ -1563,11 +1563,11 @@ const sv: Dict = {
     didBan: "Medlemmen bannlystes",
     // Ett meddelande som en ägare eller moderator tar bort
     removeMessageLabel: "Varför tas meddelandet bort?",
-    removeMessagePlaceholder: "Orsaken hamnar i moderationsloggen.",
+    removeMessagePlaceholder: "Sparas i moderationsloggen",
     removeMessageConfirm: "Ta bort meddelandet",
     // Skrivrutan för en tystad medlem
     timedOutNotice: (until, reason) =>
-      `Du är tystad till ${until}. Du kan läsa i den här servern men inte skriva i den förrän dess. Orsak: ${reason}`,
+      `Du är tystad till ${until}. Du kan läsa här men inte skriva förrän dess. Orsak: ${reason}`,
     // Sidan en bannlyst person kommer till
     bannedTitle: "Du är bannlyst från den här servern",
     bannedText: (server) => `En ägare eller moderator i ${server} har bannlyst dig, så inbjudningslänken släpper inte in dig längre.`,
@@ -1609,7 +1609,7 @@ const sv: Dict = {
     older: "Äldre poster",
     newest: "Senaste posterna",
     bansTitle: "Bannlysta medlemmar",
-    bansLead: "En bannlyst person kan inte gå med via inbjudningslänken. När bannlysningen hävs kan de gå med igen som gäst.",
+    bansLead: "En bannlyst person kan inte gå med via inbjudningslänken. När bannlysningen hävs kan personen gå med igen som gäst.",
     bansEmpty: "Ingen är bannlyst.",
     bannedOn: "Bannlyst",
     unban: "Häv bannlysning",

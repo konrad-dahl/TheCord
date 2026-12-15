@@ -45,3 +45,46 @@ export function cleanReason(reason: string | null | undefined): string | null {
 export function roleCanModerate(role: MemberRole): boolean {
   return outranks(role, MemberRole.GUEST);
 }
+
+/**
+ * Reports. A person reports a message or another person with one reason from this list and an optional line. The list is
+ * short on purpose: it sorts the queue, and the line says the rest.
+ */
+export const REPORT_REASONS = ["SPAM", "HARASSMENT", "HATE", "THREATS", "ILLEGAL", "OTHER"] as const;
+export type ReportReasonKey = (typeof REPORT_REASONS)[number];
+
+/** The longest line a reporter can add, in characters. */
+export const REPORT_NOTE_MAX = 300;
+
+/** How much of a reported message is kept with the report, in characters, so the queue still reads once it is edited or deleted. */
+export const REPORT_TEXT_MAX = 1000;
+
+/** A person files at most this many reports in a day; more is refused with 429, so the queue cannot be flooded. */
+export const REPORTS_PER_DAY = 20;
+
+/** What the rule needs to know about a report to say who reads it. */
+export interface ReportScope {
+  /** The server whose owner and moderators read it; null for a report that only the site's owner reads. */
+  serverId: string | null;
+  /** The reported person; null once their account is gone. */
+  targetUserId: string | null;
+}
+
+/** What it needs to know about the reader: who they are, their role in the report's server (null for none) and whether they run the site. */
+export interface ReportReader {
+  userId: string;
+  role: MemberRole | null;
+  isSiteOwner: boolean;
+}
+
+/**
+ * Who reads a report, and who may mark it handled (the same people). The reported person never does, in any role: an
+ * owner or a moderator who is reported does not see it. A report of a server is read by that server's owner and
+ * moderators and by nobody else; a report with no server (a direct message, or a person met outside a server) only by the
+ * site's owner. The rank ladder is not asked: reading a queue and closing a report act on no one.
+ */
+export function mayReadReport(report: ReportScope, reader: ReportReader): boolean {
+  if (report.targetUserId !== null && report.targetUserId === reader.userId) return false;
+  if (report.serverId !== null) return reader.role !== null && roleCanModerate(reader.role);
+  return reader.isSiteOwner;
+}

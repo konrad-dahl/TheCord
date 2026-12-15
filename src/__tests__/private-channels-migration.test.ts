@@ -17,8 +17,7 @@ const statements = sql
   .join("\n");
 
 describe("the migration is additive", () => {
-  it("is the last one, after every migration that was there before it", () => {
-    expect(names.at(-1)).toBe(name);
+  it("comes after every migration that was there before it", () => {
     expect(names.indexOf("20261215190000_member_unique_per_server")).toBeLessThan(names.indexOf(name));
   });
 

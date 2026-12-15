@@ -10,7 +10,7 @@ import {
   findConversationFor,
   olderThan,
   otherParticipantId,
-  sharesServer,
+  mayMessage,
   toDirectMessageWire,
 } from "@/lib/direct";
 import { publishToUsers } from "@/lib/realtime/direct";
@@ -77,8 +77,8 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
 
 /**
  * POST /api/conversations/[id]/messages
- * Send a message. It needs at least one server the two people share at this moment (403 otherwise); a conversation
- * whose other person is gone has none. A repeated clientId with the same content answers the stored message. The
+ * Send a message. It needs at least one server the two people share at this moment and no block between them, in either
+ * direction (403 otherwise, with one answer for every reason); a conversation whose other person is gone has none. A repeated clientId with the same content answers the stored message. The
  * stored `sentAt` is the server's time at the write. The message is published to the two participants' user streams once it is saved. `attachmentIds` puts files the sender
  * uploaded earlier on it (at most 5; each has to be theirs, from this conversation and not yet sent), and the text may
  * then be empty.
@@ -123,10 +123,11 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
       return NextResponse.json(toDirectMessageWire(existing), { status: 201 });
     }
 
-    // The two have to share a server now. Leaving every shared server ends new messages; the history stays readable.
+    // The two have to share a server now and neither may have blocked the other. Leaving every shared server, or a
+    // block, ends new messages; the history stays readable.
     const otherId = otherParticipantId(conversation, user.id);
-    if (!otherId || !(await sharesServer(user.id, otherId))) {
-      return NextResponse.json({ error: "You share no server with this person" }, { status: 403 });
+    if (!otherId || !(await mayMessage(user.id, otherId))) {
+      return NextResponse.json({ error: "You cannot message this person" }, { status: 403 });
     }
 
     // The server's clock at the write orders the conversation; a `sentAt` in the body is ignored

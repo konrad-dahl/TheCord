@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { PUBLIC_USER_SELECT, toPublicUser, type PublicUser } from "@/lib/public-user";
 import { excerpt } from "@/lib/reply";
+import { isBlockedEitherWay } from "@/lib/blocks";
 import { ATTACHMENT_SELECT, toAttachmentWire } from "@/lib/attachments";
 import type { DirectMessageWire } from "@/lib/realtime/direct";
 
@@ -27,7 +28,7 @@ export function otherParticipantId(conversation: Participants, userId: string): 
   return conversation.userOneId === userId ? conversation.userTwoId : conversation.userOneId;
 }
 
-/** Whether two people belong to at least one server together. This is the whole rule for opening and for sending. */
+/** Whether two people belong to at least one server together. A step of mayMessage. */
 export async function sharesServer(userId: string, otherId: string): Promise<boolean> {
   if (userId === otherId) return false;
   const shared = await prisma.member.findFirst({
@@ -35,6 +36,16 @@ export async function sharesServer(userId: string, otherId: string): Promise<boo
     select: { id: true },
   });
   return shared !== null;
+}
+
+/**
+ * Whether one person may open a conversation with another and send in it: they share a server and neither has blocked
+ * the other. This is the whole rule for opening and for sending; reading an existing conversation needs neither. The
+ * answer is the same whoever of the two blocked, so a route that refuses with it tells the blocked person nothing.
+ */
+export async function mayMessage(userId: string, otherId: string): Promise<boolean> {
+  if (!(await sharesServer(userId, otherId))) return false;
+  return !(await isBlockedEitherWay(userId, otherId));
 }
 
 /**

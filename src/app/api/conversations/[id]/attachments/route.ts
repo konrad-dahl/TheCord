@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withStorableParams } from "@/lib/path-params";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
-import { findConversationFor, otherParticipantId, sharesServer } from "@/lib/direct";
+import { findConversationFor, mayMessage, otherParticipantId } from "@/lib/direct";
 import { receiveUpload } from "@/lib/upload-route";
 
 interface RouteContext {
@@ -32,8 +32,8 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     }
 
     const otherId = otherParticipantId(conversation, user.id);
-    if (!otherId || !(await sharesServer(user.id, otherId))) {
-      return NextResponse.json({ error: "You share no server with this person" }, { status: 403 });
+    if (!otherId || !(await mayMessage(user.id, otherId))) {
+      return NextResponse.json({ error: "You cannot message this person" }, { status: 403 });
     }
 
     return await receiveUpload(req, user.id, { conversationId });

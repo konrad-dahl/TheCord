@@ -21,7 +21,10 @@ import { readableChannelIds } from "@/lib/channel-access";
  * (null before they accept), the moderation that concerns the person (the bans and time-outs they are under, and the
  * actions they took or that were taken on them, with the server, the action, the reason and the time, and no name or
  * address of the other person), a private channel the person does not read (they were taken off it) left out of the read
- * markers and the mentions and not named over their own messages and files, which stay because they wrote them, and stays open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
+ * markers and the mentions and not named over their own messages and files, which stay because they wrote them, the people
+ * the person has blocked (their display names and when) and the reports the person filed (the reason, their line, what kind
+ * of thing was reported, the server and the time, and whether it is handled; never who or what was reported, and never a
+ * report about the person, which they do not read), and stays open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
  */
 export async function GET(request: NextRequest) {
   const user = await getAuthenticatedUser(request.headers);
@@ -169,6 +172,30 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
+    // What the person did to keep others away: the people they blocked, and the reports they filed. A report about the person
+    // is not here: the reported person reads no report.
+    const [blocksMade, reportsFiled] = await Promise.all([
+      prisma.userBlock.findMany({
+        where: { blockerId: user.id },
+        orderBy: { createdAt: "asc" },
+        select: { createdAt: true, blocked: { select: { name: true } } },
+      }),
+      prisma.report.findMany({
+        where: { reporterId: user.id },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: {
+          reason: true,
+          note: true,
+          createdAt: true,
+          handledAt: true,
+          targetMessageId: true,
+          targetDirectMessageId: true,
+          targetText: true,
+          server: { select: { id: true, name: true } },
+        },
+      }),
+    ]);
+
     // Format export data
     const exportData = {
       exportDate: new Date().toISOString(),
@@ -289,6 +316,16 @@ export async function GET(request: NextRequest) {
           at: entry.createdAt,
         })),
       },
+      blocks: blocksMade.map((block) => ({ name: block.blocked.name, blockedAt: block.createdAt })),
+      reports: reportsFiled.map((report) => ({
+        kind: report.targetMessageId !== null || report.targetDirectMessageId !== null || report.targetText !== null ? "message" : "user",
+        reason: report.reason,
+        note: report.note,
+        serverId: report.server?.id ?? null,
+        serverName: report.server?.name ?? null,
+        reportedAt: report.createdAt,
+        handled: report.handledAt !== null,
+      })),
       messages: userData.memberships.flatMap((m) =>
         m.messages.map((msg) => ({
           id: msg.id,

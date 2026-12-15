@@ -18,6 +18,8 @@ vi.mock("@/lib/prisma", () => ({
     channel: { findMany: vi.fn(async () => [{ id: "c1", name: "general", position: 0, serverId: "s1", createdAt: new Date("2026-12-14T10:00:00Z") }]) },
     timeout: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
     ban: { findUnique: vi.fn(async () => null) },
+    userBlock: { findMany: vi.fn(async () => []) },
+    report: { count: vi.fn(async () => 0) },
   },
 }));
 vi.mock("@/lib/auth", () => {

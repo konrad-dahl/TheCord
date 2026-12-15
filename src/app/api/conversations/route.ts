@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 import { Prisma } from "@prisma/client";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { listConversations, orderPair, sharesServer } from "@/lib/direct";
+import { listConversations, mayMessage, orderPair } from "@/lib/direct";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { openConversationSchema } from "@/lib/validations/direct";
 
@@ -38,8 +38,9 @@ export async function GET() {
 /**
  * POST /api/conversations { userId }
  * Open the conversation with another person: 201 with the new conversation, 200 with the one the two already have.
- * Two people have one conversation whoever opens it. It needs a server the two share (403 otherwise, whether or not the
- * other person exists), and never with oneself (400).
+ * Two people have one conversation whoever opens it. It needs a server the two share and no block between them, in either
+ * direction (403 otherwise, with one answer for every reason and whether or not the other person exists), and never
+ * with oneself (400).
  */
 export async function POST(req: NextRequest) {
   try {
@@ -64,13 +65,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "You cannot start a conversation with yourself" }, { status: 400 });
     }
 
-    if (!(await sharesServer(user.id, otherId))) {
-      return NextResponse.json({ error: "You share no server with this person" }, { status: 403 });
+    if (!(await mayMessage(user.id, otherId))) {
+      return NextResponse.json({ error: "You cannot message this person" }, { status: 403 });
     }
 
     const other = await prisma.user.findUnique({ where: { id: otherId }, select: PUBLIC_USER_SELECT });
     if (!other) {
-      return NextResponse.json({ error: "You share no server with this person" }, { status: 403 });
+      return NextResponse.json({ error: "You cannot message this person" }, { status: 403 });
     }
 
     const [userOneId, userTwoId] = orderPair(user.id, otherId);

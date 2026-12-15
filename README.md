@@ -102,7 +102,7 @@ TheCord runs as one container next to a PostgreSQL database, behind a reverse pr
    DATABASE_URL="..." DIRECT_URL="..." pnpm exec prisma migrate deploy
    ```
 
-5. **Run the container.** These are the flags production uses: an unprivileged user, a read-only filesystem with two small writable `tmpfs` mounts and one volume for the uploaded files, no Linux capabilities, and limits of 1 CPU and 512 MB. The volume is a folder on the host that the container's user (uid 1000) owns, made once with `install -d -o 1000 -g 1000 -m 700 /var/lib/thecord/uploads`; it is the only place the app writes files, and it needs room for what people upload (the app has no quota of its own).
+5. **Run the container.** These are the flags production uses: an unprivileged user, a read-only filesystem with two small writable `tmpfs` mounts and one volume for the uploaded files, no Linux capabilities, and limits of 1 CPU and 512 MB. The volume is a folder on the host that the container's user (uid 1000) owns, made once with `install -d -o 1000 -g 1000 -m 700 /var/lib/thecord/uploads`; it is the only place the app writes files. The app keeps it from filling up with the budgets and the free-space floor under [Storage limits](#storage-limits); a separate volume is not needed for that.
 
    ```bash
    docker run -d --name thecord --restart unless-stopped -p 127.0.0.1:3000:3000 \
@@ -136,6 +136,21 @@ Run one instance. The real-time event bus lives in the process's memory, so it r
 | `UPLOADS_DIR` | production | The folder the uploaded files are written to: `/data/uploads` in the container, a volume on the host. Without it (development, the tests) a folder under the system's temporary directory is used, and a production process says in its log that the files will be lost on a restart. |
 | `SITE_OWNER_EMAILS` | reports of direct messages | One email address, or several separated by commas, of the people who run the site. They read the reports that no server's moderators can: those of direct messages and of people met outside a server. Compared with the signed-in account's address without regard to case. Without it nobody reads those reports. |
 | `AUTH_DEMO_IN_PRODUCTION` | demo in production | `yes` lets a production process run the demo login; without it a production process refuses demo mode. |
+
+## Storage limits
+
+Every number is a named constant in `src/lib/attachments.ts`. The totals are sums over the `Attachment` rows, read from the database on every upload, so a file that goes (taken back from the composer, or removed with its message, channel, server, conversation or account) gives its bytes back to both budgets with nothing else to do.
+
+| Constant | Value | What it limits |
+| -------- | ----- | -------------- |
+| `MAX_FILE_BYTES` | 25 MB | One file. |
+| `MAX_BYTES_PER_USER` | 250 MB | All the files one person has uploaded, sent or waiting, in channels and conversations together. At the budget the upload is answered 413 with `{ "error": "..." }`. |
+| `MAX_BYTES_PER_SERVER` | 5 GB | All the files in the channels of one server, whoever uploaded them. At the budget the upload is answered 413 with `{ "error": "..." }`. A file in a conversation belongs to no server and counts only against its uploader. |
+| `MIN_FREE_DISK_BYTES` | 2 GB | The free space the disk under `UPLOADS_DIR` must keep. Below it every upload is answered 507 with `{ "error": "..." }` before a byte of the body is read; messages, reading and everything else go on working. If the disk cannot be asked, the upload goes on and the log says so. |
+
+Why these numbers. The service is designed for 100 members in a server. A server's 5 GB is 50 MB a member on average: about fifteen phone photographs each, or two files of the largest size, which is generous for a chat and still leaves the whole server at a size one volume can hold. A person's 250 MB is ten files of the largest size; it is five times the server's per-member average, so a person who shares a lot is not stopped while the server still has room, and it is far enough below the server's budget that no one person fills a server (it would take 20 people at their limit). The person's budget also covers direct messages, which no server budget sees. The floor of 2 GB is eighty files of the largest size, and keeps the host's disk from being filled to the last byte by uploads, which would take the database and the logs with it. The numbers are for one container on one volume; a separate volume for the files would take its own floor, and is not part of this.
+
+The budgets are checked three times for one upload: before the body is read (the declared length against what is left), while it is read (the read stops at what is left) and just before the row is written, under a lock per person and per server, so two uploads at the same moment cannot both take the last bytes.
 
 ## How it works
 

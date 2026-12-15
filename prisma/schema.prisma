@@ -80,6 +80,9 @@ model User {
   messages    Message[] @relation("MessageAuthor")
   reactions   Reaction[]
 
+  // How many times the person did something the app limits within a window (see RateCounter); goes with the account
+  rateCounters RateCounter[]
+
   // Direct messages: a conversation between two people, outside any server
   conversationsAsFirst  Conversation[]     @relation("ConversationFirst")
   conversationsAsSecond Conversation[]     @relation("ConversationSecond")
@@ -299,6 +302,9 @@ model Message {
   attachments Attachment[]
   reports     Report[]
 
+  // The earlier texts of the message, kept only while a report of it is open (see MessageEdit)
+  edits MessageEdit[]
+
   // The message this one answers, always in the same channel (the routes check it). It is set to null when the
   // original is deleted; replyToDeleted then says the message was a reply, so its quote can read "Original message deleted".
   replyToId      String?
@@ -327,6 +333,24 @@ model Message {
   @@index([clientId])
   @@index([replyToId])
   @@index([searchVector], type: Gin)
+}
+
+// The text a message had before the author changed it, kept only when the message has a report that is not handled yet, so
+// the owner and the moderators who read the report can see what it said when it was reported and what it was changed to. An
+// edit of a message with no open report keeps nothing. One row per edit, oldest first by createdAt; the row goes with the
+// message (a deleted message takes its trail along, the report keeps its own copy of the text as it was reported).
+model MessageEdit {
+  id String @id @default(uuid())
+
+  messageId String
+  message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  // The text before this edit replaced it
+  previousContent String @db.Text
+
+  createdAt DateTime @default(now())
+
+  @@index([messageId, createdAt])
 }
 
 // One person's reaction to one message: a single Unicode emoji (checked in src/lib/emoji.ts). A person reacts with a
@@ -612,4 +636,22 @@ model Report {
   @@index([targetUserId])
   @@index([targetMessageId])
   @@index([targetDirectMessageId])
+}
+
+// How many times one person has done one limited thing in the current window (src/lib/limits.ts, takeStoredRate): opening a
+// conversation, setting a profile picture, exporting the data and joining a server by an invite. One row per person and
+// kind of action. It is a fixed window: windowStart is when the window opened, count the calls in it (refused ones too, which does not stretch the window), and a call after
+// windowStart plus the rule's length starts a new window. It is in the database so a restart of the container does not
+// reset it; the row goes with the account, and a row whose window has long ended is removed by the next call.
+model RateCounter {
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  bucket      String
+  // When the window opened, in milliseconds since 1970 (a whole number, so no time zone can move it)
+  windowStart BigInt
+  count       Int
+
+  @@id([userId, bucket])
+  @@index([windowStart])
 }

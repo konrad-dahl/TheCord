@@ -7339,6 +7339,35 @@ $look-phone-max: 768px;
   }
 }
 
+// A few places of the theme measure from --space-md, which each look sets to its own. These keep them where the theme has
+// them: the search icon inside its field.
+@mixin look-anchors {
+  .search-box-icon {
+    left: 0.65rem;
+  }
+
+  // The server header's buttons keep inside the channel column: a label longer than the room (Swedish has them) wraps
+  .server-info-header .btn {
+    max-width: 100%;
+    padding-block: 0.35rem;
+    white-space: normal;
+    line-height: 1.25;
+    text-align: left;
+  }
+
+  // The phone's second row of the header (servers, messages with its count, settings) keeps one line: the theme spaces it
+  // with --space-xl, which two of the looks make wider than the row has room for in Swedish
+  .header .header-nav-link {
+    white-space: nowrap;
+  }
+
+  @include look-phone {
+    .header .header-nav-links {
+      gap: var(--space-md);
+    }
+  }
+}
+
 // ============================================================================
 // LOOK A: LEDGER
 // A calm, ruled, light page for a company that wants to be trusted: warm paper, ink and one navy, a serif that speaks and
@@ -7406,6 +7435,7 @@ html[data-look="a"] {
   font-variant-numeric: lining-nums;
 
   @include look-tints;
+  @include look-anchors;
 
   // ----- Type ---------------------------------------------------------------------------------------------------------
 
@@ -7726,13 +7756,17 @@ html[data-look="a"] {
 
   @include look-desktop {
     .server-chat-page {
-      grid-template-columns: 16.5rem minmax(0, 1fr) 16rem;
+      grid-template-columns: 18rem minmax(0, 1fr) 17.5rem;
     }
   }
 
   // ----- Phone: the theme's drawer and panels, in paper ---------------------------------------------------------------
 
   @include look-phone {
+    .header .header-nav-link {
+      letter-spacing: 0.05em;
+    }
+
     .has-panels .chat-channel-bar {
       border-bottom-width: 1px;
       background: var(--color-bg-primary);
@@ -7745,9 +7779,18 @@ html[data-look="a"] {
       font-family: var(--font-display);
     }
 
+    // The server that is open, and the messages when a conversation is: the accent filled, as the theme marks them
     .rail-item.is-active .rail-tile,
     .rail-messages.is-active {
       border-radius: 2px;
+      border-color: var(--color-accent);
+      background: var(--color-accent);
+      color: var(--color-accent-ink);
+    }
+
+    .rail-item.is-active .rail-icon {
+      border-color: transparent;
+      color: inherit;
     }
 
     .message-list-container {
@@ -7837,6 +7880,7 @@ html[data-look="b"] {
   letter-spacing: -0.006em;
 
   @include look-tints;
+  @include look-anchors;
 
   // ----- Type ---------------------------------------------------------------------------------------------------------
 
@@ -8246,7 +8290,7 @@ html[data-look="b"] {
     }
 
     .server-chat-page {
-      grid-template-columns: 14.5rem minmax(0, 1fr) 14rem;
+      grid-template-columns: 15.5rem minmax(0, 1fr) 14rem;
     }
 
     .server-info-header {
@@ -8329,9 +8373,18 @@ html[data-look="b"] {
       background: var(--color-bg-tertiary);
     }
 
+    // The server that is open, and the messages when a conversation is: the accent filled, as the theme marks them
     .rail-item.is-active .rail-tile,
     .rail-messages.is-active {
       border-radius: 6px;
+      border-color: var(--color-accent);
+      background: var(--color-accent);
+      color: var(--color-accent-ink);
+    }
+
+    .rail-item.is-active .rail-icon {
+      border-color: transparent;
+      color: inherit;
     }
 
     .message-list-container {
@@ -8418,6 +8471,7 @@ html[data-look="c"] {
   --space-xl: 2.25rem;
 
   @include look-tints;
+  @include look-anchors;
 
   // ----- Type ---------------------------------------------------------------------------------------------------------
 
@@ -8636,9 +8690,20 @@ html[data-look="c"] {
     background: var(--color-bg-primary);
   }
 
+  // The card's controls sit in one column at its foot: the switch on top, then the buttons in a row that wraps from the left
   .server-row-side {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
     margin-top: auto;
-    justify-content: flex-start;
+  }
+
+  .server-row-actions {
+    gap: var(--space-sm);
+
+    .btn-ghost {
+      padding-inline: 0.875rem;
+    }
   }
 
   // ----- Settings: a card per section ---------------------------------------------------------------------------------
@@ -8855,9 +8920,18 @@ html[data-look="c"] {
       color: var(--color-accent);
     }
 
+    // The server that is open, and the messages when a conversation is: the accent filled, as the theme marks them
     .rail-item.is-active .rail-tile,
     .rail-messages.is-active {
       border-radius: 34%;
+      border-color: var(--color-accent);
+      background: var(--color-accent);
+      color: var(--color-accent-ink);
+    }
+
+    .rail-item.is-active .rail-icon {
+      border-color: transparent;
+      color: inherit;
     }
 
     .message-list-container {

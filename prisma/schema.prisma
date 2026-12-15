@@ -156,6 +156,11 @@ model User {
   joinRequests   JoinRequest[] @relation("JoinRequester")
   joinsDecided   JoinRequest[] @relation("JoinDecider")
 
+  // The end-to-end encryption store (see E2eeDevice): the devices, the blobs and the key log of the person go with the account
+  e2eeDevices E2eeDevice[]
+  e2eeBlobs   E2eeBlob[]
+  e2eeKeyLog  E2eeKeyLogEntry[]
+
   createdAt DateTime @default(now())
 
   @@index([email])
@@ -270,6 +275,7 @@ model Server {
   reports      Report[]
   invites      Invite[]
   joinRequests JoinRequest[]
+  e2eeGroups   E2eeGroup[]
 
   createdAt DateTime @default(now())
 }
@@ -858,4 +864,172 @@ model WebauthnChallenge {
   expiresAt DateTime
 
   @@unique([userId, purpose])
+}
+
+// End-to-end encryption (MLS, RFC 9420). The server is a mailbox for bytes it cannot read: every Bytes column below is an
+// opaque value made in a browser, and no column holds text, a name or the kind of a message. The routes are under /api/e2ee
+// and docs/architecture.md says what each one does. Additive: no table above this line changed.
+
+// One browser's device identity. `id` is a UUID the browser makes and puts inside its certificate (the MLS credential), so a
+// certificate names the device it was made for. `certificate` is opaque to the server. A revoked device (`revokedAt`) is refused
+// everywhere and its key packages, welcomes and pending joins are deleted; the row stays so its id is never reused.
+model E2eeDevice {
+  id          String    @id
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  certificate Bytes
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+
+  keyPackages  E2eeKeyPackage[]
+  welcomes     E2eeWelcome[]
+  members      E2eeGroupMember[]
+  pendingJoins E2eePendingJoin[]
+
+  @@index([userId])
+}
+
+// A key package a device published for others to add it with. `ref` is its KeyPackageRef (a hash the client computes and the
+// server only compares). A claim sets `claimedAt` and hands the package out once; a `lastResort` package is handed out again
+// and again and never marked, so a device with none left can still be added.
+model E2eeKeyPackage {
+  id         String     @id @default(uuid())
+  deviceId   String
+  device     E2eeDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  ref        Bytes      @unique
+  keyPackage Bytes
+  lastResort Boolean    @default(false)
+  expiresAt  DateTime
+  claimedAt  DateTime?
+  createdAt  DateTime   @default(now())
+
+  @@index([deviceId, claimedAt])
+}
+
+// A group. `epoch` is the epoch the group is in now and moves by exactly one with each accepted commit: the commit route
+// updates it with `WHERE epoch = <what the sender saw>`, which is the compare-and-swap. `nextSeq` is the number of the last
+// message stored. `serverId` ties the group to a server, so only its members are let in; null for a group not tied to one.
+model E2eeGroup {
+  id        String   @id @default(uuid())
+  serverId  String?
+  server    Server?  @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  epoch     BigInt   @default(0)
+  nextSeq   BigInt   @default(0)
+  createdAt DateTime @default(now())
+
+  members      E2eeGroupMember[]
+  commits      E2eeCommit[]
+  welcomes     E2eeWelcome[]
+  messages     E2eeMessage[]
+  blobs        E2eeBlob[]
+  pendingJoins E2eePendingJoin[]
+
+  @@index([serverId])
+}
+
+// Who the server lets read a group: one row per device in it. It changes only with an accepted commit (the adds and removes
+// the sender names) and it is what the routes check. It decides nothing cryptographic: the MLS tree does.
+model E2eeGroupMember {
+  groupId    String
+  group      E2eeGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  deviceId   String
+  device     E2eeDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  userId     String
+  addedEpoch BigInt
+  createdAt  DateTime   @default(now())
+
+  @@id([groupId, deviceId])
+  @@index([groupId, userId])
+  @@index([deviceId])
+}
+
+// A commit, kept in order. `epoch` is the epoch it was made in (the group is in epoch + 1 after it), and (groupId, epoch) is
+// the key, so two commits for one epoch cannot both be stored. No sender is kept.
+model E2eeCommit {
+  groupId   String
+  group     E2eeGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  epoch     BigInt
+  commit    Bytes
+  createdAt DateTime  @default(now())
+
+  @@id([groupId, epoch])
+}
+
+// A welcome for one device, held until the device has taken it (and says so with a DELETE). `epoch` is the epoch it joins at.
+model E2eeWelcome {
+  id        String     @id @default(uuid())
+  groupId   String
+  group     E2eeGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  deviceId  String
+  device    E2eeDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  epoch     BigInt
+  welcome   Bytes
+  createdAt DateTime   @default(now())
+
+  @@unique([groupId, deviceId, epoch])
+  @@index([deviceId, createdAt])
+}
+
+// One encrypted message (an MLS PrivateMessage). `seq` is the order inside the group; `clientId` is a random id the sender
+// makes, so sending twice stores once. No sender, no kind and no time of the sender's is kept; `epoch` is the one the group
+// was in when it was accepted.
+model E2eeMessage {
+  id         String    @id @default(uuid())
+  groupId    String
+  group      E2eeGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  seq        BigInt
+  epoch      BigInt
+  clientId   String
+  ciphertext Bytes
+  createdAt  DateTime  @default(now())
+
+  @@unique([groupId, seq])
+  @@unique([groupId, clientId])
+}
+
+// An encrypted file (or a piece of one), at most 960 KiB, in a group. Only the person who stored it deletes it; the members
+// of the group read it. The key to open it is inside a message, never here.
+model E2eeBlob {
+  id        String    @id @default(uuid())
+  groupId   String
+  group     E2eeGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  size      Int
+  data      Bytes
+  createdAt DateTime  @default(now())
+
+  @@index([groupId])
+  @@index([userId])
+}
+
+// A device that asked to be added to a group and has not been yet. Members read the list and add the device with a commit,
+// which removes the row. One row per device and group.
+model E2eePendingJoin {
+  id        String     @id @default(uuid())
+  groupId   String
+  group     E2eeGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  deviceId  String
+  device    E2eeDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  userId    String
+  createdAt DateTime   @default(now())
+
+  @@unique([groupId, deviceId])
+}
+
+// A person's append-only log of changes to their keys (a device added or revoked), as opaque entries their own devices make and
+// sign. The server chains them: `hash` is SHA-256(prevHash || entry), the first `prevHash` is 32 zero bytes, and (userId,
+// prevHash) is unique, so two entries cannot both follow the same one. Others read it to check a device they are about to
+// trust. `seq` orders entries across everyone, which a reader uses to ask for what is new.
+model E2eeKeyLogEntry {
+  seq       BigInt   @id @default(autoincrement())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  prevHash  Bytes
+  entry     Bytes
+  hash      Bytes
+  createdAt DateTime @default(now())
+
+  @@unique([userId, prevHash])
+  @@index([userId, seq])
 }

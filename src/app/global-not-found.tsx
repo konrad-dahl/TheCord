@@ -1,27 +1,53 @@
-// The fallback 404 page above both root layouts, for a request that reaches no language group at all. An address
-// that matches no page is caught before it gets here: `[...slug]` under each language's layout answers notFound(), so the
-// 404 is drawn inside the site frame (header and footer) in the language of the address. This page has no language to go
-// by, so it shows English first and Swedish below. It bypasses the layouts, so it brings its own styles and fonts. Needs
+// The 404 page for an address that matches no route. Next renders it with status 404 and sends the finished HTML, which a
+// notFound() thrown from a page inside a layout does not get (that answer is Next's empty error shell, drawn only by
+// script). It sits above both root layouts, so it picks the language from the address (the proxy puts the pathname in
+// PATH_HEADER) and draws the site frame itself: <html lang>, header and footer, with the 404 text in that language alone.
+// An address under /api has no page to go back to, so it gets the bilingual page without the frame. Needs
 // `experimental.globalNotFound` in next.config.ts.
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import "@/styles/theme.scss";
+import AppShell from "@/site/AppShell";
 import NotFound from "@/site/NotFound";
 import { fontClasses } from "@/site/fonts";
+import { PATH_HEADER } from "@/site/request-path";
+import { langOf, routes, SITE } from "@/site/routes";
+import { siteViewport } from "@/site/viewport";
 import { dictionary } from "@/i18n/dictionary";
 
-export const metadata: Metadata = {
-  title: `${dictionary.en.notFound.title} · ${dictionary.sv.notFound.title}`,
-  robots: { index: false },
-};
+export const viewport = siteViewport;
 
-export default function GlobalNotFound() {
+const isApi = (path: string) => path === "/api" || path.startsWith("/api/");
+
+async function requestPath() {
+  return (await headers()).get(PATH_HEADER) ?? routes.sv.home;
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const path = await requestPath();
+  const title = isApi(path)
+    ? `${dictionary.en.notFound.title} · ${dictionary.sv.notFound.title}`
+    : `${dictionary[langOf(path)].notFound.title} · TheCord`;
+  return { metadataBase: new URL(SITE), title, robots: { index: false } };
+}
+
+export default async function GlobalNotFound() {
+  const path = await requestPath();
+  if (isApi(path)) {
+    return (
+      <html lang="en" className={fontClasses}>
+        <body className="layout-body">
+          <main className="layout-main">
+            <NotFound />
+          </main>
+        </body>
+      </html>
+    );
+  }
+  const lang = langOf(path);
   return (
-    <html lang="en" className={fontClasses}>
-      <body className="layout-body">
-        <main className="layout-main">
-          <NotFound />
-        </main>
-      </body>
-    </html>
+    <AppShell lang={lang}>
+      <NotFound only={lang} />
+    </AppShell>
   );
 }

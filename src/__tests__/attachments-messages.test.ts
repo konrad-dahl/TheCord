@@ -399,6 +399,9 @@ describe("when the files go", () => {
       const bobsOnAlicesServer = await sentToChannel("bob", "c1");
       const alicesOwn = await sentToChannel("alice", "c1b");
       const onCarolsServer = await sentToChannel("carol", "c2", "s2");
+      // A server with other members is handed over or deleted first (account-delete-owner.test.ts): the others have left,
+      // and the files they uploaded stay on the server's messages until it goes
+      db.members.splice(0, db.members.length, ...db.members.filter((m) => !(m.serverId === "s1" && m.userId !== "alice")));
 
       session.userId = "alice";
       const res = await DELETE_ACCOUNT(new NextRequest("http://localhost/api/user/delete", { method: "DELETE" }));

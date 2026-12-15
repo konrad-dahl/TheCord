@@ -157,10 +157,17 @@ export function createFakeFilesDb() {
         servers.find((s) => (where.iconId !== undefined ? s.iconId === where.iconId : s.id === where.id)) ?? null,
       ),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Row }) => Object.assign(servers.find((s) => s.id === where.id)!, data)),
-      // The icons of the servers a person owns
-      findMany: vi.fn(async ({ where }: { where: { ownerId: string } }) =>
-        servers.filter((s) => s.ownerId === where.ownerId && (s as { iconId?: string | null }).iconId).map((s) => ({ iconId: (s as { iconId?: string | null }).iconId })),
-      ),
+      // The servers a person owns that have other members (the guard of an account delete), and the icons of the servers a
+      // person owns
+      findMany: vi.fn(async ({ where }: { where: { ownerId: string; members?: unknown } }) => {
+        if (where.members) {
+          return servers
+            .filter((s) => s.ownerId === where.ownerId)
+            .map((s) => ({ id: s.id, name: s.name, _count: { members: members.filter((m) => m.serverId === s.id && m.userId !== where.ownerId).length } }))
+            .filter((s) => s._count.members > 0);
+        }
+        return servers.filter((s) => s.ownerId === where.ownerId && (s as { iconId?: string | null }).iconId).map((s) => ({ iconId: (s as { iconId?: string | null }).iconId }));
+      }),
       delete: vi.fn(async ({ where }: { where: { id: string } }) => {
         const server = servers.find((s) => s.id === where.id)!;
         dropServer(where.id);

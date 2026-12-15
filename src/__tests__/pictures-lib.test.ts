@@ -224,6 +224,6 @@ describe("the stylesheet", () => {
   it("keeps the fields of the new forms at 16 px and their buttons at 44 px on a phone", () => {
     const phone = scss.slice(scss.lastIndexOf("@media (max-width: 768px) {"));
     expect(phone).toMatch(/\.server-description-input,\s*\.server-name-input \{\s*min-height: 44px;\s*font-size: 16px/);
-    expect(phone).toMatch(/\.picture-control \.btn,\s*\.server-identity \.btn,\s*\.server-rename \.btn,\s*\.server-danger \.btn \{\s*min-height: 44px/);
+    expect(phone).toMatch(/\.picture-control \.btn,\s*\.server-identity \.btn,\s*\.server-rename \.btn,\s*\.server-transfer \.btn,\s*\.server-danger \.btn \{\s*min-height: 44px/);
   });
 });

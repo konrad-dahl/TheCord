@@ -129,7 +129,8 @@ describe("the permission ladder: nobody acts on an equal or a higher role", () =
     ["a ban", (actor: string, target: string) => ban(actor, target, { reason: REASON })],
     ["a time-out", (actor: string, target: string) => timeOut(actor, target, { durationSeconds: 3600, reason: REASON })],
   ])("%s", (_name, act) => {
-    it.each(pairs)("%s on %s: allowed is %s", async (actor, target, allowed) => {
+    // A kick on oneself is not a kick: DELETE on one's own member row is leaving (see membership-leave.test.ts)
+    it.each(pairs.filter(([actor, target]) => _name !== "a kick" || actor !== target))("%s on %s: allowed is %s", async (actor, target, allowed) => {
       const res = await act(actor, target);
       expect(res.status).toBe(allowed ? 200 : 403);
       if (!allowed) {

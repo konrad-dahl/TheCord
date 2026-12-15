@@ -58,6 +58,7 @@ vi.mock("@/lib/prisma", () => ({
         },
       ),
     },
+    member: { findMany: vi.fn(async () => []) },
     ban: { findMany: reads.banFindMany.mockImplementation(async ({ where }: { where: { serverId: string } }) => (state.bans as BanRow[]).filter((b) => b.serverId === where.serverId)) },
   },
 }));

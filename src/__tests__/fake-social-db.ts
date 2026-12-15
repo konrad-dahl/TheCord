@@ -56,16 +56,41 @@ export function createFakeSocialDb() {
         return member ? { ...member, user: userOf(member.userId) } : null;
       }),
       // A removed membership leaves its messages without an author (ON DELETE SET NULL)
-      deleteMany: vi.fn(async ({ where }: { where: { id: string; serverId: string } }) => {
-        const index = members.findIndex((m) => m.id === where.id && m.serverId === where.serverId);
+      // The where may also name the person and exclude a role (a person leaving their own row, never the owner's)
+      deleteMany: vi.fn(async ({ where }: { where: { id: string; serverId: string; userId?: string; role?: { not: string } } }) => {
+        const index = members.findIndex(
+          (m) =>
+            m.id === where.id &&
+            m.serverId === where.serverId &&
+            (where.userId === undefined || m.userId === where.userId) &&
+            (where.role?.not === undefined || m.role !== where.role.not),
+        );
         if (index === -1) return { count: 0 };
         const [gone] = members.splice(index, 1);
         for (const m of messages) if (m.memberId === gone.id) m.memberId = null;
+        for (let i = channelMembers.length - 1; i >= 0; i--) if (channelMembers[i].memberId === gone.id) channelMembers.splice(i, 1);
         return { count: 1 };
+      }),
+      updateMany: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
+        const hit = members.filter((m) => whereMatches(where, m));
+        for (const m of hit) Object.assign(m, data);
+        return { count: hit.length };
       }),
     },
     server: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => servers.find((s) => s.id === where.id) ?? null),
+      updateMany: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
+        const hit = servers.filter((s) => whereMatches(where, s));
+        for (const s of hit) Object.assign(s, data);
+        return { count: hit.length };
+      }),
+      // The servers a person owns that have other members (the guard of an account delete)
+      findMany: vi.fn(async ({ where }: { where: { ownerId: string } }) =>
+        servers
+          .filter((s) => s.ownerId === where.ownerId)
+          .map((s) => ({ id: s.id, name: s.name, _count: { members: members.filter((m) => m.serverId === s.id && m.userId !== where.ownerId).length } }))
+          .filter((s) => s._count.members > 0),
+      ),
     },
     ...createChannelAccessModels({ channels, members, channelMembers }),
     message: {
@@ -147,9 +172,17 @@ export function createFakeSocialDb() {
       }),
     },
     $queryRaw: vi.fn(async () => []),
-    $transaction: vi.fn(async (work: unknown) =>
-      typeof work === "function" ? (work as (tx: unknown) => Promise<unknown>)(prisma) : Promise.all(work as Promise<unknown>[]),
-    ),
+    // A transaction that throws leaves what it touched as it was: the tables it writes are put back
+    $transaction: vi.fn(async (work: unknown) => {
+      if (typeof work !== "function") return Promise.all(work as Promise<unknown>[]);
+      const saved = [members, servers, moderation.audit].map((rows) => rows.map((row) => ({ ...row })));
+      try {
+        return await (work as (tx: unknown) => Promise<unknown>)(prisma);
+      } catch (error) {
+        [members, servers, moderation.audit].forEach((rows, i) => rows.splice(0, rows.length, ...saved[i]));
+        throw error;
+      }
+    }),
   };
 
   return {

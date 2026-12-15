@@ -372,6 +372,9 @@ describe("a removed account or server takes its pictures with it", () => {
     const bobs = (await (await setAvatar(GIF)).json()).avatarId as string;
     expect((await stored()).sort()).toEqual([bobs, icon, own].sort());
 
+    // A server with other members has to be handed over or deleted first (see account-delete-owner.test.ts), so the two
+    // others have left it
+    db.members.splice(0, db.members.length, ...db.members.filter((m) => m.userId === "alice"));
     session.userId = "alice";
     const res = await DELETE_ACCOUNT(new NextRequest("http://localhost/api/user/delete", { method: "DELETE" }));
     expect(res.status).toBe(200);
@@ -380,6 +383,7 @@ describe("a removed account or server takes its pictures with it", () => {
 
   it("keeps the pictures when the delete fails", async () => {
     const own = await aliceHasAPicture();
+    db.members.splice(0, db.members.length, ...db.members.filter((m) => m.userId === "alice"));
     db.prisma.user.delete.mockRejectedValueOnce(new Error("database down"));
     const res = await DELETE_ACCOUNT(new NextRequest("http://localhost/api/user/delete", { method: "DELETE" }));
     expect(res.status).toBe(500);

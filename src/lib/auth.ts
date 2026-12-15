@@ -1,6 +1,7 @@
 import { prisma } from "./prisma";
 import type { User } from "@prisma/client";
 import { createClerkAuth, type AppUserStore, type DemoIdentity } from "@konrad-dahl/clerk-kit/next";
+import { createNodeAuth, type NodeAuth } from "@konrad-dahl/clerk-kit/node";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
@@ -51,12 +52,28 @@ const demo: DemoIdentity<User> = {
 export const appAuth = createClerkAuth<User>({ store, demo });
 
 /**
+ * The same login for the routes the proxy does not run on (the upload routes, see src/proxy.ts), where Clerk's auth()
+ * has no context to read. It verifies the session token from the request's own headers, with the same store, the same
+ * demo users and the same rules. Made on first use, as the kit's other half is, because `next build` runs without the secrets.
+ */
+let outsideProxyAuth: NodeAuth<User> | undefined;
+function outsideProxy(): NodeAuth<User> {
+  return (outsideProxyAuth ??= createNodeAuth<User>({ store, demo }));
+}
+
+/** How a route reads the session: `outsideProxy` is for a route that src/proxy.ts does not run on. */
+export interface SessionOptions {
+  outsideProxy?: boolean;
+}
+
+/**
  * Resolve the authenticated user for a request, or null.
  *
- * @param headers - Request headers (the demo login reads its cookie from them)
+ * @param headers - Request headers (the demo login reads its cookie from them; outside the proxy the session token is read from them)
+ * @param options - `outsideProxy` for the upload routes, which the proxy skips so that it never copies a file into memory
  */
-export function getAuthenticatedUser(headers: Headers): Promise<User | null> {
-  return appAuth.getAppUser(headers);
+export function getAuthenticatedUser(headers: Headers, options: SessionOptions = {}): Promise<User | null> {
+  return options.outsideProxy ? outsideProxy().authenticate(headers) : appAuth.getAppUser(headers);
 }
 
 /** What an API route gets from getAcceptedUser: the user to act for, or the answer to send. */
@@ -74,9 +91,10 @@ export type AcceptedUser =
  * fails when a route under src/app/api is on neither side of that line.
  *
  * @param headers - Request headers
+ * @param options - `outsideProxy` for a route the proxy does not run on (see getAuthenticatedUser)
  */
-export async function getAcceptedUser(headers: Headers): Promise<AcceptedUser> {
-  const user = await getAuthenticatedUser(headers);
+export async function getAcceptedUser(headers: Headers, options: SessionOptions = {}): Promise<AcceptedUser> {
+  const user = await getAuthenticatedUser(headers, options);
   if (!user) return { user: null, refusal: null };
   if (!hasAcceptedTerms(user)) {
     return { user: null, refusal: NextResponse.json({ error: "terms_required" }, { status: 403 }) };

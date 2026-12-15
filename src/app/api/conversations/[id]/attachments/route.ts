@@ -18,7 +18,7 @@ interface RouteContext {
 export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
-    const { user, refusal } = await getAcceptedUser(headersList);
+    const { user, refusal } = await getAcceptedUser(headersList, { outsideProxy: true });
     if (refusal) return refusal;
 
     if (!user) {

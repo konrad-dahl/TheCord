@@ -32,7 +32,7 @@ async function swapIcon(serverId: string, next: { id: string; contentType: strin
 export const PUT = withStorableParams(async function PUT(request: NextRequest, context: RouteContext) {
   try {
     const { id: serverId } = await context.params;
-    const { user, refusal } = await getAcceptedUser(request.headers);
+    const { user, refusal } = await getAcceptedUser(request.headers, { outsideProxy: true });
     if (refusal) return refusal;
     if (!user) {
       return NextResponse.json({ error: "Unauthorized: No valid session" }, { status: 401 });
@@ -72,7 +72,7 @@ export const PUT = withStorableParams(async function PUT(request: NextRequest, c
 export const DELETE = withStorableParams(async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     const { id: serverId } = await context.params;
-    const { user, refusal } = await getAcceptedUser(request.headers);
+    const { user, refusal } = await getAcceptedUser(request.headers, { outsideProxy: true });
     if (refusal) return refusal;
     if (!user) {
       return NextResponse.json({ error: "Unauthorized: No valid session" }, { status: 401 });

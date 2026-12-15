@@ -24,7 +24,7 @@ async function swapAvatar(userId: string, next: { id: string; contentType: strin
  */
 export async function PUT(request: NextRequest) {
   try {
-    const { user, refusal } = await getAcceptedUser(request.headers);
+    const { user, refusal } = await getAcceptedUser(request.headers, { outsideProxy: true });
     if (refusal) return refusal;
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -56,7 +56,7 @@ export async function PUT(request: NextRequest) {
  */
 export async function DELETE(request: NextRequest) {
   try {
-    const { user, refusal } = await getAcceptedUser(request.headers);
+    const { user, refusal } = await getAcceptedUser(request.headers, { outsideProxy: true });
     if (refusal) return refusal;
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

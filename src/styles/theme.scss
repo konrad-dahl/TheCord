@@ -1988,27 +1988,33 @@ input[type="radio"] {
   border-radius: var(--radius-lg);
   transition: background-color var(--transition-fast);
 
-  // Own messages sit on the right in a hairline panel; the others stay on the left
-  &.message-own {
-    margin-left: auto;
-    background: var(--color-bg-secondary);
-    border-color: var(--color-border);
-  }
+  margin-right: auto;
 
   // The edit form needs the row's full width
   &.message-editing {
     width: 100%;
   }
 
-  &.message-other {
-    margin-right: auto;
+  // Own messages stand in the same column as the others; only a faint tint and the "You" tag tell them apart
+  &.message-own {
+    background: color-mix(in srgb, var(--color-bg-secondary) 45%, transparent);
+  }
 
-    @media (hover: hover) and (pointer: fine) {
-      &:hover {
-        background: var(--color-bg-secondary);
-      }
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: var(--color-bg-secondary);
     }
   }
+}
+
+.message-you {
+  flex-shrink: 0;
+  padding: 0 var(--space-xs);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
 }
 
 .message-avatar {

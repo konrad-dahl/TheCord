@@ -734,6 +734,7 @@ export default function MessageList({
                 <span className="message-author" style={{ color: roleColor }}>
                   {isDeletedUser ? t.chat.deletedUser : author.user.name}
                 </span>
+                {isOwnMessage && <span className="message-you">{t.chat.you}</span>}
                 <span className="message-timestamp">
                   {new Date(message.sentAt).toLocaleTimeString(t.dateLocale, {
                     hour: "2-digit",

@@ -4,6 +4,10 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- A person's own messages stand in the same left column as everyone's, with the avatar and the name in the same place: the right-aligned card and the jumping avatar column are gone. The mark that stays is quiet: a faint tint and a small "You" tag ("Du" in Swedish) after the name. Edit, delete, reply, reactions, the reply connector and the flash highlight work as before. 4 tests (`message-own-column`), which bring the suite to 2094.
+
 ### Added
 
 - An owner renames or deletes a server from its settings page. A name form (`PATCH /api/servers/[id]`, the same cleaning and 3 to 100 character check as when a server is created) and a danger zone whose Delete server button stays disabled until the server's name is typed exactly (`DELETE /api/servers/[id]`, which then leads to the server list). A moderator sees neither section, and the routes stay owner only. A rename publishes `server.updated` on the server's stream, so everyone with the server open sees the new name at once, with no polling. Swedish and English texts, 44 px targets and 16 px fields on a phone. 2 tests for the event.

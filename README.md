@@ -184,7 +184,7 @@ Backend:
 - **`src/lib/auth.ts`**: links the Clerk person to the database row, and holds `getAcceptedUser`, the terms gate every API route reads the person through.
 - **`src/lib/terms.ts`**: `TERMS_VERSION`, the minimum age and `hasAcceptedTerms`.
 - **`src/lib/public-user.ts`**: how a person is described to everyone except themselves. `toPublicUser` gives `{ id, name }` with the name computed on the server (`displayName` in `display-name.ts`), and `toPublicMember` and `toPublicMessage` build members and messages from it. Every route and server page that describes someone else goes through them.
-- **`src/lib/validations`**: Zod schemas for every input.
+- **`src/lib/validations`**: Zod schemas for every input. A body is read with `readJson` in `src/lib/read-body.ts` (400 for text that is not JSON and for a NUL byte or a lone surrogate anywhere in it, so Postgres never gets one); the text of a message goes through `cleanMessageText` and a server's name or a reason through `cleanPlainText`, both in `validations/plain-text.ts`; `validations/page.ts` reads `limit` (a whole number of 1 or more, held to the route's maximum, 400 otherwise); `sequence` is at most the 32-bit integer the column holds.
 - **`prisma/schema.prisma`**: the database schema (User, Server, Channel, Member, Message, ChannelRead, Mention, Reaction, Conversation, DirectMessage, ConversationRead, Attachment, Ban, Timeout, AuditEntry; the picture columns are on User and Server). `Message.searchVector` is a generated column the database keeps; the schema declares it with its expression so a later migration does not drift from it.
 
 Frontend:
@@ -252,12 +252,13 @@ Three more public pages, in both languages and with the same layout as the polic
 
 ## Testing
 
-1919 unit tests in [Vitest](https://vitest.dev), across twenty-four areas:
+2087 unit tests in [Vitest](https://vitest.dev), across twenty-four areas:
 
 - **RBAC functions** (43 tests): every permission rule for message, member, role and channel handling, written from BDD scenarios. The channel rules cover create, rename, reorder and delete for the owner, a moderator, a guest and an outsider, the last channel of a server, and a message reached through the wrong channel.
-- **Zod validation** (25 tests): correct input validation and protection against injection.
+- **Zod validation** (26 tests): correct input validation and protection against injection.
 - **The invite system** (13 tests): code generation, the join flow and the security logic.
 - **The invite card** (16 tests): a person who presses the button twice at once is a member once (the unique index refuses the second insert and the action lets the person in), any other database error is not hidden; loading the invite page creates no Member row, in either language and however often it is loaded, and shows the server's name, its member count and the button; a member is still sent in, a signed-out visitor to sign-in, a wrong code to the invalid-invite state; the join action adds a guest only for a signed-in person who accepted the terms, with a real code, who is not a member and not banned.
+- **Input a route cannot store** (167 tests): every route that takes a JSON body (14 of them, and the 4 conversation routes) answers 4xx with a JSON error to a body that is not JSON, an empty body, a NUL byte and a lone surrogate, also when hidden in a nested value or a key; a sequence above the 32-bit integer, `limit=abc`, `-5`, `0`, `1.5` and a NUL byte in `before`, `around` and the search query are refused; a server's name that is blank, control characters only or zero-width only is 400 on create and rename and a name goes through the description's cleaner; a message or an edit of white space or zero-width characters is 400 and an edit leaves the message as it was, while line breaks and joiners in a text are kept.
 - **Sanity tests** (3 tests): basic smoke tests.
 - **Languages and addresses** (40 tests): `langOf`, `otherLang` and `pathTo` for every page, the same keys in both dictionaries, metadata and the sitemap with language alternates (the privacy policy, the terms, the guidelines, the report page and the accessibility statement included), the channel and conversation addresses in both languages (`pathTo`, `matchRoute` and `otherLang`, the messages pages kept out of the sitemap), and a test that keeps every page address out of hand-written strings outside `routes.ts`.
 - **Invite links** (4 tests): the code is picked out of a pasted link in either language or taken as it is, and text that is no invite is refused.

@@ -2351,7 +2351,8 @@ input[type="radio"] {
   font-size: var(--font-size-xs);
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--color-text-tertiary);
+  // On the tertiary surface of one's own row the quietest text is 4.47:1, just under the bar; the secondary text is 6:1
+  color: var(--color-text-secondary);
 }
 
 .member-chevron {

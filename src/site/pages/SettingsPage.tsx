@@ -30,6 +30,8 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
       memberships: {
         include: {
           server: true,
+          // The person's default for each server, if they chose one
+          notifications: { where: { channelId: null }, select: { level: true } },
         },
       },
       servers: true,
@@ -43,7 +45,7 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
   const owned = userData.servers.length;
   const joined = userData.memberships.length;
   const servers = userData.memberships
-    .map((m) => ({ id: m.server.id, name: m.server.name }))
+    .map((m) => ({ id: m.server.id, name: m.server.name, level: m.notifications[0]?.level ?? null }))
     .sort((a, b) => a.name.localeCompare(b.name, t.dateLocale));
 
   return (

@@ -16,6 +16,8 @@ import type { PublicUser } from "@/lib/public-user";
 import type { RealtimeChannel, WireEvent } from "@/lib/realtime/bus";
 import { applyUnreadEvent, clearChannel, totalMentions, type UnreadMap } from "@/lib/realtime/unread";
 import { useMentionTitle } from "@/components/useMentionTitle";
+import { ServerNotificationsProvider, useServerNotificationState } from "@/components/notifications/ServerNotifications";
+import type { ServerSettings } from "@/lib/notification-levels";
 import { Panel, usePanels } from "./Panels";
 import { applyChannelEvent, sortChannels } from "@/lib/realtime/channel";
 import { applyRealtimeEvent, mergeSnapshot } from "@/lib/realtime/merge";
@@ -43,6 +45,8 @@ interface ServerWorkspaceProps {
   initialRoles?: Record<string, MemberRole>;
   /** What is unread in each channel when the page was made. */
   initialUnread: UnreadMap;
+  /** The person's own notification settings for this server when the page was made; the menus change them. */
+  initialNotifications?: ServerSettings;
   /** The mentions waiting in the person's other servers: they count in the tab's title with this server's own. */
   otherMentions: number;
   /** The time-out the person is under when the page was made (when it ends and why), or null. The stream and the post routes keep it current. */
@@ -65,6 +69,9 @@ interface Page {
   channelId: string | null;
   readAt: string | null;
 }
+
+/** The notification settings of a person who never chose any: every channel follows all messages. */
+const NO_SETTINGS: ServerSettings = { server: null, channels: {} };
 
 /** The key that focuses the search box when no field has the focus (written as an escape so it is no page address to the path check). */
 const SLASH_KEY = "\u002f";
@@ -94,6 +101,7 @@ export default function ServerWorkspace({
   initialMembers,
   initialRoles = {},
   initialUnread,
+  initialNotifications = NO_SETTINGS,
   otherMentions,
   initialTimeout = null,
 }: ServerWorkspaceProps) {
@@ -241,6 +249,10 @@ export default function ServerWorkspace({
     }
   };
 
+  // The person's notification settings for this server, kept on the server: a change asks for what is unread again, since
+  // the level decides what counts, and one made on another device arrives on the person's own stream
+  const notifications = useServerNotificationState(serverId, initialNotifications, () => void refreshUnread());
+
   // The page replaces the list (see mergeSnapshot), so "load older" starts over from it.
   const applyPage = (page: Page) => {
     updateChannels(sortChannels(page.channels));
@@ -267,6 +279,7 @@ export default function ServerWorkspace({
         counted.current.add(event.message.id);
         const viewing = {
           userId: currentMember.user.id,
+          settings: notifications.settings,
           isSeen: (id: string) => seen.current.channelId === id && seen.current.atBottom && seen.current.visible,
         };
         setUnread((prev) => applyUnreadEvent(prev, event, viewing));
@@ -536,7 +549,7 @@ export default function ServerWorkspace({
   const unreadElsewhere = channels.some((c) => c.id !== channelId && unread[c.id]?.unread);
 
   return (
-    <>
+    <ServerNotificationsProvider value={notifications}>
       <Panel name="drawer">
         {rail}
         {/* A tap on a channel closes the drawer at once; the navigation behind it follows */}
@@ -668,6 +681,6 @@ export default function ServerWorkspace({
           ) : null}
         </div>
       </Panel>
-    </>
+    </ServerNotificationsProvider>
   );
 }

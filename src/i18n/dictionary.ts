@@ -144,7 +144,7 @@ const privacyEn: LegalDoc = {
     {
       title: "Cookies and browser storage",
       blocks: [
-        "TheCord sets no cookies of its own and uses none for statistics, analytics or advertising, so there is no cookie banner. The cookies that sign-in needs are set by Clerk, among them `__client_uat`, which tells the page whether you are signed in, and `__session`, your session while you are signed in. Clerk's protection against abuse also keeps technical state in the browser's local storage, for example `__clerk_protect_pid`. We store three things there ourselves: `debug-mode`, which is saved when you switch Show blocked actions on or off in a server, and `muted-servers`, the servers you have turned browser notifications off for in Settings, and `drafts`, the text you have started to write in a channel or a conversation (at most 50), so that it is still in the box when you come back or reload. It is kept for each account apart, stays in your browser, is sent nowhere, and is removed when you send the message or empty the box.",
+        "TheCord sets no cookies of its own and uses none for statistics, analytics or advertising, so there is no cookie banner. The cookies that sign-in needs are set by Clerk, among them `__client_uat`, which tells the page whether you are signed in, and `__session`, your session while you are signed in. Clerk's protection against abuse also keeps technical state in the browser's local storage, for example `__clerk_protect_pid`. We store two things there ourselves: `debug-mode`, which is saved when you switch Show blocked actions on or off in a server, and `drafts`, the text you have started to write in a channel or a conversation (at most 50), so that it is still in the box when you come back or reload. It is kept for each account apart, stays in your browser, is sent nowhere, and is removed when you send the message or empty the box. Your notification settings, which channels and servers you have muted, are saved on your account.",
       ],
     },
     {
@@ -524,7 +524,7 @@ const privacySv: LegalDoc = {
     {
       title: "Cookies och lagring i webbläsaren",
       blocks: [
-        "TheCord sätter inga egna cookies och använder inga cookies för statistik, analys eller reklam, så det finns ingen cookiebanner. De cookies som inloggningen behöver sätts av Clerk, bland dem `__client_uat`, som talar om för sidan om du är inloggad, och `__session`, din session medan du är inloggad. Clerks skydd mot missbruk sparar dessutom tekniskt tillstånd i webbläsarens lokala lagring, till exempel `__clerk_protect_pid`. Vi sparar själva tre saker där: `debug-mode`, som sparas när du slår på eller av Visa blockerade åtgärder i en server, och `muted-servers`, de servrar som du har stängt av webbläsaraviseringar för under Inställningar, och `drafts`, texten du har börjat skriva i en kanal eller en konversation (högst 50), så att den ligger kvar i rutan när du kommer tillbaka eller laddar om. Den sparas för varje konto för sig, stannar i din webbläsare, skickas ingenstans och tas bort när du skickar meddelandet eller tömmer rutan.",
+        "TheCord sätter inga egna cookies och använder inga cookies för statistik, analys eller reklam, så det finns ingen cookiebanner. De cookies som inloggningen behöver sätts av Clerk, bland dem `__client_uat`, som talar om för sidan om du är inloggad, och `__session`, din session medan du är inloggad. Clerks skydd mot missbruk sparar dessutom tekniskt tillstånd i webbläsarens lokala lagring, till exempel `__clerk_protect_pid`. Vi sparar själva två saker där: `debug-mode`, som sparas när du slår på eller av Visa blockerade åtgärder i en server, och `drafts`, texten du har börjat skriva i en kanal eller en konversation (högst 50), så att den ligger kvar i rutan när du kommer tillbaka eller laddar om. Den sparas för varje konto för sig, stannar i din webbläsare, skickas ingenstans och tas bort när du skickar meddelandet eller tömmer rutan. Dina aviseringsinställningar, vilka kanaler och servrar du har tystat, sparas på ditt konto.",
       ],
     },
     {
@@ -929,18 +929,37 @@ const en = {
   notifications: {
     title: "Notifications",
     intro:
-      "TheCord can show a notification in your browser when someone mentions you or sends you a direct message while this tab is in the background. Your browser asks for permission first, and you can take it back in its site settings.",
+      "TheCord can show a notification in your browser when someone mentions you, answers you or sends you a direct message while this tab is in the background. Your browser asks for permission first, and you can take it back in its site settings.",
     statusUnsupported: "This browser does not support notifications.",
     statusOff: "Notifications are off in this browser.",
     statusOn: "Notifications are on in this browser.",
     statusBlocked: "Your browser blocks notifications from TheCord. Allow them in its site settings for this page, then reload.",
     enable: "Turn on notifications",
-    serversTitle: "Mentions per server",
+    serversTitle: "What you hear per server",
     serversText:
-      "A server you turn off sends no notification when someone mentions you in it. Direct messages belong to no server and notify whenever notifications are on. The choice is saved in this browser.",
+      "Choose, for each server, whether it counts every message, only the ones that mention you or answer you, or nothing at all. A channel can have its own choice in its menu. Direct messages belong to no server and notify whenever notifications are on. The choices are saved on your account, so they follow you to every device and browser.",
     noServers: "You are not in any server yet.",
-    serverSwitch: (name: string) => `Notify me of mentions in ${name}`,
+    serverGroup: (name: string) => `Notifications for ${name}`,
+    levels: { ALL: "All messages", MENTIONS: "Mentions only", MUTED: "Muted" },
+    levelHints: {
+      ALL: "Every new message is unread, and the ones that mention or answer you notify you.",
+      MENTIONS: "Only a mention of you or an answer to your message is unread and notifies you.",
+      MUTED: "No unread marks, no count and no notification.",
+    },
+    inherit: (level: string) => `Follow the server (${level})`,
+    menuItem: "Notifications",
+    menuItemCurrent: (level: string) => `Notifications: ${level}`,
+    channelGroup: (channel: string) => `Notifications for #${channel}`,
+    back: "Back",
+    serverButton: "Notifications",
+    serverPanel: "Notifications for this server",
+    saveFailed: "Could not save the setting. Try again.",
+    mutedChannel: "muted",
+    mentionsOnlyChannel: "mentions only",
+    imported: "Your earlier muted servers in this browser now live on your account.",
     mentionTitle: (author: string, channel: string, server: string) => `${author} mentioned you in #${channel} (${server})`,
+    replyTitle: (author: string, channel: string, server: string) => `${author} replied to you in #${channel} (${server})`,
+    messageTitle: (author: string, channel: string, server: string) => `${author} wrote in #${channel} (${server})`,
     directTitle: (author: string) => `${author} sent you a direct message`,
   },
   invite: {
@@ -1467,18 +1486,37 @@ const sv: Dict = {
   notifications: {
     title: "Aviseringar",
     intro:
-      "TheCord kan visa en avisering i webbläsaren när någon nämner dig eller skickar ett direktmeddelande till dig medan den här fliken ligger i bakgrunden. Webbläsaren frågar om lov först, och du kan ta tillbaka det i dess webbplatsinställningar.",
+      "TheCord kan visa en avisering i webbläsaren när någon nämner dig, svarar dig eller skickar ett direktmeddelande till dig medan den här fliken ligger i bakgrunden. Webbläsaren frågar om lov först, och du kan ta tillbaka det i dess webbplatsinställningar.",
     statusUnsupported: "Den här webbläsaren stöder inte aviseringar.",
     statusOff: "Aviseringar är avstängda i den här webbläsaren.",
     statusOn: "Aviseringar är på i den här webbläsaren.",
     statusBlocked: "Webbläsaren blockerar aviseringar från TheCord. Tillåt dem i webbplatsinställningarna för den här sidan och ladda sedan om.",
     enable: "Slå på aviseringar",
-    serversTitle: "Omnämnanden per server",
+    serversTitle: "Vad du hör per server",
     serversText:
-      "En server som du stänger av ger ingen avisering när någon nämner dig där. Direktmeddelanden hör inte till någon server och ger avisering så länge aviseringar är på. Valet sparas i den här webbläsaren.",
+      "Välj för varje server om den räknar alla meddelanden, bara de som nämner dig eller svarar dig, eller ingenting alls. En kanal kan ha ett eget val i sin meny. Direktmeddelanden hör inte till någon server och ger avisering så länge aviseringar är på. Valen sparas på ditt konto, så de följer med dig till varje enhet och webbläsare.",
     noServers: "Du är inte med i någon server än.",
-    serverSwitch: (name: string) => `Avisera mig om omnämnanden i ${name}`,
+    serverGroup: (name: string) => `Aviseringar för ${name}`,
+    levels: { ALL: "Alla meddelanden", MENTIONS: "Bara omnämnanden", MUTED: "Tystad" },
+    levelHints: {
+      ALL: "Varje nytt meddelande är oläst, och de som nämner eller svarar dig ger avisering.",
+      MENTIONS: "Bara ett omnämnande av dig eller ett svar på ditt meddelande är oläst och ger avisering.",
+      MUTED: "Inga olästa märken, ingen räknare och ingen avisering.",
+    },
+    inherit: (level: string) => `Följ servern (${level})`,
+    menuItem: "Aviseringar",
+    menuItemCurrent: (level: string) => `Aviseringar: ${level}`,
+    channelGroup: (channel: string) => `Aviseringar för #${channel}`,
+    back: "Tillbaka",
+    serverButton: "Aviseringar",
+    serverPanel: "Aviseringar för den här servern",
+    saveFailed: "Det gick inte att spara inställningen. Försök igen.",
+    mutedChannel: "tystad",
+    mentionsOnlyChannel: "bara omnämnanden",
+    imported: "Dina tidigare tystade servrar i den här webbläsaren finns nu på ditt konto.",
     mentionTitle: (author: string, channel: string, server: string) => `${author} nämnde dig i #${channel} (${server})`,
+    replyTitle: (author: string, channel: string, server: string) => `${author} svarade dig i #${channel} (${server})`,
+    messageTitle: (author: string, channel: string, server: string) => `${author} skrev i #${channel} (${server})`,
     directTitle: (author: string) => `${author} skickade ett direktmeddelande till dig`,
   },
   invite: {

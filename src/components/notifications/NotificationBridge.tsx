@@ -6,7 +6,7 @@ import { useDirect } from "@/components/direct/DirectProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import { directNotification, mentionNotification, shouldNotify, type NotificationContent } from "@/lib/notifications";
-import { isServerMuted } from "./mutedServers";
+import { moveLegacyMutedServers } from "./legacyMutedServers";
 
 /** Raise the browser's notification; a click brings the tab forward and opens the conversation or the channel. */
 function show(content: NotificationContent, lang: Lang, open: (path: string) => void) {
@@ -23,17 +23,23 @@ function show(content: NotificationContent, lang: Lang, open: (path: string) => 
 }
 
 /**
- * Browser notifications for direct messages and mentions. It listens to the person's one user stream (the shared
+ * Browser notifications for direct messages, mentions and replies. It listens to the person's one user stream (the shared
  * connection in DirectProvider), so a message that arrives is heard the moment it is saved, on any page of the app, and
  * nothing is asked on a timer. A notification is raised only when the person has allowed them in the browser and the tab
- * is in the background (see `shouldNotify`); a mention in a server the person turned off here (the setting in
- * Settings) and a direct message the person wrote themselves on another device raise none. It renders nothing.
+ * is in the background (see `shouldNotify`); a direct message the person wrote themselves on another device raises
+ * none. Which channel messages reach this stream at all is decided on the server from the person's notification
+ * settings (a muted channel sends nothing), so a setting made on another device holds here too. On its first run in a
+ * browser it also moves the old browser-only mute list to the account. It renders nothing.
  * Nothing is replayed: a message that arrived while the stream was down shows in the unread marks, not as a notification.
  */
 export default function NotificationBridge({ userId }: { userId: string }) {
   const { subscribe } = useDirect();
   const { lang, t } = useI18n();
   const router = useRouter();
+
+  useEffect(() => {
+    void moveLegacyMutedServers();
+  }, []);
 
   useEffect(() => {
     return subscribe((signal) => {
@@ -46,7 +52,6 @@ export default function NotificationBridge({ userId }: { userId: string }) {
         if (signal.message.author?.id === userId) return;
         content = directNotification(signal.message, t, lang);
       } else {
-        if (isServerMuted(signal.mention.serverId)) return;
         content = mentionNotification(signal.mention, t, lang);
       }
       show(content, lang, (path) => router.push(path));

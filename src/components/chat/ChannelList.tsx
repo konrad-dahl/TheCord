@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { MemberRole } from "@prisma/client";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
+import { NotificationChoices, levelOfChannel, useServerNotifications } from "@/components/notifications/ServerNotifications";
 import ChannelAccessFields from "./ChannelAccessFields";
 import { useDebug } from "@/contexts/DebugContext";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -72,6 +73,11 @@ export default function ChannelList({
   const [topicText, setTopicText] = useState("");
   const [menuId, setMenuId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  // The channel whose notification choices the menu shows instead of its items
+  const [notifyId, setNotifyId] = useState<string | null>(null);
+  const [notifyFailed, setNotifyFailed] = useState(false);
+  const [notifyBusy, setNotifyBusy] = useState(false);
+  const { settings: notifySettings, set: setNotify } = useServerNotifications();
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   // The one channel link the Tab key stops at. Arrow keys move it, and it goes back to the open channel on leaving.
@@ -81,7 +87,6 @@ export default function ChannelList({
   const menuRef = useRef<HTMLDivElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
 
-  const showControls = isOwner || canManageAccess || isDebug;
   const mayAdd = isOwner || isDebug;
   const mayEdit = isOwner || isDebug;
   const mayChangeAccess = canManageAccess || isDebug;
@@ -94,6 +99,7 @@ export default function ChannelList({
       if (!menuRef.current?.parentElement?.contains(event.target as Node)) {
         setMenuId(null);
         setConfirmDeleteId(null);
+        setNotifyId(null);
       }
     };
     document.addEventListener("pointerdown", onPointerDown);
@@ -103,12 +109,14 @@ export default function ChannelList({
   // A menu opens with its first item focused, so the keyboard can carry on from there.
   useEffect(() => {
     if (menuId) menuRef.current?.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
-  }, [menuId, confirmDeleteId]);
+  }, [menuId, confirmDeleteId, notifyId]);
 
   function closeMenu(returnFocus = false) {
     const id = menuId;
     setMenuId(null);
     setConfirmDeleteId(null);
+    setNotifyId(null);
+    setNotifyFailed(false);
     if (returnFocus && id) {
       listRef.current?.querySelector<HTMLElement>(`[data-channel-menu-trigger="${id}"]`)?.focus();
     }
@@ -453,11 +461,12 @@ export default function ChannelList({
           const isOnly = channels.length === 1;
           const state = unread[channel.id];
           const isUnread = !!state && (state.unread || state.mentions > 0);
+          const level = levelOfChannel(notifySettings, channel.id);
 
           return (
             <li
               key={channel.id}
-              className={`channel-item${isActive ? " is-active" : ""}${isMenuOpen ? " menu-open" : ""}${isUnread ? " is-unread" : ""}`}
+              className={`channel-item${isActive ? " is-active" : ""}${isMenuOpen ? " menu-open" : ""}${isUnread ? " is-unread" : ""}${level === "MUTED" ? " is-muted" : ""}`}
               onFocus={() => setStopId(channel.id)}
             >
               {isRenaming ? (
@@ -594,6 +603,14 @@ export default function ChannelList({
                         <span className="sr-only">{t.channels.private}</span>
                       </>
                     )}
+                    {level !== "ALL" && (
+                      <>
+                        <span className="channel-level" aria-hidden="true">
+                          <Icon name={level === "MUTED" ? "bell-off" : "bell"} size={12} />
+                        </span>
+                        <span className="sr-only">{level === "MUTED" ? t.notifications.mutedChannel : t.notifications.mentionsOnlyChannel}</span>
+                      </>
+                    )}
                     {isUnread && (
                       <>
                         {state.unread && <span className="unread-dot" aria-hidden="true" />}
@@ -611,25 +628,56 @@ export default function ChannelList({
                     )}
                   </Link>
 
-                  {showControls && (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-icon channel-menu-trigger"
-                      onClick={() => (isMenuOpen ? closeMenu() : (setMenuId(channel.id), setConfirmDeleteId(null)))}
-                      aria-haspopup="menu"
-                      aria-expanded={isMenuOpen}
-                      aria-label={t.channels.menu(channel.name)}
-                      title={blocked(false)}
-                      tabIndex={isStop ? 0 : -1}
-                      data-channel-menu-trigger={channel.id}
-                    >
-                      <Icon name="more" />
-                    </button>
-                  )}
+                  {/* Every member has the menu: it holds their own notification setting, and for the owner and a moderator the rest */}
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-icon channel-menu-trigger"
+                    onClick={() => (isMenuOpen ? closeMenu() : (setMenuId(channel.id), setConfirmDeleteId(null), setNotifyId(null)))}
+                    aria-haspopup="menu"
+                    aria-expanded={isMenuOpen}
+                    aria-label={t.channels.menu(channel.name)}
+                    title={blocked(false)}
+                    tabIndex={isStop ? 0 : -1}
+                    data-channel-menu-trigger={channel.id}
+                  >
+                    <Icon name="more" />
+                  </button>
 
                   {isMenuOpen && (
-                    <div ref={menuRef} className="channel-menu" role="menu" aria-label={t.channels.menu(channel.name)} onKeyDown={handleMenuKeys}>
-                      {confirmDeleteId === channel.id ? (
+                    <div
+                      ref={menuRef}
+                      className={`channel-menu${notifyId === channel.id ? " is-notify" : ""}`}
+                      role="menu"
+                      aria-label={t.channels.menu(channel.name)}
+                      onKeyDown={handleMenuKeys}
+                    >
+                      {notifyId === channel.id ? (
+                        <>
+                          <button type="button" role="menuitem" className="channel-menu-item channel-menu-back" onClick={() => setNotifyId(null)}>
+                            {t.notifications.back}
+                          </button>
+                          <NotificationChoices
+                            role="menuitemradio"
+                            label={t.notifications.channelGroup(channel.name)}
+                            value={notifySettings.channels[channel.id] ?? null}
+                            inherit={{ level: notifySettings.server ?? "ALL" }}
+                            busy={notifyBusy}
+                            onPick={async (level) => {
+                              setNotifyBusy(true);
+                              setNotifyFailed(false);
+                              const saved = await setNotify(channel.id, level);
+                              setNotifyBusy(false);
+                              if (saved) closeMenu(true);
+                              else setNotifyFailed(true);
+                            }}
+                          />
+                          {notifyFailed && (
+                            <p className="inline-error" role="alert">
+                              {t.notifications.saveFailed}
+                            </p>
+                          )}
+                        </>
+                      ) : confirmDeleteId === channel.id ? (
                         <div className="channel-menu-confirm">
                           <button type="button" role="menuitem" className="btn btn-ghost btn-sm" onClick={() => setConfirmDeleteId(null)}>
                             {t.channels.keep}
@@ -646,6 +694,9 @@ export default function ChannelList({
                         </div>
                       ) : (
                         <>
+                          <button type="button" role="menuitem" className="channel-menu-item" onClick={() => setNotifyId(channel.id)}>
+                            {t.notifications.menuItemCurrent(t.notifications.levels[levelOfChannel(notifySettings, channel.id)])}
+                          </button>
                           {mayEdit && (
                             <>
                               <button

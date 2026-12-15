@@ -23,6 +23,8 @@ import TermsGate from "@/site/pages/TermsGate";
 import { PUBLIC_USER_SELECT, toPublicMember, toPublicUser } from "@/lib/public-user";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { listReadableChannels } from "@/lib/channel-access";
+import ServerNotificationButton from "@/components/notifications/ServerNotificationButton";
+import { toServerSettings } from "@/lib/notification-levels";
 import { channelsForUnread, membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
 
 interface ServerChatPageProps {
@@ -126,6 +128,10 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
   });
   const unreadMap = await unreadByChannel(memberships);
   const initialUnread = Object.fromEntries(channels.map((c) => [c.id, unreadMap.get(c.id) ?? { unread: false, mentions: 0 }]));
+  // The person's own notification settings for this server, for the menus; a channel they cannot read has no entry
+  const ownMembership = memberships.find((m) => m.serverId === serverId);
+  const readable = new Set(channels.map((c) => c.id));
+  const ownNotifications = toServerSettings((ownMembership?.notifications ?? []).filter((row) => row.channelId === null || readable.has(row.channelId)));
   const otherMentions = memberships
     .filter((m) => m.serverId !== serverId)
     .reduce((sum, m) => sum + serverUnread(m.server.channels, unreadMap).mentions, 0);
@@ -171,6 +177,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
         <Link href={serversPath} className="btn btn-secondary btn-sm">
           <Icon name="arrow-left" /> {t.server.back}
         </Link>
+        <ServerNotificationButton />
         {showInvite && <InviteControls serverId={serverId} inviteCode={server.inviteCode} />}
         {moderates && (
           <Link
@@ -205,6 +212,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
           initialMembers={server.members.map((m) => toPublicUser(m.user))}
           initialRoles={Object.fromEntries(server.members.map((m) => [m.userId, m.role]))}
           initialUnread={initialUnread}
+          initialNotifications={ownNotifications}
           otherMentions={otherMentions}
           initialTimeout={ownTimeout ? toTimeoutWire(ownTimeout) : null}
         />

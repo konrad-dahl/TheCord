@@ -34,9 +34,9 @@ export const storageAllowlist: StorageEntry[] = [
   {
     key: "muted-servers",
     where: "localStorage",
-    purpose: "Remembers the servers the person turned browser notifications off for. Functional: set only when they flip a server's switch in Settings.",
+    purpose: "The old per-browser list of muted servers. Never written any more: it is read once, moved to the person's account and deleted. Muting is kept on the account now.",
     essential: true,
-    inProduction: true,
+    inProduction: false,
   },
   {
     key: "drafts",

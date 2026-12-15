@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import Avatar from "@/components/Avatar";
+import { useBlocks } from "@/components/safety/BlocksProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { ConversationSummary } from "@/lib/direct";
 import { mentionsAsText } from "@/lib/mentions";
@@ -25,6 +26,7 @@ export default function ConversationList({
   now: Date;
 }) {
   const { lang, t } = useI18n();
+  const { blocked } = useBlocks();
 
   return (
     <nav className="direct-nav" aria-label={t.direct.listLabel}>
@@ -43,8 +45,14 @@ export default function ConversationList({
             const name = conversation.other?.name ?? t.chat.deletedUser;
             const names = new Map<string, string>([[viewer.id, viewer.name]]);
             if (conversation.other) names.set(conversation.other.id, conversation.other.name);
-            // A message of files alone has no text to show: the row says it is an attachment
-            const text = conversation.last ? mentionsAsText(conversation.last.excerpt, names, t.chat.deletedUser) || t.chat.attachmentFallback : "";
+            // A message of files alone has no text to show: the row says it is an attachment, and what a person the viewer
+            // has blocked wrote is not shown here either
+            const hidden = conversation.last?.authorId != null && blocked.has(conversation.last.authorId);
+            const text = hidden
+              ? t.safety.blockedMessage
+              : conversation.last
+                ? mentionsAsText(conversation.last.excerpt, names, t.chat.deletedUser) || t.chat.attachmentFallback
+                : "";
             const mine = conversation.last?.authorId === viewer.id;
             const isActive = conversation.id === activeId;
             const isUnread = conversation.unread > 0 && !isActive;

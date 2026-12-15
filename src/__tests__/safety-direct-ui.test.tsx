@@ -5,6 +5,7 @@ import { act, createRef, Fragment, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DirectProvider from "@/components/direct/DirectProvider";
+import ConversationList from "@/components/direct/ConversationList";
 import DirectWorkspace from "@/components/direct/DirectWorkspace";
 import { SearchPanel, emptySearch, type SearchHit } from "@/components/chat/MessageSearch";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
@@ -293,5 +294,32 @@ describe.each(["en", "sv"] as const)("a blocked person's hit in the search (%s)"
     await open(["u-dmitri"]);
     expect(snippets()).toEqual([s.blockedMessage, "a kind thing from Carla", s.blockedMessage]);
     expect(container.textContent).not.toContain("a thing from Dmitri");
+  });
+});
+
+describe.each(["en", "sv"] as const)("the list of conversations (%s)", (lang: Lang) => {
+  const s = dictionary[lang].safety;
+  const row = (id: string, other: { id: string; name: string }, text: string, authorId: string): ConversationSummary => ({
+    id,
+    other,
+    last: { excerpt: text, sentAt: "2026-12-15T10:00:00.000Z", authorId },
+    unread: 0,
+  });
+  const conversations = [row("c1", bob, "a rude thing from Bob", bob.id), row("c2", { id: "u-carla", name: "Carla" }, "a kind thing from Carla", "u-carla")];
+
+  it("shows a notice in place of the last message of a person the viewer has blocked, and the other rows as they are", async () => {
+    await act(async () =>
+      root.render(
+        <I18nProvider lang={lang}>
+          <BlocksProvider initial={[bob.id]}>
+            <ConversationList conversations={conversations} activeId={null} viewer={me} now={new Date("2026-12-15T10:05:00.000Z")} />
+          </BlocksProvider>
+        </I18nProvider>,
+      ),
+    );
+    expect([...container.querySelectorAll(".direct-row-text")].map((n) => n.textContent)).toEqual([s.blockedMessage, "a kind thing from Carla"]);
+    expect(container.textContent).not.toContain("a rude thing from Bob");
+    // The name and the time stay, so the row can still be found and opened
+    expect([...container.querySelectorAll(".direct-row-name")].map((n) => n.textContent)).toEqual(["Bob", "Carla"]);
   });
 });

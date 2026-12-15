@@ -6420,3 +6420,301 @@ a.attachment-file {
     animation: none;
   }
 }
+
+// Blocking and reporting. A member's "more" button sits in the row beside the message button and shows the same way (on
+// hover and on focus, always on a touch screen); the choices open under the row, and a message's block and report forms
+// open under the message.
+.member-safety-toggle {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  color: var(--color-text-secondary);
+  opacity: 0;
+  transition: opacity var(--transition-fast), background-color var(--transition-fast), transform 120ms var(--ease-out);
+
+  .member-item:hover &,
+  .member-item:focus-within &,
+  &[aria-expanded="true"] {
+    opacity: 1;
+  }
+
+  &:active {
+    transform: scale(0.95);
+  }
+
+  @media (hover: none) {
+    opacity: 1;
+  }
+}
+
+.member-safety {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: 0 var(--space-sm) var(--space-sm);
+  padding-left: calc(var(--space-sm) + 32px + var(--space-sm)); // Align with name
+  min-width: 0;
+}
+
+.member-safety-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.safety-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  width: 100%;
+  min-width: 0;
+  margin-top: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.safety-title {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.safety-text {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.safety-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+
+  label {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-xs);
+    letter-spacing: 0.06em;
+    color: var(--color-text-tertiary);
+  }
+
+  input,
+  select {
+    width: 100%;
+    min-width: 0;
+    min-height: 32px;
+    padding: var(--space-xs) var(--space-sm);
+    background: var(--color-bg-input);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    font-size: var(--font-size-sm);
+
+    &:focus {
+      outline: none;
+      border-color: var(--color-border-focus);
+    }
+  }
+}
+
+.safety-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-xs);
+}
+
+// What stands in a blocked person's place in a list of messages, with the button that opens the message
+.message-blocked {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+}
+
+.message-blocked-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.message-blocked-hide {
+  margin-left: auto;
+}
+
+// The people blocked, in Settings
+.blocked-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.blocked-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.blocked-text {
+  flex: 1;
+  min-width: 0;
+
+  p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.blocked-name {
+  font-weight: var(--font-weight-medium);
+}
+
+.blocked-meta {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}
+
+// The queue of reports
+.report-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.report-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.report-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: 0;
+}
+
+.report-reason {
+  padding: 2px var(--space-sm);
+  border: 1px solid rgba(255, 143, 132, 0.45);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-error);
+}
+
+.report-kind {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.report-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  border-left: 2px solid var(--color-border);
+  font-size: var(--font-size-sm);
+  min-width: 0;
+}
+
+.report-text-label {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+}
+
+.report-text-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.report-text-note {
+  color: var(--color-text-tertiary);
+}
+
+.report-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+
+  p {
+    margin: 0;
+  }
+}
+
+.report-handled {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.report-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+@media (width <= 768px) {
+  // 44 px targets and 16 px fields, so the browser does not zoom the page when one takes the focus
+  .btn.member-safety-toggle {
+    width: 44px;
+    height: 44px;
+  }
+
+  .has-panels .member-safety {
+    padding: 0 var(--space-sm) var(--space-md);
+  }
+
+  .has-panels .member-safety :is(button, input, select),
+  .has-panels .safety-form :is(button, input, select),
+  .report-item .btn,
+  .blocked-item .btn,
+  .report-tabs .btn,
+  .message-blocked .btn {
+    min-height: 44px;
+  }
+
+  .safety-field :is(input, select) {
+    font-size: 16px;
+  }
+
+  .safety-actions > .btn {
+    flex: 1 1 8rem;
+    justify-content: center;
+  }
+
+  .member-safety-buttons > .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

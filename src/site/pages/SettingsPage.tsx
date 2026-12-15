@@ -6,6 +6,10 @@ import GdprActions from "@/components/settings/GdprActions";
 import PictureControl from "@/components/settings/PictureControl";
 import { displayName } from "@/lib/display-name";
 import NotificationSettings from "@/components/settings/NotificationSettings";
+import BlockedPeople from "@/components/settings/BlockedPeople";
+import Link from "next/link";
+import { listBlocked } from "@/lib/blocks";
+import { isSiteOwner } from "@/lib/site-owner";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
@@ -40,6 +44,7 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
     redirect(pathTo(lang, "home"));
   }
 
+  const blockedPeople = await listBlocked(user.id);
   const owned = userData.servers.length;
   const joined = userData.memberships.length;
   const servers = userData.memberships
@@ -89,6 +94,21 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
           <PictureControl name={displayName(userData)} pictureId={userData.avatarId} endpoint="/api/user/avatar" field="avatarId" />
         </div>
       </section>
+
+      <section className="settings-section" aria-labelledby="settings-blocked">
+        <h2 id="settings-blocked" className="settings-heading">{t.safety.settingsTitle}</h2>
+        <BlockedPeople people={blockedPeople} />
+      </section>
+
+      {isSiteOwner(user) && (
+        <section className="settings-section" aria-labelledby="settings-site-reports">
+          <h2 id="settings-site-reports" className="settings-heading">{t.safety.siteReportsLink}</h2>
+          <div className="settings-body">
+            <p className="settings-lead">{t.safety.siteReportsLinkLead}</p>
+            <Link href={pathTo(lang, "siteReports")} className="btn btn-secondary btn-sm">{t.safety.reportsTitle}</Link>
+          </div>
+        </section>
+      )}
 
       <NotificationSettings servers={servers} />
 

@@ -12,6 +12,9 @@ import { onlineFirst, stateOf } from "@/lib/realtime/presence-state";
 import { usePresence } from "./PresenceContext";
 import { pathTo } from "@/site/routes";
 import { outranks, REASON_MAX, TIMEOUT_PRESET_SECONDS } from "@/lib/moderation";
+import { useBlocks } from "@/components/safety/BlocksProvider";
+import BlockPrompt from "@/components/safety/BlockPrompt";
+import ReportForm from "@/components/safety/ReportForm";
 
 interface Member {
   id: string;
@@ -49,6 +52,9 @@ export default function MembersList({
   const [timeoutUntil, setTimeoutUntil] = useState<Record<string, string>>(timeouts);
   const [liftingId, setLiftingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // The block and report choices of one member (the "more" button on their row): who it is open on, and what it shows
+  const [safety, setSafety] = useState<{ memberId: string; mode: "menu" | "block" | "report" } | null>(null);
+  const { blocked, unblock } = useBlocks();
   const formId = useId();
 
   // A time-out ends at its time: one timer is set for the soonest end, and the entries that are over are dropped. Nothing
@@ -137,6 +143,14 @@ export default function MembersList({
       setActionError(t.direct.openFailed);
       setOpeningUserId(null);
     }
+  };
+
+  /** Take back a block from the member's own row. */
+  const unblockMember = async (member: Member) => {
+    setActionError(null);
+    const failure = await unblock(member.user.id);
+    if (failure) setActionError(failure);
+    else setSafety(null);
   };
 
   const openForm = (memberId: string, kind: ModerationKind) => {
@@ -323,6 +337,23 @@ export default function MembersList({
             </button>
           )}
 
+          {/* Block and report: open to everyone on everyone else, apart from the moderation actions below */}
+          {!isCurrentUser && (
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon member-safety-toggle"
+              onClick={(e) => {
+                e.stopPropagation();
+                setSafety((open) => (open?.memberId === member.id ? null : { memberId: member.id, mode: "menu" }));
+              }}
+              title={t.safety.moreTitle(member.user.name)}
+              aria-label={t.safety.moreTitle(member.user.name)}
+              aria-expanded={safety?.memberId === member.id}
+            >
+              <Icon name="more" />
+            </button>
+          )}
+
           {/* Chevron (only if has actions) */}
           {hasActions && (
             <div className={`member-chevron ${isExpanded ? "expanded" : ""}`}>
@@ -330,6 +361,36 @@ export default function MembersList({
             </div>
           )}
         </div>
+
+        {/* Block and report this person */}
+        {!isCurrentUser && safety?.memberId === member.id && (
+          <div className="member-safety">
+            {safety.mode === "menu" && (
+              <div className="member-safety-buttons">
+                {blocked.has(member.user.id) ? (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => void unblockMember(member)}>
+                    {t.safety.unblock}
+                  </button>
+                ) : (
+                  <button type="button" className="btn btn-ghost btn-sm btn-danger-quiet" onClick={() => setSafety({ memberId: member.id, mode: "block" })}>
+                    <Icon name="ban" size={14} /> {t.safety.block}
+                  </button>
+                )}
+                <button type="button" className="btn btn-ghost btn-sm btn-danger-quiet" onClick={() => setSafety({ memberId: member.id, mode: "report" })}>
+                  <Icon name="flag" size={14} /> {t.safety.report}
+                </button>
+              </div>
+            )}
+            {safety.mode === "block" && <BlockPrompt userId={member.user.id} name={member.user.name} onDone={() => setSafety(null)} />}
+            {safety.mode === "report" && (
+              <ReportForm
+                target={{ kind: "user", userId: member.user.id, serverId }}
+                title={t.safety.reportUserTitle(member.user.name)}
+                onDone={() => setSafety(null)}
+              />
+            )}
+          </div>
+        )}
 
         {/* Expandable Actions Row */}
         {hasActions && isExpanded && (

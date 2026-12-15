@@ -11,6 +11,9 @@ import ServerRail from "@/components/chat/ServerRail";
 import { Panel, PanelTrack } from "@/components/chat/Panels";
 import MembersList from "@/components/chat/MembersList";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
+import { BlocksProvider } from "@/components/safety/BlocksProvider";
+import { blockedIdsOf } from "@/lib/blocks";
+import { openReportCount } from "@/lib/reports";
 import Link from "next/link";
 import InviteControls from "@/components/InviteControls";
 import Icon from "@/components/Icon";
@@ -136,6 +139,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
   // Only an owner or a moderator sees the invite link, the moderation log and who is timed out
   const showInvite = await canGenerateInvite(user.id, serverId);
   const moderates = roleCanModerate(member.role);
+  const [blockedIds, openReports] = await Promise.all([blockedIdsOf(user.id), moderates ? openReportCount({ serverId }, user.id) : 0]);
 
   // A time-out the person is under: the composer says so, with the reason, until it ends
   const ownTimeout = await getActiveTimeout(user.id, serverId);
@@ -174,6 +178,15 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
         {showInvite && <InviteControls serverId={serverId} inviteCode={server.inviteCode} />}
         {moderates && (
           <Link
+            href={pathTo(lang, "serverReports", { id: serverId })}
+            className="btn btn-secondary btn-sm"
+            title={t.safety.reportsLinkTitle}
+          >
+            <Icon name="flag" /> {openReports > 0 ? t.safety.reportsLinkCount(openReports) : t.safety.reportsLink}
+          </Link>
+        )}
+        {moderates && (
+          <Link
             href={pathTo(lang, "serverSettings", { id: serverId })}
             className="btn btn-secondary btn-sm"
             title={member.role === "OWNER" ? t.serverSettings.linkOwnerTitle : t.serverSettings.linkTitle}
@@ -186,6 +199,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
   );
 
   return (
+    <BlocksProvider initial={blockedIds}>
     <PresenceProvider>
       {/* Three columns on a wide screen; on a phone a row of panels to swipe between: drawer, chat, members */}
       <PanelTrack className="server-chat-page has-panels">
@@ -226,5 +240,6 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
         </Panel>
       </PanelTrack>
     </PresenceProvider>
+    </BlocksProvider>
   );
 }

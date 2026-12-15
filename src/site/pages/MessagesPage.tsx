@@ -6,7 +6,9 @@ import DirectWorkspace, { type ActiveConversation } from "@/components/direct/Di
 import ServerRail from "@/components/chat/ServerRail";
 import { PanelTrack } from "@/components/chat/Panels";
 import { channelsForUnread, membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
-import { findConversationFor, listConversations, otherParticipantId, sharesServer } from "@/lib/direct";
+import { findConversationFor, listConversations, mayMessage, otherParticipantId } from "@/lib/direct";
+import { blockedIdsOf } from "@/lib/blocks";
+import { BlocksProvider } from "@/components/safety/BlocksProvider";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
@@ -37,12 +39,12 @@ export default async function MessagesPage({ lang, params }: { lang: Lang; param
 
     const otherId = otherParticipantId(conversation, user.id);
     const [other, canSend] = otherId
-      ? await Promise.all([prisma.user.findUnique({ where: { id: otherId }, select: PUBLIC_USER_SELECT }), sharesServer(user.id, otherId)])
+      ? await Promise.all([prisma.user.findUnique({ where: { id: otherId }, select: PUBLIC_USER_SELECT }), mayMessage(user.id, otherId)])
       : [null, false];
     active = { id: conversation.id, other: other ? toPublicUser(other) : null, canSend };
   }
 
-  const conversations = await listConversations(user.id);
+  const [conversations, blockedIds] = await Promise.all([listConversations(user.id), blockedIdsOf(user.id)]);
 
   // The person's servers for the phone's rail, each with what is unread in it. The messages do not depend on it.
   const railServers = await prisma.member
@@ -61,14 +63,16 @@ export default async function MessagesPage({ lang, params }: { lang: Lang; param
     });
 
   return (
-    <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
-      <DirectWorkspace
-        viewer={toPublicUser(user)}
-        initialConversations={conversations}
-        initialNow={new Date().toISOString()}
-        active={active}
-        rail={<ServerRail servers={railServers} activeId={null} messagesActive />}
-      />
-    </PanelTrack>
+    <BlocksProvider initial={blockedIds}>
+      <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
+        <DirectWorkspace
+          viewer={toPublicUser(user)}
+          initialConversations={conversations}
+          initialNow={new Date().toISOString()}
+          active={active}
+          rail={<ServerRail servers={railServers} activeId={null} messagesActive />}
+        />
+      </PanelTrack>
+    </BlocksProvider>
   );
 }

@@ -17,16 +17,21 @@ export const SITE = "https://thecord.konradsystems.se"; // the site's public add
 // conversation sits under it (/meddelanden/<id> and /en/messages/<id>).
 // A server's settings (its moderation log) sit under the server with the slug settings in both languages. The key comes
 // before `channel` in the list below, because matchRoute reads the keys in order and a channel's pattern matches any word.
+// A server's reports (the queue its owner and moderators read) sit under it the same way, with the slug reports in both
+// languages and a place before `channel` too. The reports outside any server (direct messages) have a page of their own
+// for the site's owner, /rapporter and /en/reports.
 const en = {
   home: "/en",
   about: "/en/about",
   servers: "/en/servers",
   server: "/en/servers/[id]",
   serverSettings: "/en/servers/[id]/settings",
+  serverReports: "/en/servers/[id]/reports",
   channel: "/en/servers/[id]/[channelId]",
   messages: "/en/messages",
   conversation: "/en/messages/[id]",
   settings: "/en/settings",
+  siteReports: "/en/reports",
   invite: "/en/invite/[code]",
   demo: "/en/demo",
   privacy: "/en/privacy",
@@ -45,10 +50,12 @@ const sv: Record<RouteKey, string> = {
   servers: "/servers",
   server: "/servers/[id]",
   serverSettings: "/servers/[id]/settings",
+  serverReports: "/servers/[id]/reports",
   channel: "/servers/[id]/[channelId]",
   messages: "/meddelanden",
   conversation: "/meddelanden/[id]",
   settings: "/settings",
+  siteReports: "/rapporter",
   invite: "/invite/[code]",
   demo: "/demo",
   privacy: "/integritet",
@@ -78,6 +85,7 @@ export const pages: Pair[] = [
 type Params = {
   server: { id: string };
   serverSettings: { id: string };
+  serverReports: { id: string };
   channel: { id: string; channelId: string };
   conversation: { id: string };
   invite: { code: string };

@@ -16,9 +16,21 @@ describe("the notification choices", () => {
     expect(bodyOf(".notification-server-name")).toContain("overflow-wrap: anywhere");
   });
 
-  it("open in a channel menu that is never wider than the screen, on a phone or on a desktop", () => {
+  it("open in a channel menu as wide as its row, so it stays inside the channel column and the phone's drawer", () => {
     const menu = rules.find((r) => r.selector === ".channel-menu.is-notify");
-    expect(menu?.body).toMatch(/width:\s*min\(20rem,\s*100vw/);
+    expect(menu?.body).toMatch(/left:\s*var\(--space-xs\)/);
+    expect(menu?.body).toMatch(/width:\s*auto/);
+    expect(menu?.body).not.toMatch(/20rem|100vw/);
+  });
+
+  it("wrap in their button (a button does not wrap by default) and start at the left edge of their row", () => {
+    expect(bodyOf(".notify-choice")).toContain("white-space: normal");
+    expect(bodyOf(".notify-choice")).toContain("justify-content: flex-start");
+  });
+
+  it("sit in the drawer's column of actions, which does not wrap into a second column", () => {
+    const column = rules.find((r) => r.selector.includes(".server-info-actions") && r.body.includes("flex-direction: column"));
+    expect(column?.body).toContain("flex-wrap: nowrap");
   });
 
   it("give a muted channel's name the quiet colour", () => {

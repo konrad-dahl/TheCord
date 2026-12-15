@@ -5672,7 +5672,8 @@ a.attachment-file {
 .viewer-backdrop {
   position: absolute;
   inset: 0;
-  background: rgb(8 7 6 / 0.92);
+  // Opaque at rest: 8% of the chat showed through, and the file name over it was read against that text. It fades only while a swipe closes the viewer.
+  background: rgb(8 7 6);
   opacity: 1;
   transition: opacity 180ms var(--ease-out);
 }

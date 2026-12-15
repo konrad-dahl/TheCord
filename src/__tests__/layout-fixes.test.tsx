@@ -70,3 +70,13 @@ describe("the terms gate", () => {
     expect(bodyOf(".terms-gate > *", 1440)).toMatch(/max-width:\s*52rem/);
   });
 });
+
+describe("the image viewer", () => {
+  it("has an opaque backdrop, so nothing of the chat shows behind the file name", () => {
+    const backdrop = bodyOf(".viewer-backdrop", 1440);
+    const colour = /background:\s*(rgba?\([^)]*\))/.exec(backdrop)![1];
+    expect(colour).not.toMatch(/\/\s*0?\.\d+/);
+    expect(colour).not.toMatch(/rgba\(.*,\s*0?\.\d+\)/);
+    expect(backdrop).toMatch(/opacity:\s*1/);
+  });
+});

@@ -185,7 +185,7 @@ describe("what a moderator reads", () => {
   });
 
   it("names the action of every kind in both languages", async () => {
-    const kinds = ["KICK", "BAN", "UNBAN", "TIMEOUT", "TIMEOUT_LIFTED", "MESSAGE_DELETE"];
+    const kinds = ["KICK", "BAN", "UNBAN", "TIMEOUT", "TIMEOUT_LIFTED", "MESSAGE_DELETE", "INVITE_REGENERATED"];
     state.entries = kinds.map((action) => entry({ action }));
     for (const lang of langs) {
       const html = await render(lang);

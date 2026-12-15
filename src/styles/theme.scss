@@ -4756,6 +4756,11 @@ input[type="search"].search-input {
   padding: 0 0 0 var(--space-sm);
   border: 0;
   border-left: 2px solid var(--color-border);
+  // The quote is a button, and a button is a pill 44 px tall: its rounded corners bent the rule into the arc of a half circle
+  // and its minimum height made the rule as tall as a touch target, while the "original deleted" note (a paragraph) drew a
+  // straight one. Both are a straight rule the height of their line.
+  border-radius: 0;
+  min-height: 0;
   background: none;
   color: var(--color-text-tertiary);
   font: inherit;

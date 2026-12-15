@@ -39,3 +39,13 @@ describe("the tag on one's own row in the members panel", () => {
     expect(contrast(colourOf(".member-you"), token("--color-bg-secondary"))).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe("a reply's quote", () => {
+  it("draws a straight rule at its edge, the button that quotes a message and the note for a deleted original alike", () => {
+    // Both carry the class; the button also gets the pill's rounded corners and 44 px height from the button rule unless the quote resets them
+    const quote = bodyOf(".message-quote");
+    expect(quote).toMatch(/border-left:\s*2px solid/);
+    expect(quote).toMatch(/border-radius:\s*0/);
+    expect(quote).toMatch(/min-height:\s*0/);
+  });
+});

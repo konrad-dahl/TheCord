@@ -56,6 +56,7 @@ model User {
   memberships Member[]
   servers     Server[] @relation("ServerOwner")
   mentions    Mention[]
+  messages    Message[] @relation("MessageAuthor")
   reactions   Reaction[]
 
   // Direct messages: a conversation between two people, outside any server
@@ -223,6 +224,13 @@ model Message {
   memberId String?
   member   Member? @relation(fields: [memberId], references: [id], onDelete: SetNull)
 
+  // The account that wrote the message. The membership above is removed by a kick or a ban and the message then loses it,
+  // so the author is kept here: a kicked or banned person's messages still carry their name. Only deleting the account
+  // sets it to null (the message then reads "Deleted user"). Set on every new message; a message written before the
+  // column existed was given it from Member.userId by the migration.
+  authorUserId String?
+  author       User?   @relation("MessageAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)
+
   serverId String
   server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
 
@@ -251,6 +259,7 @@ model Message {
   createdAt DateTime @default(now())
 
   @@index([serverId, sentAt, sequence])
+  @@index([authorUserId])
   @@index([channelId, sequence])
   @@index([channelId, createdAt])
   @@index([clientId])

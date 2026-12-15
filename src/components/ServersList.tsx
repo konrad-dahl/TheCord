@@ -251,7 +251,8 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                           {t.common.roles[server.role] ?? server.role}
                         </span>
                         <span>{t.servers.members(server.memberCount)}</span>
-                        {server.isRestricted && (
+                        {/* An owner's row says it once, on the switch below; for the others it is a chip */}
+                        {server.isRestricted && !isOwner && (
                           <span className="chip">
                             <Icon name="lock" size={12} /> {t.servers.guestsReadOnly}
                           </span>

@@ -1,0 +1,109 @@
+// A server's row in the servers list: the read-only label once, the owner's actions in one row, and on a phone the
+// newest message on a line of its own under the name and the role line.
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import ServersList, { type ServerSummary } from "@/components/ServersList";
+import { I18nProvider } from "@/i18n/I18nProvider";
+import { bodyOf } from "./compiled-css";
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+
+const row = (role: string, over: Partial<ServerSummary> = {}): ServerSummary => ({
+  id: `s-${role}`,
+  name: `Server ${role}`,
+  inviteCode: role === "GUEST" ? undefined : "code",
+  isRestricted: true,
+  memberCount: 3,
+  role,
+  unread: false,
+  mentions: 0,
+  last: { author: "Bob", text: "see you at the station", ago: "5 min ago" },
+  ...over,
+});
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+const show = (lang: "en" | "sv", servers: ServerSummary[]) =>
+  act(() => {
+    root.render(
+      <I18nProvider lang={lang}>
+        <ServersList initialServers={servers} firstName="Me" />
+      </I18nProvider>,
+    );
+  });
+const rowFor = (name: string) => [...container.querySelectorAll("li.server-row")].find((li) => li.textContent?.includes(name)) as HTMLElement;
+const times = (text: string, phrase: string) => text.split(phrase).length - 1;
+
+describe("the read-only label", () => {
+  it("appears once on an owner's row: on the switch, not also as a chip", () => {
+    show("en", [row("OWNER")]);
+    const li = rowFor("Server OWNER");
+    expect(times(li.textContent!, "Guests read only")).toBe(1);
+    expect(li.querySelector(".chip")).toBeNull();
+    expect(li.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("is the chip on a moderator's and a guest's row, which have no switch", () => {
+    show("sv", [row("MODERATOR"), row("GUEST")]);
+    for (const name of ["Server MODERATOR", "Server GUEST"]) {
+      const li = rowFor(name);
+      expect(times(li.textContent!, "Gäster kan bara läsa")).toBe(1);
+      expect(li.querySelector(".chip")).not.toBeNull();
+      expect(li.querySelector('[role="switch"]')).toBeNull();
+    }
+  });
+
+  it("is not shown for a server that is open to guests", () => {
+    show("en", [row("OWNER", { isRestricted: false })]);
+    expect(rowFor("Server OWNER").querySelector(".chip")).toBeNull();
+  });
+});
+
+describe("an owner's row", () => {
+  it("has one row of actions, with delete, copy and open in it", () => {
+    show("en", [row("OWNER")]);
+    const li = rowFor("Server OWNER");
+    const actions = li.querySelectorAll(".server-row-actions");
+    expect(actions).toHaveLength(1);
+    expect([...actions[0].querySelectorAll("button, a")].map((el) => el.textContent)).toEqual(["Delete", "Copy invite link", "Open"]);
+  });
+
+  it("keeps the newest message in its own paragraph under the role line", () => {
+    show("en", [row("OWNER")]);
+    const li = rowFor("Server OWNER");
+    const last = li.querySelector(".server-row-last")!;
+    expect(last.textContent).toContain("Bob: see you at the station");
+    expect(last.parentElement?.classList.contains("server-row-text")).toBe(true);
+    expect(last.previousElementSibling?.classList.contains("server-row-meta")).toBe(true);
+  });
+});
+
+describe("the row on a phone", () => {
+  it("lets the newest message take the whole row, under the icon too", () => {
+    expect(bodyOf(".server-row-text")).toMatch(/display:\s*contents/);
+    expect(bodyOf(".server-row-text > .server-row-last")).toMatch(/grid-column:\s*1\s*\/\s*-1/);
+  });
+
+  it("stacks the switch and the actions, each as wide as the row", () => {
+    expect(bodyOf(".server-row-side")).toMatch(/flex-direction:\s*column/);
+    expect(bodyOf(".server-row-side")).toMatch(/flex:\s*1 1 100%/);
+  });
+
+  it("keeps the desktop row as it was: the text stays one column beside the icon", () => {
+    expect(bodyOf(".server-row-text", 1440)).not.toMatch(/display:\s*contents/);
+  });
+});

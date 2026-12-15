@@ -1,3 +1,4 @@
+import { withStorableParams } from "@/lib/path-params";
 import { NextRequest, NextResponse } from "next/server";
 import { getAcceptedUser } from "@/lib/auth";
 import { getServerMember } from "@/lib/rbac";
@@ -14,7 +15,7 @@ interface RouteContext {
  * up on this installation at all. A client reads it on every (re)connect of the stream and applies the voice events
  * on top, so the picture is right however long it was away.
  */
-export async function GET(req: NextRequest, context: RouteContext) {
+export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
     const { user, refusal } = await getAcceptedUser(req.headers);
     if (refusal) return refusal;
@@ -35,4 +36,4 @@ export async function GET(req: NextRequest, context: RouteContext) {
     console.error("GET /api/servers/[id]/voice error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

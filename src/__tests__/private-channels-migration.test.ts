@@ -18,7 +18,7 @@ const statements = sql
 
 describe("the migration is additive", () => {
   it("is the last one, after every migration that was there before it", () => {
-    expect(names.at(-1)).toBe(name);
+    expect(names.slice(names.indexOf(name) + 1)).toEqual(["20261215230000_add_voice_channels"]);
     expect(names.indexOf("20261215190000_member_unique_per_server")).toBeLessThan(names.indexOf(name));
   });
 

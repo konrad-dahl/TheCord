@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createServerSchema } from "@/lib/validations/server";
-import CopyInviteButton from "@/components/CopyInviteButton";
+import InviteControls from "@/components/InviteControls";
 import Icon from "@/components/Icon";
 import Avatar from "@/components/Avatar";
 import JoinInvite from "@/components/JoinInvite";
@@ -321,7 +321,14 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                             {t.servers.delete}
                           </button>
                         )}
-                        {server.inviteCode && <CopyInviteButton inviteCode={server.inviteCode} disabled={busy} />}
+                        {server.inviteCode && (
+                          <InviteControls
+                            serverId={server.id}
+                            inviteCode={server.inviteCode}
+                            disabled={busy}
+                            onChange={(inviteCode) => setServers((prev) => prev.map((s) => (s.id === server.id ? { ...s, inviteCode } : s)))}
+                          />
+                        )}
                         <Link href={pathTo(lang, "server", { id: server.id })} className="btn btn-sm">
                           {t.servers.open}
                         </Link>

@@ -6255,3 +6255,43 @@ a.attachment-file {
     font-size: 16px; // under 16 px the browser zooms the page when the field takes the focus
   }
 }
+
+// The question under the copy button when an owner or a moderator replaces an invite link
+.invite-confirm {
+  flex: 1 1 100%;
+  display: grid;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  animation: invite-confirm-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.invite-confirm-text {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.invite-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.invite-confirm-error {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+@keyframes invite-confirm-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .invite-confirm {
+    animation: none;
+  }
+}

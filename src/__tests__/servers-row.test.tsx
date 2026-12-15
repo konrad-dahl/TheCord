@@ -74,12 +74,12 @@ describe("the read-only label", () => {
 });
 
 describe("an owner's row", () => {
-  it("has one row of actions, with delete, copy and open in it", () => {
+  it("has one row of actions, with delete, copy, new link and open in it", () => {
     show("en", [row("OWNER")]);
     const li = rowFor("Server OWNER");
     const actions = li.querySelectorAll(".server-row-actions");
     expect(actions).toHaveLength(1);
-    expect([...actions[0].querySelectorAll("button, a")].map((el) => el.textContent)).toEqual(["Delete", "Copy invite link", "Open"]);
+    expect([...actions[0].querySelectorAll("button, a")].map((el) => el.textContent)).toEqual(["Delete", "Copy invite link", "New link", "Open"]);
   });
 
   it("keeps the newest message in its own paragraph under the role line", () => {

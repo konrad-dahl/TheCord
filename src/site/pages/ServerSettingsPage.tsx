@@ -135,10 +135,12 @@ export default async function ServerSettingsPage({ lang, params, searchParams }:
                       <dt>{s.actor}</dt>
                       <dd>{nameOf(entry.actor)}</dd>
                     </div>
-                    <div>
-                      <dt>{s.target}</dt>
-                      <dd>{nameOf(entry.target)}</dd>
-                    </div>
+                    {entry.action !== "INVITE_REGENERATED" && (
+                      <div>
+                        <dt>{s.target}</dt>
+                        <dd>{nameOf(entry.target)}</dd>
+                      </div>
+                    )}
                     <div>
                       <dt>{s.reason}</dt>
                       <dd>{entry.reason ?? <span className="audit-none">{s.noReason}</span>}</dd>

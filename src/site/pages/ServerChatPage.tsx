@@ -12,7 +12,7 @@ import { Panel, PanelTrack } from "@/components/chat/Panels";
 import MembersList from "@/components/chat/MembersList";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
 import Link from "next/link";
-import CopyInviteButton from "@/components/CopyInviteButton";
+import InviteControls from "@/components/InviteControls";
 import Icon from "@/components/Icon";
 import Avatar from "@/components/Avatar";
 import DebugToggle from "@/components/DebugToggle";
@@ -170,7 +170,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
         <Link href={serversPath} className="btn btn-secondary btn-sm">
           <Icon name="arrow-left" /> {t.server.back}
         </Link>
-        {showInvite && <CopyInviteButton inviteCode={server.inviteCode} />}
+        {showInvite && <InviteControls serverId={serverId} inviteCode={server.inviteCode} />}
         {moderates && (
           <Link
             href={pathTo(lang, "serverSettings", { id: serverId })}

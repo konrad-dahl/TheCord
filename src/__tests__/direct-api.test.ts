@@ -72,7 +72,7 @@ describe("opening a conversation", () => {
   it("opens one from a shared server: 201, then 200 with the same conversation", async () => {
     const first = await open("alice", "bob");
     expect(first.status).toBe(201);
-    expect(first.body.conversation.other).toEqual({ id: "bob", name: "Bob" });
+    expect(first.body.conversation.other).toEqual({ id: "bob", name: "Bob", avatarId: null });
 
     const again = await open("alice", "bob");
     expect(again.status).toBe(200);
@@ -401,7 +401,7 @@ describe("the user stream", () => {
     for (const received of [bob(), alice()]) {
       expect(received).toContain("event: dm.created");
       expect(received).toContain('"content":"psst"');
-      expect(received).toContain('"author":{"id":"alice","name":"Alice"}');
+      expect(received).toContain('"author":{"id":"alice","name":"Alice","avatarId":null}');
     }
     expect(carla()).not.toContain("dm.created");
     expect(carla()).not.toContain("psst");

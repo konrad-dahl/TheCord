@@ -89,7 +89,7 @@ describe("replying", () => {
     expect(status).toBe(201);
     expect(reply.replyToId).toBe(original.id);
     expect(reply.replyToDeleted).toBe(false);
-    expect(reply.replyTo).toEqual({ id: original.id, excerpt: "Where do we meet, <@bob>?", author: { id: "alice", name: "Alice" } });
+    expect(reply.replyTo).toEqual({ id: original.id, excerpt: "Where do we meet, <@bob>?", author: { id: "alice", name: "Alice", avatarId: null } });
   });
 
   it("refuses a reply to a message in another channel (400) and stores nothing", async () => {
@@ -128,7 +128,7 @@ describe("replying", () => {
     const original = db.post("c1", "alice", "Question");
     await send("bob", "Answer", { replyToId: original.id });
     const created = events.find((e) => e.type === "message.created")!;
-    expect(created).toMatchObject({ message: { replyToId: original.id, replyTo: { author: { id: "alice", name: "Alice" } } } });
+    expect(created).toMatchObject({ message: { replyToId: original.id, replyTo: { author: { id: "alice", name: "Alice", avatarId: null } } } });
     expect(JSON.stringify(events)).not.toContain("example.test");
   });
 
@@ -199,10 +199,10 @@ describe("reacting", () => {
     const { status, body: answer } = await react("bob", message.id, "👍");
     expect(status).toBe(201);
     expect(answer).toEqual({ messageId: message.id, emoji: "👍", added: true });
-    expect(events).toEqual([{ type: "reaction.added", messageId: message.id, channelId: "c1", emoji: "👍", user: { id: "bob", name: "Bob" } }]);
+    expect(events).toEqual([{ type: "reaction.added", messageId: message.id, channelId: "c1", emoji: "👍", user: { id: "bob", name: "Bob", avatarId: null } }]);
 
     const { messages } = await list("alice");
-    expect(messages[0].reactions).toEqual([{ emoji: "👍", count: 1, users: [{ id: "bob", name: "Bob" }] }]);
+    expect(messages[0].reactions).toEqual([{ emoji: "👍", count: 1, users: [{ id: "bob", name: "Bob", avatarId: null }] }]);
   });
 
   it("counts two people on one emoji and lists both by name, in the order they reacted", async () => {
@@ -212,8 +212,8 @@ describe("reacting", () => {
     await react("carla", message.id, "👀");
     const { messages } = await list("bob");
     expect(messages[0].reactions).toEqual([
-      { emoji: "🎉", count: 2, users: [{ id: "bob", name: "Bob" }, { id: "carla", name: "Carla" }] },
-      { emoji: "👀", count: 1, users: [{ id: "carla", name: "Carla" }] },
+      { emoji: "🎉", count: 2, users: [{ id: "bob", name: "Bob", avatarId: null }, { id: "carla", name: "Carla", avatarId: null }] },
+      { emoji: "👀", count: 1, users: [{ id: "carla", name: "Carla", avatarId: null }] },
     ]);
   });
 
@@ -221,7 +221,7 @@ describe("reacting", () => {
     const message = db.post("c1", "alice", "Hello");
     await react("dmitri", message.id, "👍");
     const { messages } = await list("alice");
-    expect(messages[0].reactions[0].users).toEqual([{ id: "dmitri", name: "dmitri" }]);
+    expect(messages[0].reactions[0].users).toEqual([{ id: "dmitri", name: "dmitri", avatarId: null }]);
   });
 
   it("is unique per message, person and emoji: the same reaction twice is one row, one event, and 200 the second time", async () => {
@@ -248,7 +248,7 @@ describe("reacting", () => {
     const removed = await unreact("bob", message.id, "👍");
     expect(removed).toEqual({ status: 200, body: { messageId: message.id, emoji: "👍", removed: true } });
     expect(db.reactions).toHaveLength(0);
-    expect(events.at(-1)).toEqual({ type: "reaction.removed", messageId: message.id, channelId: "c1", emoji: "👍", user: { id: "bob", name: "Bob" } });
+    expect(events.at(-1)).toEqual({ type: "reaction.removed", messageId: message.id, channelId: "c1", emoji: "👍", user: { id: "bob", name: "Bob", avatarId: null } });
     expect((await react("bob", message.id, "👍")).status).toBe(201);
   });
 
@@ -379,7 +379,7 @@ describe("the events' public shape", () => {
     await unreact("bob", message.id, "👍");
     for (const event of events) {
       expect(Object.keys(event).sort()).toEqual(["channelId", "emoji", "messageId", "type", "user"]);
-      expect(Object.keys((event as { user: object }).user).sort()).toEqual(["id", "name"]);
+      expect(Object.keys((event as { user: object }).user).sort()).toEqual(["avatarId", "id", "name"]);
     }
     expect(JSON.stringify(events)).not.toMatch(/example\.test|@/);
   });
@@ -391,7 +391,7 @@ describe("the events' public shape", () => {
     as("alice");
     await EDIT(new NextRequest("http://localhost/api", body("PATCH", { content: "Hello again" })), ctx({ id: "s1", channelId: "c1", messageId: message.id }));
     const updated = events.find((e) => e.type === "message.updated")!;
-    expect(updated).toMatchObject({ message: { reactions: [{ emoji: "👍", count: 1, users: [{ id: "bob", name: "Bob" }] }] } });
+    expect(updated).toMatchObject({ message: { reactions: [{ emoji: "👍", count: 1, users: [{ id: "bob", name: "Bob", avatarId: null }] }] } });
     expect(JSON.stringify(events)).not.toContain("example.test");
   });
 });

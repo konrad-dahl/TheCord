@@ -118,8 +118,8 @@ describe("ChannelList", () => {
     await click(button("Options for #general"));
 
     const items = [...container.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
-    expect(items.map((b) => b.textContent)).toEqual(["Rename", "Move up", "Move down", "Delete"]);
-    expect(items.map((b) => b.disabled)).toEqual([false, true, false, false]);
+    expect(items.map((b) => b.textContent)).toEqual(["Rename", "Set topic", "Move up", "Move down", "Delete"]);
+    expect(items.map((b) => b.disabled)).toEqual([false, false, true, false, false]);
   });
 
   it("cannot delete the only channel of a server", async () => {

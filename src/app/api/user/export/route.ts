@@ -3,6 +3,7 @@ import { getAuthenticatedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { attachmentUrl, cleanFileName } from "@/lib/attachments";
+import { pictureUrl } from "@/lib/pictures";
 
 /**
  * GET /api/user/export
@@ -13,7 +14,9 @@ import { attachmentUrl, cleanFileName } from "@/lib/attachments";
  * id of the message each of their messages answers, and their own direct messages (the conversation id, the other
  * participant's display name and nothing else about them, and never the other person's text), the files the person
  * uploaded (the name, type, size and time, where it went and a path to download it while signed in; the bytes are not in
- * the JSON, and a file another person uploaded is not listed), the version of the terms the person accepted and when
+ * the JSON, and a file another person uploaded is not listed), the profile picture (its id, type, size and a path to
+ * download it while signed in) and, for each server the person owns, its description and its icon in the same form, the
+ * version of the terms the person accepted and when
  * (null before they accept), the moderation that concerns the person (the bans and time-outs they are under, and the
  * actions they took or that were taken on them, with the server, the action, the reason and the time, and no name or
  * address of the other person), and stays open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
@@ -164,6 +167,11 @@ export async function GET(request: NextRequest) {
         createdAt: userData.createdAt,
         termsVersion: userData.termsVersion,
         termsAcceptedAt: userData.termsAcceptedAt,
+        // The profile picture the person set; the bytes are fetched from downloadPath while signed in. Null for none.
+        profilePicture:
+          userData.avatarId && userData.avatarType && userData.avatarSize
+            ? { id: userData.avatarId, contentType: userData.avatarType, size: userData.avatarSize, downloadPath: pictureUrl(userData.avatarId) }
+            : null,
       },
       memberships: userData.memberships.map((m) => ({
         serverId: m.server.id,
@@ -176,6 +184,11 @@ export async function GET(request: NextRequest) {
         id: s.id,
         name: s.name,
         isRestricted: s.isRestricted,
+        description: s.description,
+        icon:
+          s.iconId && s.iconType && s.iconSize
+            ? { id: s.iconId, contentType: s.iconType, size: s.iconSize, downloadPath: pictureUrl(s.iconId) }
+            : null,
         createdAt: s.createdAt,
         memberCount: s.members.length,
         messageCount: s.messages.length,

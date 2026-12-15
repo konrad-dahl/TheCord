@@ -95,7 +95,7 @@ describe("GET messages?around=", () => {
   it("gives the messages in the public shape, with no email address", async () => {
     const { body } = await around("alice", `around=${ids[3]}&limit=4`);
     expect(JSON.stringify(body)).not.toContain("@example.test");
-    expect(body.messages[0].member.user).toEqual({ id: "alice", name: "Alice" });
+    expect(body.messages[0].member.user).toEqual({ id: "alice", name: "Alice", avatarId: null });
   });
 
   it("leaves the plain list as it was when around is absent", async () => {

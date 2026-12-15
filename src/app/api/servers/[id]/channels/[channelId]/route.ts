@@ -15,8 +15,9 @@ interface RouteContext {
 
 /**
  * PATCH /api/servers/[id]/channels/[channelId]
- * Rename a channel (name) and move it in the list (position, counted from 0). The channels around it are renumbered,
- * and every channel that changed gets its own channel.updated event.
+ * Rename a channel (name), set or clear its topic (plain text of up to 120 characters, "" clears it) and move it in the
+ * list (position, counted from 0). The channels around it are renumbered, and every channel that changed gets its own
+ * channel.updated event.
  * Authorization: Owner only
  */
 export async function PATCH(request: NextRequest, context: RouteContext) {
@@ -52,6 +53,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         { status: 403 }
       );
     }
+    if (validatedData.topic !== undefined && !(await canRenameChannel(user.id, serverId))) {
+      return NextResponse.json(
+        { error: "Forbidden: Only the server owner can set a channel topic" },
+        { status: 403 }
+      );
+    }
     if (validatedData.position !== undefined && !(await canReorderChannels(user.id, serverId))) {
       return NextResponse.json(
         { error: "Forbidden: Only the server owner can reorder channels" },
@@ -82,6 +89,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         data: {
           ...(c.id === channelId && validatedData.name !== undefined && validatedData.name !== c.name
             ? { name: validatedData.name }
+            : {}),
+          ...(c.id === channelId && validatedData.topic !== undefined && validatedData.topic !== c.topic
+            ? { topic: validatedData.topic }
             : {}),
           ...(c.position !== wire.find((w) => w.id === c.id)!.position ? { position: c.position } : {}),
         },

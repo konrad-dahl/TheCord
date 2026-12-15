@@ -59,11 +59,14 @@ export async function GET(
     name: server.name,
     ...(showInvite && { inviteCode: server.inviteCode }),
     isRestricted: server.isRestricted,
+    description: server.description,
+    iconId: server.iconId,
     owner: toPublicUser(server.owner),
     members: server.members.map((m) => ({
       id: m.id,
       userId: m.user.id,
       name: toPublicUser(m.user).name,
+      avatarId: m.user.avatarId,
       role: m.role,
       createdAt: m.createdAt,
     })),
@@ -73,7 +76,7 @@ export async function GET(
 
 /**
  * PATCH /api/servers/[id]
- * Updates server settings (name, isRestricted)
+ * Updates server settings (name, isRestricted, description: plain text of up to 240 characters, "" clears it)
  * Authorization: Owner only
  */
 export async function PATCH(
@@ -137,6 +140,8 @@ export async function PATCH(
     name: server.name,
     ...(showInvite && { inviteCode: server.inviteCode }),
     isRestricted: server.isRestricted,
+    description: server.description,
+    iconId: server.iconId,
     owner: toPublicUser(server.owner),
     createdAt: server.createdAt,
   });
@@ -144,7 +149,7 @@ export async function PATCH(
 
 /**
  * DELETE /api/servers/[id]
- * Deletes a server and all associated data (members, messages, files, etc.)
+ * Deletes a server and all associated data (members, messages, files, its icon, etc.)
  * Authorization: Owner only
  */
 export async function DELETE(
@@ -182,10 +187,11 @@ export async function DELETE(
     select: { id: true, userId: true },
   });
   const fileIds = await attachmentIdsWhere({ channel: { serverId } });
+  const icon = await prisma.server.findUnique({ where: { id: serverId }, select: { iconId: true } });
   await prisma.server.delete({
     where: { id: serverId },
   });
-  await removeStoredFiles(fileIds);
+  await removeStoredFiles(icon?.iconId ? [...fileIds, icon.iconId] : fileIds);
   for (const member of members) {
     publish(serverId, { type: "member.removed", userId: member.userId, memberId: member.id });
   }

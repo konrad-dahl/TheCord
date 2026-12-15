@@ -130,7 +130,7 @@ describe("deleting the account", () => {
     const history = await (await MESSAGES(new NextRequest("http://localhost/api"), ctx({ id: "alice-bob" }))).json();
     expect(history.messages.map((m: { content: string; author: unknown }) => [m.content, m.author])).toEqual([
       ["from alice", null],
-      ["from bob", { id: "bob", name: "Bob" }],
+      ["from bob", { id: "bob", name: "Bob", avatarId: null }],
     ]);
 
     const rows = (await (await LIST()).json()).conversations;

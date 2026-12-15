@@ -110,7 +110,7 @@ describe("a message that mentions someone", () => {
         serverName: "Design crew",
         channelId: "c1",
         channelName: "general",
-        author: { id: "bob", name: "Bob" },
+        author: { id: "bob", name: "Bob", avatarId: null },
         text: "@Alice have a look at the draft, https://example.test/a",
       },
     });

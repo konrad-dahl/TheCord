@@ -12,6 +12,8 @@ import { toAttachmentWire, type AttachmentRow, type AttachmentWire } from "./att
 export interface PublicUser {
   id: string;
   name: string;
+  /** The id of the person's profile picture (fetched from /api/pictures/[id], which asks who may read it), or null for none. */
+  avatarId: string | null;
 }
 
 export interface PublicMember {
@@ -51,9 +53,9 @@ export interface PublicMessage {
  * What a query reads about a person for these functions. The address is read on the server because the name falls
  * back to the part before the @ when no name is set; it never leaves the server.
  */
-export const PUBLIC_USER_SELECT = { id: true, name: true, email: true } as const satisfies Prisma.UserSelect;
+export const PUBLIC_USER_SELECT = { id: true, name: true, email: true, avatarId: true } as const satisfies Prisma.UserSelect;
 
-type UserRow = { id: string; name: string | null; email: string };
+type UserRow = { id: string; name: string | null; email: string; avatarId?: string | null };
 type MemberRow = Omit<PublicMember, "user"> & { user: UserRow };
 /** A reaction as a query reads it: the emoji, when, and the person with the fields their public name needs. */
 export interface ReactionRow {
@@ -80,7 +82,7 @@ type MessageRow = Omit<PublicMessage, "member" | "replyToId" | "replyToDeleted" 
 
 /** The public shape of a person. Every field is named here, so no column added to User later reaches a browser. */
 export function toPublicUser(user: UserRow): PublicUser {
-  return { id: user.id, name: displayName(user) };
+  return { id: user.id, name: displayName(user), avatarId: user.avatarId ?? null };
 }
 
 /** A membership with its person in the public shape. */

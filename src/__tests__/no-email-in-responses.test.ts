@@ -141,8 +141,8 @@ describe("members routes", () => {
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body.members.map((m: { user: unknown }) => m.user)).toEqual([
-      { id: "u-alice", name: "Alice Berg" },
-      { id: "u-bo", name: "bo.secret" },
+      { id: "u-alice", name: "Alice Berg", avatarId: null },
+      { id: "u-bo", name: "bo.secret", avatarId: null },
     ]);
     expectNoEmail(body);
   });
@@ -155,7 +155,7 @@ describe("members routes", () => {
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body.member.role).toBe("MODERATOR");
-    expect(body.member.user).toEqual({ id: "u-bo", name: "bo.secret" });
+    expect(body.member.user).toEqual({ id: "u-bo", name: "bo.secret", avatarId: null });
     expectNoEmail(body);
   });
 });
@@ -175,8 +175,8 @@ describe("messages routes", () => {
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body.messages).toHaveLength(3);
-    expect(body.messages[0].member.user).toEqual({ id: "u-alice", name: "Alice Berg" });
-    expect(body.messages[1].member.user).toEqual({ id: "u-bo", name: "bo.secret" });
+    expect(body.messages[0].member.user).toEqual({ id: "u-alice", name: "Alice Berg", avatarId: null });
+    expect(body.messages[1].member.user).toEqual({ id: "u-bo", name: "bo.secret", avatarId: null });
     expect(body.messages[2].member).toBeNull();
     expectNoEmail(body);
   });
@@ -189,7 +189,7 @@ describe("messages routes", () => {
     const res = await postMessage(request("POST", send), params({ id: "s1", channelId: "c1" }));
     const body = await res.json();
     expect(res.status).toBe(201);
-    expect(body.member.user).toEqual({ id: "u-bo", name: "bo.secret" });
+    expect(body.member.user).toEqual({ id: "u-bo", name: "bo.secret", avatarId: null });
     expectNoEmail(body);
   });
 
@@ -206,7 +206,7 @@ describe("messages routes", () => {
     const res = await patchMessage(request("PATCH", { content: "edited" }), params({ id: "s1", channelId: "c1", messageId: "msg-22" }));
     const body = await res.json();
     expect(res.status).toBe(200);
-    expect(body.message.member.user).toEqual({ id: "u-bo", name: "bo.secret" });
+    expect(body.message.member.user).toEqual({ id: "u-bo", name: "bo.secret", avatarId: null });
     expectNoEmail(body);
   });
 });
@@ -264,7 +264,7 @@ describe("server routes", () => {
     const res = await getServer(request("GET"), params({ id: "s1" }));
     const body = await res.json();
     expect(res.status).toBe(200);
-    expect(body.owner).toEqual({ id: "u-alice", name: "Alice Berg" });
+    expect(body.owner).toEqual({ id: "u-alice", name: "Alice Berg", avatarId: null });
     expect(body.members.map((m: { name: string }) => m.name)).toEqual(["Alice Berg", "bo.secret"]);
     expectNoEmail(body);
   });
@@ -275,7 +275,7 @@ describe("server routes", () => {
     const res = await patchServer(request("PATCH", { name: "Crew" }), params({ id: "s1" }));
     const body = await res.json();
     expect(res.status).toBe(200);
-    expect(body.owner).toEqual({ id: "u-alice", name: "Alice Berg" });
+    expect(body.owner).toEqual({ id: "u-alice", name: "Alice Berg", avatarId: null });
     expectNoEmail(body);
   });
 
@@ -284,7 +284,7 @@ describe("server routes", () => {
     const res = await postServer(request("POST", { name: "Crew", isRestricted: false }));
     const body = await res.json();
     expect(res.status).toBe(201);
-    expect(body.owner).toEqual({ id: "u-me", name: "Me Myself" });
+    expect(body.owner).toEqual({ id: "u-me", name: "Me Myself", avatarId: null });
     expect(body.channels.map((c: { name: string }) => c.name)).toEqual(["general"]);
     expectNoEmail(body);
   });

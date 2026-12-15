@@ -56,6 +56,7 @@ const channel = (id: string, name: string, position: number): RealtimeChannel =>
   id,
   name,
   position,
+  topic: null,
   serverId: "s1",
   createdAt: "2026-12-14T09:00:00.000Z",
 });
@@ -152,6 +153,33 @@ describe("ServerWorkspace", () => {
     expect(container.querySelector(".chat-channel-title")!.textContent).toBe("#general");
     expect(text()).toBe("hello general");
     expect(fetchMock.mock.calls.map((c) => c[0])).toContain("/api/servers/s1/channels/c1/messages");
+  });
+
+  it("shows the topic of the channel on show in the bar, as plain text, and nothing for a channel with none", async () => {
+    channels[1] = { ...channels[1], topic: "Drafts <b>and</b> \"critique\"" };
+    try {
+      await render("c2");
+      const topic = container.querySelector(".chat-channel-topic")!;
+      expect(topic.textContent).toBe("Topic: Drafts <b>and</b> \"critique\"");
+      expect(topic.querySelector("b")).toBeNull();
+      expect(topic.getAttribute("title")).toBe("Drafts <b>and</b> \"critique\"");
+      expect(container.querySelector(".chat-channel-title")!.textContent).toBe("#critique");
+
+      await render("c1");
+      expect(container.querySelector(".chat-channel-topic")).toBeNull();
+    } finally {
+      channels[1] = { ...channels[1], topic: null };
+    }
+  });
+
+  it("follows a topic that is set or cleared while the channel is open", async () => {
+    await render("c1");
+    await act(async () => FakeEventSource.latest.open());
+    expect(container.querySelector(".chat-channel-topic")).toBeNull();
+    await emit({ type: "channel.updated", channel: { ...channel("c1", "general", 0), topic: "Say hello" } });
+    expect(container.querySelector(".chat-channel-topic")!.textContent).toBe("Topic: Say hello");
+    await emit({ type: "channel.updated", channel: { ...channel("c1", "general", 0), topic: null } });
+    expect(container.querySelector(".chat-channel-topic")).toBeNull();
   });
 
   it("opens one stream for the server", async () => {

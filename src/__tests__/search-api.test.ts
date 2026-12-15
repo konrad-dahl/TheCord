@@ -138,7 +138,7 @@ describe("a hit", () => {
     const hit = body.results[0];
     expect(hit.channel).toEqual({ id: "c2", name: "routes" });
     expect(hit.message).toMatchObject({ content: "Bring a stove and one pot.", channelId: "c2", serverId: "s1" });
-    expect(hit.message.member.user).toEqual({ id: "alice", name: "Alice" });
+    expect(hit.message.member.user).toEqual({ id: "alice", name: "Alice", avatarId: null });
     expect(marked(hit)).toBe("Bring a [stove] and one pot.");
     expect(JSON.stringify(body)).not.toContain("@example.test");
   });

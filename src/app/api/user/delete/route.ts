@@ -21,7 +21,8 @@ import { removeStoredFiles } from "@/lib/uploads";
  *     holds links to accounts and no names, and no message text.
  *  3. Remove the files. The rows of every file the person uploaded, wherever it ended up (the message it was on stays,
  *     without it), and of every file in a server they owned, go with the cascade; the files on disk are removed once the
- *     delete has committed, from the ids read before it.
+ *     delete has committed, from the ids read before it. The profile picture of the person and the icon of every server
+ *     they owned are removed with them.
  *
  * The Clerk-side delete fires first so a transient Clerk failure doesn't
  * leave the user in a state where their DB record is gone but Clerk still
@@ -62,12 +63,15 @@ export async function DELETE(request: NextRequest) {
     });
     // The files are found before the rows that point at them are gone
     const fileIds = await attachmentIdsWhere({ OR: [{ uploaderId: user.id }, { channel: { server: { ownerId: user.id } } }] });
+    // The profile picture of the person and the icons of the servers they owned are files too, and go the same way
+    const ownedServers = await prisma.server.findMany({ where: { ownerId: user.id, iconId: { not: null } }, select: { iconId: true } });
+    const pictureIds = [user.avatarId, ...ownedServers.map((server) => server.iconId)].filter((id): id is string => Boolean(id));
     await prisma.$transaction([
       prisma.user.delete({ where: { id: user.id } }),
       // The database has set this person's side of each conversation to null; one with both sides gone has no reader left
       prisma.conversation.deleteMany({ where: { userOneId: null, userTwoId: null } }),
     ]);
-    await removeStoredFiles(fileIds);
+    await removeStoredFiles([...fileIds, ...pictureIds]);
     for (const member of memberships) {
       publish(member.serverId, { type: "member.removed", userId: member.userId, memberId: member.id });
     }

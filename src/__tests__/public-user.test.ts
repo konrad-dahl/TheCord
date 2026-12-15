@@ -10,8 +10,8 @@ const blank = { id: "u3", name: "   ", email: "cia@example.test" };
 
 describe("toPublicUser", () => {
   it("returns an id and a name and nothing else", () => {
-    expect(toPublicUser(named)).toEqual({ id: "u1", name: "Alice Berg" });
-    expect(Object.keys(toPublicUser(named)).sort()).toEqual(["id", "name"]);
+    expect(toPublicUser(named)).toEqual({ id: "u1", name: "Alice Berg", avatarId: null });
+    expect(Object.keys(toPublicUser(named)).sort()).toEqual(["avatarId", "id", "name"]);
   });
 
   it("never carries the email address, whatever else the row holds", () => {
@@ -53,8 +53,8 @@ describe("toPublicMember and toPublicMessage", () => {
   };
 
   it("describe the person with an id and a name", () => {
-    expect(toPublicMember(member).user).toEqual({ id: "u2", name: "bo.secret" });
-    expect(toPublicMessage(message).member?.user).toEqual({ id: "u2", name: "bo.secret" });
+    expect(toPublicMember(member).user).toEqual({ id: "u2", name: "bo.secret", avatarId: null });
+    expect(toPublicMessage(message).member?.user).toEqual({ id: "u2", name: "bo.secret", avatarId: null });
   });
 
   it("carry no email address anywhere in what they return", () => {
@@ -74,6 +74,6 @@ describe("toPublicMember and toPublicMessage", () => {
 
 describe("PUBLIC_USER_SELECT", () => {
   it("reads the three columns the name needs", () => {
-    expect(PUBLIC_USER_SELECT).toEqual({ id: true, name: true, email: true });
+    expect(PUBLIC_USER_SELECT).toEqual({ id: true, name: true, email: true, avatarId: true });
   });
 });

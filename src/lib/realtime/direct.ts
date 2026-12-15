@@ -12,6 +12,7 @@
 
 import type { AttachmentWire } from "@/lib/attachments";
 
+import type { PublicUser } from "@/lib/public-user";
 /** A direct message as the clients see it (dates as ISO strings). No email address: the author is `{ id, name }`. */
 export interface DirectMessageWire {
   id: string;
@@ -25,7 +26,7 @@ export interface DirectMessageWire {
   /** When the author last edited it; null for a message never edited. */
   editedAt: string | null;
   /** The author in the public shape; null once their account is deleted (the message then reads "Deleted user"). */
-  author: { id: string; name: string } | null;
+  author: PublicUser | null;
   /** The files on the message, in the order they were attached. Their bytes are fetched from /api/attachments/[id]. */
   attachments: AttachmentWire[];
 }

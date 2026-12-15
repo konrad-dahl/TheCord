@@ -11,6 +11,7 @@ interface ChannelRow {
   id: string;
   name: string;
   position: number;
+  topic?: string | null;
   serverId: string;
   createdAt: Date;
 }
@@ -28,6 +29,7 @@ export function toRealtimeChannel(channel: ChannelRow): RealtimeChannel {
     id: channel.id,
     name: channel.name,
     position: channel.position,
+    topic: channel.topic ?? null,
     serverId: channel.serverId,
     createdAt: channel.createdAt.toISOString(),
   };
@@ -83,5 +85,5 @@ export function applyChannelEvent(list: RealtimeChannel[], event: WireEvent): Re
 }
 
 function sameChannel(a: RealtimeChannel, b: RealtimeChannel): boolean {
-  return a.name === b.name && a.position === b.position && a.createdAt === b.createdAt && a.serverId === b.serverId;
+  return a.name === b.name && a.position === b.position && a.topic === b.topic && a.createdAt === b.createdAt && a.serverId === b.serverId;
 }

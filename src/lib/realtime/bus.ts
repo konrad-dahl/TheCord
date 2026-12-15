@@ -20,6 +20,8 @@ export interface RealtimeChannel {
   name: string;
   /** Orders the server's list: sorted by it, then by createdAt. A move numbers the list from 0; a delete leaves a gap. */
   position: number;
+  /** What the channel is for, plain text of up to 120 characters; null for none. */
+  topic: string | null;
   serverId: string;
   createdAt: string;
 }

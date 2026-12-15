@@ -146,7 +146,14 @@ export function createFakeFilesDb() {
       findMany: vi.fn(async ({ where }: { where: Row }) => find("member", members, where)),
     },
     server: {
-      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => servers.find((s) => s.id === where.id) ?? null),
+      findUnique: vi.fn(async ({ where }: { where: { id?: string; iconId?: string } }) =>
+        servers.find((s) => (where.iconId !== undefined ? s.iconId === where.iconId : s.id === where.id)) ?? null,
+      ),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Row }) => Object.assign(servers.find((s) => s.id === where.id)!, data)),
+      // The icons of the servers a person owns
+      findMany: vi.fn(async ({ where }: { where: { ownerId: string } }) =>
+        servers.filter((s) => s.ownerId === where.ownerId && (s as { iconId?: string | null }).iconId).map((s) => ({ iconId: (s as { iconId?: string | null }).iconId })),
+      ),
       delete: vi.fn(async ({ where }: { where: { id: string } }) => {
         const server = servers.find((s) => s.id === where.id)!;
         dropServer(where.id);
@@ -275,17 +282,29 @@ export function createFakeFilesDb() {
     },
     user: {
       // The export reads the person with their memberships; these tests have none, the files are listed separately
-      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
-        const user = userOf(where.id);
+      findUnique: vi.fn(async ({ where }: { where: { id?: string; avatarId?: string } }) => {
+        // A profile picture is found by its id
+        if (where.avatarId !== undefined) return users.find((u) => u.avatarId === where.avatarId) ?? null;
+        const user = userOf(where.id!);
         return user ? { ...user, createdAt: new Date(), termsVersion: null, termsAcceptedAt: null, memberships: [], reactions: [], mentions: [], servers: [] } : null;
       }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Row }) => Object.assign(userOf(where.id)!, data)),
       delete: vi.fn(async ({ where }: { where: { id: string } }) => {
         const user = userOf(where.id)!;
         dropUser(where.id);
         return user;
       }),
     },
-    $queryRaw: vi.fn(async () => []),
+    // The row locks that read the file a picture has now: the old id of a profile picture or of a server icon
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join("?");
+      if (sql.includes('"avatarId" FROM "User"')) return [{ avatarId: userOf(values[0] as string)?.avatarId ?? null }];
+      if (sql.includes('"iconId" FROM "Server"')) {
+        const server = servers.find((s) => s.id === values[0]);
+        return server ? [{ iconId: server.iconId ?? null }] : [];
+      }
+      return [];
+    }),
     // A transaction that throws leaves no trace, as in the database: the tables are put back as they were
     $transaction: vi.fn(async (work: unknown) => {
       if (typeof work !== "function") return Promise.all(work as Promise<unknown>[]);
@@ -315,10 +334,10 @@ export function createFakeFilesDb() {
       nextId = 1;
     },
     addUser(id: string, name: string | null) {
-      users.push({ id, name, email: `${id}@example.test`, clerkId: `mock-${id}`, termsVersion: null, termsAcceptedAt: null });
+      users.push({ id, name, email: `${id}@example.test`, clerkId: `mock-${id}`, termsVersion: null, termsAcceptedAt: null, avatarId: null, avatarType: null, avatarSize: null });
     },
     addServer(id: string, ownerId: string, isRestricted = false) {
-      servers.push({ id, name: `Server ${id}`, ownerId, isRestricted, inviteCode: id });
+      servers.push({ id, name: `Server ${id}`, ownerId, isRestricted, inviteCode: id, description: null, iconId: null, iconType: null, iconSize: null });
     },
     addChannel(id: string, serverId: string, name = id) {
       channels.push({ id, serverId, name, position: channels.length, createdAt: tick() });

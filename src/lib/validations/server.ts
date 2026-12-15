@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { SERVER_DESCRIPTION_MAX } from "../pictures";
+import { plainTextSchema } from "./plain-text";
 
 /**
  * Create Server validation schema
@@ -18,6 +20,7 @@ export const createServerSchema = z.object({
  * Update Server validation schema
  * - Name: Optional, 3-100 characters if provided
  * - isRestricted: Optional boolean
+ * - description: Optional plain text of up to 240 characters; an empty one clears it (null)
  * - At least one field must be provided
  */
 export const updateServerSchema = z
@@ -29,8 +32,9 @@ export const updateServerSchema = z
       .trim()
       .optional(),
     isRestricted: z.boolean().optional(),
+    description: plainTextSchema(SERVER_DESCRIPTION_MAX, "Description must be 240 characters or less").optional(),
   })
-  .refine((data) => data.name !== undefined || data.isRestricted !== undefined, {
+  .refine((data) => data.name !== undefined || data.isRestricted !== undefined || data.description !== undefined, {
     message: "At least one field must be provided",
   });
 

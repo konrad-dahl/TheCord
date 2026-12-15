@@ -75,6 +75,8 @@ export function createFakeDirectDb() {
   const moderation = createFakeModeration();
 
   const prisma = {
+    // The account delete reads the icons of the servers the person owned; this database holds none
+    server: { findMany: vi.fn(async () => []) },
     ...moderation.models,
     user: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => user(where.id)),

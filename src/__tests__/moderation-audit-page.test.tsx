@@ -301,8 +301,8 @@ describe("paging through the log", () => {
   it("gives the page in the public shape, with ids and names and nothing else of a person", async () => {
     state.entries = [entry({ action: "BAN", reason: "Spam" })];
     const page = await loadAuditPage("s1");
-    expect(page.entries[0].actor).toEqual({ id: "u-alice", name: "Alice" });
-    expect(page.entries[0].target).toEqual({ id: "u-bob", name: "Bob" });
+    expect(page.entries[0].actor).toEqual({ id: "u-alice", name: "Alice", avatarId: null });
+    expect(page.entries[0].target).toEqual({ id: "u-bob", name: "Bob", avatarId: null });
     expect(JSON.stringify(page)).not.toContain("@");
   });
 });

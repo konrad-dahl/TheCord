@@ -295,3 +295,47 @@ export async function getReadableAttachment(userId: string, attachmentId: string
   }
   return null;
 }
+
+/**
+ * A picture this person may read, or null. A picture is a profile picture or a server icon, found by its id; the id
+ * says nothing, so someone who may not read it and an id that does not exist get the same answer:
+ * - a profile picture: the person's own, and anyone who shares a server with them or has a conversation with them (the
+ *   conversation holds after the two stop sharing a server, as the messages in it do);
+ * - a server icon: the members of that server.
+ * Both ask on every request, so a person who is banned or leaves loses the picture the next time it is fetched.
+ */
+export async function getReadablePicture(userId: string, pictureId: string) {
+  const person = await prisma.user.findUnique({
+    where: { avatarId: pictureId },
+    select: { id: true, avatarId: true, avatarType: true, avatarSize: true },
+  });
+  if (person && person.avatarId && person.avatarType && person.avatarSize) {
+    const picture = { id: person.avatarId, contentType: person.avatarType, size: person.avatarSize };
+    if (person.id === userId) return picture;
+    const [server, conversation] = await Promise.all([
+      prisma.member.findFirst({
+        where: { userId, server: { members: { some: { userId: person.id } } } },
+        select: { id: true },
+      }),
+      prisma.conversation.findFirst({
+        where: {
+          OR: [
+            { userOneId: userId, userTwoId: person.id },
+            { userOneId: person.id, userTwoId: userId },
+          ],
+        },
+        select: { id: true },
+      }),
+    ]);
+    return server || conversation ? picture : null;
+  }
+
+  const server = await prisma.server.findUnique({
+    where: { iconId: pictureId },
+    select: { id: true, iconId: true, iconType: true, iconSize: true },
+  });
+  if (server && server.iconId && server.iconType && server.iconSize) {
+    return (await getServerMember(userId, server.id)) ? { id: server.iconId, contentType: server.iconType, size: server.iconSize } : null;
+  }
+  return null;
+}

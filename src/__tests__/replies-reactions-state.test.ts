@@ -9,8 +9,8 @@ import { excerpt } from "@/lib/reply";
 import { groupReactions, toPublicMessage } from "@/lib/public-user";
 import { toRealtimeMessage } from "@/lib/realtime/message";
 
-const alice = { id: "alice", name: "Alice" };
-const bob = { id: "bob", name: "Bob" };
+const alice = { id: "alice", name: "Alice", avatarId: null };
+const bob = { id: "bob", name: "Bob", avatarId: null };
 
 function wire(id: string, minute: number, overrides: Partial<RealtimeMessage> = {}): RealtimeMessage {
   return {
@@ -156,8 +156,8 @@ describe("the public shape built from rows", () => {
       { ...row("Carla", "carla@example.test", 7), emoji: "🎉" },
     ]);
     expect(groups).toEqual([
-      { emoji: "👍", count: 2, users: [{ id: "u-alice", name: "Alice" }, { id: "u-dmitri", name: "dmitri" }] },
-      { emoji: "🎉", count: 2, users: [{ id: "u-bob", name: "Bob" }, { id: "u-carla", name: "Carla" }] },
+      { emoji: "👍", count: 2, users: [{ id: "u-alice", name: "Alice", avatarId: null }, { id: "u-dmitri", name: "dmitri", avatarId: null }] },
+      { emoji: "🎉", count: 2, users: [{ id: "u-bob", name: "Bob", avatarId: null }, { id: "u-carla", name: "Carla", avatarId: null }] },
     ]);
     expect(JSON.stringify(groups)).not.toContain("example.test");
   });
@@ -190,9 +190,9 @@ describe("the public shape built from rows", () => {
       replyTo: { id: "orig", content: "Original text", member: { user: { id: "u-alice", name: "Alice", email: "alice@example.test" } } },
       reactions: [row("Bob", "bob@example.test", 3)],
     });
-    expect(mapped.replyTo).toEqual({ id: "orig", excerpt: "Original text", author: { id: "u-alice", name: "Alice" } });
+    expect(mapped.replyTo).toEqual({ id: "orig", excerpt: "Original text", author: { id: "u-alice", name: "Alice", avatarId: null } });
     expect(mapped.editedAt).toEqual(new Date(Date.UTC(2026, 11, 14, 11, 0)));
-    expect(mapped.reactions).toEqual([{ emoji: "👍", count: 1, users: [{ id: "u-bob", name: "Bob" }] }]);
+    expect(mapped.reactions).toEqual([{ emoji: "👍", count: 1, users: [{ id: "u-bob", name: "Bob", avatarId: null }] }]);
     expect(JSON.stringify(mapped)).not.toContain("example.test");
   });
 

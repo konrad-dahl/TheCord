@@ -27,6 +27,7 @@ describe("toRealtimeChannel", () => {
       id: "c1",
       name: "general",
       position: 0,
+      topic: null,
       serverId: "s1",
       createdAt: "2026-12-14T09:00:00.000Z",
     });

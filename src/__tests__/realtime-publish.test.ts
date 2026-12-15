@@ -33,7 +33,7 @@ vi.mock("@/lib/prisma", () => ({
     member: { delete: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
     timeout: { findUnique: vi.fn(async () => null) },
     auditEntry: { create: vi.fn() },
-    server: { delete: vi.fn() },
+    server: { delete: vi.fn(), findUnique: vi.fn(async () => ({ iconId: null })), findMany: vi.fn(async () => []) },
     user: { delete: vi.fn() },
     conversation: { deleteMany: vi.fn() },
     attachment: { findMany: vi.fn(async () => []) },

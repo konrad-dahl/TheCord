@@ -170,7 +170,7 @@ describe("Realtime event shape", () => {
       member: {
         id: "member-1",
         role: "MODERATOR",
-        user: { id: "user-1", name: "Alice" },
+        user: { id: "user-1", name: "Alice", avatarId: null },
       },
       replyToId: null,
       replyToDeleted: false,
@@ -186,7 +186,7 @@ describe("Realtime event shape", () => {
     expect(JSON.stringify(message)).not.toContain("@");
     expect(message.member?.user).not.toHaveProperty("email");
     const unnamed = toRealtimeMessage({ ...row, member: { ...row.member, user: { id: "user-1", name: null, email: "alice@example.com" } } });
-    expect(unnamed.member?.user).toEqual({ id: "user-1", name: "alice" });
+    expect(unnamed.member?.user).toEqual({ id: "user-1", name: "alice", avatarId: null });
     expect(JSON.stringify(unnamed)).not.toContain("example.com");
   });
 

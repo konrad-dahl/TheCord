@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { CHANNEL_TOPIC_MAX } from "../pictures";
+import { plainTextSchema } from "./plain-text";
 
 /** The channel every server starts with, and the one the migration gave the servers that existed before channels. */
 export const DEFAULT_CHANNEL_NAME = "general";
@@ -50,6 +52,7 @@ export const createChannelSchema = z.object({
  * Update Channel validation schema
  * - name: optional, a valid channel name
  * - position: optional, the place the channel takes in the list, counted from 0 (the list is renumbered around it)
+ * - topic: optional plain text of up to 120 characters; an empty one clears it (null)
  * - At least one field must be provided
  */
 export const updateChannelSchema = z
@@ -60,8 +63,9 @@ export const updateChannelSchema = z
       .int("Position must be a whole number")
       .min(0, "Position must be 0 or more")
       .optional(),
+    topic: plainTextSchema(CHANNEL_TOPIC_MAX, "Topic must be 120 characters or less").optional(),
   })
-  .refine((data) => data.name !== undefined || data.position !== undefined, {
+  .refine((data) => data.name !== undefined || data.position !== undefined || data.topic !== undefined, {
     message: "At least one field must be provided",
   });
 

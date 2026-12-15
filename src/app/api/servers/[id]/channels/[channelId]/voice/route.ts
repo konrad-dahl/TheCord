@@ -1,3 +1,4 @@
+import { withStorableParams } from "@/lib/path-params";
 import { channelAudience } from "@/lib/channel-access";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -27,7 +28,7 @@ interface RouteContext {
  * Joining the channel the person is already in gives a new token and changes nothing else, so a reload or a lost
  * connection can ask again. 503 when voice is not set up on this installation.
  */
-export async function POST(req: NextRequest, context: RouteContext) {
+export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const { user, refusal } = await getAcceptedUser(req.headers);
     if (refusal) return refusal;
@@ -105,7 +106,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
     console.error("POST /api/servers/[id]/channels/[channelId]/voice error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});
 
 /**
  * DELETE /api/servers/[id]/channels/[channelId]/voice
@@ -113,7 +114,7 @@ export async function POST(req: NextRequest, context: RouteContext) {
  * the browser sends it while a page closes, when it cannot wait for an answer. It needs no membership, so a person can
  * always clear their own place.
  */
-export async function DELETE(req: NextRequest, context: RouteContext) {
+export const DELETE = withStorableParams(async function DELETE(req: NextRequest, context: RouteContext) {
   try {
     const { user, refusal } = await getAcceptedUser(req.headers);
     if (refusal) return refusal;
@@ -137,7 +138,7 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
     console.error("DELETE /api/servers/[id]/channels/[channelId]/voice error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});
 
 /**
  * PATCH /api/servers/[id]/channels/[channelId]/voice
@@ -148,7 +149,7 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
  * closing the microphone ends the speaking at once. A "started speaking" faster than one every 250 ms answers 429 with
  * Retry-After; a "stopped" is never held back. 404 when the person is not in this room.
  */
-export async function PATCH(req: NextRequest, context: RouteContext) {
+export const PATCH = withStorableParams(async function PATCH(req: NextRequest, context: RouteContext) {
   try {
     const { user, refusal } = await getAcceptedUser(req.headers);
     if (refusal) return refusal;
@@ -221,4 +222,4 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     console.error("PATCH /api/servers/[id]/channels/[channelId]/voice error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

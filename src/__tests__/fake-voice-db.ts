@@ -75,6 +75,11 @@ export function createFakeVoiceDb() {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => servers.find((s) => s.id === where.id) ?? null),
     },
     channel: {
+      // The audience of a channel's events: these tests make every channel public
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const channel = channelOf(where.id);
+        return channel ? { serverId: channel.serverId, isPrivate: false, members: [] } : null;
+      }),
       findFirst: vi.fn(async ({ where }: { where: Row }) =>
         channels.find((c) => c.id === where.id && c.serverId === where.serverId && (where.kind === undefined || c.kind === where.kind)) ?? null,
       ),

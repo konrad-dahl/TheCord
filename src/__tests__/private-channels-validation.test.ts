@@ -5,12 +5,13 @@ import { CHANNEL_MEMBERS_MAX, channelUserIdsSchema, createChannelSchema, updateC
 
 describe("createChannelSchema", () => {
   it("still takes a name alone, and gives no flag and no list: the channel is public", () => {
-    expect(createChannelSchema.parse({ name: "general" })).toEqual({ name: "general" });
+    expect(createChannelSchema.parse({ name: "general" })).toEqual({ name: "general", kind: "TEXT" });
   });
 
   it("takes the flag and the list", () => {
     expect(createChannelSchema.parse({ name: "backstage", isPrivate: true, userIds: ["u1", "u2"] })).toEqual({
       name: "backstage",
+      kind: "TEXT",
       isPrivate: true,
       userIds: ["u1", "u2"],
     });

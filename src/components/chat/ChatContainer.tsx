@@ -26,12 +26,14 @@ export interface ClientMessage {
   status: MessageStatus;
   serverId: string;
   channelId: string;
-  // null once the author's account or membership is gone
+  // null once the author's membership or account is gone (a kick, a ban, a deleted account)
   member: {
     id: string;
     role: string;
     user: PublicUser;
   } | null;
+  /** The account that wrote it: stays after a kick or a ban, null once the account is deleted. Absent on a message the server has not answered for yet (read it with messageAuthor). */
+  author?: PublicUser | null;
   createdAt?: string;
   /** The message this one answers, the quote above it, and whether that original was deleted. */
   replyToId?: string | null;

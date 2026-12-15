@@ -54,7 +54,8 @@ export function createFakeSearchDb() {
   const userOf = (id: string) => users.find((u) => u.id === id);
   const withIncludes = (row: Row) => {
     const member = members.find((m) => m.id === row.memberId);
-    return { ...row, member: member ? { ...member, user: userOf(member.userId) } : null, replyTo: null, reactions: [] };
+    const author = users.find((u) => u.id === row.authorUserId);
+    return { ...row, member: member ? { ...member, user: userOf(member.userId) } : null, author: author ? userOf(author.id) : null, replyTo: null, reactions: [] };
   };
 
   const moderation = createFakeModeration();
@@ -121,7 +122,7 @@ export function createFakeSearchDb() {
         const tokens = words(m.content);
         return head.every((w) => tokens.includes(w)) && tokens.some((t) => t.startsWith(tail));
       })
-      .filter((m) => !f.from || members.some((x) => x.id === m.memberId && x.userId === f.from && x.serverId === f.serverId))
+      .filter((m) => !f.from || m.authorUserId === f.from)
       .filter((m) => !f.channelId || m.channelId === f.channelId)
       .filter((m) => !f.before || m.sentAt.getTime() < f.before.getTime())
       .filter((m) => !f.after || m.sentAt.getTime() >= f.after.getTime());
@@ -172,6 +173,18 @@ export function createFakeSearchDb() {
     join(userId: string, serverId: string, role = "GUEST") {
       members.push({ id: `member-${userId}-${serverId}`, userId, serverId, role, createdAt: new Date(clock) });
     },
+    /** A kick or a ban: the membership goes and the database sets memberId to null on its messages. The account stays, and so does authorUserId. */
+    remove(userId: string, serverId: string) {
+      const gone = members.find((m) => m.userId === userId && m.serverId === serverId)!;
+      members.splice(members.indexOf(gone), 1);
+      for (const message of messages) if (message.memberId === gone.id) message.memberId = null;
+    },
+    /** The account is deleted: its memberships go, and the database sets memberId and authorUserId to null on its messages. */
+    deleteAccount(userId: string) {
+      for (const m of members.filter((x) => x.userId === userId)) this.remove(userId, m.serverId);
+      users.splice(users.findIndex((u) => u.id === userId), 1);
+      for (const message of messages) if (message.authorUserId === userId) message.authorUserId = null;
+    },
     /** A message written by a member (null: the account is gone). `at` is minutes after 2026-12-01 09:00 UTC. */
     post(channelId: string, userId: string | null, content: string, at?: number) {
       const channel = channels.find((c) => c.id === channelId)!;
@@ -185,6 +198,7 @@ export function createFakeSearchDb() {
         sentAt,
         sequence: 1,
         memberId: member?.id ?? null,
+        authorUserId: userId,
         serverId: channel.serverId,
         channelId,
         replyToId: null,

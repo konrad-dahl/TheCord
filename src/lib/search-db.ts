@@ -11,7 +11,7 @@ export interface SearchFilters {
    */
   channelIds: readonly string[];
   query: ParsedQuery;
-  /** A user id: only what this person wrote as a member of the server. */
+  /** A user id: only what this person wrote in the server, whether or not they still belong to it. */
   from?: string;
   channelId?: string;
   /** Sent before this time. */
@@ -51,8 +51,9 @@ export async function searchRows(db: Pick<PrismaClient, "$queryRaw">, filters: S
     Prisma.sql`m."channelId" IN (${Prisma.join([...channelIds])})`,
     Prisma.sql`m."searchVector" @@ ${tsquery}`,
   ];
-  // A message whose author is gone has no member, so it matches no author
-  if (from) where.push(Prisma.sql`m."memberId" IN (SELECT id FROM "Member" WHERE "userId" = ${from} AND "serverId" = ${serverId})`);
+  // The author is the account on the message, so what a person wrote before a kick or a ban still matches; a message
+  // whose account was deleted has none and matches no author
+  if (from) where.push(Prisma.sql`m."authorUserId" = ${from}`);
   if (channelId) where.push(Prisma.sql`m."channelId" = ${channelId}`);
   if (before) where.push(Prisma.sql`m."sentAt" < ${utc(before)}`);
   if (after) where.push(Prisma.sql`m."sentAt" >= ${utc(after)}`);

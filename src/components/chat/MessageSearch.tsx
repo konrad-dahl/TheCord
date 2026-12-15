@@ -6,6 +6,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import type { PublicMessage, PublicUser } from "@/lib/public-user";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
 import { MIN_QUERY_LENGTH, type SnippetPart } from "@/lib/search";
+import { messageAuthor } from "@/lib/message-author";
 
 /** What the person has typed and chosen. The workspace holds it so the box and the panel share it. */
 export interface SearchState {
@@ -324,8 +325,8 @@ export function SearchPanel({ id, serverId, state, members, channels, inputRef, 
                       </span>
                       {hit.channel.name}
                     </span>
-                    <span className={`search-hit-author${hit.message.member ? "" : " is-gone"}`}>
-                      {hit.message.member?.user.name ?? t.chat.deletedUser}
+                    <span className={`search-hit-author${messageAuthor(hit.message) ? "" : " is-gone"}`}>
+                      {messageAuthor(hit.message)?.name ?? t.chat.deletedUser}
                     </span>
                     <time className="search-hit-time" dateTime={hit.message.sentAt}>
                       {time(hit.message.sentAt)}

@@ -20,6 +20,7 @@ import MessageAttachments from "./MessageAttachments";
 import ImageViewer from "./ImageViewer";
 import { isImageAttachment } from "@/lib/attachments";
 import { outranks, REASON_MAX } from "@/lib/moderation";
+import { messageAuthor } from "@/lib/message-author";
 
 /** How long the message a quote was clicked for stays highlighted. */
 const FLASH_MS = 1400;
@@ -284,7 +285,7 @@ export default function MessageList({
     onReply({
       id: message.id,
       excerpt: excerptOf(message.content),
-      author: message.member?.user ?? null,
+      author: messageAuthor(message),
     });
   };
 
@@ -550,11 +551,12 @@ export default function MessageList({
       )}
 
       {messages.map((message) => {
-        // Handle deleted users (member is null when user account deleted)
+        // The author is the account on the message; the membership is gone after a kick, a ban or a deleted account,
+        // and then there is no role to colour or rank by, but the name stays. Only a deleted account reads "Deleted user".
         const author = message.member;
-        const isDeletedUser = !author;
+        const person = messageAuthor(message);
 
-        const roleColor = isDeletedUser
+        const roleColor = !author
           ? "var(--color-text-tertiary)"
           : author.role === "OWNER"
           ? "var(--color-accent)"
@@ -563,12 +565,12 @@ export default function MessageList({
           : "var(--color-text-secondary)";
 
         // Delete permission logic (matches RBAC matrix: the ladder of canKickMember)
-        const isOwnMessage = !isDeletedUser && author.user.id === currentMember.user.id;
+        const isOwnMessage = !!person && person.id === currentMember.user.id;
         const isOwner = currentMember.role === MemberRole.OWNER;
         const isModerator = currentMember.role === MemberRole.MODERATOR;
 
-        const canDelete = isDeletedUser
-          ? isOwner || isModerator // A message whose author has left: an owner or a moderator removes it
+        const canDelete = !author
+          ? isOwnMessage || isOwner || isModerator // A message whose author has left: an owner or a moderator removes it
           : isOwnMessage || // Anyone can delete own messages
             outranks(currentMember.role, author.role as MemberRole); // Owner: moderators' and guests'; Moderator: guests'
         // Someone else's message goes with a reason, for the moderation log (a direct conversation has no moderation)
@@ -707,8 +709,8 @@ export default function MessageList({
             <Avatar
               className="avatar avatar-sm bg-tertiary message-avatar"
               style={{ borderColor: roleColor }}
-              name={isDeletedUser ? "?" : author.user.name}
-              pictureId={isDeletedUser ? null : author.user.avatarId}
+              name={person ? person.name : "?"}
+              pictureId={person ? person.avatarId : null}
             />
             <div className="message-content">
               {quote ? (
@@ -732,7 +734,7 @@ export default function MessageList({
               )}
               <div className="message-header">
                 <span className="message-author" style={{ color: roleColor }}>
-                  {isDeletedUser ? t.chat.deletedUser : author.user.name}
+                  {person ? person.name : t.chat.deletedUser}
                 </span>
                 {isOwnMessage && <span className="message-you">{t.chat.you}</span>}
                 <span className="message-timestamp">

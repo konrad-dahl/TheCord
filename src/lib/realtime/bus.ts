@@ -55,6 +55,11 @@ export interface RealtimeMessage {
     /** The author in the public shape (lib/public-user): an id and the display name, never an email address. */
     user: PublicUser;
   } | null;
+  /**
+   * The account that wrote it (public shape). A kick or a ban removes the membership above and leaves this, so the name
+   * stays on the message; it is null only once the account is deleted ("Deleted user").
+   */
+  author: PublicUser | null;
   /** The message this one answers; null when it answers none or its original was deleted. */
   replyToId: string | null;
   /** The original was deleted: the quote reads "Original message deleted". */
@@ -89,8 +94,11 @@ export type RealtimeEvent =
   | { type: "channel.deleted"; channel: RealtimeChannel; audience: Audience }
   /** The server's name changed. Every open client asks the page again, so the new name shows in the header and the lists. */
   | { type: "server.updated"; name: string }
-  /** A membership ended (kick, ban, deleted account, deleted server). The messages of that member lose their author. */
-  | { type: "member.removed"; userId: string; memberId: string }
+  /**
+   * A membership ended (kick, ban, deleted account, deleted server). The messages of that member lose their membership but
+   * keep their author, unless accountDeleted says the account itself is gone, and then they lose the author too.
+   */
+  | { type: "member.removed"; userId: string; memberId: string; accountDeleted?: boolean }
   /**
    * One member read a channel up to lastReadAt. It is about one person: the stream (GET /api/servers/[id]/stream)
    * delivers it only to connections of the member whose userId it names, so a second device clears too and nobody

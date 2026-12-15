@@ -144,7 +144,8 @@ export function createFakeChatDb() {
 
   function withAuthor(message: Row) {
     const member = members.find((m) => m.id === message.memberId);
-    return { ...message, member: member ? memberWithUser(member) : null };
+    const author = users.find((u) => u.id === message.authorUserId);
+    return { ...message, member: member ? memberWithUser(member) : null, author: author ?? null };
   }
 
   return {

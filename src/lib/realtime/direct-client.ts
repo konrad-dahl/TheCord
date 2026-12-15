@@ -23,6 +23,7 @@ export function toClientMessage(message: DirectMessageWire): ClientMessage {
     serverId: "",
     channelId: message.conversationId,
     member: message.author ? { id: message.author.id, role: "GUEST", user: message.author } : null,
+    author: message.author,
     createdAt: message.createdAt,
     replyToId: null,
     replyTo: null,

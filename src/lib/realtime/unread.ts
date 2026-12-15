@@ -1,5 +1,6 @@
 import type { ChannelUnread } from "@/lib/unread";
 import { tokenIds } from "@/lib/mentions";
+import { messageAuthor } from "@/lib/message-author";
 import type { WireEvent } from "./bus";
 
 /**
@@ -32,7 +33,7 @@ export function applyUnreadEvent(map: UnreadMap, event: WireEvent, viewing: View
   switch (event.type) {
     case "message.created": {
       const { message } = event;
-      if (message.member?.user.id === viewing.userId) return map;
+      if (messageAuthor(message)?.id === viewing.userId) return map;
       if (viewing.isSeen(message.channelId)) return map;
       const current = map[message.channelId] ?? { unread: false, mentions: 0 };
       const mention = mentionsUser(message.content, viewing.userId) ? 1 : 0;

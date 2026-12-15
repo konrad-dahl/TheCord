@@ -133,9 +133,10 @@ export async function canTimeoutMember(
  * - Nobody else's message of an owner or of an equal role, and a guest never another person's
  * - A message whose author has left the server or deleted the account (so it has no member any more) can be removed
  *   by an Owner or a Moderator: a person who was kicked or banned leaves their messages behind, and they are
- *   the ones a moderator most needs to take away
+ *   the ones a moderator most needs to take away. The message still names its author (Message.authorUserId), so the
+ *   moderation log records whose message it was; only a deleted account leaves none
  * When channelId is given, the message has to be in that channel too.
- * @returns whether it is the actor's own message and the author's account id (null for a message with no author)
+ * @returns whether it is the actor's own message and the author's account id (null for a message whose account is deleted)
  */
 export async function getMessageRemoval(
   actorId: string,
@@ -157,19 +158,20 @@ export async function getMessageRemoval(
   if (message.serverId !== serverId) return null; // Message not in this server
   if (channelId !== undefined && message.channelId !== channelId) return null; // Message not in this channel
 
+  // The account that wrote it: kept on the message when the membership is removed, null once the account is deleted
+  const authorUserId = message.authorUserId ?? message.member?.userId ?? null;
+
+  // Anyone can delete their own messages, also one written before they were removed and came back
+  if (authorUserId === actorId) return { own: true, authorUserId: actorId };
+
   if (!message.member) {
     return actor.role === MemberRole.OWNER || actor.role === MemberRole.MODERATOR
-      ? { own: false, authorUserId: null }
+      ? { own: false, authorUserId }
       : null;
   }
 
-  // Anyone can delete their own messages
-  if (message.member.userId === actorId) return { own: true, authorUserId: actorId };
-
   // The rest is the ladder
-  return outranks(actor.role, message.member.role)
-    ? { own: false, authorUserId: message.member.userId }
-    : null;
+  return outranks(actor.role, message.member.role) ? { own: false, authorUserId } : null;
 }
 
 /**

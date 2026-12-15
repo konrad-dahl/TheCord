@@ -23,8 +23,10 @@ export async function canEditMessage(
   if (!message) return false;
   if (message.serverId !== serverId) return false;
   if (channelId !== undefined && message.channelId !== channelId) return false;
-  if (!message.member) return false; // Deleted user cannot edit
+  // The author is the account on the message, which a kick or a ban leaves; a deleted account leaves none
+  const authorUserId = message.authorUserId ?? message.member?.userId ?? null;
+  if (!authorUserId) return false; // Deleted user cannot edit
 
   // Only author can edit their own message
-  return message.member.userId === userId;
+  return authorUserId === userId;
 }

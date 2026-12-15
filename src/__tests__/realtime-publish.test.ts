@@ -561,8 +561,8 @@ describe("Write routes publish after the database write commits", () => {
     stopB();
 
     expect(res.status).toBe(200);
-    expect(events).toEqual([{ type: "member.removed", userId: alice.id, memberId: "member-alice" }]);
-    expect(inB).toEqual([{ type: "member.removed", userId: alice.id, memberId: "member-alice-b" }]);
+    expect(events).toEqual([{ type: "member.removed", userId: alice.id, memberId: "member-alice", accountDeleted: true }]);
+    expect(inB).toEqual([{ type: "member.removed", userId: alice.id, memberId: "member-alice-b", accountDeleted: true }]);
     expect(writesSeenAtPublish[0]).toEqual(["user.delete"]);
   });
 

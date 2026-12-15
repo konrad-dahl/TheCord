@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { PUBLIC_USER_SELECT, groupReactions, toPublicUser, toReplyQuote } from "@/lib/public-user";
+import { PUBLIC_USER_SELECT, groupReactions, toMessageAuthor, toPublicUser, toReplyQuote } from "@/lib/public-user";
 import { ATTACHMENT_SELECT, toAttachmentWire } from "@/lib/attachments";
 import type { RealtimeMessage } from "./bus";
 
@@ -9,6 +9,7 @@ import type { RealtimeMessage } from "./bus";
  * leaves the server only through the mappers of public-user.ts.
  */
 export const messageWithAuthor = {
+  author: { select: PUBLIC_USER_SELECT },
   member: {
     include: {
       user: { select: PUBLIC_USER_SELECT },
@@ -18,6 +19,7 @@ export const messageWithAuthor = {
     select: {
       id: true,
       content: true,
+      author: { select: PUBLIC_USER_SELECT },
       member: { include: { user: { select: PUBLIC_USER_SELECT } } },
     },
   },
@@ -34,8 +36,8 @@ export type MessageWithAuthor = Prisma.MessageGetPayload<{ include: typeof messa
  * What a row needs to become a wire message. The reply, edit and reaction fields are optional so a row from a query
  * that did not load them (an older caller) still maps, as no reply, never edited and no reactions.
  */
-type WireSource = Omit<MessageWithAuthor, "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "reactions" | "attachments"> &
-  Partial<Pick<MessageWithAuthor, "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "reactions" | "attachments">>;
+type WireSource = Omit<MessageWithAuthor, "author" | "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "reactions" | "attachments"> &
+  Partial<Pick<MessageWithAuthor, "author" | "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "reactions" | "attachments">>;
 
 /** The shape of a message on the wire: the same fields the messages routes return, dates as ISO strings. */
 export function toRealtimeMessage(message: WireSource): RealtimeMessage {
@@ -56,6 +58,7 @@ export function toRealtimeMessage(message: WireSource): RealtimeMessage {
           user: toPublicUser(message.member.user),
         }
       : null,
+    author: toMessageAuthor(message),
     replyToId: message.replyToId ?? null,
     replyToDeleted: message.replyToDeleted ?? false,
     replyTo: message.replyTo ? toReplyQuote(message.replyTo) : null,

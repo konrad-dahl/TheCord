@@ -1,5 +1,6 @@
 import type { ClientMessage } from "@/components/chat/ChatContainer";
 import { withReaction, withoutReaction } from "@/lib/reactions";
+import { messageAuthor } from "@/lib/message-author";
 import type { WireEvent } from "./bus";
 
 /**
@@ -67,11 +68,18 @@ export function applyRealtimeEvent(list: ClientMessage[], event: WireEvent): Cli
       return after === before ? list : list.map((m) => (m === target ? { ...m, reactions: after } : m));
     }
 
-    case "member.removed":
-      // The database detaches a removed member's messages from them; the list shows the same.
-      return list.some((m) => m.member?.id === event.memberId)
-        ? list.map((m) => (m.member?.id === event.memberId ? { ...m, member: null } : m))
+    case "member.removed": {
+      // The database detaches a removed member's messages from the membership and keeps their author; a deleted
+      // account takes the author too. The list shows the same.
+      const hit = (m: ClientMessage) => m.member?.id === event.memberId || (event.accountDeleted === true && messageAuthor(m)?.id === event.userId);
+      return list.some(hit)
+        ? list.map((m) => {
+            if (!hit(m)) return m;
+            const author = event.accountDeleted ? null : messageAuthor(m);
+            return { ...m, member: m.member?.id === event.memberId ? null : m.member, author };
+          })
         : list;
+    }
 
     default:
       // A channel event changes the list of channels (see channel.ts), never the messages of one.

@@ -285,6 +285,8 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
       sentAt: new Date(),
       sequence: validation.data.sequence,
       memberId: member.id,
+      // The account is kept apart from the membership, so a kick or a ban leaves the author on the message
+      authorUserId: user.id,
       serverId,
       channelId,
       replyToId,

@@ -20,6 +20,7 @@ import { Panel, usePanels } from "./Panels";
 import { applyChannelEvent, sortChannels } from "@/lib/realtime/channel";
 import { applyRealtimeEvent, mergeSnapshot } from "@/lib/realtime/merge";
 import { pathTo } from "@/site/routes";
+import { messageAuthor } from "@/lib/message-author";
 
 interface ServerWorkspaceProps {
   serverId: string;
@@ -259,7 +260,7 @@ export default function ServerWorkspace({
       }
     } else if (event.type === "channel.deleted") {
       setUnread((prev) => applyUnreadEvent(prev, event, { userId: currentMember.user.id, isSeen: () => false }));
-    } else if (event.type === "message.deleted" && event.message.member?.user.id !== currentMember.user.id) {
+    } else if (event.type === "message.deleted" && messageAuthor(event.message)?.id !== currentMember.user.id) {
       // A deleted message may have been one of the unread; only the server knows which
       void refreshUnread();
     }
@@ -302,9 +303,10 @@ export default function ServerWorkspace({
         return;
       default:
         // Someone's message ends their typing at once, in whichever channel it is
-        if (event.type === "message.created" && event.message.member) {
-          const author = event.message.member.user.id;
-          setTyping((prev) => clearTyping(prev, event.message.channelId, author));
+        if (event.type === "message.created") {
+          const sender = messageAuthor(event.message);
+          const sentIn = event.message.channelId;
+          if (sender) setTyping((prev) => clearTyping(prev, sentIn, sender.id));
         }
         // The stream carries every channel's messages; this chat shows one.
         if (event.message.channelId !== channelId) return;

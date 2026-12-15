@@ -173,6 +173,7 @@ describe("Realtime event shape", () => {
         role: "MODERATOR",
         user: { id: "user-1", name: "Alice", avatarId: null },
       },
+      author: { id: "user-1", name: "Alice", avatarId: null },
       replyToId: null,
       replyToDeleted: false,
       replyTo: null,

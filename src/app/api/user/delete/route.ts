@@ -56,7 +56,7 @@ export async function DELETE(request: NextRequest) {
 
     // 2. Delete local user (cascade deletes all related data via Prisma schema).
     // The memberships that go with the account are read first, to tell the open clients of those servers afterwards:
-    // in a server the person only belonged to, their messages lose the author; in one they owned, every member goes.
+    // in a server the person only belonged to, their messages lose the author (the database sets Message.authorUserId to null); in one they owned, every member goes.
     const memberships = await prisma.member.findMany({
       where: { OR: [{ userId: user.id }, { server: { ownerId: user.id } }] },
       select: { id: true, userId: true, serverId: true },
@@ -73,7 +73,13 @@ export async function DELETE(request: NextRequest) {
     ]);
     await removeStoredFiles([...fileIds, ...pictureIds]);
     for (const member of memberships) {
-      publish(member.serverId, { type: "member.removed", userId: member.userId, memberId: member.id });
+      publish(member.serverId, {
+        type: "member.removed",
+        userId: member.userId,
+        memberId: member.id,
+        // Only this account is gone: the other members of a server it owned go with the server, and their messages go too
+        accountDeleted: member.userId === user.id,
+      });
     }
 
     return NextResponse.json({

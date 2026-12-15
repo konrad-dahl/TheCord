@@ -1,0 +1,32 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const __wbg_mls_free: (a: number, b: number) => void;
+export const mls_add_members: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const mls_certificate: (a: number, b: number) => void;
+export const mls_commit: (a: number, b: number, c: number, d: number) => void;
+export const mls_create_group: (a: number, b: number, c: number, d: number) => void;
+export const mls_discard_pending: (a: number, b: number, c: number, d: number) => void;
+export const mls_encrypt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const mls_epoch: (a: number, b: number, c: number, d: number) => void;
+export const mls_export_state: (a: number, b: number) => void;
+export const mls_has_group: (a: number, b: number, c: number) => number;
+export const mls_has_identity: (a: number) => number;
+export const mls_has_pending: (a: number, b: number, c: number, d: number) => void;
+export const mls_init_identity: (a: number, b: number, c: number, d: number) => void;
+export const mls_inspect_key_package: (a: number, b: number, c: number, d: number) => void;
+export const mls_join: (a: number, b: number, c: number, d: number) => void;
+export const mls_key_packages: (a: number, b: number, c: number, d: number) => void;
+export const mls_members: (a: number, b: number, c: number, d: number) => void;
+export const mls_merge_pending: (a: number, b: number, c: number, d: number) => void;
+export const mls_new: (a: number, b: number, c: number) => void;
+export const mls_process: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const mls_remove_members: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+export const __wbindgen_export: (a: number) => void;
+export const __wbindgen_export2: () => number;
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __wbindgen_add_to_stack_pointer: (a: number) => number;
+export const __wbindgen_export3: (a: number, b: number) => number;
+export const __wbindgen_export4: (a: number, b: number, c: number) => void;
+export const __wbindgen_export5: (a: number) => void;
+export const __wbindgen_start: () => void;

@@ -1,0 +1,127 @@
+/* tslint:disable */
+/* eslint-disable */
+
+export class Mls {
+    free(): void;
+    [Symbol.dispose](): void;
+    /**
+     * Stages a commit that adds the given key packages (frames). Answer: two frames, the commit and the
+     * welcome. The group is not in the new epoch until `merge_pending`; if the server turned the commit
+     * down, `discard_pending`.
+     */
+    add_members(group_id: Uint8Array | number[], key_packages: Uint8Array | number[]): Uint8Array;
+    certificate(): Uint8Array;
+    /**
+     * Stages a commit that only renews the sender's keys. Answer: one frame, the commit.
+     */
+    commit(group_id: Uint8Array | number[]): Uint8Array;
+    create_group(group_id: Uint8Array | number[]): void;
+    discard_pending(group_id: Uint8Array | number[]): void;
+    /**
+     * Seals one message for the group.
+     */
+    encrypt(group_id: Uint8Array | number[], plaintext: Uint8Array | number[]): Uint8Array;
+    epoch(group_id: Uint8Array | number[]): bigint;
+    /**
+     * The whole state as one blob. The caller encrypts it before it is kept anywhere.
+     */
+    export_state(): Uint8Array;
+    has_group(group_id: Uint8Array | number[]): boolean;
+    has_identity(): boolean;
+    has_pending(group_id: Uint8Array | number[]): boolean;
+    /**
+     * Makes the device's signing key and credential, once. `identity` is the device id, as bytes.
+     * Returns the certificate: the identity and the public signing key, as two frames.
+     */
+    init_identity(identity: Uint8Array | number[]): Uint8Array;
+    /**
+     * Checks a key package (its signature, its lifetime, its ciphersuite) and says whose it is. Answer: two
+     * frames, the identity in its credential and its public signing key, so the caller can compare them with the
+     * device's certificate.
+     */
+    inspect_key_package(key_package: Uint8Array | number[]): Uint8Array;
+    /**
+     * Joins the group a welcome is for. Answer: the group id.
+     */
+    join(welcome: Uint8Array | number[]): Uint8Array;
+    /**
+     * `count` new key packages, each as two frames: its reference (the hash) and the key package.
+     */
+    key_packages(count: number, last_resort: boolean): Uint8Array;
+    /**
+     * The identities (device ids) in the group, one frame each.
+     */
+    members(group_id: Uint8Array | number[]): Uint8Array;
+    merge_pending(group_id: Uint8Array | number[]): bigint;
+    /**
+     * A new, empty module, or one restored from `export_state`.
+     */
+    constructor(state?: Uint8Array | number[] | null);
+    /**
+     * Takes in a message of the group (a commit or an application message). Answer: a kind byte, then
+     * the plaintext for an application message. 0 application, 1 commit merged, 2 commit merged and this device
+     * is out of the group, 3 proposal kept, 4 this device's own message.
+     */
+    process(group_id: Uint8Array | number[], message: Uint8Array | number[]): Uint8Array;
+    /**
+     * Stages a commit that removes the devices with these identities (frames). Answer: one frame, the commit.
+     */
+    remove_members(group_id: Uint8Array | number[], identities: Uint8Array | number[]): Uint8Array;
+}
+
+export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
+
+export interface InitOutput {
+    readonly memory: WebAssembly.Memory;
+    readonly __wbg_mls_free: (a: number, b: number) => void;
+    readonly mls_add_members: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly mls_certificate: (a: number, b: number) => void;
+    readonly mls_commit: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_create_group: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_discard_pending: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_encrypt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly mls_epoch: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_export_state: (a: number, b: number) => void;
+    readonly mls_has_group: (a: number, b: number, c: number) => number;
+    readonly mls_has_identity: (a: number) => number;
+    readonly mls_has_pending: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_init_identity: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_inspect_key_package: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_join: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_key_packages: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_members: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_merge_pending: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_new: (a: number, b: number, c: number) => void;
+    readonly mls_process: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly mls_remove_members: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly __wbindgen_export: (a: number) => void;
+    readonly __wbindgen_export2: () => number;
+    readonly __wbindgen_externrefs: WebAssembly.Table;
+    readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
+    readonly __wbindgen_export3: (a: number, b: number) => number;
+    readonly __wbindgen_export4: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_export5: (a: number) => void;
+    readonly __wbindgen_start: () => void;
+}
+
+export type SyncInitInput = BufferSource | WebAssembly.Module;
+
+/**
+ * Instantiates the given `module`, which can either be bytes or
+ * a precompiled `WebAssembly.Module`.
+ *
+ * @param {{ module: SyncInitInput }} module - Passing `SyncInitInput` directly is deprecated.
+ *
+ * @returns {InitOutput}
+ */
+export function initSync(module: { module: SyncInitInput } | SyncInitInput): InitOutput;
+
+/**
+ * If `module_or_path` is {RequestInfo} or {URL}, makes a request and
+ * for everything else, calls `WebAssembly.instantiate` directly.
+ *
+ * @param {{ module_or_path: InitInput | Promise<InitInput> }} module_or_path - Passing `InitInput` directly is deprecated.
+ *
+ * @returns {Promise<InitOutput>}
+ */
+export default function __wbg_init (module_or_path?: { module_or_path: InitInput | Promise<InitInput> } | InitInput | Promise<InitInput>): Promise<InitOutput>;

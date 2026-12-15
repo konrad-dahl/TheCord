@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Built by src/lib/e2ee/wasm/build.sh; not written by hand.
+    "src/lib/e2ee/wasm/pkg/**",
+    "src/lib/e2ee/wasm/vectors-pkg/**",
   ]),
 ]);
 

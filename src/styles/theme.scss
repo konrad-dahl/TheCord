@@ -7346,6 +7346,15 @@ $look-phone-max: 768px;
     left: 0.65rem;
   }
 
+  // A look's corners for fields do not make a radio square or a checkbox round
+  input[type="radio"] {
+    border-radius: var(--radius-full);
+  }
+
+  input[type="checkbox"] {
+    border-radius: var(--radius-sm);
+  }
+
   // The server header's buttons keep inside the channel column: a label longer than the room (Swedish has them) wraps
   .server-info-header .btn {
     max-width: 100%;

@@ -56,6 +56,9 @@ export async function GET(request: NextRequest) {
                 channel: { select: { name: true } },
               },
             },
+            notifications: {
+              select: { level: true, channelId: true, channel: { select: { name: true } } },
+            },
             reads: {
               select: { lastReadAt: true, channelId: true, channel: { select: { name: true } } },
               orderBy: { lastReadAt: "asc" },
@@ -214,6 +217,17 @@ export async function GET(request: NextRequest) {
           channelName: read.channel.name,
           lastReadAt: read.lastReadAt,
         }))
+      ),
+      // What the person chose to hear: per server, and per channel they read (a server's default has no channel name)
+      notificationSettings: userData.memberships.flatMap((m) =>
+        (m.notifications ?? [])
+          .filter((setting) => setting.channelId === null || readable.has(setting.channelId))
+          .map((setting) => ({
+            serverId: m.server.id,
+            serverName: m.server.name,
+            channelName: setting.channel?.name ?? null,
+            level: setting.level,
+          }))
       ),
       // The messages that mention the person: where and when
       mentions: userData.mentions

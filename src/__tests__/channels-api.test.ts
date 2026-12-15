@@ -24,6 +24,7 @@ vi.mock("@/lib/rbac", () => ({
   canDeleteChannel: vi.fn(),
 }));
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels(["c1", "c2"]));
+vi.mock("@/lib/security-events", async () => (await import("./no-security-events")).noSecurityEvents());
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     channel: { findMany: vi.fn(), findFirst: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn(), delete: vi.fn() },

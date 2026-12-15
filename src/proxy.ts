@@ -14,11 +14,12 @@ import { DATA_CSP, PAGE_CSP_HEADER, generateNonce, pageCsp } from '@/lib/csp';
 // The browser's own id rides along too (src/lib/browser-id.ts): a browser that has none is given a cookie on the answer.
 function withBrowserCookie(response: NextResponse, browser: { id: string; fresh: boolean }): NextResponse {
   if (browser.fresh) {
-    response.cookies.set(BROWSER_COOKIE, browser.id, {
+    // The name is written out here (it is BROWSER_COOKIE) because src/site/storage.ts lists every cookie by its literal name
+    response.cookies.set("tc_browser", browser.id, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      path: '/',
+      path: "/",
       maxAge: BROWSER_COOKIE_MAX_AGE,
     });
   }

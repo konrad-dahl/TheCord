@@ -42,6 +42,7 @@ vi.mock("@/lib/rbac", () => ({
 }));
 vi.mock("@/lib/rbac-message-edit", () => ({ canEditMessage: vi.fn() }));
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
+vi.mock("@/lib/security-events", async () => (await import("./no-security-events")).noSecurityEvents());
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     user: { update: vi.fn(), findUnique: vi.fn(), delete: vi.fn() },

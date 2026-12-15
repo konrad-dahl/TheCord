@@ -18,6 +18,7 @@ vi.mock("@/lib/auth", () => {
   };
 });
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels(["c-general", "c-gear"]));
+vi.mock("@/lib/security-events", async () => (await import("./no-security-events")).noSecurityEvents());
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     user: { findUnique: vi.fn() },

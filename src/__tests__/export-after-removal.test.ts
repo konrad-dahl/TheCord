@@ -22,6 +22,7 @@ vi.mock("@/lib/auth", () => {
     getAuthenticatedUser: async () => find(),
   };
 });
+vi.mock("@/lib/security-events", async () => (await import("./no-security-events")).noSecurityEvents());
 vi.mock("@/lib/prisma", () => {
   const server = (id: string) => db.servers.find((s) => s.id === id);
   const channel = (id: string) => db.channels.find((c) => c.id === id)!;

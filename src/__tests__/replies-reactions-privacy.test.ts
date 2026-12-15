@@ -22,6 +22,7 @@ vi.mock("@/lib/auth", () => {
 });
 vi.mock("@/lib/rbac", () => ({ getServerMember: vi.fn(async () => ({ id: "member-me" })) }));
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels(["c-general"]));
+vi.mock("@/lib/security-events", async () => (await import("./no-security-events")).noSecurityEvents());
 vi.mock("@/lib/prisma", () => ({ prisma: { user: { findUnique: vi.fn() }, message: { findMany: vi.fn(async () => []) }, directMessage: { findMany: vi.fn(async () => []) }, attachment: { findMany: vi.fn(async () => []) }, ban: { findMany: vi.fn(async () => []) }, userBlock: { findMany: vi.fn(async () => []) }, report: { findMany: vi.fn(async () => []) }, timeout: { findMany: vi.fn(async () => []) }, auditEntry: { findMany: vi.fn(async () => []) } } }));
 
 import { getAuthenticatedUser } from "@/lib/auth";

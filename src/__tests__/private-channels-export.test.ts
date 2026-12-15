@@ -47,6 +47,7 @@ vi.mock("@/lib/auth", () => ({
   getVerifiedUser: async () => ({ user: db.users.find((u) => u.id === session.userId) ?? null, refusal: null }),
   getAcceptedUser: async () => ({ user: session.userId ? { id: session.userId } : null, refusal: null }),
 }));
+vi.mock("@/lib/security-events", async () => (await import("./no-security-events")).noSecurityEvents());
 vi.mock("@/lib/prisma", () => ({ prisma: db.prisma }));
 
 import { GET as EXPORT } from "@/app/api/user/export/route";

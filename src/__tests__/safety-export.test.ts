@@ -16,6 +16,7 @@ vi.mock("@/lib/auth", () => ({
   getVerifiedUser: async () => ({ user: db.users.find((u) => u.id === session.userId) ?? null, refusal: null }),
   getAcceptedUser: async () => ({ user: session.userId ? { id: session.userId } : null, refusal: null }),
 }));
+vi.mock("@/lib/security-events", async () => (await import("./no-security-events")).noSecurityEvents());
 vi.mock("@/lib/prisma", () => {
   const { userBlock, report } = db.prisma;
   return {

@@ -96,6 +96,7 @@ const privacyEn: LegalDoc = {
           "**Servers:** until the owner deletes them or deletes their account.",
           "**Notification settings:** until you change them, you are removed from the server, the channel is deleted or you delete the account.",
           "**Limit counters:** a row is removed once its window ended more than a day ago (the clean-up runs when someone next uses one of the four actions, so on a quiet day it can take longer), and with your account.",
+          "**Security log:** 12 months, then each event is deleted; all of it goes with the account.",
           "**Server log:** at most 14 days.",
           "**Backups:** at most 7 days. What you delete disappears from the copies within 7 days.",
         ],
@@ -105,6 +106,7 @@ const privacyEn: LegalDoc = {
       title: "Export and deletion",
       blocks: [
         "Under Settings you download your data as a JSON file: your profile (with the version of the terms you accepted and when), your memberships, your read markers (the channel and the time), your reactions (the emoji, the message and the time), the messages that mention you (where and when), the servers you own, your notification settings (per server and channel), every message you have written (with the message each one answers), also those in servers you have left or been removed or banned from, since they are found by you as their author and not through your membership, the files you have uploaded (the name, type, size and time of each, where it went, and a path to download it while you are signed in; the contents of the files are not in the JSON file), your profile picture (its type, size and a path to download it) and the description and icon of each server you own, and the moderation that concerns you (the bans and time-outs you are under, and the moderation actions you took or that were taken on you, each with the server, the action, the reason and the time; the other person is not named), the people you have blocked (their display names and when) and the reports you made (the reason, your line, the server and the time, and whether it is handled; the person or message you reported is not named). A report about you is not in the file, and nor are the earlier texts a moderator can read of a message of yours that was reported: nobody who is reported reads a report about them. You can download the file five times in an hour. The file also holds the direct messages you have written, each with its conversation id and the display name of the other person; it holds nothing the other person wrote.",
+        "The file also holds your security log: what happened to your account in the last 12 months (a sign-in from a new browser, a second factor or a passkey added or removed, backup codes made, a session that ended), each with the kind, a short line such as the name of the browser, and the time. You read the same list under Settings. Nobody else reads it.",
         "You can also delete your account there. This happens in this order:",
         [
           "We delete you at Clerk. If that fails the deletion stops and nothing has been removed here, so you can try again.",
@@ -123,7 +125,7 @@ const privacyEn: LegalDoc = {
       blocks: [
         [
           "**Access (article 15) and portability (article 20):** export your data under Settings, or write to us.",
-          "**Rectification (article 16):** your name and email address are copied from Clerk when the account is created. Write to us if something is wrong and we correct it here.",
+          "**Rectification (article 16):** your name and email address are copied from Clerk each time you sign in, so a change you make at Clerk reaches us the next time. Write to us if something is wrong and we correct it here.",
           "**Erasure (article 17):** delete the account under Settings, or single messages in the server.",
           "**Restriction (article 18):** in some cases you can ask for the processing to be restricted.",
           "**Objection (article 21):** you can object to processing that rests on legitimate interest, that is the server log, the backups, the moderation log and the record of your acceptance of the terms.",
@@ -155,7 +157,7 @@ const privacyEn: LegalDoc = {
     {
       title: "Cookies and browser storage",
       blocks: [
-        "TheCord sets one cookie of its own, `thecord_2fa`, and uses none for statistics, analytics or advertising, so there is no cookie banner. That cookie is the proof that this sign-in has shown your second step: it is signed, the browser's scripts cannot read it, it is tied to this one sign-in session, and it runs out twelve hours after you last used TheCord. The cookies that sign-in needs are set by Clerk, among them `__client_uat`, which tells the page whether you are signed in, and `__session`, your session while you are signed in. Clerk's protection against abuse also keeps technical state in the browser's local storage, for example `__clerk_protect_pid`. We store two things there ourselves: `debug-mode`, which is saved when you switch Show blocked actions on or off in a server, and `drafts`, the text you have started to write in a channel or a conversation (at most 50), so that it is still in the box when you come back or reload. It is kept for each account apart, stays in your browser, is sent nowhere, and is removed when you send the message, empty the box or sign out. Your notification settings, which channels and servers you have muted, are saved on your account.",
+        "TheCord sets two cookies of its own. `thecord_2fa` is the proof that this sign-in has shown your second step: it is signed, the browser's scripts cannot read it, it is tied to this one sign-in session, and it runs out twelve hours after you last used TheCord. `tc_browser` is a random number that lets us tell a sign-in from a browser your account has been used in before from one it has not, for your security log (we keep only a hash of it); it lasts 400 days, is not readable by scripts and is sent nowhere else. We use no cookies for statistics, analytics or advertising, so there is no cookie banner. The cookies that sign-in needs are set by Clerk, among them `__client_uat`, which tells the page whether you are signed in, and `__session`, your session while you are signed in. Clerk's protection against abuse also keeps technical state in the browser's local storage, for example `__clerk_protect_pid`. We store two things there ourselves: `debug-mode`, which is saved when you switch Show blocked actions on or off in a server, and `drafts`, the text you have started to write in a channel or a conversation (at most 50), so that it is still in the box when you come back or reload. It is kept for each account apart, stays in your browser, is sent nowhere, and is removed when you send the message, empty the box or sign out. Your notification settings, which channels and servers you have muted, are saved on your account.",
       ],
     },
     {
@@ -499,6 +501,7 @@ const privacySv: LegalDoc = {
           "**Servrar:** tills ägaren raderar dem eller raderar sitt konto.",
           "**Aviseringsinställningar:** tills du ändrar dem, du tas bort ur servern, kanalen raderas eller du raderar kontot.",
           "**Gränsräknare:** en rad tas bort när dess tidsfönster tog slut för mer än ett dygn sedan (städningen körs när någon nästa gång använder en av de fyra åtgärderna, så en lugn dag kan det dröja längre), och tillsammans med ditt konto.",
+          "**Säkerhetslogg:** 12 månader, sedan raderas varje händelse; allt tas bort med kontot.",
           "**Serverlogg:** högst 14 dagar.",
           "**Säkerhetskopior:** högst 7 dagar. Det du raderar försvinner ur kopiorna inom 7 dagar.",
         ],
@@ -508,6 +511,7 @@ const privacySv: LegalDoc = {
       title: "Exportera och radera",
       blocks: [
         "Under Inställningar laddar du ned dina uppgifter som en JSON-fil: din profil (med versionen av villkoren du godkände och när), dina medlemskap, dina läsmarkörer (kanalen och tidpunkten), dina reaktioner (emojin, meddelandet och tidpunkten), de meddelanden som nämner dig (var och när), servrarna du äger, dina aviseringsinställningar (per server och kanal), varje meddelande du har skrivit (med meddelandet var och ett svarar på), också de i servrar du har lämnat eller blivit borttagen eller bannlyst från, eftersom de hittas genom dig som författare och inte genom ditt medlemskap, filerna du har laddat upp (namn, typ, storlek och tid för var och en, vart den hamnade och en sökväg för att ladda ned den medan du är inloggad; filernas innehåll finns inte i JSON-filen), din profilbild (typ, storlek och en sökväg för att ladda ned den) och beskrivningen och ikonen för varje server du äger, och moderationen som rör dig (de bannlysningar och tystningar du står under, och de moderationsåtgärder du utförde eller som utfördes mot dig, var och en med server, åtgärd, orsak och tidpunkt; den andra personen namnges inte), de personer du har blockerat (visningsnamn och när) och de rapporter du har gjort (orsak, din rad, server och tidpunkt, och om den är hanterad; personen eller meddelandet du rapporterade namnges inte). En rapport om dig finns inte i filen, och inte heller de tidigare texter en moderator kan läsa i ett rapporterat meddelande av dig: ingen som rapporteras läser en rapport om sig. Du kan ladda ned filen fem gånger per timme. Filen har också de direktmeddelanden du har skrivit, vart och ett med konversationens id och den andra personens visningsnamn; den innehåller inget som den andra personen har skrivit.",
+        "Filen innehåller också din säkerhetslogg: vad som hänt med ditt konto de senaste 12 månaderna (en inloggning från en ny webbläsare, en andra faktor eller en passkey som lagts till eller tagits bort, reservkoder som skapats, en session som tagit slut), var och en med slag, en kort rad som webbläsarens namn och tidpunkt. Samma lista läser du under Inställningar. Ingen annan läser den.",
         "Där raderar du också kontot. Det sker i den här ordningen:",
         [
           "Vi raderar dig hos Clerk. Misslyckas det stoppas raderingen och inget har tagits bort hos oss, så du kan försöka igen.",
@@ -526,7 +530,7 @@ const privacySv: LegalDoc = {
       blocks: [
         [
           "**Tillgång (artikel 15) och dataportabilitet (artikel 20):** exportera dina uppgifter under Inställningar, eller skriv till oss.",
-          "**Rättelse (artikel 16):** namn och e-postadress kopieras från Clerk när kontot skapas. Skriv till oss om något är fel, så rättar vi det hos oss.",
+          "**Rättelse (artikel 16):** namn och e-postadress kopieras från Clerk varje gång du loggar in, så en ändring du gör hos Clerk når oss nästa gång. Skriv till oss om något är fel, så rättar vi det hos oss.",
           "**Radering (artikel 17):** radera kontot under Inställningar, eller enstaka meddelanden i servern.",
           "**Begränsning (artikel 18):** du kan i vissa fall begära att behandlingen begränsas.",
           "**Invändning (artikel 21):** du kan invända mot behandling som bygger på berättigat intresse, alltså serverloggen, säkerhetskopiorna, moderationsloggen och uppgiften om ditt godkännande av villkoren.",
@@ -558,7 +562,7 @@ const privacySv: LegalDoc = {
     {
       title: "Cookies och lagring i webbläsaren",
       blocks: [
-        "TheCord sätter en egen cookie, `thecord_2fa`, och använder inga cookies för statistik, analys eller reklam, så det finns ingen cookiebanner. Den cookien är beviset för att den här inloggningen har visat ditt andra steg: den är signerad, webbläsarens skript kan inte läsa den, den hör till just den här inloggningssessionen och går ut tolv timmar efter att du senast använde TheCord. De cookies som inloggningen behöver sätts av Clerk, bland dem `__client_uat`, som talar om för sidan om du är inloggad, och `__session`, din session medan du är inloggad. Clerks skydd mot missbruk sparar dessutom tekniskt tillstånd i webbläsarens lokala lagring, till exempel `__clerk_protect_pid`. Vi sparar själva två saker där: `debug-mode`, som sparas när du slår på eller av Visa blockerade åtgärder i en server, och `drafts`, texten du har börjat skriva i en kanal eller en konversation (högst 50), så att den ligger kvar i rutan när du kommer tillbaka eller laddar om. Den sparas för varje konto för sig, stannar i din webbläsare, skickas ingenstans och tas bort när du skickar meddelandet, tömmer rutan eller loggar ut. Dina aviseringsinställningar, vilka kanaler och servrar du har tystat, sparas på ditt konto.",
+        "TheCord sätter två egna cookies. `thecord_2fa` är beviset för att den här inloggningen har visat ditt andra steg: den är signerad, webbläsarens skript kan inte läsa den, den hör till just den här inloggningssessionen och går ut tolv timmar efter att du senast använde TheCord. `tc_browser` är ett slumpmässigt tal som gör att vi kan skilja en inloggning från en webbläsare där ditt konto använts förut från en där det inte gjort det, för din säkerhetslogg (vi sparar bara en hash av det); den gäller i 400 dagar, kan inte läsas av skript och skickas ingen annanstans. Vi använder inga cookies för statistik, analys eller reklam, så det finns ingen cookiebanner. De cookies som inloggningen behöver sätts av Clerk, bland dem `__client_uat`, som talar om för sidan om du är inloggad, och `__session`, din session medan du är inloggad. Clerks skydd mot missbruk sparar dessutom tekniskt tillstånd i webbläsarens lokala lagring, till exempel `__clerk_protect_pid`. Vi sparar själva två saker där: `debug-mode`, som sparas när du slår på eller av Visa blockerade åtgärder i en server, och `drafts`, texten du har börjat skriva i en kanal eller en konversation (högst 50), så att den ligger kvar i rutan när du kommer tillbaka eller laddar om. Den sparas för varje konto för sig, stannar i din webbläsare, skickas ingenstans och tas bort när du skickar meddelandet, tömmer rutan eller loggar ut. Dina aviseringsinställningar, vilka kanaler och servrar du har tystat, sparas på ditt konto.",
       ],
     },
     {
@@ -960,6 +964,21 @@ const en = {
     profileTitle: "Profile picture",
     profileLead: "Your picture shows next to your messages, in member lists and in direct messages, for people who share a server or a conversation with you. Without one, the first letter of your name is shown.",
     serverCount: (joined: number, owned: number) => `${joined} ${joined === 1 ? "server" : "servers"}, ${owned} owned`,
+    securityTitle: "Security log",
+    securityLead: "What happened to your account in the last 12 months: a sign-in from a new browser, a second factor or a passkey added or removed, backup codes made, a session that ended. Only you read it, and it is in your data download. If something here is not you, change your password at Clerk and remove the second factors you did not add.",
+    securityEmpty: "Nothing has been recorded yet.",
+    securityListLabel: "Security events, newest first",
+    securityKinds: {
+      SIGN_IN_NEW_BROWSER: "Sign-in from a new browser",
+      SECOND_FACTOR_ADDED: "Second factor added",
+      SECOND_FACTOR_REMOVED: "Second factor removed",
+      PASSKEY_ADDED: "Passkey added",
+      PASSKEY_REMOVED: "Passkey removed",
+      BACKUP_CODES_REGENERATED: "Backup codes made",
+      SESSION_ENDED: "Session ended",
+      STEP_UP_USED: "Extra check used",
+    } as Record<string, string>,
+    securityPurposes: { export: "data download" } as Record<string, string>,
     yourData: "Your data",
     exportText: "Download your profile, memberships, owned servers and every message you have written, also in servers you have left, as one JSON file.",
     exporting: "Exporting...",
@@ -1716,6 +1735,21 @@ const sv: Dict = {
     profileTitle: "Profilbild",
     profileLead: "Din bild visas bredvid dina meddelanden, i medlemslistor och i direktmeddelanden för dem som delar en server eller en konversation med dig. Utan bild visas första bokstaven i ditt namn.",
     serverCount: (joined, owned) => `${joined} ${joined === 1 ? "server" : "servrar"}, ${owned} ${owned === 1 ? "ägd" : "ägda"}`,
+    securityTitle: "Säkerhetslogg",
+    securityLead: "Vad som hänt med ditt konto de senaste 12 månaderna: en inloggning från en ny webbläsare, en andra faktor eller en passkey som lagts till eller tagits bort, reservkoder som skapats, en session som tagit slut. Bara du läser den, och den finns med när du laddar ned dina uppgifter. Är något här inte du, byt lösenord hos Clerk och ta bort de andra faktorer du inte lagt till.",
+    securityEmpty: "Inget har registrerats ännu.",
+    securityListLabel: "Säkerhetshändelser, nyaste först",
+    securityKinds: {
+      SIGN_IN_NEW_BROWSER: "Inloggning från en ny webbläsare",
+      SECOND_FACTOR_ADDED: "Andra faktor tillagd",
+      SECOND_FACTOR_REMOVED: "Andra faktor borttagen",
+      PASSKEY_ADDED: "Passkey tillagd",
+      PASSKEY_REMOVED: "Passkey borttagen",
+      BACKUP_CODES_REGENERATED: "Reservkoder skapade",
+      SESSION_ENDED: "Session avslutad",
+      STEP_UP_USED: "Extra kontroll använd",
+    } as Record<string, string>,
+    securityPurposes: { export: "nedladdning av uppgifter" } as Record<string, string>,
     yourData: "Dina uppgifter",
     exportText: "Ladda ned din profil, dina medlemskap, dina egna servrar och varje meddelande du har skrivit, också i servrar du har lämnat, som en JSON-fil.",
     exporting: "Exporterar...",

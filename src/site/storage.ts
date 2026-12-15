@@ -55,6 +55,14 @@ export const storageAllowlist: StorageEntry[] = [
     inProduction: true,
   },
   {
+    key: "tc_browser",
+    where: "cookie",
+    purpose:
+      "A random id the proxy gives a browser the first time it sees it (HttpOnly, SameSite=Lax, 400 days), so the security log can tell a sign-in from a browser the account has been used in from one it has not. Only a hash of it is stored. Essential: it protects the person's own account and carries nothing else.",
+    essential: true,
+    inProduction: true,
+  },
+  {
     key: "demo_user",
     where: "cookie",
     purpose: "Picks the demo user in demo mode. Never set in production.",

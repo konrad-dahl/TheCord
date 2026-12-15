@@ -48,7 +48,7 @@ export async function linkOrOrphan(user: User, clerkId: string): Promise<User> {
   }
 }
 
-export const userStore: AppUserStore<User> = {
+const store: AppUserStore<User> = {
   findByClerkId: (clerkId) => prisma.user.findUnique({ where: { clerkId } }),
   // Only a live row can be found by its address: an orphaned one is nobody's
   findByEmail: (email) => prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" }, orphanedAt: null } }),
@@ -57,6 +57,9 @@ export const userStore: AppUserStore<User> = {
   create: ({ clerkId, email, name }) =>
     prisma.user.create({ data: { clerkId, email, name: name ?? email.split("@")[0] } }),
 };
+
+/** The store the kit maps sessions through; exported so a test can run the kit's mapping over it. */
+export const userStore = store;
 
 /**
  * AUTH_MODE=demo: the `demo_user=<name>` cookie picks one of the invented users that prisma/preview-seed.sql creates;
@@ -91,7 +94,7 @@ const demoUsers: DemoIdentity<User> = {
  */
 const demo = process.env.NODE_ENV === "production" ? undefined : demoUsers;
 
-export const appAuth = createClerkAuth<User>({ store: userStore, demo });
+export const appAuth = createClerkAuth<User>({ store, demo });
 
 /**
  * The same login for the routes the proxy does not run on (the upload routes, see src/proxy.ts), where Clerk's auth()
@@ -100,7 +103,7 @@ export const appAuth = createClerkAuth<User>({ store: userStore, demo });
  */
 let outsideProxyAuth: NodeAuth<User> | undefined;
 function outsideProxy(): NodeAuth<User> {
-  return (outsideProxyAuth ??= createNodeAuth<User>({ store: userStore, demo }));
+  return (outsideProxyAuth ??= createNodeAuth<User>({ store, demo }));
 }
 
 /** How a route reads the session: `outsideProxy` is for a route that src/proxy.ts does not run on. */

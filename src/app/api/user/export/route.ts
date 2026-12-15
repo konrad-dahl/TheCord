@@ -7,6 +7,7 @@ import { pictureUrl } from "@/lib/pictures";
 import { readableChannelIds } from "@/lib/channel-access";
 import { EXPORT_RATE } from "@/lib/limits";
 import { storedRateRefusal } from "@/lib/stored-limits";
+import { listSecurityEvents, recordSecurityEvent } from "@/lib/security-events";
 
 /**
  * GET /api/user/export
@@ -32,7 +33,9 @@ import { storedRateRefusal } from "@/lib/stored-limits";
  * markers and the mentions and not named over their own messages and files, which stay because they wrote them, the people
  * the person has blocked (their display names and when) and the reports the person filed (the reason, their line, what kind
  * of thing was reported, the server and the time, and whether it is handled; never who or what was reported, and never a
- * report about the person, which they do not read), and stays open to a person who has not accepted the current terms: it reads the user with getVerifiedUser (the second factor still applies).
+ * report about the person, which they do not read), the person's own security log (the kind, a short line and the time of each
+ * event of the last 12 months: a sign-in from a new browser, a second factor or a passkey added or removed, backup codes made, a
+ * session ended, a step-up used; no id of a browser and no address), and stays open to a person who has not accepted the current terms: it reads the user with getVerifiedUser (the second factor still applies).
  */
 export async function GET(request: NextRequest) {
   const { user, refusal } = await getVerifiedUser(request.headers);
@@ -47,6 +50,9 @@ export async function GET(request: NextRequest) {
   if (tooMany) return tooMany;
 
   try {
+    // Using the export is the sensitive account action the app has today, and the log says when it was used
+    await recordSecurityEvent(user.id, "STEP_UP_USED", { detail: "export" });
+
     // Fetch all user data
     const userData = await prisma.user.findUnique({
       where: { id: user.id },
@@ -223,6 +229,8 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
+    const securityLog = await listSecurityEvents(user.id);
+
     // Format export data
     const exportData = {
       exportDate: new Date().toISOString(),
@@ -355,6 +363,8 @@ export async function GET(request: NextRequest) {
           at: entry.createdAt,
         })),
       },
+      // What happened to the account itself, newest first; the same list Settings shows, without its limit
+      securityLog: securityLog.map((event) => ({ kind: event.kind, detail: event.detail, at: event.at })),
       blocks: blocksMade.map((block) => ({ name: block.blocked.name, blockedAt: block.createdAt })),
       reports: reportsFiled.map((report) => ({
         kind: report.targetMessageId !== null || report.targetDirectMessageId !== null || report.targetText !== null ? "message" : "user",

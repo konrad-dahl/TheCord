@@ -21,6 +21,7 @@ vi.mock("@/lib/auth", () => ({
   getVerifiedUser: async () => ({ user: db.users.find((u) => u.id === session.userId) ?? null, refusal: null }),
   getAcceptedUser: async () => ({ user: session.userId ? { id: session.userId } : null, refusal: null }),
 }));
+vi.mock("@/lib/security-events", async () => (await import("./no-security-events")).noSecurityEvents());
 vi.mock("@/lib/prisma", () => ({ prisma: db.prisma }));
 
 import { PUT as PUT_AVATAR, DELETE as DELETE_AVATAR } from "@/app/api/user/avatar/route";

@@ -22,6 +22,7 @@ vi.mock("@/lib/auth", () => ({
   getVerifiedUser: async () => ({ user: db.users.find((u) => u.id === session.userId) ?? null, refusal: null }),
   getAcceptedUser: async () => ({ user: session.userId ? { id: session.userId } : null, refusal: null }),
 }));
+vi.mock("@/lib/security-events", async () => (await import("./no-security-events")).noSecurityEvents());
 vi.mock("@/lib/prisma", async () => ({ prisma: (await import("./fake-rate-counters")).withRateCounters(db.prisma, counters) }));
 
 import { PUT as PUT_AVATAR } from "@/app/api/user/avatar/route";

@@ -20,6 +20,7 @@ vi.mock("@/lib/auth", () => ({
   getVerifiedUser: async () => ({ user: db.users.find((u) => u.id === session.userId) ?? null, refusal: null }),
   getAcceptedUser: async () => ({ user: session.userId ? { id: session.userId } : null, refusal: null }),
 }));
+vi.mock("@/lib/security-events", async () => (await import("./no-security-events")).noSecurityEvents());
 vi.mock("@/lib/prisma", () => ({ prisma: db.prisma }));
 
 import { GET as LIST_CHANNEL, POST as SEND_TO_CHANNEL } from "@/app/api/servers/[id]/channels/[channelId]/messages/route";

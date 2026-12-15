@@ -9,6 +9,8 @@ import PictureControl from "@/components/settings/PictureControl";
 import { displayName } from "@/lib/display-name";
 import NotificationSettings from "@/components/settings/NotificationSettings";
 import BlockedPeople from "@/components/settings/BlockedPeople";
+import SecurityLog from "@/components/settings/SecurityLog";
+import { listSecurityEvents } from "@/lib/security-events";
 import Link from "next/link";
 import { listBlocked } from "@/lib/blocks";
 import { isSiteOwner } from "@/lib/site-owner";
@@ -55,6 +57,8 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
 
   const blockedPeople = await listBlocked(user.id);
   const [factors, passkeys] = await Promise.all([factorStatus(user.id), listPasskeys(user.id)]);
+  // The person's own security events, the latest 50; the data download holds all of them
+  const securityEvents = (await listSecurityEvents(user.id, 50)).map((event) => ({ kind: event.kind, detail: event.detail, at: event.at.toISOString() }));
   const owned = userData.servers.length;
   const joined = userData.memberships.length;
   const servers = userData.memberships
@@ -120,6 +124,11 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
       <section className="settings-section" aria-labelledby="settings-blocked">
         <h2 id="settings-blocked" className="settings-heading">{t.safety.settingsTitle}</h2>
         <BlockedPeople people={blockedPeople} />
+      </section>
+
+      <section className="settings-section" aria-labelledby="settings-security">
+        <h2 id="settings-security" className="settings-heading">{t.settings.securityTitle}</h2>
+        <SecurityLog events={securityEvents} />
       </section>
 
       {isSiteOwner(user) && (

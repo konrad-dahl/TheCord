@@ -6,7 +6,9 @@ import { getServerMember } from "@/lib/rbac";
 import { isFor, subscribe, toWire, type RealtimeEvent } from "@/lib/realtime/bus";
 import { memberUserIds, presence } from "@/lib/realtime/presence";
 import { TAB_ID_PATTERN } from "@/lib/realtime/tab";
-import { registerStream } from "@/lib/limits";
+import { registerGuardedStream } from "@/lib/realtime/stream-guard";
+import { currentSessionId } from "@/lib/session-id";
+import { BROWSER_HEADER, hashBrowserId } from "@/lib/browser-id";
 import { STREAM_SUPERSEDED_FRAME } from "@/lib/realtime/superseded";
 
 // A long-lived response held in this process: it needs Node, and it must never be cached or prerendered.
@@ -49,7 +51,8 @@ function frame(event: RealtimeEvent): string {
  * `?tab=<id>`, the tab it belongs to, which POST /api/presence refers to.
  * A person has at most MAX_STREAMS_PER_SERVER of these open to one server and MAX_STREAMS_TOTAL in all (lib/limits.ts): a new one
  * closes their oldest, after one last `stream.superseded` event that tells that tab not to reconnect by itself.
- * The stream ends when the caller's own membership is removed. It carries no history: a client fetches the channels
+ * The stream ends when the caller's own membership is removed, within a minute of their Clerk session ending, their Clerk user
+ * being deleted or banned (lib/realtime/stream-guard.ts), and at 12 hours, when the browser reconnects through a fresh sign-in check. It carries no history: a client fetches the channels
  * and the recent page of its channel (GET /api/servers/[id]/channels and .../channels/[channelId]/messages)
  * whenever it (re)connects, then applies these events on top.
  */
@@ -100,6 +103,11 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
     presence.connect(user.id, connectionId, tab && TAB_ID_PATTERN.test(tab) ? tab : connectionId);
     const snapshot = presence.snapshot(memberIds);
 
+    // What the stream guard asks Clerk about: the session this stream was opened under, and the browser it was opened in
+    const sessionId = await currentSessionId();
+    const browserId = headersList.get(BROWSER_HEADER);
+    const meta = { kind: "server", clerkId: user.clerkId, sessionId, browserHash: browserId ? hashBrowserId(browserId) : null };
+
     const encoder = new TextEncoder();
     let finish = () => {};
 
@@ -111,10 +119,10 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
         // Counted per person and server and in all: past the most, the person's oldest stream is told it was
         // superseded and closed. That tab stays closed until it is shown again or the person acts, so tabs
         // beyond the limit do not take streams from each other in turn (see lib/limits.ts)
-        const forgetStream = registerStream(user.id, serverId, () => {
+        const forgetStream = registerGuardedStream(user.id, serverId, () => {
           send(STREAM_SUPERSEDED_FRAME);
           finish();
-        });
+        }, meta);
 
         finish = () => {
           if (finished) return;

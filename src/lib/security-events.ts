@@ -1,6 +1,8 @@
-import { createHash } from "node:crypto";
 import type { Prisma, SecurityEvent, SecurityEventKind } from "@prisma/client";
+import { hashBrowserId } from "./browser-id";
 import { prisma } from "./prisma";
+
+export { hashBrowserId };
 
 /**
  * The log of what happened to a person's own account (the SecurityEvent table). Each event is written by the code that sees
@@ -32,11 +34,6 @@ export function retentionCutoff(now: Date = new Date()): Date {
   const cutoff = new Date(now);
   cutoff.setUTCMonth(cutoff.getUTCMonth() - SECURITY_EVENT_RETENTION_MONTHS);
   return cutoff;
-}
-
-/** The only thing kept of a browser's own id: a hash, so the log cannot be used to impersonate a browser. */
-export function hashBrowserId(id: string): string {
-  return createHash("sha256").update(id).digest("hex");
 }
 
 const MAX_DETAIL = 120;

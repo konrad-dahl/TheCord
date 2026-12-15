@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 /**
  * The browser's own id, which is how the security log tells a sign-in from a browser the account has been seen in from one it
  * has not. The proxy gives every browser a long-lived cookie with a random id the first time it sees it, and forwards the id to
@@ -12,6 +14,11 @@ export const BROWSER_HEADER = "x-tc-browser";
 
 /** Four hundred days: the longest a browser keeps a cookie. */
 export const BROWSER_COOKIE_MAX_AGE = 400 * 24 * 60 * 60;
+
+/** The only thing kept of a browser's own id: a hash, so the log cannot be used to impersonate a browser. */
+export function hashBrowserId(id: string): string {
+  return createHash("sha256").update(id).digest("hex");
+}
 
 const SHAPE = /^[0-9a-f]{32}$/;
 

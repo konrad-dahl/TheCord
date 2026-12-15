@@ -1,7 +1,8 @@
 import { Prisma, type User } from "@prisma/client";
 import { prisma } from "./prisma";
-import { clerkApi, type ClerkUserState } from "./clerk-api";
-import { browserLabel, hashBrowserId, recordSecurityEvent } from "./security-events";
+import { clerkApi, isClerkUserId, type ClerkUserState } from "./clerk-api";
+import { hashBrowserId } from "./browser-id";
+import { browserLabel, recordSecurityEvent } from "./security-events";
 
 /**
  * What the app does the first time it sees a Clerk session, which is what "at sign-in" means here (the kit that maps a
@@ -177,9 +178,4 @@ export async function syncSession(user: User, context: SessionContext): Promise<
   seen.set(key, pending);
   const verdict = await pending;
   return verdict.allowed ? verdict.row : null;
-}
-
-/** A Clerk user id looks like user_…; the demo users (mock-…) and the rows from before Clerk do not. */
-export function isClerkUserId(id: string): boolean {
-  return id.startsWith("user_");
 }

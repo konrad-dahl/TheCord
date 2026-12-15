@@ -8,6 +8,11 @@
  * caller keeps what it had and asks again at the next check, it never takes the silence for a yes or a no.
  */
 
+/** A Clerk user id looks like user_…; the demo users (mock-…) and the rows from before Clerk do not. */
+export function isClerkUserId(id: string): boolean {
+  return id.startsWith("user_");
+}
+
 /** What the app reads of a Clerk user. */
 export interface ClerkUserState {
   id: string;

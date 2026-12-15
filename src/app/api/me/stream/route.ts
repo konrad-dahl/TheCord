@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
-import { registerStream } from "@/lib/limits";
+import { registerGuardedStream } from "@/lib/realtime/stream-guard";
+import { currentSessionId } from "@/lib/session-id";
+import { BROWSER_HEADER, hashBrowserId } from "@/lib/browser-id";
 
 // A long-lived response held in this process: it needs Node, and it must never be cached or prerendered.
 export const runtime = "nodejs";
@@ -27,7 +29,8 @@ function frame(event: DirectEvent): string {
  * and every other person's messages and mentions never arrive. Messages are in the public shape, an id and a name for the author and no email
  * address. The stream has no history: a client fetches GET /api/conversations (and the conversation's messages)
  * whenever it (re)connects, then applies these events on top. The per-server stream is a separate route and is not
- * touched by this one. The connection does not count as presence.
+ * touched by this one. The connection does not count as presence. It ends within a minute of the person's Clerk session ending or
+ * their Clerk user being deleted or banned, and at 12 hours (lib/realtime/stream-guard.ts).
  */
 export async function GET(req: NextRequest) {
   try {
@@ -38,6 +41,11 @@ export async function GET(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    // What the stream guard asks Clerk about: the session this stream was opened under, and the browser it was opened in
+    const sessionId = await currentSessionId();
+    const browserId = headersList.get(BROWSER_HEADER);
+    const meta = { kind: "me", clerkId: user.clerkId, sessionId, browserHash: browserId ? hashBrowserId(browserId) : null };
 
     const encoder = new TextEncoder();
     let finish = () => {};
@@ -50,7 +58,7 @@ export async function GET(req: NextRequest) {
         const unsubscribe = subscribeUser(user.id, (event) => send(frame(event)));
 
         // Counted in the person's total of open streams: past the most, their oldest one is closed (see lib/limits.ts)
-        const forgetStream = registerStream(user.id, null, () => finish());
+        const forgetStream = registerGuardedStream(user.id, null, () => finish(), meta);
 
         finish = () => {
           if (finished) return;

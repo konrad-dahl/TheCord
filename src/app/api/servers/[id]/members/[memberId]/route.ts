@@ -12,6 +12,7 @@ import { cleanReason } from "@/lib/moderation";
 import { MemberGoneError, writeAudit } from "@/lib/moderation-db";
 import { readOptionalBody } from "@/lib/read-body";
 import { PUBLIC_USER_SELECT, toPublicMember } from "@/lib/public-user";
+import { endStreams } from "@/lib/realtime/stream-guard";
 import { publish } from "@/lib/realtime/bus";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { roleCanModerate } from "@/lib/moderation";
@@ -230,6 +231,8 @@ export const DELETE = guardMutation(withStorableParams(async function DELETE(
 
     // Step 5: Tell the server's open clients: the removed member's stream ends, and their messages lose the author
     publish(serverId, { type: "member.removed", userId: action.target.userId, memberId });
+    // and every stream of theirs held for the server ends in this request, whatever holds it
+    endStreams(action.target.userId, { serverId });
 
     // Step 6: Return success
     return NextResponse.json({
@@ -266,5 +269,6 @@ async function leaveServer(serverId: string, memberId: string, userId: string) {
 
   // The stream of the person ends, and their messages keep the author but lose the membership
   publish(serverId, { type: "member.removed", userId, memberId });
+  endStreams(userId, { serverId });
   return NextResponse.json({ success: true, message: "Left the server" });
 }

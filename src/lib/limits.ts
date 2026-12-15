@@ -101,11 +101,31 @@ export function rateRefusal(bucket: string, personId: string, rule: RateRule): N
   return slot.ok ? null : tooManyRequests(slot.retryAfterMs);
 }
 
-interface Stream {
+/**
+ * What a stream says of itself beyond who it is for, so something that is not a chat stream (a voice connection, later) can
+ * be held in the same list and closed by the same calls. All of it is optional: a stream with no `clerkId` is never asked
+ * about at Clerk (a demo user's), and every stream is closed at its maximum age.
+ */
+export interface StreamMeta {
+  /** What holds it: "server" (a server's stream), "me" (the person's own); a later consumer names itself. */
+  kind?: string;
+  /** The Clerk user id and the Clerk session it was opened under, which the stream guard asks Clerk about. */
+  clerkId?: string;
+  sessionId?: string | null;
+  /** The SHA-256 of the browser's id, for the security event written when the session turns out to be over. */
+  browserHash?: string | null;
+}
+
+/** A stream in the list, as the guard reads it. */
+export interface OpenStream extends StreamMeta {
   personId: string;
+  /** The server it belongs to; empty for one that is not to a server. */
   serverId: string;
+  /** When it was registered, in milliseconds. */
+  openedAt: number;
   close: () => void;
 }
+type Stream = OpenStream;
 const streams: Map<string, Stream[]> = (globalForLimits.thecordStreams ??= new Map());
 
 /**
@@ -114,9 +134,9 @@ const streams: Map<string, Stream[]> = (globalForLimits.thecordStreams ??= new M
  * forgets this stream; it is safe to call more than once. A stream that is not to a server (the person's own) passes
  * `serverId` as null and counts only in the total.
  */
-export function registerStream(personId: string, serverId: string | null, close: () => void): () => void {
+export function registerStream(personId: string, serverId: string | null, close: () => void, meta: StreamMeta = {}): () => void {
   const mine = streams.get(personId) ?? [];
-  const entry: Stream = { personId, serverId: serverId ?? "", close };
+  const entry: Stream = { ...meta, personId, serverId: serverId ?? "", openedAt: Date.now(), close };
   if (serverId !== null) {
     const here = mine.filter((s) => s.serverId === serverId);
     for (const old of here.slice(0, Math.max(0, here.length - MAX_STREAMS_PER_SERVER + 1))) evict(old);
@@ -146,6 +166,32 @@ function evict(entry: Stream): void {
   } catch {
     // Already closed by the client going away.
   }
+}
+
+/** Every stream that is open, for the guard that asks Clerk about them. A copy: closing one does not change what was read. */
+export function listStreams(): OpenStream[] {
+  return [...streams.values()].flat();
+}
+
+/**
+ * Closes the streams of one person that match, and forgets them. With `serverId` only the ones to that server (and what is
+ * held for it, a voice room of the server too); without it all of the person's. `sessionId` narrows to one Clerk session, and
+ * `kind` to one kind of stream. Returns how many were closed.
+ */
+export function closeStreams(personId: string, scope: { serverId?: string; sessionId?: string | null; kind?: string } = {}): number {
+  const matching = (streams.get(personId) ?? []).filter(
+    (s) =>
+      (scope.serverId === undefined || s.serverId === scope.serverId) &&
+      (scope.sessionId === undefined || s.sessionId === scope.sessionId) &&
+      (scope.kind === undefined || s.kind === scope.kind),
+  );
+  for (const entry of matching) evict(entry);
+  return matching.length;
+}
+
+/** Closes one stream that listStreams returned, and forgets it; safe when it has gone already. */
+export function closeStream(entry: OpenStream): void {
+  evict(entry);
 }
 
 /** Forget every count and stream: for tests. */

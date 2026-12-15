@@ -6,6 +6,7 @@ import { requireFreshProof } from "@/lib/second-factor/gate";
 import { canEditServer, canDeleteServer, canGenerateInvite } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { updateServerSchema } from "@/lib/validations/server";
+import { endStreams } from "@/lib/realtime/stream-guard";
 import { publish } from "@/lib/realtime/bus";
 import { ZodError } from "zod";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
@@ -206,6 +207,7 @@ export const DELETE = guardMutation(withStorableParams(async function DELETE(
   await removeStoredFiles(icon?.iconId ? [...fileIds, icon.iconId] : fileIds);
   for (const member of members) {
     publish(serverId, { type: "member.removed", userId: member.userId, memberId: member.id });
+    endStreams(member.userId, { serverId });
   }
 
   // Step 4: Return success

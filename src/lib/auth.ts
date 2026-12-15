@@ -13,7 +13,9 @@ import { impersonationRefusal, secondFactorGate, secondFactorRefusal, secondFact
 import { readSession, type SessionInfo } from "./second-factor/session";
 import { hasFactor } from "./second-factor/store";
 import { BROWSER_HEADER } from "./browser-id";
-import { isClerkUserId, syncSession } from "./session-sync";
+import { currentSessionId } from "./session-id";
+import { isClerkUserId } from "./clerk-api";
+import { syncSession } from "./session-sync";
 import { Prisma } from "@prisma/client";
 
 /**
@@ -130,17 +132,6 @@ export async function getAuthenticatedUser(headers: Headers, options: SessionOpt
   if (!sessionId) return user.orphanedAt ? null : user;
   return syncSession(user, { sessionId, browserId: headers.get(BROWSER_HEADER), userAgent: headers.get("user-agent") });
 }
-
-/** The id of the Clerk session the request carries, or null (no session, or no Clerk context to read it from). */
-export async function currentSessionId(): Promise<string | null> {
-  try {
-    const session = await auth();
-    return typeof session?.sessionId === "string" ? session.sessionId : null;
-  } catch {
-    return null;
-  }
-}
-
 
 /** What an API route gets from getAcceptedUser: the user to act for, or the answer to send. */
 export type AcceptedUser =

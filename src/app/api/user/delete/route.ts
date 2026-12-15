@@ -3,6 +3,7 @@ import { getVerifiedUser } from "@/lib/auth";
 import { requireFreshProof } from "@/lib/second-factor/gate";
 import { prisma } from "@/lib/prisma";
 import { deleteClerkUser } from "@konrad-dahl/clerk-kit/next";
+import { endStreams } from "@/lib/realtime/stream-guard";
 import { publish } from "@/lib/realtime/bus";
 import { attachmentIdsWhere } from "@/lib/attachments-db";
 import { removeStoredFiles } from "@/lib/uploads";
@@ -21,7 +22,8 @@ import { guardMutation } from "@/lib/same-origin";
  *     The bans and time-outs the person is under go with the cascade, and so do those of a server they owned. The audit
  *     entries they appear in stay in the server's log with the person set to null (it reads "Deleted user"); an entry
  *     holds links to accounts and no names, and no message text.
- *  3. Remove the files. The rows of every file the person uploaded, wherever it ended up (the message it was on stays,
+ *  3. Close the person's open streams, all of them, in the same request (the stream guard asks Clerk too, but need not wait).
+ *  4. Remove the files. The rows of every file the person uploaded, wherever it ended up (the message it was on stays,
  *     without it), and of every file in a server they owned, go with the cascade; the files on disk are removed once the
  *     delete has committed, from the ids read before it. The profile picture of the person and the icon of every server
  *     they owned are removed with them.
@@ -110,7 +112,10 @@ export const DELETE = guardMutation(async function DELETE(request: NextRequest) 
         // Only this account is gone: the other members of a server it owned go with the server, and their messages go too
         accountDeleted: member.userId === user.id,
       });
+      // The servers' streams of everyone who went with a server, and every stream of the deleted person's, close in this request
+      if (member.userId !== user.id) endStreams(member.userId, { serverId: member.serverId });
     }
+    endStreams(user.id);
 
     return NextResponse.json({
       success: true,

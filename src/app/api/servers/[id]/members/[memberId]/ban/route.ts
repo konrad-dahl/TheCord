@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { resolveMemberAction } from "@/lib/rbac";
 import { banMemberSchema } from "@/lib/validations/moderation";
 import { MemberGoneError, writeAudit } from "@/lib/moderation-db";
+import { endStreams } from "@/lib/realtime/stream-guard";
 import { publish } from "@/lib/realtime/bus";
 import { guardMutation } from "@/lib/same-origin";
 
@@ -15,8 +16,9 @@ import { guardMutation } from "@/lib/same-origin";
  * Ban a member: they are removed from the server and the invite link no longer admits them (the invite page refuses a
  * banned account and says why). Body: `{ reason }`, required, at most 300 characters.
  * Authorization: the ladder of canKickMember. The membership, the ban, the end of any timeout and the audit entry are
- * written in one transaction. The person's open stream ends at once: the route publishes member.removed, which the stream
- * route answers by closing that person's connections.
+ * written in one transaction. The person's open streams end in this request: the route publishes member.removed, which the stream
+ * route answers by closing that person's connections, and closes every stream of theirs held for the server (endStreams in
+ * lib/realtime/stream-guard.ts), a voice connection included.
  */
 export const POST = guardMutation(withStorableParams(async function POST(
   request: NextRequest,
@@ -78,6 +80,7 @@ export const POST = guardMutation(withStorableParams(async function POST(
 
     // The membership is gone: their stream ends, and their messages lose the author in every open list
     publish(serverId, { type: "member.removed", userId: targetUserId, memberId });
+    endStreams(targetUserId, { serverId });
 
     return NextResponse.json({
       success: true,

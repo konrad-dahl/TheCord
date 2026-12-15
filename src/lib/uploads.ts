@@ -1,6 +1,6 @@
 import { createReadStream, createWriteStream } from "node:fs";
 import { once } from "node:events";
-import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { mkdir, rename, rm, stat, statfs } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -118,6 +118,22 @@ export async function storeUpload(
     throw error;
   }
   return { size, head: Buffer.concat(heads) };
+}
+
+/**
+ * The bytes free for this process on the disk the uploads folder is on, or null when the disk cannot be asked (said in
+ * the log; the caller then lets the upload go on, since a refusal on a guess would stop every upload for good). The
+ * folder is made first, so the first upload to a fresh volume asks the right disk.
+ */
+export async function freeUploadBytes(): Promise<number | null> {
+  try {
+    await mkdir(uploadsDir(), { recursive: true, mode: 0o700 });
+    const info = await statfs(uploadsDir());
+    return Number(info.bavail) * Number(info.bsize);
+  } catch (error) {
+    console.error("Could not read the free space of the uploads folder:", error);
+    return null;
+  }
 }
 
 /** A readable stream of a stored file for a response, or null when the file is not on disk. */

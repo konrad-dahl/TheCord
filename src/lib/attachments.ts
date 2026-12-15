@@ -6,8 +6,24 @@ import { isInlineImage } from "./file-type";
  * database (that is src/lib/uploads.ts), so the composer and the message list import it too.
  */
 
-/** The biggest file the app takes, in bytes: 25 MB. The server volume has no quota of its own, so this is the limit. */
+/** The biggest file the app takes, in bytes: 25 MB. The budgets below and the free-space floor are what keep the volume from filling up. */
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+/**
+ * The bytes one person may have stored in all: every file they uploaded, sent or waiting, in channels and in
+ * conversations. 250 MB is ten files of the largest size, or about eighty phone photographs; the README says why.
+ */
+export const MAX_BYTES_PER_USER = 250 * 1024 * 1024;
+/**
+ * The bytes one server may have stored in its channels, whoever uploaded them. For the design scale of 100 members that
+ * is 50 MB each on average, which is 5 GB; the README says why. Files in conversations belong to no server and count
+ * only against their uploader.
+ */
+export const MAX_BYTES_PER_SERVER = 5 * 1024 * 1024 * 1024;
+/**
+ * Uploads are refused (507) while the disk under the uploads folder has less than this many bytes free, so a full disk
+ * never takes the database's or the app's own writes with it. Everything but uploading goes on working.
+ */
+export const MIN_FREE_DISK_BYTES = 2 * 1024 * 1024 * 1024;
 /** Files on one message. */
 export const MAX_FILES_PER_MESSAGE = 5;
 /** Files a person may have uploaded and not yet sent, across the app. Keeps a stuck client from filling the disk. */

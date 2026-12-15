@@ -59,7 +59,7 @@ const join = async (lang: Lang, code = "abc123xyz9") => {
   const form = new FormData();
   form.set("lang", lang);
   form.set("code", code);
-  const response = await JOIN(new NextRequest("http://localhost/api/servers/join", { method: "POST", body: form }));
+  const response = await JOIN(new NextRequest("http://localhost/api/servers/join", { method: "POST", body: form, headers: { origin: "http://localhost" } }));
   // The route answers 303 with the page to go to; the mock stands in for the browser following it
   const to = response.headers.get("location");
   if (to) redirect(to);

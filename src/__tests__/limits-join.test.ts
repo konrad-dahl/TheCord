@@ -36,7 +36,7 @@ const press = (code = "abc123xyz9", lang = "en", headers: Record<string, string>
   const form = new FormData();
   form.set("lang", lang);
   form.set("code", code);
-  return JOIN(new NextRequest("http://localhost/api/servers/join", { method: "POST", body: form, headers }));
+  return JOIN(new NextRequest("http://localhost/api/servers/join", { method: "POST", body: form, headers: { origin: "http://localhost", ...headers } }));
 };
 
 beforeEach(() => {

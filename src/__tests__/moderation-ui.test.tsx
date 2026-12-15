@@ -224,7 +224,7 @@ describe("a time-out from the member list", () => {
 
     await type(lengthField(), "86400");
     await type(reasonField(), "Cool off");
-    fetchMock.mockResolvedValue(ok({ timeout: { userId: "u-bob", until: "2026-12-15T12:00:00.000Z", reason: "Cool off" } }));
+    fetchMock.mockResolvedValue(ok({ timeout: { userId: "u-bob", until: new Date(Date.now() + 86_400_000).toISOString(), reason: "Cool off" } }));
     await submit(container.querySelector<HTMLFormElement>(".member-form")!);
     await flush();
 

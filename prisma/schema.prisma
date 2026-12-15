@@ -120,12 +120,18 @@ model Channel {
   // What the channel is for: plain text of up to 120 characters (src/lib/validations/channel.ts), null for none.
   topic String?
 
+  // A private channel is read only by the server's owner and moderators and by the members listed in `members`; to
+  // everyone else it does not exist. A channel that was made before the flag is public. The one rule is canReadChannel
+  // in src/lib/channel-access.ts, and every reader of a channel goes through it.
+  isPrivate Boolean @default(false)
+
   serverId String
   server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
 
   messages    Message[]
   reads       ChannelRead[]
   attachments Attachment[]
+  members     ChannelMember[]
 
   createdAt DateTime @default(now())
 
@@ -143,8 +149,9 @@ model Member {
   serverId String
   server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
 
-  messages Message[]
-  reads    ChannelRead[]
+  messages      Message[]
+  reads         ChannelRead[]
+  channelAccess ChannelMember[]
 
   createdAt DateTime @default(now())
 
@@ -152,6 +159,23 @@ model Member {
   @@unique([userId, serverId])
   @@index([userId])
   @@index([serverId])
+}
+
+// A member of the server who may read a private channel (see Channel.isPrivate). The row belongs to the membership and to
+// the channel: a member who leaves the server, or is kicked or banned, loses it with the membership, and a channel that is
+// deleted takes its list with it. The server's owner and moderators read every channel without a row, and a row on a
+// public channel means nothing (the routes write none).
+model ChannelMember {
+  channelId String
+  channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  memberId String
+  member   Member @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@id([channelId, memberId])
+  @@index([memberId])
 }
 
 // How far a member has read a channel: the server-set createdAt of the newest message they have seen. A message is

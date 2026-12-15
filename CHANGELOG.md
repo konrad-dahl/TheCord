@@ -6,6 +6,8 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- A visitor can no longer make the app hold 26 MB of memory per request before signing in. Next copies a request body for `proxy.ts` up to `proxyClientMaxBodySize`, which was 26 MB for the sake of the file upload and applied to every request; it is now 1 MB, `proxy.ts` answers 413 to a request that declares more, and the four routes that take a larger body (the two `.../attachments` routes, the profile picture and the server icon) are outside the proxy's matcher and read the session from the request's own headers (`getAcceptedUser(headers, { outsideProxy: true })`), so a file still streams to disk and a request with no session is answered 401 before a byte of its body is read. Tests in `body-limit.test.ts`.
+
 - A member whose name starts with an emoji, or any character outside the basic plane, shows that whole character as the initial in the mention list of the message input, where a lone half of a surrogate pair (a replacement box) showed before. `nameInitial` in `src/lib/graphemes.ts` takes the first character the way the avatar does and keeps the capital; 2 tests.
 
 ### Added

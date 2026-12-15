@@ -118,7 +118,7 @@ TheCord runs as one container next to a PostgreSQL database, behind a reverse pr
      thecord
    ```
 
-6. **Put a reverse proxy in front** that terminates TLS and sets HSTS (production uses Caddy). The message stream sends `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`, so common proxies pass events through unbuffered. A file goes up as the body of one request, so the proxy has to let 25 MB through: Caddy sets no limit, and nginx needs `client_max_body_size 26m;`.
+6. **Put a reverse proxy in front** that terminates TLS and sets HSTS (production uses Caddy). The message stream sends `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`, so common proxies pass events through unbuffered. A file goes up as the body of one request, so the proxy has to let 25 MB through: Caddy sets no limit, and nginx needs `client_max_body_size 26m;`. The app itself takes at most 1 MB of a request body anywhere but the four upload routes, and for those only from a signed-in person.
 7. **Check it:** `GET /api/health` answers 200 when sign-in works, with the authentication mode and whether Clerk is reachable with the key pair, and 503 when it does not.
 
 Run one instance. The real-time event bus lives in the process's memory, so it reaches the clients connected to that process (see [Design decisions](#design-decisions) for the change that allows several).

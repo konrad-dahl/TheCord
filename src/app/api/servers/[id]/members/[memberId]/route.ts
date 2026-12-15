@@ -130,6 +130,9 @@ export const PATCH = withStorableParams(async function PATCH(
 
 /**
  * DELETE /api/servers/[id]/members/[memberId]
+ * Leave or kick. A person who deletes their own member row leaves the server: a guest or a moderator may, and it leaves
+ * no ban and no audit entry (the person may join again through the invite link); the owner may not and gets 409
+ * `owner_must_transfer` until they have handed the server over (POST .../transfer). The person's live stream ends at once.
  * Kick member from server. The body may carry `{ reason }`; the kick writes one audit entry, in the same transaction.
  * Authorization: the ladder of canKickMember: Owner can kick anyone (except self), Moderator can kick guests.
  * A kick does not stop the person from joining again through the invite link; a ban (POST .../ban) does.
@@ -150,6 +153,12 @@ export const DELETE = withStorableParams(async function DELETE(
         { error: "Unauthorized: No valid session" },
         { status: 401 }
       );
+    }
+
+    // Step 1b: Their own member row is a leave, not a kick
+    const own = await prisma.member.findUnique({ where: { id: memberId }, select: { userId: true, serverId: true } });
+    if (own && own.serverId === serverId && own.userId === user.id) {
+      return await leaveServer(serverId, memberId, user.id);
     }
 
     // Step 2: Check if user can kick this member (RBAC)
@@ -204,3 +213,27 @@ export const DELETE = withStorableParams(async function DELETE(
     );
   }
 });
+
+/**
+ * The person leaves the server. The delete names what it expects (their own row, not the owner's), so an owner who is
+ * handed the server a moment before cannot be removed by an earlier request, and a second press finds nothing (404).
+ */
+async function leaveServer(serverId: string, memberId: string, userId: string) {
+  const removed = await prisma.member.deleteMany({
+    where: { id: memberId, serverId, userId, role: { not: MemberRole.OWNER } },
+  });
+  if (removed.count === 0) {
+    const still = await prisma.member.findUnique({ where: { id: memberId }, select: { role: true } });
+    if (still?.role === MemberRole.OWNER) {
+      return NextResponse.json(
+        { error: "owner_must_transfer", message: "The owner cannot leave: hand the server over first" },
+        { status: 409 },
+      );
+    }
+    return NextResponse.json({ error: "Member not found" }, { status: 404 });
+  }
+
+  // The stream of the person ends, and their messages keep the author but lose the membership
+  publish(serverId, { type: "member.removed", userId, memberId });
+  return NextResponse.json({ success: true, message: "Left the server" });
+}

@@ -12,6 +12,7 @@ import {
   parseQuery,
   searchInput,
   searchParamsSchema,
+  markCuts,
   toSnippetParts,
 } from "@/lib/search";
 import { searchRows } from "@/lib/search-db";
@@ -84,7 +85,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
       const channelOfMessage = message && channelById.get(message.channelId);
       // A message deleted between the two queries is no hit any more
       if (!message || !channelOfMessage) return [];
-      return [{ message: toPublicMessage(message), channel: channelOfMessage, snippet: toSnippetParts(row.snippet) }];
+      return [{ message: toPublicMessage(message), channel: channelOfMessage, snippet: markCuts(toSnippetParts(row.snippet), message.content) }];
     });
 
     return NextResponse.json({ results, nextCursor });

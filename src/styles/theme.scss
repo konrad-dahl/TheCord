@@ -3473,11 +3473,16 @@ input[type="search"].search-input {
   list-style: none;
 }
 
+// A hit is a button, and a button centres its content and does not wrap: a hit reads as a left-aligned block of text
 .search-hit {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
   gap: 2px;
   width: 100%;
+  min-height: 0;
+  white-space: normal;
   padding: var(--space-sm) var(--space-md);
   border: 1px solid transparent;
   border-radius: var(--radius-md);

@@ -1,62 +1,8 @@
 // What a phone user feels, read from the compiled stylesheet: no text under 12 px and every small control 44 px in both
 // directions at 390 px. A component test sees no layout, so the rules themselves are checked: the compiled CSS is cut into
 // rules with the media query each sits in, and a control counts when some rule that applies at 390 px gives it the size.
-import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { compile } from "sass";
-
-interface Rule {
-  media: string;
-  selector: string;
-  body: string;
-}
-
-/** The compiled stylesheet as flat rules, each with the @media query it sits in ("" for none). */
-function rulesOf(css: string): Rule[] {
-  const rules: Rule[] = [];
-  const walk = (text: string, media: string) => {
-    let i = 0;
-    while (i < text.length) {
-      const open = text.indexOf("{", i);
-      if (open === -1) break;
-      let depth = 1;
-      let j = open + 1;
-      while (j < text.length && depth > 0) {
-        if (text[j] === "{") depth++;
-        else if (text[j] === "}") depth--;
-        j++;
-      }
-      const head = text.slice(i, open).trim();
-      const body = text.slice(open + 1, j - 1);
-      if (head.startsWith("@media")) walk(body, head.replace(/^@media\s*/, ""));
-      else if (!head.startsWith("@")) rules.push({ media, selector: head, body });
-      i = j;
-    }
-  };
-  walk(css.replace(/\/\*[\s\S]*?\*\//g, ""), "");
-  return rules;
-}
-
-const css = compile(resolve(process.cwd(), "src/styles/theme.scss")).css;
-const rules = rulesOf(css);
-
-/** Rules that apply at 390 px: no query, or a max-width of 390 px or more. */
-const atPhone = (rule: Rule) => {
-  if (rule.media === "") return true;
-  const max = /^\(max-width:\s*(\d+)px\)$/.exec(rule.media);
-  return max !== null && Number(max[1]) >= 390;
-};
-
-/** The px value a declaration ends with at 390 px, from the last rule that sets it for exactly this selector. */
-function pixels(selector: string, property: string): number | undefined {
-  let found: number | undefined;
-  for (const rule of rules) {
-    if (!atPhone(rule) || !rule.selector.split(",").map((s) => s.trim()).includes(selector)) continue;
-    const match = new RegExp(`(?:^|;|\\s)${property}:\\s*(\\d+(?:\\.\\d+)?)px`).exec(rule.body);
-    if (match) found = Number(match[1]);
-  }
-  return found;
-}
+import { css, pixels, rules } from "./compiled-css";
 
 describe("type on a phone", () => {
   it("floors the smallest size at 12 px even when the root size drops to 14 px", () => {

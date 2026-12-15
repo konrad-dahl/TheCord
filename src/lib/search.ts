@@ -140,3 +140,44 @@ export function decodeCursor(value: string): SearchCursor | null {
     return null;
   }
 }
+
+/** The text a snippet is cut from: the message without its mention tokens or control characters, white space folded (what search-db.ts hands to ts_headline). */
+export function snippetSource(content: string): string {
+  return content
+    .replace(/<@[A-Za-z0-9_-]{1,64}>/g, "")
+    .replace(/[\u0001\u0002]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The mark of a cut: a snippet that does not reach the start or the end of the message says so. */
+export const SNIPPET_ELLIPSIS = "…";
+
+/**
+ * A snippet that is only a piece of its message, with an ellipsis where it was cut: before the first word when the message
+ * goes on before it, and after the last word when the message goes on after it. A snippet that is the whole message is
+ * returned as it is. The database cuts the piece (ts_headline) and does not say that it did, so the cut is found by
+ * placing the piece in the message's text.
+ */
+export function markCuts(parts: SnippetPart[], content: string): SnippetPart[] {
+  const source = snippetSource(content);
+  const piece = parts.map((part) => part.text).join("").trim();
+  if (!piece || piece === source) return parts;
+  const at = source.indexOf(piece);
+  // A piece that cannot be placed (the database changed a character) is taken to start the message and stop short of its end
+  const cutBefore = at > 0;
+  const cutAfter = at === -1 ? piece.length < source.length : at + piece.length < source.length;
+  if (!cutBefore && !cutAfter) return parts;
+
+  const out = parts.map((part) => ({ ...part }));
+  if (cutBefore) {
+    out[0].text = out[0].text.trimStart();
+    out.unshift({ text: SNIPPET_ELLIPSIS, match: false });
+  }
+  if (cutAfter) {
+    const last = out[out.length - 1];
+    last.text = last.text.trimEnd();
+    out.push({ text: SNIPPET_ELLIPSIS, match: false });
+  }
+  return out;
+}

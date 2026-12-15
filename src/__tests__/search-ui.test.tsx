@@ -202,7 +202,8 @@ describe("search in the workspace", () => {
       await render("c1");
       await key({ key: "k", ctrlKey: true });
       expect(document.activeElement).toBe(box());
-      expect(panel()).not.toBeNull();
+      // Focus alone replaces nothing: the chat stays until two characters are typed
+      expect(panel()).toBeNull();
 
       box().blur();
       await key({ key: "/" });
@@ -239,9 +240,29 @@ describe("search in the workspace", () => {
       await render("c1");
       await key({ key: "k", ctrlKey: true });
       await type(box(), "s");
-      expect(container.querySelector(".search-status")!.textContent).toBe("Type at least two characters to search.");
+      expect(panel()).toBeNull();
       await new Promise((resolve) => setTimeout(resolve, 300));
       expect(searchCalls()).toEqual([]);
+    });
+
+    it("leaves the chat in place while the search box has the focus and fewer than two characters are typed", async () => {
+      await render("c1");
+      await act(async () => box().focus());
+      expect(document.activeElement).toBe(box());
+      expect(panel()).toBeNull();
+      expect(chatText()).toContain("newest in general");
+      await type(box(), "s");
+      expect(panel()).toBeNull();
+      expect(chatText()).toContain("newest in general");
+      await type(box(), "st");
+      expect(panel()).not.toBeNull();
+    });
+
+    it("asks for two characters when the query is cut back below that with the panel open", async () => {
+      await render("c1");
+      await type(box(), "st");
+      await type(box(), "s");
+      expect(container.querySelector(".search-status")!.textContent).toBe("Type at least two characters to search.");
     });
 
     it("sends the query once typing pauses, and lists the hits with their channel, author and matched words", async () => {
@@ -315,6 +336,7 @@ describe("search in the workspace", () => {
     it("sends the author, the channel and the dates as filters, a date as the start of its day", async () => {
       await render("c1");
       await key({ key: "k", ctrlKey: true });
+      await type(box(), "st"); // the panel with the filters opens once two characters are typed
       const [from, channelSelect] = [...container.querySelectorAll<HTMLSelectElement>(".search-filter select")];
       const [after, before] = [...container.querySelectorAll<HTMLInputElement>(".search-filter input[type=date]")];
       expect([...from.options].map((o) => o.textContent)).toEqual(["Anyone", "Me", "Bob"]);
@@ -355,6 +377,9 @@ describe("search in the workspace", () => {
       await render("c1", "sv");
       expect(box().getAttribute("aria-label")).toBe("Sök i meddelanden");
       await key({ key: "k", ctrlKey: true });
+      await type(box(), "s");
+      await type(box(), "st");
+      await type(box(), "s");
       expect(container.querySelector(".search-status")!.textContent).toBe("Skriv minst två tecken för att söka.");
       const labels = [...container.querySelectorAll(".search-filter > span")].map((s) => s.textContent);
       expect(labels).toEqual(["Avsändare", "Kanal", "Från och med", "Till och med"]);

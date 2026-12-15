@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import type { MemberRole } from "@prisma/client";
 import ChannelList from "./ChannelList";
 import ChatContainer, { type ClientMessage } from "./ChatContainer";
-import { SearchBox, SearchPanel, emptySearch, useSearchPanelId, type SearchHit, type SearchState } from "./MessageSearch";
+import { SearchBox, SearchPanel, emptySearch, isSearchable, useSearchPanelId, type SearchHit, type SearchState } from "./MessageSearch";
 import { useMessageStream } from "./useMessageStream";
 import { useApplyPresence } from "./PresenceContext";
 import { currentTabId } from "./tab-id";
@@ -522,8 +522,8 @@ export default function ServerWorkspace({
             open={search.open}
             panelId={searchPanelId}
             inputRef={searchInputRef}
-            onChange={(q) => setSearch((prev) => ({ ...prev, q }))}
-            onOpen={() => setSearch((prev) => (prev.open ? prev : { ...prev, open: true }))}
+            // The results replace the chat only once there is something to search for: focusing the box moves nothing
+            onChange={(q) => setSearch((prev) => ({ ...prev, q, open: prev.open || isSearchable({ ...prev, q }) }))}
             onClose={() => setSearch((prev) => ({ ...prev, open: false }))}
             onFirstHit={() => document.getElementById(searchPanelId)?.querySelector<HTMLElement>("[data-search-hit]")?.focus()}
           />

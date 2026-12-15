@@ -58,13 +58,16 @@ interface BoxProps {
   panelId: string;
   inputRef: RefObject<HTMLInputElement | null>;
   onChange: (q: string) => void;
-  onOpen: () => void;
   onClose: () => void;
   onFirstHit: () => void;
 }
 
-/** The search field in the channel column's header. Ctrl + K and / focus it (the workspace listens for them). */
-export function SearchBox({ value, open, panelId, inputRef, onChange, onOpen, onClose, onFirstHit }: BoxProps) {
+/**
+ * The search field in the channel column's header. Ctrl + K and / focus it (the workspace listens for them). Focusing it
+ * opens nothing: the results take the chat's place once the query is long enough to search (the workspace opens the
+ * panel from `onChange`).
+ */
+export function SearchBox({ value, open, panelId, inputRef, onChange, onClose, onFirstHit }: BoxProps) {
   const { t } = useI18n();
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -97,11 +100,7 @@ export function SearchBox({ value, open, panelId, inputRef, onChange, onOpen, on
         autoComplete="off"
         spellCheck={false}
         maxLength={200}
-        onFocus={onOpen}
-        onChange={(e) => {
-          onChange(e.target.value);
-          if (!open) onOpen();
-        }}
+        onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
       />
       {value ? (

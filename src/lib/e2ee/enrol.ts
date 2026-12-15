@@ -1,0 +1,115 @@
+import { putFrames, readFrames, text, utf8 } from "./bytes";
+import { crockfordEncode, groupText } from "./crockford";
+import { KEY_BYTES, SEED_BYTES, sha256 } from "./identity";
+
+/**
+ * A new device joins a person who already has an identity: the new device asks, a device that holds the identity answers, and
+ * the person ties the two together with a short code read from one screen and typed on the other.
+ *
+ *  1. The new device makes its keys and an ephemeral ECDH key (P-256), and posts a request: its id, its signature key, the
+ *     ephemeral public key and a nonce. It shows `requestCode(request)`.
+ *  2. The person types that code on a device they already use. That device takes the requests the server lists and answers only
+ *     the one whose own code is the typed one. A server that changed any byte of the request (to put its own key in) makes the
+ *     code differ, so the approver finds no request and approves nothing.
+ *  3. The approver certifies the new device, appends the new device list to the key log and sends the identity seed and the
+ *     certificate sealed to the request's ephemeral key. The new device opens them with its private half.
+ *
+ * The code is 50 bits (ten characters of Crockford base32). A server has only the minutes a request lives (ten) to find another
+ * request that gives the same code, which is 2^50 hashes.
+ */
+const REQUEST_MAGIC = "TCER1";
+const ANSWER_MAGIC = "TCEA1";
+export const CODE_CHARS = 10;
+export const REQUEST_NONCE_BYTES = 16;
+const P256_PUBLIC_BYTES = 65;
+
+export interface EnrolmentRequest {
+  deviceId: string;
+  deviceKey: Uint8Array;
+  ephemeralKey: Uint8Array;
+  nonce: Uint8Array;
+}
+
+export class EnrolmentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "EnrolmentError";
+  }
+}
+
+export const encodeRequest = (r: EnrolmentRequest): Uint8Array => putFrames([utf8(REQUEST_MAGIC), utf8(r.deviceId), r.deviceKey, r.ephemeralKey, r.nonce]);
+
+export function decodeRequest(bytes: Uint8Array): EnrolmentRequest {
+  const p = readFrames(bytes);
+  if (p.length !== 5 || text(p[0]) !== REQUEST_MAGIC) throw new EnrolmentError("Not an enrolment request");
+  const request = { deviceId: text(p[1]), deviceKey: p[2], ephemeralKey: p[3], nonce: p[4] };
+  if (request.deviceKey.length !== KEY_BYTES || request.ephemeralKey.length !== P256_PUBLIC_BYTES || request.nonce.length !== REQUEST_NONCE_BYTES) throw new EnrolmentError("An enrolment request has a key of the wrong size");
+  return request;
+}
+
+/** The ten characters that name a request, from every byte of it. */
+export async function requestCode(request: Uint8Array): Promise<string> {
+  const hash = await sha256(utf8("thecord/enrol-code/v1"), request);
+  return groupText(crockfordEncode(hash.subarray(0, 7)).slice(0, CODE_CHARS));
+}
+
+/** What a person typed, as the ten characters it stands for (case, dashes and spaces do not matter). */
+export const normalizeCode = (typed: string): string => {
+  const clean = typed.toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+  return groupText(clean);
+};
+
+export interface EphemeralKeys {
+  /** PKCS#8 of the private half, for the sealed state until the answer comes. */
+  privateKey: Uint8Array;
+  publicKey: Uint8Array;
+}
+
+export async function newEphemeral(): Promise<EphemeralKeys> {
+  const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  return {
+    privateKey: new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey)),
+    publicKey: new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)),
+  };
+}
+
+async function sealingKey(privatePkcs8: Uint8Array, otherPublic: Uint8Array, requestHash: Uint8Array): Promise<CryptoKey> {
+  const priv = await crypto.subtle.importKey("pkcs8", privatePkcs8 as BufferSource, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+  const pub = await crypto.subtle.importKey("raw", otherPublic as BufferSource, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: pub }, priv, 256));
+  const base = await crypto.subtle.importKey("raw", shared as BufferSource, "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: requestHash as BufferSource, info: utf8("thecord/enrol/v1") as BufferSource },
+    base,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+/** The approver's answer: its own ephemeral key, and the seed and the certificate sealed under what the two keys share. */
+export async function sealAnswer(request: Uint8Array, seed: Uint8Array, certificate: Uint8Array): Promise<Uint8Array> {
+  const parsed = decodeRequest(request);
+  const mine = await newEphemeral();
+  const requestHash = await sha256(request);
+  const key = await sealingKey(mine.privateKey, parsed.ephemeralKey, requestHash);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv as BufferSource, additionalData: requestHash as BufferSource }, key, putFrames([seed, certificate]) as BufferSource));
+  return putFrames([utf8(ANSWER_MAGIC), mine.publicKey, iv, sealed]);
+}
+
+/** Opens the answer to this device's request with the private half it kept. Fails for an answer made for another request. */
+export async function openAnswer(request: Uint8Array, privateKey: Uint8Array, answer: Uint8Array): Promise<{ seed: Uint8Array; certificate: Uint8Array }> {
+  try {
+    const [magic, theirKey, iv, sealed] = readFrames(answer);
+    if (!magic || text(magic) !== ANSWER_MAGIC || theirKey.length !== P256_PUBLIC_BYTES) throw new Error("not an answer");
+    const requestHash = await sha256(request);
+    const key = await sealingKey(privateKey, theirKey, requestHash);
+    const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: iv as BufferSource, additionalData: requestHash as BufferSource }, key, sealed as BufferSource));
+    const [seed, certificate] = readFrames(plain);
+    if (!seed || seed.length !== SEED_BYTES || !certificate) throw new Error("not an answer");
+    return { seed, certificate };
+  } catch {
+    throw new EnrolmentError("The answer to the enrolment cannot be opened");
+  }
+}

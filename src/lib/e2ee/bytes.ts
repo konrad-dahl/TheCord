@@ -58,3 +58,33 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 export const utf8 = (text: string) => encoder.encode(text);
 export const text = (bytes: Uint8Array) => decoder.decode(bytes);
+
+export const concat = (...parts: Uint8Array[]): Uint8Array => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+};
+
+export function u32(value: number): Uint8Array {
+  const out = new Uint8Array(4);
+  new DataView(out.buffer).setUint32(0, value);
+  return out;
+}
+export function readU32(bytes: Uint8Array): number {
+  if (bytes.length !== 4) throw new Error("bad number");
+  return new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0);
+}
+/** A time in milliseconds as 8 bytes (big-endian); it stays far below 2^53. */
+export function u64(value: number): Uint8Array {
+  const out = new Uint8Array(8);
+  new DataView(out.buffer).setBigUint64(0, BigInt(value));
+  return out;
+}
+export function readU64(bytes: Uint8Array): number {
+  if (bytes.length !== 8) throw new Error("bad number");
+  return Number(new DataView(bytes.buffer, bytes.byteOffset, 8).getBigUint64(0));
+}

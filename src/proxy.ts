@@ -1,5 +1,6 @@
 import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server';
 import { createClerkProxy } from '@konrad-dahl/clerk-kit/next';
+import { API_NO_STORE } from '@/lib/api-cache';
 import { declaresTooLargeBody } from '@/lib/body-limit';
 import { withPath } from '@/site/request-path';
 import { DATA_CSP, PAGE_CSP_HEADER, generateNonce, pageCsp } from '@/lib/csp';
@@ -32,7 +33,7 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
   if (declaresTooLargeBody(request.headers)) {
     return NextResponse.json(
       { error: 'The request is larger than 1 MB' },
-      { status: 413, headers: { Connection: 'close', 'Content-Security-Policy': DATA_CSP } },
+      { status: 413, headers: { Connection: 'close', 'Content-Security-Policy': DATA_CSP, 'Cache-Control': API_NO_STORE } },
     );
   }
   const response = await clerkProxy(request, event);

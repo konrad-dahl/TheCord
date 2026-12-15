@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 
+import { API_NO_STORE, API_NO_STORE_SOURCE } from "./src/lib/api-cache";
 import { BASE_HEADERS, DATA_CSP } from "./src/lib/csp";
 
 // HSTS is set by the server's edge (Caddy), so it is not repeated here. The Content-Security-Policy of a page holds a
@@ -7,6 +8,10 @@ import { BASE_HEADERS, DATA_CSP } from "./src/lib/csp";
 // that allows nothing, which also reaches the four upload routes that run outside the proxy.
 
 const nextConfig: NextConfig = {
+  // The test that builds the app in production mode (src/__tests__/production-build.test.ts) builds into a folder of its own, so it
+  // never overwrites the .next of a running dev server, and leaves the type check to `tsc` and the image build.
+  distDir: process.env.THECORD_BUILD_TEST_DIR || ".next",
+  typescript: { ignoreBuildErrors: Boolean(process.env.THECORD_BUILD_TEST_DIR) },
   // A self-contained server bundle: the production image copies .next/standalone and runs server.js.
   output: "standalone",
   // One 404 page above the separate Swedish and English root layouts (see src/app/global-not-found.tsx).
@@ -23,6 +28,8 @@ const nextConfig: NextConfig = {
     return [
       { source: "/:path*", headers: [...BASE_HEADERS] },
       { source: "/api/:path*", headers: [{ key: "Content-Security-Policy", value: DATA_CSP }] },
+      // An answer from /api is for the person who asked: never kept by a cache. The files, the pictures and the streams say their own.
+      { source: API_NO_STORE_SOURCE, headers: [{ key: "Cache-Control", value: API_NO_STORE }] },
     ];
   },
 };

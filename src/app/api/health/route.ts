@@ -1,9 +1,12 @@
-import { appAuth } from "@/lib/auth";
+import { isHealthy } from "@/lib/health";
 
 export const dynamic = "force-dynamic";
 
-/** Whether the sign-in is healthy: the auth mode and whether Clerk's key set is reachable from this process. */
+/**
+ * Whether the app is up: `{ "status": "up" }` with 200, or `{ "status": "down" }` with 503, and nothing else. It does not
+ * say how sign-in is set up or why it is down, to whoever asks. Sign-in is checked at most once in 30 seconds (src/lib/health.ts).
+ */
 export async function GET() {
-  const health = await appAuth.health();
-  return Response.json(health, { status: health.ok ? 200 : 503 });
+  const up = await isHealthy();
+  return Response.json({ status: up ? "up" : "down" }, { status: up ? 200 : 503 });
 }

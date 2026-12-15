@@ -7,6 +7,7 @@ import { nanoid } from "nanoid";
 import { createServerSchema } from "@/lib/validations/server";
 import { DEFAULT_CHANNEL_NAME } from "@/lib/validations/channel";
 import { ZodError } from "zod";
+import { readJson } from "@/lib/read-body";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { channelOrder, toRealtimeChannel } from "@/lib/realtime/channel";
 
@@ -27,8 +28,9 @@ export async function POST(request: NextRequest) {
 
   let validatedData;
   try {
-    const body = await request.json();
-    validatedData = createServerSchema.parse(body);
+    const read = await readJson(request);
+    if (!read.ok) return read.response;
+    validatedData = createServerSchema.parse(read.data);
   } catch (error) {
     if (error instanceof ZodError) {
       return NextResponse.json(

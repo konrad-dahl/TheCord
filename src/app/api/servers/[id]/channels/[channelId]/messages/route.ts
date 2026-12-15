@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isStorableText, readJson } from "@/lib/read-body";
+import { parseLimit } from "@/lib/validations/page";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -81,8 +83,14 @@ export async function GET(req: NextRequest, context: RouteContext) {
     const before = searchParams.get("before");
     const around = searchParams.get("around");
 
+    if ([before, around].some((value) => value !== null && !isStorableText(value))) {
+      return NextResponse.json({ error: "The query holds a character that cannot be stored" }, { status: 400 });
+    }
+
     if (around) {
-      const half = Math.max(1, Math.floor(Math.min(parseInt(searchParams.get("limit") || "50") || 50, 100) / 2));
+      const page = parseLimit(searchParams.get("limit"), 50, 100);
+      if (!page.ok) return NextResponse.json({ error: page.error }, { status: 400 });
+      const half = Math.max(1, Math.floor(page.limit / 2));
       const target = await prisma.message.findFirst({
         where: { id: around, channelId },
         include: messageWithAuthor,
@@ -115,7 +123,9 @@ export async function GET(req: NextRequest, context: RouteContext) {
       });
     }
 
-    const limit = Math.min(parseInt(searchParams.get("limit") || "100"), 100);
+    const page = parseLimit(searchParams.get("limit"), 100, 100);
+    if (!page.ok) return NextResponse.json({ error: page.error }, { status: 400 });
+    const limit = page.limit;
 
     // Build where clause for cursor
     const where: Prisma.MessageWhereInput = { channelId };
@@ -208,8 +218,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
     }
 
     // Validate input
-    const body = await req.json();
-    const validation = createMessageSchema.safeParse(body);
+    const read = await readJson(req);
+    if (!read.ok) return read.response;
+    const validation = createMessageSchema.safeParse(read.data);
 
     if (!validation.success) {
       return NextResponse.json(

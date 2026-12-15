@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { attachmentIdsSchema, hasContentOrFiles } from "./attachment";
+import { editedTextSchema, messageTextSchema, sequenceSchema } from "./message";
 
 /** The body of POST /api/conversations: the person to talk to. */
 export const openConversationSchema = z.object({
@@ -10,15 +11,15 @@ export const openConversationSchema = z.object({
 export const createDirectMessageSchema = z
   .object({
     clientId: z.string().uuid("Invalid client ID format"),
-    content: z.string().trim().max(2000, "Message cannot exceed 2000 characters"),
+    content: messageTextSchema,
     sentAt: z.string().datetime("Invalid timestamp format"),
-    sequence: z.number().int().min(1, "Sequence must be >= 1"),
+    sequence: sequenceSchema,
     attachmentIds: attachmentIdsSchema,
   })
   .refine(hasContentOrFiles, { message: "Message cannot be empty", path: ["content"] });
 
 export const editDirectMessageSchema = z.object({
-  content: z.string().trim().min(1, "Message cannot be empty").max(2000, "Message cannot exceed 2000 characters"),
+  content: editedTextSchema,
 });
 
 /** The body of POST /api/conversations/[id]/read: the message the person has read up to. */

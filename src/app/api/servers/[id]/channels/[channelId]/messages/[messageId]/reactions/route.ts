@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readJson } from "@/lib/read-body";
 import { z } from "zod";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -48,7 +49,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
     const timedOut = await timeoutRefusal(user.id, serverId);
     if (timedOut) return timedOut;
 
-    const body = addReactionSchema.safeParse(await req.json().catch(() => null));
+    const read = await readJson(req);
+    if (!read.ok) return read.response;
+    const body = addReactionSchema.safeParse(read.data);
     const emoji = body.success ? normalizeEmoji(body.data.emoji) : null;
     if (!emoji) {
       return NextResponse.json({ error: "A reaction must be a single emoji" }, { status: 400 });

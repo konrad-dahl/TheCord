@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isStorableText, readJson } from "@/lib/read-body";
+import { parseLimit } from "@/lib/validations/page";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -42,7 +44,12 @@ export async function GET(req: NextRequest, context: RouteContext) {
 
     const { searchParams } = new URL(req.url);
     const before = searchParams.get("before");
-    const limit = Math.min(parseInt(searchParams.get("limit") || "100") || 100, 100);
+    if (before !== null && !isStorableText(before)) {
+      return NextResponse.json({ error: "The query holds a character that cannot be stored" }, { status: 400 });
+    }
+    const page = parseLimit(searchParams.get("limit"), 100, 100);
+    if (!page.ok) return NextResponse.json({ error: page.error }, { status: 400 });
+    const limit = page.limit;
 
     const where: Prisma.DirectMessageWhereInput = { conversationId };
     if (before) {
@@ -91,7 +98,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
     }
 
-    const body = await req.json().catch(() => null);
+    const read = await readJson(req);
+    if (!read.ok) return read.response;
+    const body = read.data;
     const validation = createDirectMessageSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json({ error: validation.error.issues[0].message }, { status: 400 });

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readJson } from "@/lib/read-body";
 import { Prisma } from "@prisma/client";
 import { ZodError } from "zod";
 import { getAcceptedUser } from "@/lib/auth";
@@ -38,7 +39,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     // Step 2: Parse and validate request body with Zod
     let validatedData;
     try {
-      validatedData = updateChannelSchema.parse(await request.json());
+      const read = await readJson(request);
+      if (!read.ok) return read.response;
+      validatedData = updateChannelSchema.parse(read.data);
     } catch (error) {
       if (error instanceof ZodError) {
         return NextResponse.json({ error: error.issues[0].message }, { status: 400 });

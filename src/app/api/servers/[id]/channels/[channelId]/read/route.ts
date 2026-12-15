@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readJson } from "@/lib/read-body";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -34,7 +35,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "You are not a member of this server" }, { status: 403 });
     }
 
-    const body = await req.json().catch(() => null);
+    const read = await readJson(req);
+    if (!read.ok) return read.response;
+    const body = read.data;
     const validation = readChannelSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json({ error: validation.error.issues[0].message }, { status: 400 });

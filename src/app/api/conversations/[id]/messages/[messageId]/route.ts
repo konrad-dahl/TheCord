@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readJson } from "@/lib/read-body";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { directMessageWithAuthor, findConversationFor, toDirectMessageWire } from "@/lib/direct";
@@ -31,7 +32,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
     }
 
-    const body = await request.json().catch(() => null);
+    const read = await readJson(request);
+    if (!read.ok) return read.response;
+    const body = read.data;
     const validation = editDirectMessageSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json({ error: "Invalid input", details: validation.error.issues }, { status: 400 });

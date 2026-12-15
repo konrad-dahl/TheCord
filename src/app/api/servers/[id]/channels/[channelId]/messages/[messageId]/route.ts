@@ -1,19 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readJson } from "@/lib/read-body";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getMessageRemoval } from "@/lib/rbac";
 import { canEditMessage } from "@/lib/rbac-message-edit";
-import { z } from "zod";
 import { publish } from "@/lib/realtime/bus";
 import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
 import { keepMemberMentions } from "@/lib/mentions-server";
 import { removeStoredFiles } from "@/lib/uploads";
 import { timeoutRefusal, writeAudit } from "@/lib/moderation-db";
+import { editMessageSchema } from "@/lib/validations/message";
 import { removeMessageSchema } from "@/lib/validations/moderation";
-
-const editMessageSchema = z.object({
-  content: z.string().min(1).max(2000),
-});
 
 /**
  * PATCH /api/servers/[id]/channels/[channelId]/messages/[messageId]
@@ -44,8 +41,9 @@ export async function PATCH(
     if (timedOut) return timedOut;
 
     // Step 2b: Parse and validate body
-    const body = await request.json();
-    const validation = editMessageSchema.safeParse(body);
+    const read = await readJson(request);
+    if (!read.ok) return read.response;
+    const validation = editMessageSchema.safeParse(read.data);
 
     if (!validation.success) {
       return NextResponse.json(
@@ -138,13 +136,10 @@ export async function DELETE(
     // Step 2b: Someone else's message goes with a reason, which the audit entry keeps
     let reason: string | null = null;
     if (!removal.own) {
-      let raw: unknown = null;
-      try {
-        raw = await request.json();
-      } catch {
-        // No body is a missing reason, answered below
-      }
-      const reasonCheck = removeMessageSchema.safeParse(raw ?? {});
+      // No body, or one that is not JSON, is a missing reason: answered below
+      const read = await readJson(request);
+      if (!read.ok && read.kind === "unstorable") return read.response;
+      const reasonCheck = removeMessageSchema.safeParse(read.ok ? read.data : {});
       if (!reasonCheck.success) {
         return NextResponse.json({ error: reasonCheck.error.issues[0].message }, { status: 400 });
       }

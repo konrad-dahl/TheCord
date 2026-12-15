@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readJson } from "@/lib/read-body";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { MemberRole } from "@prisma/client";
@@ -45,8 +46,9 @@ export async function PATCH(
     }
 
     // Step 4: Validate request body
-    const body = await request.json();
-    const validation = updateMemberRoleSchema.safeParse(body);
+    const read = await readJson(request);
+    if (!read.ok) return read.response;
+    const validation = updateMemberRoleSchema.safeParse(read.data);
 
     if (!validation.success) {
       return NextResponse.json(

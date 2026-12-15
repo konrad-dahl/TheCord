@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readJson } from "@/lib/read-body";
 import { getAcceptedUser, isServerMember } from "@/lib/auth";
 import { canEditServer, canDeleteServer, canGenerateInvite } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
@@ -109,8 +110,9 @@ export async function PATCH(
   // Step 3: Parse and validate request body with Zod
   let validatedData;
   try {
-    const body = await request.json();
-    validatedData = updateServerSchema.parse(body);
+    const read = await readJson(request);
+    if (!read.ok) return read.response;
+    validatedData = updateServerSchema.parse(read.data);
   } catch (error) {
     if (error instanceof ZodError) {
       return NextResponse.json(

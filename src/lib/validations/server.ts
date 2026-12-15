@@ -1,18 +1,28 @@
 import { z } from "zod";
 import { SERVER_DESCRIPTION_MAX } from "../pictures";
-import { plainTextSchema } from "./plain-text";
+import { cleanPlainText, characterCount, isBlankText, plainTextSchema } from "./plain-text";
+
+export const SERVER_NAME_MIN = 3;
+export const SERVER_NAME_MAX = 100;
+
+/**
+ * A server's name: cleaned the way a description is (control characters, direction marks and zero-width characters
+ * become a space, runs of space become one, the ends are trimmed) and checked after that, so what is stored is what the
+ * check saw. 3 to 100 characters, and not only invisible ones.
+ */
+export const serverNameSchema = z
+  .string()
+  .transform(cleanPlainText)
+  .refine((name) => !isBlankText(name) && characterCount(name) >= SERVER_NAME_MIN, "Server name must be at least 3 characters")
+  .refine((name) => characterCount(name) <= SERVER_NAME_MAX, "Server name must be 100 characters or less");
 
 /**
  * Create Server validation schema
- * - Name: 3-100 characters, trimmed
+ * - Name: 3-100 characters, cleaned
  * - isRestricted: Optional boolean (defaults to false)
  */
 export const createServerSchema = z.object({
-  name: z
-    .string()
-    .min(3, "Server name must be at least 3 characters")
-    .max(100, "Server name must be 100 characters or less")
-    .trim(),
+  name: serverNameSchema,
   isRestricted: z.boolean().optional().default(false),
 });
 
@@ -25,12 +35,7 @@ export const createServerSchema = z.object({
  */
 export const updateServerSchema = z
   .object({
-    name: z
-      .string()
-      .min(3, "Server name must be at least 3 characters")
-      .max(100, "Server name must be 100 characters or less")
-      .trim()
-      .optional(),
+    name: serverNameSchema.optional(),
     isRestricted: z.boolean().optional(),
     description: plainTextSchema(SERVER_DESCRIPTION_MAX, "Description must be 240 characters or less").optional(),
   })

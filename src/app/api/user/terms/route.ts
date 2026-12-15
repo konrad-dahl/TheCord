@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readJson } from "@/lib/read-body";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { TERMS_VERSION } from "@/lib/terms";
@@ -23,7 +24,9 @@ export async function POST(request: NextRequest) {
 
   let input;
   try {
-    input = acceptTermsSchema.parse(await request.json());
+    const read = await readJson(request);
+    if (!read.ok) return read.response;
+    input = acceptTermsSchema.parse(read.data);
   } catch (error) {
     const issues = (error as { issues?: { message: string }[] }).issues;
     return NextResponse.json({ error: issues?.[0]?.message ?? "Invalid request body" }, { status: 400 });

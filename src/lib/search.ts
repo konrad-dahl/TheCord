@@ -90,15 +90,19 @@ const instant = z
   .refine((value) => /^\d{4}-\d{2}-\d{2}([T ].*)?$/.test(value) && !Number.isNaN(new Date(value).getTime()), "Invalid date")
   .transform((value) => new Date(value));
 
-const id = z.string().min(1).max(64);
+/** Text the database can store: no NUL byte (Postgres refuses it) and no lone surrogate. */
+const storable = (text: string) => !text.includes("\u0000") && text.isWellFormed();
+const STORABLE = "The query holds a character that cannot be stored";
+
+const id = z.string().min(1).max(64).refine(storable, STORABLE);
 
 export const searchParamsSchema = z.object({
-  q: z.string().max(1000).default(""),
+  q: z.string().max(1000).refine(storable, STORABLE).default(""),
   from: id.optional(),
   channel: id.optional(),
   before: instant.optional(),
   after: instant.optional(),
-  cursor: z.string().max(200).optional(),
+  cursor: z.string().max(200).refine(storable, STORABLE).optional(),
 });
 
 export type SearchParams = z.infer<typeof searchParamsSchema>;

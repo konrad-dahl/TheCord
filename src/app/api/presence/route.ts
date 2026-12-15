@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readJson } from "@/lib/read-body";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { presence } from "@/lib/realtime/presence";
@@ -20,7 +21,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = await req.json().catch(() => null);
+    const read = await readJson(req);
+    if (!read.ok) return read.response;
+    const body = read.data;
     const validation = tabVisibilitySchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json({ error: validation.error.issues[0].message }, { status: 400 });

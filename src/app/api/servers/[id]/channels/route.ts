@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readJson } from "@/lib/read-body";
 import { headers } from "next/headers";
 import { Prisma } from "@prisma/client";
 import { ZodError } from "zod";
@@ -82,7 +83,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
     // Validate input
     let validatedData;
     try {
-      validatedData = createChannelSchema.parse(await req.json());
+      const read = await readJson(req);
+      if (!read.ok) return read.response;
+      validatedData = createChannelSchema.parse(read.data);
     } catch (error) {
       if (error instanceof ZodError) {
         return NextResponse.json({ error: error.issues[0].message }, { status: 400 });

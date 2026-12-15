@@ -14,6 +14,37 @@ export function cleanPlainText(raw: string): string {
   return raw.normalize("NFC").replace(UNSAFE_TEXT_CHARS, " ").replace(/\s+/g, " ").trim();
 }
 
+/**
+ * What is left of a text when the invisible characters are not counted: white space, zero-width characters, the
+ * direction marks, the soft hyphen, the combining grapheme joiner, the invisible math operators and the Hangul and
+ * Braille fillers. A text with nothing else in it shows nothing, so it is no text.
+ */
+const INVISIBLE_CHARS = /[\s\u00ad\u034f\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0]/g;
+
+/** Whether a text shows nothing at all. */
+export function isBlankText(text: string): boolean {
+  return text.replace(INVISIBLE_CHARS, "") === "";
+}
+
+/**
+ * What is not kept of a message: control characters other than the tab and the line break, the direction overrides,
+ * embeddings and isolates (they flip the text after them) and the byte order mark. Zero-width joiners stay: emoji
+ * sequences and several scripts need them.
+ */
+const UNSAFE_MESSAGE_CHARS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+
+/**
+ * A message as it is stored: line breaks are \n, the unsafe characters are removed, the ends are trimmed, and a text of
+ * nothing but invisible characters is empty. The line breaks and spacing inside the text are the sender's own.
+ */
+export function cleanMessageText(raw: string): string {
+  const text = raw
+    .replace(/\r\n?|\u2028|\u2029/g, "\n")
+    .replace(UNSAFE_MESSAGE_CHARS, "")
+    .trim();
+  return isBlankText(text) ? "" : text;
+}
+
 /** The length a person counts: characters, an emoji being one. */
 export function characterCount(text: string): number {
   return [...text].length;

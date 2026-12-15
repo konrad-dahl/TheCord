@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readJson } from "@/lib/read-body";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { resolveMemberAction } from "@/lib/rbac";
@@ -37,13 +38,9 @@ export async function PUT(request: NextRequest, context: Context) {
       );
     }
 
-    let raw: unknown;
-    try {
-      raw = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
-    }
-    const validation = timeoutMemberSchema.safeParse(raw);
+    const read = await readJson(request);
+    if (!read.ok) return read.response;
+    const validation = timeoutMemberSchema.safeParse(read.data);
     if (!validation.success) {
       return NextResponse.json({ error: validation.error.issues[0].message }, { status: 400 });
     }

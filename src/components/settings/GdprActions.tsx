@@ -7,7 +7,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { pathTo } from "@/site/routes";
 
 export default function GdprActions() {
-  const { lang, t } = useI18n();
+  const { lang, t, err } = useI18n();
   const [isExporting, setIsExporting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -23,6 +23,12 @@ export default function GdprActions() {
         method: "GET",
       });
 
+      if (response.status === 429) {
+        // Too many exports in the last hour: the answer says so, in the person's language
+        const refusal = await response.json().catch(() => null);
+        setError(typeof refusal?.error === "string" ? err(refusal.error) : t.settings.exportFailed);
+        return;
+      }
       if (!response.ok) {
         throw new Error("Export failed");
       }

@@ -11,7 +11,6 @@ import TermsGate from "@/site/pages/TermsGate";
 import BannedNotice from "@/site/pages/BannedNotice";
 import { getBan } from "@/lib/moderation-db";
 import JoinInviteButton from "@/components/JoinInviteButton";
-import { joinInvite } from "@/site/invite-actions";
 
 interface InvitePageProps {
   lang: Lang;
@@ -73,7 +72,7 @@ export default async function InvitePage({ lang, params }: InvitePageProps) {
   if (ban) return <BannedNotice lang={lang} serverName={server.name} reason={ban.reason} />;
 
   // Loading this page joins nobody: a link preview, a prefetch or a scanner that carries a session loads it too. The
-  // person is added by the form below, a POST to the join action, which makes the same checks again.
+  // person is added by the form below, a POST to /api/servers/join, which makes the same checks again.
   return (
     <div className="state-page">
       <div className="state-card">
@@ -84,7 +83,7 @@ export default async function InvitePage({ lang, params }: InvitePageProps) {
         <h1 className="state-title">{server.name}</h1>
         <p className="state-text">{t.servers.members(server._count.members)}</p>
         <p className="state-text">{t.invite.cardText}</p>
-        <form action={joinInvite}>
+        <form action="/api/servers/join" method="post">
           <input type="hidden" name="lang" value={lang} />
           <input type="hidden" name="code" value={code} />
           <JoinInviteButton label={t.invite.join} />

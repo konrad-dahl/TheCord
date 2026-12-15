@@ -13,6 +13,7 @@ const { db, session } = await vi.hoisted(async () => {
   return { db: createFakeFilesDb(), session: { userId: null as string | null } };
 });
 
+vi.mock("@/lib/stored-limits", async () => (await import("./no-stored-limits")).noStoredLimits());
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@konrad-dahl/clerk-kit/next", () => ({ deleteClerkUser: vi.fn() }));
 vi.mock("@/lib/auth", () => ({

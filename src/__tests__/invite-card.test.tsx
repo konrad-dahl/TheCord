@@ -1,5 +1,6 @@
+// @vitest-environment node
 // The invite page is a card, not a join. Loading it (what a link preview, a prefetch or a scanner that carries a session
-// does) writes nothing; the person is added by the join action, which the card's button posts to.
+// does) writes nothing; the person is added by the join route (POST /api/servers/join), which the card's button posts to.
 import type { ReactElement } from "react";
 import { Prisma } from "@prisma/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -10,7 +11,23 @@ import { TERMS_VERSION } from "@/lib/terms";
 
 vi.mock("next/navigation", () => ({ redirect: vi.fn(), notFound: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("@/lib/auth", () => ({ getAuthenticatedUser: vi.fn(), redirectToSignIn: vi.fn() }));
+vi.mock("@/lib/stored-limits", () => ({ storedRateRefusal: vi.fn(async () => null) }));
+vi.mock("@/lib/auth", async () => {
+  const { NextResponse } = await import("next/server");
+  const { hasAcceptedTerms } = await import("@/lib/terms");
+  const getAuthenticatedUser = vi.fn();
+  return {
+    getAuthenticatedUser,
+    redirectToSignIn: vi.fn(),
+    // The terms gate the route reads the person through: no person, or the refusal of a person who has not accepted
+    getAcceptedUser: async () => {
+      const user = await getAuthenticatedUser();
+      if (!user) return { user: null, refusal: null };
+      if (!hasAcceptedTerms(user)) return { user: null, refusal: NextResponse.json({ error: "terms_required" }, { status: 403 }) };
+      return { user, refusal: null };
+    },
+  };
+});
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     member: { create: vi.fn(), createMany: vi.fn(), upsert: vi.fn(), update: vi.fn(), findFirst: vi.fn() },
@@ -23,7 +40,8 @@ import { redirect } from "next/navigation";
 import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import InvitePage from "@/site/pages/InvitePage";
-import { joinInvite } from "@/site/invite-actions";
+import { NextRequest } from "next/server";
+import { POST as JOIN } from "@/app/api/servers/join/route";
 
 const langs: Lang[] = ["en", "sv"];
 const at = new Date("2026-12-14T10:00:00Z");
@@ -31,11 +49,15 @@ const eve = { id: "u-eve", email: "eve@example.test", name: "Eve", termsVersion:
 const hikers = { id: "s1", name: "Weekend Hikers", members: [], _count: { members: 7 } };
 const markup = (lang: Lang, node: ReactElement) => renderToStaticMarkup(<I18nProvider lang={lang}>{node}</I18nProvider>);
 const load = (lang: Lang, code = "abc123xyz9") => InvitePage({ lang, params: Promise.resolve({ code }) });
-const press = (lang: Lang, code = "abc123xyz9") => {
+const press = async (lang: Lang, code = "abc123xyz9") => {
   const form = new FormData();
   form.set("lang", lang);
   form.set("code", code);
-  return joinInvite(form);
+  const response = await JOIN(new NextRequest("http://localhost/api/servers/join", { method: "POST", body: form }));
+  // The route answers 303 with the page to go to; the mock stands in for the browser following it
+  const to = response.headers.get("location");
+  if (to) redirect(to);
+  return response;
 };
 const writes = () => [prisma.member.create, prisma.member.createMany, prisma.member.upsert, prisma.member.update];
 
@@ -87,7 +109,7 @@ describe("loading the invite page (a GET)", () => {
   });
 });
 
-describe("the join action (a POST)", () => {
+describe("the join route (a POST)", () => {
   it("adds the person as a guest and opens the server", async () => {
     await press("en");
     expect(prisma.member.create).toHaveBeenCalledWith({ data: { userId: "u-eve", serverId: "s1", role: "GUEST" } });
@@ -110,7 +132,8 @@ describe("the join action (a POST)", () => {
 
   it("does not hide any other database error", async () => {
     vi.mocked(prisma.member.create).mockRejectedValueOnce(new Error("connection lost"));
-    await expect(press("en")).rejects.toThrow("connection lost");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await press("en")).status).toBe(500);
     expect(redirect).not.toHaveBeenCalled();
   });
 
@@ -124,15 +147,15 @@ describe("the join action (a POST)", () => {
   it("adds nobody for a signed-out request", async () => {
     vi.mocked(getAuthenticatedUser).mockResolvedValue(null);
     await press("en");
-    expect(redirectToSignIn).toHaveBeenCalledWith("/en/invite/abc123xyz9");
+    // Back to the card, which sends a visitor who is not signed in to sign in
+    expect(redirect).toHaveBeenCalledWith("/en/invite/abc123xyz9");
     expect(prisma.member.create).not.toHaveBeenCalled();
   });
 
   it("adds nobody who has not accepted the terms", async () => {
     vi.mocked(getAuthenticatedUser).mockResolvedValue({ ...eve, termsVersion: null, termsAcceptedAt: null } as never);
-    await press("en");
+    expect((await press("en")).status).toBe(403);
     expect(prisma.member.create).not.toHaveBeenCalled();
-    expect(redirect).toHaveBeenCalledWith("/en/invite/abc123xyz9");
   });
 
   it("adds nobody for a code that is no server's", async () => {

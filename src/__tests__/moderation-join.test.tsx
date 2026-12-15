@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Joining through an invite link, and the page a banned person lands on. The join action (the POST behind the invite card)
 // checks the ban list before it adds anyone, and the invite page shows a banned account the reason in the page's language;
 // a kicked person is not banned (a kick leaves no mark), and lifting the ban lets the person in again. The server's own page says the same to a banned person.
@@ -15,7 +16,23 @@ const { db } = await vi.hoisted(async () => {
 
 vi.mock("next/navigation", () => ({ redirect: vi.fn(), notFound: vi.fn(), useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("@/lib/auth", () => ({ getAuthenticatedUser: vi.fn(), redirectToSignIn: vi.fn() }));
+vi.mock("@/lib/stored-limits", () => ({ storedRateRefusal: vi.fn(async () => null) }));
+vi.mock("@/lib/auth", async () => {
+  const { NextResponse } = await import("next/server");
+  const { hasAcceptedTerms } = await import("@/lib/terms");
+  const getAuthenticatedUser = vi.fn();
+  return {
+    getAuthenticatedUser,
+    redirectToSignIn: vi.fn(),
+    // The terms gate the route reads the person through: no person, or the refusal of a person who has not accepted
+    getAcceptedUser: async () => {
+      const user = await getAuthenticatedUser();
+      if (!user) return { user: null, refusal: null };
+      if (!hasAcceptedTerms(user)) return { user: null, refusal: NextResponse.json({ error: "terms_required" }, { status: 403 }) };
+      return { user, refusal: null };
+    },
+  };
+});
 vi.mock("@/lib/rbac", () => ({ getServerMember: vi.fn(), canGenerateInvite: vi.fn(async () => false) }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -31,17 +48,22 @@ import { getServerMember } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import InvitePage from "@/site/pages/InvitePage";
 import ServerChatPage from "@/site/pages/ServerChatPage";
-import { joinInvite } from "@/site/invite-actions";
+import { NextRequest } from "next/server";
+import { POST as JOIN } from "@/app/api/servers/join/route";
 
 const langs: Lang[] = ["en", "sv"];
 const at = new Date("2026-12-14T10:00:00Z");
 const bob = { id: "u-bob", email: "bob@example.test", name: "Bob", termsVersion: TERMS_VERSION, termsAcceptedAt: at };
 const crew = { id: "s1", name: "Crew", members: [], _count: { members: 3 } };
-const join = (lang: Lang, code = "abc123xyz9") => {
+const join = async (lang: Lang, code = "abc123xyz9") => {
   const form = new FormData();
   form.set("lang", lang);
   form.set("code", code);
-  return joinInvite(form);
+  const response = await JOIN(new NextRequest("http://localhost/api/servers/join", { method: "POST", body: form }));
+  // The route answers 303 with the page to go to; the mock stands in for the browser following it
+  const to = response.headers.get("location");
+  if (to) redirect(to);
+  return response;
 };
 const markup = (lang: Lang, node: ReactElement) => renderToStaticMarkup(<I18nProvider lang={lang}>{node}</I18nProvider>);
 

@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { receivePicture } from "@/lib/picture-route";
 import { removeStoredFiles } from "@/lib/uploads";
 import { guardMutation } from "@/lib/same-origin";
+import { AVATAR_RATE } from "@/lib/limits";
+import { storedRateRefusal } from "@/lib/stored-limits";
 
 /** The id of the file the person's picture has now, taken with the row locked so two changes at once cannot both remove the same old file. */
 async function swapAvatar(userId: string, next: { id: string; contentType: string; size: number } | null): Promise<string | null> {
@@ -21,7 +23,8 @@ async function swapAvatar(userId: string, next: { id: string; contentType: strin
  * PUT /api/user/avatar
  * Set the signed-in person's profile picture. The body is the picture itself (png, jpeg, gif or webp, up to 2 MB, found
  * from its bytes; see src/lib/picture-route.ts). It replaces the old one: the old file is removed once the row points at
- * the new one. Answers `{ avatarId }`.
+ * the new one. Answers `{ avatarId }`. A person may set AVATAR_RATE pictures in a window (lib/limits.ts, counted in the
+ * database); the next answers 429 with `Retry-After` before the body is read.
  */
 export const PUT = guardMutation(async function PUT(request: NextRequest) {
   try {
@@ -30,6 +33,10 @@ export const PUT = guardMutation(async function PUT(request: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    // Counted before a byte is read: a person past the limit makes the server write nothing
+    const tooMany = await storedRateRefusal("avatar", user.id, AVATAR_RATE);
+    if (tooMany) return tooMany;
 
     const received = await receivePicture(request);
     if (received instanceof NextResponse) return received;

@@ -3,8 +3,10 @@ import { NextResponse } from "next/server";
 /**
  * How fast and how much one person may send and create. Every number is here, and nowhere else; the README lists them.
  *
- * The app runs as one container (see the README), so the counts are kept in this process, like the bus and the typing
- * limit: nothing is stored, and a restart forgets them. A rule is `max` calls in any `windowMs`.
+ * The app runs as one container (see the README), so the counts of the rules below that are about speed are kept in this
+ * process, like the bus and the typing limit: nothing is stored, and a restart forgets them. A rule is `max` calls in any
+ * `windowMs`. The four rules under "Counted in the database" are the ones a person could use to harm others or the
+ * server's disk over hours, so their counts are rows (src/lib/stored-limits.ts) and a restart does not reset them.
  */
 export interface RateRule {
   max: number;
@@ -20,6 +22,17 @@ export const SEARCH_RATE: RateRule = { max: 10, windowMs: 10_000 };
 /** Uploaded files, in a channel or a conversation. */
 export const UPLOAD_RATE: RateRule = { max: 10, windowMs: 60_000 };
 
+// Counted in the database (takeStoredRate in src/lib/stored-limits.ts): each is `max` calls in a fixed window of `windowMs`.
+
+/** New conversations one person opens (reopening one they already have is not counted). */
+export const CONVERSATION_RATE: RateRule = { max: 20, windowMs: 60 * 60_000 };
+/** Profile pictures one person uploads, each up to 2 MB. */
+export const AVATAR_RATE: RateRule = { max: 10, windowMs: 60 * 60_000 };
+/** Exports of the person's data, each a full read of everything they wrote. */
+export const EXPORT_RATE: RateRule = { max: 5, windowMs: 60 * 60_000 };
+/** Presses of an invite's join button, a code that is wrong or a server already joined included. */
+export const JOIN_RATE: RateRule = { max: 10, windowMs: 10 * 60_000 };
+
 /** Open live streams of one person to one server; one more closes the person's oldest one to that server. */
 export const MAX_STREAMS_PER_SERVER = 5;
 /** Open live streams of one person in all; one more closes the person's oldest one. */
@@ -32,6 +45,8 @@ export const MAX_CHANNELS_PER_SERVER = 50;
 
 /** The answers the limits give; the Swedish text of each is in the dictionary's error list. */
 export const TOO_MANY_REQUESTS = "You are doing that too fast. Try again in a moment";
+/** The answer of a rule counted over an hour or ten minutes (the stored ones): the wait can be long, so it says so. */
+export const TOO_MANY_TIMES = "You have done that too many times. Try again in a while";
 export const TOO_MANY_SERVERS = `You can own at most ${MAX_OWNED_SERVERS} servers`;
 export const TOO_MANY_CHANNELS = `A server holds at most ${MAX_CHANNELS_PER_SERVER} channels`;
 

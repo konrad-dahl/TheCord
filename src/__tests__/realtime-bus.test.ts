@@ -178,6 +178,7 @@ describe("Realtime event shape", () => {
       replyToDeleted: false,
       replyTo: null,
       editedAt: null,
+      pinnedAt: null,
       reactions: [],
       attachments: [],
     });

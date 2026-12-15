@@ -41,6 +41,8 @@ export interface ClientMessage {
   replyToDeleted?: boolean;
   /** When the author last edited it; absent or null for a message never edited. */
   editedAt?: string | null;
+  /** When the message was pinned to its channel; absent or null for one that is not pinned. */
+  pinnedAt?: string | null;
   reactions?: ReactionGroup[];
   /** The files on the message. Absent or empty for a message with none. */
   attachments?: AttachmentWire[];
@@ -74,6 +76,8 @@ interface ChatContainerProps {
   onAtBottomChange: (atBottom: boolean) => void;
   /** The message to open at and highlight (a search hit); see MessageList. */
   anchor?: { id: string; n: number } | null;
+  /** The viewer is an owner or a moderator: a message gets Pin and Unpin. */
+  canPin?: boolean;
   /** How far the person had read this channel when it opened: the New divider goes after it. */
   readAt?: string | null;
   /** The time-out the person is under (when it ends and why): the composer shows it in place of the box, and nothing can be posted. */
@@ -111,6 +115,7 @@ export default function ChatContainer({
   typingNames,
   onAtBottomChange,
   anchor = null,
+  canPin = false,
   readAt = null,
   timedOut = null,
   onTimedOut,
@@ -335,6 +340,7 @@ export default function ChatContainer({
           replyingToId={replyingTo?.id ?? null}
           onCancelReply={() => setReplyingTo(null)}
           anchor={anchor}
+          canPin={canPin}
           readAt={readAt}
           direct={direct}
         />

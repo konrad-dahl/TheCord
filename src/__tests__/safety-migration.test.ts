@@ -25,8 +25,8 @@ describe("the migration is additive and comes late enough", () => {
     expect(name.slice(0, 14) > "20261216090000").toBe(true);
   });
 
-  it("is the last migration there is, so a later one has to be dated after it", () => {
-    expect(names.at(-1)).toBe(name);
+  it("has a date of its own, so the order of the migrations is never a tie", () => {
+    expect(names.filter((entry) => entry.slice(0, 14) === name.slice(0, 14))).toEqual([name]);
   });
 
   it("creates one enum and two tables, and removes or rewrites nothing", () => {

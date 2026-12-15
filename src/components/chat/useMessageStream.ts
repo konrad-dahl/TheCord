@@ -18,6 +18,8 @@ const EVENT_TYPES = [
   "message.created",
   "message.updated",
   "message.deleted",
+  "message.pinned",
+  "message.unpinned",
   "reaction.added",
   "reaction.removed",
   "channel.created",

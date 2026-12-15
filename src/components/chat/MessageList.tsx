@@ -25,6 +25,7 @@ import { findFirstUnread } from "@/lib/first-unread";
 import { useBlocks } from "@/components/safety/BlocksProvider";
 import BlockPrompt from "@/components/safety/BlockPrompt";
 import ReportForm from "@/components/safety/ReportForm";
+import { messagePath } from "@/lib/message-link";
 
 /** How long the message a quote was clicked for stays highlighted. */
 const FLASH_MS = 1400;
@@ -58,6 +59,8 @@ interface MessageListProps {
   /** The message the composer is replying to now, if any. Escape on a message cancels it. */
   replyingToId: string | null;
   onCancelReply: () => void;
+  /** The viewer is an owner or a moderator: a message gets Pin and Unpin (a channel's messages only; a conversation has no pins). */
+  canPin?: boolean;
   /**
    * A message to scroll to and highlight once it is in the list (a search hit). A new `n` asks again for the same
    * message. A list that starts with an anchor opens at it and not at the newest message.
@@ -101,6 +104,7 @@ export default function MessageList({
   onCancelReply,
   anchor = null,
   readAt = null,
+  canPin = false,
   direct,
 }: MessageListProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -140,6 +144,10 @@ export default function MessageList({
   const instantRef = useRef(anchor !== null);
   const [finding, setFinding] = useState(false);
   const [notFoundNote, setNotFoundNote] = useState(false);
+  // Pin and Copy link: the message a pin is being sent for, the one whose link was just copied, and a note for a refusal
+  const [pinningId, setPinningId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [pinNote, setPinNote] = useState<string | null>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
   const jumpingRef = useRef(false);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -160,7 +168,7 @@ export default function MessageList({
     if (!unreadStart || unreadStart.id !== found.id || unreadStart.known !== found.known) setUnreadStart(found);
   }
   const { isDebug, logAction } = useDebug();
-  const { t, err } = useI18n();
+  const { t, err, lang } = useI18n();
 
   // Scrolls the message list itself. scrollIntoView would also scroll the page on a phone, past the server header.
   const scrollToBottom = () => {
@@ -322,6 +330,45 @@ export default function MessageList({
       setMessages((prev) => applyRealtimeEvent(prev, event(mine ? "reaction.added" : "reaction.removed")));
       alert(err(error instanceof Error ? error.message : "Failed to add reaction"));
     }
+  };
+
+  /** Pin a message to the channel or take its pin off. The stream carries the change to everyone; the answer puts it in this list at once. */
+  const handlePin = async (message: ClientMessage) => {
+    const pin = !message.pinnedAt;
+    const path = `${messagesPath}/${encodeURIComponent(message.id)}/pin`;
+    setPinningId(message.id);
+    try {
+      const res = await fetch(path, { method: pin ? "PUT" : "DELETE", credentials: "include" });
+      const data = await res.json().catch(() => ({}));
+      if (isDebug) logAction(pin ? "PUT" : "DELETE", path, res.status, res.ok ? (pin ? t.pins.pinned : t.pins.unpinned) : err(data.error || "Failed to pin"));
+      if (!res.ok) {
+        setPinNote(data.error === "pin_limit" ? t.pins.limitReached(typeof data.limit === "number" ? data.limit : 50) : err(data.error || "Failed to pin"));
+        timersRef.current.push(setTimeout(() => setPinNote(null), 4000));
+        return;
+      }
+      if (data.message) setMessages((prev) => applyRealtimeEvent(prev, { type: pin ? "message.pinned" : "message.unpinned", message: data.message }));
+    } catch (error) {
+      console.error("Failed to pin the message:", error);
+      setPinNote(err("Failed to pin"));
+      timersRef.current.push(setTimeout(() => setPinNote(null), 4000));
+    } finally {
+      setPinningId(null);
+    }
+  };
+
+  /** Put the address of a message on the clipboard: it opens the channel at the message. */
+  const copyLink = (message: ClientMessage) => {
+    const url = `${window.location.origin}${messagePath(lang, serverId, channelId, message.id)}`;
+    navigator.clipboard
+      .writeText(url)
+      .then(() => {
+        setCopiedId(message.id);
+        timersRef.current.push(setTimeout(() => setCopiedId((id) => (id === message.id ? null : id)), 2000));
+      })
+      .catch(() => {
+        setPinNote(t.pins.copyFailed);
+        timersRef.current.push(setTimeout(() => setPinNote(null), 4000));
+      });
   };
 
   const startReply = (message: ClientMessage) => {
@@ -674,6 +721,11 @@ export default function MessageList({
           {t.chat.originalNotFound}
         </div>
       )}
+      {pinNote && (
+        <div className="message-list-note message-list-note-warn" role="status">
+          {pinNote}
+        </div>
+      )}
 
       {messages.map((message) => {
         // The author is the account on the message; the membership is gone after a kick, a ban or a deleted account,
@@ -860,6 +912,38 @@ export default function MessageList({
                     </button>
                   </>
                 )}
+                {!direct && (
+                  <button
+                    type="button"
+                    tabIndex={buttonTab}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      copyLink(message);
+                    }}
+                    className="btn btn-ghost btn-icon"
+                    title={copiedId === message.id ? t.pins.linkCopied : t.pins.copyLink}
+                    aria-label={copiedId === message.id ? t.pins.linkCopied : t.pins.copyLink}
+                  >
+                    <Icon name={copiedId === message.id ? "check" : "link"} />
+                  </button>
+                )}
+                {!direct && (canPin || isDebug) && (
+                  <button
+                    type="button"
+                    tabIndex={buttonTab}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handlePin(message);
+                    }}
+                    disabled={pinningId === message.id}
+                    className={`btn btn-ghost btn-icon${message.pinnedAt ? " is-active" : ""}`}
+                    title={message.pinnedAt ? t.pins.unpin : t.pins.pin}
+                    aria-label={message.pinnedAt ? t.pins.unpin : t.pins.pin}
+                    aria-pressed={Boolean(message.pinnedAt)}
+                  >
+                    <Icon name="pin" />
+                  </button>
+                )}
                 {showDeleteButton && (
                   <button
                     type="button"
@@ -945,6 +1029,12 @@ export default function MessageList({
                   >
                     {t.safety.hideBlocked}
                   </button>
+                )}
+                {message.pinnedAt && (
+                  <span className="message-pinned" title={t.pins.pinnedMark}>
+                    <Icon name="pin" size={12} />
+                    <span className="sr-only">{t.pins.pinnedMark}</span>
+                  </span>
                 )}
                 <span className="message-timestamp">
                   {new Date(message.sentAt).toLocaleTimeString(t.dateLocale, {

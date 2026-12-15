@@ -93,12 +93,13 @@ export type AcceptedUser =
   | { user: null; refusal: NextResponse | null };
 
 /**
- * The terms gate for the API. Every route that acts for a signed-in person reads the person through this and not
- * through getAuthenticatedUser: a person who has not accepted the current terms version (TERMS_VERSION) gets
+ * The gates of the API. Every route that acts for a signed-in person reads the person through this and not
+ * through getAuthenticatedUser. The second factor comes first (see secondFactorRefusalFor below): a session that has
+ * not shown it gets 403 { error: "second_factor_required" } and no `user`. Then the terms: a person who has not accepted the current terms version (TERMS_VERSION) gets
  * `refusal`, a 403 { error: "terms_required" }, and no `user`. No session gives `user` null and no refusal, so
  * the route keeps its own 401. Only the routes that must stay open to a person who has not accepted call
- * getAuthenticatedUser directly: POST /api/user/terms (the way through the gate), GET /api/user/export and
- * DELETE /api/user/delete (the person's data stays theirs to take or erase). src/__tests__/terms-gate.test.ts
+ * getVerifiedUser (the second factor, without the terms): POST /api/user/terms (the way through the gate), GET
+ * /api/user/export and DELETE /api/user/delete (the person's data stays theirs to take or erase). src/__tests__/terms-gate.test.ts
  * fails when a route under src/app/api is on neither side of that line.
  *
  * @param headers - Request headers

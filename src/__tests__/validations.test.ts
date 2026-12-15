@@ -82,22 +82,15 @@ describe('Input Validation - Server Schemas', () => {
       }
     });
 
-    it('should accept whitespace-only input (gets trimmed after validation)', () => {
-      // NOTE: Current schema has trim() AFTER min/max validation
-      // So "   " (3 spaces) passes min(3), then gets trimmed to ""
-      // This is a known schema design issue - validation should use refined() or reorder
-      const input = {
-        name: '   ',
-        isRestricted: false,
-      };
-
-      const result = createServerSchema.safeParse(input);
-
-      expect(result.success).toBe(true);
-      if (result.success) {
-        // After trim, name becomes empty string
-        expect(result.data.name).toBe('');
+    it('should reject whitespace-only, control-character-only and zero-width-only names', () => {
+      for (const name of ['   ', '\u0007\u0007\u0007', '\u200b\u200b\u200b\u200b', '\u202e\u202e\u202e']) {
+        expect(createServerSchema.safeParse({ name }).success).toBe(false);
       }
+    });
+
+    it('should clean a name the way a description is cleaned', () => {
+      const result = createServerSchema.safeParse({ name: '  My\u202e   \u200bCrew\n ' });
+      expect(result.success && result.data.name).toBe('My Crew');
     });
   });
 

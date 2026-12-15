@@ -100,7 +100,7 @@ describe("the description of a server", () => {
   });
 
   it("is cleaned before it is stored: control characters, line breaks, direction marks and runs of space", async () => {
-    await patch({ description: "  Open\u0000 to\n\nall ‮evil​  text\u0007 " });
+    await patch({ description: "  Open\u0001 to\n\nall ‮evil​  text\u0007 " });
     expect(written()).toEqual({ description: "Open to all evil text" });
   });
 
@@ -178,7 +178,7 @@ describe("the topic of a channel", () => {
   });
 
   it("is cleaned like a description, and markup stays text", async () => {
-    await patch({ topic: "  <b>bold</b>\r\n line\u0000  " });
+    await patch({ topic: "  <b>bold</b>\r\n line\u0001  " });
     expect(written()).toEqual([["c2", { topic: "<b>bold</b> line" }]]);
   });
 

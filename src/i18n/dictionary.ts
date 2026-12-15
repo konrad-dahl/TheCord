@@ -38,6 +38,7 @@ const privacyEn: LegalDoc = {
           "**Files:** a file you attach to a message in a channel or in a direct conversation, up to 5 per message and 25 MB each. The file itself is stored on the server's disk under a random name. In the database we keep its name as you gave it (with the characters a file system refuses replaced), its type as found from the file's contents (not the type your browser reported), its size, the time it was uploaded, the account that uploaded it, and the message, channel or conversation it belongs to.",
           "**Read markers:** for each channel and each direct conversation you have read in, the time you have read up to. We keep them to show what is new to you: which channels and conversations have unread messages, and how many mention you.",
           "**Replies, reactions and edits:** a message you write as a reply carries a link to the message it answers. A reaction is the emoji, the message and the time, with a link to you; the other members of the server see the emoji with the names of the people who used it. A message you edit carries the time of the last edit.",
+          "**Moderation:** when an owner or a moderator bans or times out a member, removes a member or removes someone else's message, the server writes one entry in its moderation log: what was done, who did it, who it was about, the reason they gave and the time (and, for a time-out, how long it lasts). A ban also keeps the role the person had, so it can be lifted under the same rules, and a time-out keeps the time it ends. The log holds no text of a removed message.",
         ],
         "We store no password. The app and its database hold no IP addresses, location data or device fingerprints. Whether you are online, idle or typing is kept in the memory of the running server while you are connected and is never written to the database or the backups. The web server keeps a log, described under Hosting and logs.",
       ],
@@ -46,7 +47,7 @@ const privacyEn: LegalDoc = {
       title: "Why we process the data",
       blocks: [
         "We process the data to give you the service: an account, servers to create and join, roles and chat between members, with a mark on what is new to you. The legal basis is contract under article 6.1(b) of the GDPR, because the processing is needed to carry out the [terms](terms) between you and us.",
-        "The server log and the backups rest on legitimate interest under article 6.1(f): being able to detect and investigate abuse and break-ins, and to restore the service after a fault. The same goes for Clerk's protection against abuse. The record of which version of the terms you accepted, and when, rests on legitimate interest too: being able to show that you accepted them. Accepting the terms forms the agreement between you and us, and no processing rests on consent under the GDPR. We make no decisions about you by automatic means and do not profile you.",
+        "The server log and the backups rest on legitimate interest under article 6.1(f): being able to detect and investigate abuse and break-ins, and to restore the service after a fault. The same goes for Clerk's protection against abuse. The record of which version of the terms you accepted, and when, rests on legitimate interest too: being able to show that you accepted them. So do the bans, the time-outs and the moderation log: the owners and moderators of a server being able to keep order in it and to show afterwards what was done and why. Accepting the terms forms the agreement between you and us, and no processing rests on consent under the GDPR. We make no decisions about you by automatic means and do not profile you.",
       ],
     },
     {
@@ -54,7 +55,8 @@ const privacyEn: LegalDoc = {
       blocks: [
         [
           "**Members of a server** see its messages, with the sender's name and the time, and its member list with names and roles. Whoever joins through the invite link also sees the messages already in the server.",
-          "**Roles** decide what members may do: owners and moderators can delete other people's messages and remove members according to their role, and the owner can change roles and delete the server. The full list is under [About TheCord](about).",
+          "**Roles** decide what members may do: owners and moderators can delete other people's messages, remove, ban and time out members according to their role, and the owner can change roles and delete the server. The full list is under [About TheCord](about).",
+          "**Moderation:** a person who is banned or timed out is told so, with the reason, and a time-out also with the time it ends. The moderation log, with who did what to whom and why, can be read by the owner and the moderators of that server in its settings, and by nobody else: a guest cannot open it. The same page lists the people who are banned from the server, with the reason.",
           "**Direct messages** are visible to the two people in the conversation and to nobody else in the service: not to the owners and moderators of the servers you share, and not to other members. You can start a conversation with a member of a server you share, and you can send new messages only while you still share at least one server with the other person. The history stays readable to both of you either way.",
           "**Files** can be opened by whoever may read the message they are on: the members of the server for a file in a channel, the two people for a file in a direct message. A file you have attached and not yet sent can be opened by you only. A file has no public address: the service checks every time that the person asking may read the message, and answers anyone else as if the file did not exist. Pictures (PNG, JPEG, GIF and WebP) are shown in the chat; every other file is only offered as a download.",
           "**Presence and typing:** while you are connected, the members of your servers see whether you are online, idle or offline, and when you are typing in a channel. None of it is stored: it exists only while you are connected and is gone a few seconds after you close the last tab.",
@@ -78,6 +80,8 @@ const privacyEn: LegalDoc = {
           "**Messages:** until you, a moderator or an owner deletes them, or until the server is deleted. When you edit a message the old text is overwritten and no earlier version is kept. If you are removed from a server or delete your account, your messages stay there without any link to you.",
           "**Direct messages:** until the author deletes them or the conversation is deleted. If you delete your account, your direct messages stay in the other person's conversation without any link to you and show as Deleted user. A conversation is deleted, with all its messages, when both people's accounts are gone.",
           "**Files:** as long as the message they are on. They are deleted with the message, the channel, the server or the conversation, and when you delete your account: every file you uploaded goes, wherever it ended up, and so does every file in a server you own. A file you attached and never sent is removed once it is more than a day old; the clean-up runs when the next file is uploaded to the service, so on a quiet day it can take longer.",
+          "**Bans and time-outs:** a ban stays until an owner or a moderator lifts it, the server is deleted or you delete your account. A time-out stops having any effect at the time it ends, at most a week after it was given, and its record stays until a new time-out replaces it or the server or your account is deleted.",
+          "**Moderation log:** as long as the server exists. If you delete your account, the entries that name you stay in the log without any link to you and show as Deleted user.",
           "**Servers:** until the owner deletes them or deletes their account.",
           "**Server log:** at most 14 days.",
           "**Backups:** at most 7 days. What you delete disappears from the copies within 7 days.",
@@ -87,13 +91,14 @@ const privacyEn: LegalDoc = {
     {
       title: "Export and deletion",
       blocks: [
-        "Under Settings you download your data as a JSON file: your profile (with the version of the terms you accepted and when), your memberships, your read markers (the channel and the time), your reactions (the emoji, the message and the time), the messages that mention you (where and when), the servers you own, your messages (with the message each one answers) and the files you have uploaded (the name, type, size and time of each, where it went, and a path to download it while you are signed in; the contents of the files are not in the JSON file). The file also holds the direct messages you have written, each with its conversation id and the display name of the other person; it holds nothing the other person wrote.",
+        "Under Settings you download your data as a JSON file: your profile (with the version of the terms you accepted and when), your memberships, your read markers (the channel and the time), your reactions (the emoji, the message and the time), the messages that mention you (where and when), the servers you own, your messages (with the message each one answers) and the files you have uploaded (the name, type, size and time of each, where it went, and a path to download it while you are signed in; the contents of the files are not in the JSON file) and the moderation that concerns you (the bans and time-outs you are under, and the moderation actions you took or that were taken on you, each with the server, the action, the reason and the time; the other person is not named). The file also holds the direct messages you have written, each with its conversation id and the display name of the other person; it holds nothing the other person wrote.",
         "You can also delete your account there. This happens in this order:",
         [
           "We delete you at Clerk. If that fails the deletion stops and nothing has been removed here, so you can try again.",
-          "We delete your account, your memberships, your read markers, your reactions and the links that record who a message mentions, and every file you uploaded, from the database and from the server's disk.",
+          "We delete your account, your memberships, your read markers, your reactions, the bans and time-outs you are under and the links that record who a message mentions, and every file you uploaded, from the database and from the server's disk.",
           "Servers you own are deleted with all their members, messages and files, other people's included.",
           "Your messages in other servers stay with their text but without any link to you, and show as Deleted user; the files you attached to them are deleted with the account. After that nobody can delete them one by one; they go when the server is deleted. If you want any of them gone, delete it first.",
+          "The entries in a server's moderation log that name you stay there with no link to you, as Deleted user. They hold the action and the reason and no message text.",
           "Your direct messages stay in the other person's conversation in the same way, as Deleted user, without the files you attached. Your side of each conversation and your read markers are deleted, and a conversation whose two people are both gone is deleted with its messages.",
         ],
         "The same Clerk account serves the other services at konradsystems.se that Konrad Dahl runs, so deleting your account here ends the sign-in there too.",
@@ -107,7 +112,7 @@ const privacyEn: LegalDoc = {
           "**Rectification (article 16):** your name and email address are copied from Clerk when the account is created. Write to us if something is wrong and we correct it here.",
           "**Erasure (article 17):** delete the account under Settings, or single messages in the server.",
           "**Restriction (article 18):** in some cases you can ask for the processing to be restricted.",
-          "**Objection (article 21):** you can object to processing that rests on legitimate interest, that is the server log, the backups and the record of your acceptance of the terms.",
+          "**Objection (article 21):** you can object to processing that rests on legitimate interest, that is the server log, the backups, the moderation log and the record of your acceptance of the terms.",
         ],
         "Write to [contact@konradsystems.se](mail) and we answer within one month. You also have the right to complain to the Swedish Authority for Privacy Protection (IMY) at [imy.se](imy).",
       ],
@@ -170,7 +175,7 @@ const termsEn: LegalDoc = {
       title: "Conduct and moderation",
       blocks: [
         "You may not post illegal content, threaten or harass other people, send spam or try to get into accounts, servers or systems that are not yours.",
-        "Servers are moderated by their owners and moderators. They can delete messages and remove members according to their role, and the owner can delete the server. Someone who breaks the terms can be removed from a server, and we can suspend or delete accounts that abuse the service.",
+        "Servers are moderated by their owners and moderators. They can delete messages and remove, ban and time out members according to their role, and the owner can delete the server. Someone who breaks the terms can be removed or banned from a server, and we can suspend or delete accounts that abuse the service.",
       ],
     },
     {
@@ -182,7 +187,7 @@ const termsEn: LegalDoc = {
     {
       title: "Removal and ending your account",
       blocks: [
-        "You can end your use at any time by deleting your account under Settings. What then happens to your data is described in the [privacy policy](privacy). Owners and moderators can remove content and members from their servers, and we can delete content, servers and accounts that break these terms.",
+        "You can end your use at any time by deleting your account under Settings. What then happens to your data is described in the [privacy policy](privacy). Owners and moderators can remove content and members from their servers and ban or time out members, and we can delete content, servers and accounts that break these terms.",
       ],
     },
     {
@@ -248,10 +253,11 @@ const guidelinesEn: LegalDoc = {
     {
       title: "What owners and moderators do",
       blocks: [
-        "Servers are moderated by their owners and moderators, as the [terms](terms) say. An owner can delete messages, remove members and delete the server. A moderator can delete messages and remove guests. We expect them to:",
+        "Servers are moderated by their owners and moderators, as the [terms](terms) say. An owner can delete messages, remove, ban and time out members, and delete the server. A moderator can do the same to guests. We expect them to:",
         [
           "act on content that breaks these guidelines by deleting the message and removing the person who posted it from the server",
           "apply the rules in the same way to every member, and never use the tools to harass anyone",
+          "give a true reason when they ban or time out someone, which the person reads, and when they remove someone else's message; every reason is kept in the server's moderation log",
           "give the moderator role only to people they trust, and share the invite link only with people they want in the server",
           "send what they cannot or should not handle themselves to us: illegal content, threats of violence and anything involving minors, as described under [Report a problem](report)",
         ],
@@ -261,7 +267,7 @@ const guidelinesEn: LegalDoc = {
     {
       title: "What happens when the rules are broken",
       blocks: [
-        "Owners and moderators can delete the message and remove the person from their server. We can suspend or delete the account of someone who abuses the service, and delete content and servers that break the terms.",
+        "Owners and moderators can delete the message and remove, ban or time out the person in their server. We can suspend or delete the account of someone who abuses the service, and delete content and servers that break the terms.",
         "How firmly we act depends on how serious the breach is. Serious breaches, such as sexual content involving minors, threats of violence or an attempt to break into other people's accounts, can lead to deletion of the account at once and to a report to the police. We do not promise a warning first.",
         "If you think a decision of ours is wrong, write to [contact@konradsystems.se](mail) and we look at it again.",
       ],
@@ -409,6 +415,7 @@ const privacySv: LegalDoc = {
           "**Filer:** en fil du bifogar till ett meddelande i en kanal eller i en direktkonversation, upp till 5 per meddelande och 25 MB vardera. Själva filen sparas på serverns disk under ett slumpmässigt namn. I databasen sparar vi filens namn som du gav det (med tecken som ett filsystem inte tar ersatta), dess typ som den framgår av filens innehåll (inte den typ din webbläsare angav), storleken, tidpunkten då den laddades upp, kontot som laddade upp den och det meddelande, den kanal eller den konversation den hör till.",
           "**Läsmarkörer:** för varje kanal och varje direktkonversation du har läst i, tidpunkten du har läst fram till. Vi sparar dem för att visa vad som är nytt för dig: vilka kanaler och konversationer som har olästa meddelanden och hur många av dem som nämner dig.",
           "**Svar, reaktioner och redigeringar:** ett meddelande du skriver som svar har en länk till meddelandet det svarar på. En reaktion är emojin, meddelandet och tidpunkten, med en länk till dig; de andra medlemmarna i servern ser emojin med namnen på dem som har använt den. Ett meddelande du redigerar får tidpunkten för den senaste redigeringen.",
+          "**Moderering:** när en ägare eller en moderator bannlyser eller tystar en medlem, tar bort en medlem eller tar bort någon annans meddelande skriver servern en post i sin moderationslogg: vad som gjordes, vem som gjorde det, vem det gällde, orsaken som angavs och tidpunkten (och, för en tystning, hur länge den varar). En bannlysning sparar också rollen personen hade, så att den kan hävas enligt samma regler, och en tystning sparar tidpunkten då den upphör. Loggen innehåller ingen text från ett borttaget meddelande.",
         ],
         "Vi sparar inget lösenord. Appen och databasen innehåller inga IP-adresser, positionsuppgifter eller enhetsavtryck. Uppgiften om du är online, inaktiv eller håller på att skriva finns bara i den körande serverns minne medan du är ansluten och skrivs aldrig till databasen eller säkerhetskopiorna. Webbservern för en logg, som beskrivs under Drift och loggar.",
       ],
@@ -417,7 +424,7 @@ const privacySv: LegalDoc = {
       title: "Varför vi behandlar uppgifterna",
       blocks: [
         "Vi behandlar uppgifterna för att ge dig tjänsten: ett konto, servrar att skapa och gå med i, roller och chatt mellan medlemmarna, med en markering av det som är nytt för dig. Den rättsliga grunden är avtal enligt artikel 6.1 b i dataskyddsförordningen (GDPR), eftersom behandlingen behövs för att fullgöra [villkoren](terms) mellan dig och oss.",
-        "Serverloggen och säkerhetskopiorna bygger på berättigat intresse enligt artikel 6.1 f: att kunna upptäcka och utreda missbruk och intrång och att kunna återställa tjänsten efter ett fel. Det gäller också Clerks skydd mot missbruk. Uppgiften om vilken version av villkoren du godkände, och när, bygger också på berättigat intresse: att kunna visa att du godkände dem. Godkännandet av villkoren ingår avtalet mellan dig och oss, och ingen behandling bygger på samtycke enligt GDPR. Vi fattar inga automatiserade beslut om dig och gör ingen profilering.",
+        "Serverloggen och säkerhetskopiorna bygger på berättigat intresse enligt artikel 6.1 f: att kunna upptäcka och utreda missbruk och intrång och att kunna återställa tjänsten efter ett fel. Det gäller också Clerks skydd mot missbruk. Uppgiften om vilken version av villkoren du godkände, och när, bygger också på berättigat intresse: att kunna visa att du godkände dem. Det gäller också bannlysningarna, tystningarna och moderationsloggen: att en servers ägare och moderatorer kan hålla ordning i den och efteråt visa vad som gjordes och varför. Godkännandet av villkoren ingår avtalet mellan dig och oss, och ingen behandling bygger på samtycke enligt GDPR. Vi fattar inga automatiserade beslut om dig och gör ingen profilering.",
       ],
     },
     {
@@ -425,7 +432,8 @@ const privacySv: LegalDoc = {
       blocks: [
         [
           "**Medlemmar i en server** ser serverns meddelanden, med avsändarens namn och tid, och serverns medlemslista med namn och roller. Den som går med via inbjudningslänken ser också de meddelanden som redan finns i servern.",
-          "**Rollerna** avgör vad medlemmarna får göra: ägare och moderatorer kan radera andras meddelanden och ta bort medlemmar enligt sin roll, och ägaren kan ändra roller och radera servern. Hela listan finns under [Om TheCord](about).",
+          "**Rollerna** avgör vad medlemmarna får göra: ägare och moderatorer kan radera andras meddelanden samt ta bort, bannlysa och tysta medlemmar enligt sin roll, och ägaren kan ändra roller och radera servern. Hela listan finns under [Om TheCord](about).",
+          "**Moderering:** den som bannlyses eller tystas får veta det, med orsaken, och vid en tystning också när den upphör. Moderationsloggen, med vem som gjorde vad mot vem och varför, kan läsas av serverns ägare och moderatorer under serverns inställningar och av ingen annan: en gäst kan inte öppna den. På samma sida finns de som är bannlysta från servern, med orsaken.",
           "**Direktmeddelanden** syns för de två personerna i konversationen och för ingen annan i tjänsten: inte för ägarna och moderatorerna i de servrar ni delar, och inte för andra medlemmar. Du kan starta en konversation med en medlem i en server ni delar, och du kan skicka nya meddelanden bara så länge du fortfarande delar minst en server med den andra personen. Historiken går att läsa för er båda i vilket fall.",
           "**Filer** kan öppnas av den som får läsa meddelandet de sitter på: medlemmarna i servern för en fil i en kanal, de två personerna för en fil i ett direktmeddelande. En fil du har bifogat men inte skickat kan bara du öppna. En fil har ingen offentlig adress: tjänsten kontrollerar varje gång att den som frågar får läsa meddelandet, och svarar alla andra som om filen inte fanns. Bilder (PNG, JPEG, GIF och WebP) visas i chatten; alla andra filer erbjuds bara som nedladdning.",
           "**Närvaro och skrivning:** medan du är ansluten ser medlemmarna i dina servrar om du är online, inaktiv eller offline, och när du skriver i en kanal. Inget av det sparas: det finns bara medan du är ansluten och är borta några sekunder efter att du stängt den sista fliken.",
@@ -449,6 +457,8 @@ const privacySv: LegalDoc = {
           "**Meddelanden:** tills du, en moderator eller en ägare raderar dem, eller tills servern raderas. Redigerar du ett meddelande skrivs den gamla texten över, och ingen tidigare version sparas. Tas du bort ur en server, eller raderar du kontot, ligger dina meddelanden kvar där utan koppling till dig.",
           "**Direktmeddelanden:** tills författaren raderar dem eller konversationen raderas. Raderar du kontot ligger dina direktmeddelanden kvar i den andra personens konversation utan koppling till dig och visas som Raderad användare. En konversation raderas, med alla sina meddelanden, när båda personernas konton är borta.",
           "**Filer:** så länge meddelandet de sitter på finns. De raderas med meddelandet, kanalen, servern eller konversationen, och när du raderar kontot: varje fil du har laddat upp försvinner, var den än hamnat, och likaså varje fil i en server du äger. En fil du har bifogat och aldrig skickat tas bort när den är mer än ett dygn gammal; städningen sker när nästa fil laddas upp i tjänsten, så en lugn dag kan det dröja längre.",
+          "**Bannlysningar och tystningar:** en bannlysning finns kvar tills en ägare eller en moderator hävde den, servern raderas eller du raderar kontot. En tystning har ingen verkan längre när den upphör, högst en vecka efter att den gavs, och dess post finns kvar tills en ny tystning ersätter den eller servern eller ditt konto raderas.",
+          "**Moderationslogg:** så länge servern finns. Raderar du kontot ligger de poster som nämner dig kvar i loggen utan koppling till dig och visas som Raderad användare.",
           "**Servrar:** tills ägaren raderar dem eller raderar sitt konto.",
           "**Serverlogg:** högst 14 dagar.",
           "**Säkerhetskopior:** högst 7 dagar. Det du raderar försvinner ur kopiorna inom 7 dagar.",
@@ -458,13 +468,14 @@ const privacySv: LegalDoc = {
     {
       title: "Exportera och radera",
       blocks: [
-        "Under Inställningar laddar du ned dina uppgifter som en JSON-fil: din profil (med versionen av villkoren du godkände och när), dina medlemskap, dina läsmarkörer (kanalen och tidpunkten), dina reaktioner (emojin, meddelandet och tidpunkten), de meddelanden som nämner dig (var och när), servrarna du äger, dina meddelanden (med meddelandet var och ett svarar på) och filerna du har laddat upp (namn, typ, storlek och tid för var och en, vart den hamnade och en sökväg för att ladda ned den medan du är inloggad; filernas innehåll finns inte i JSON-filen). Filen har också de direktmeddelanden du har skrivit, vart och ett med konversationens id och den andra personens visningsnamn; den innehåller inget som den andra personen har skrivit.",
+        "Under Inställningar laddar du ned dina uppgifter som en JSON-fil: din profil (med versionen av villkoren du godkände och när), dina medlemskap, dina läsmarkörer (kanalen och tidpunkten), dina reaktioner (emojin, meddelandet och tidpunkten), de meddelanden som nämner dig (var och när), servrarna du äger, dina meddelanden (med meddelandet var och ett svarar på) och filerna du har laddat upp (namn, typ, storlek och tid för var och en, vart den hamnade och en sökväg för att ladda ned den medan du är inloggad; filernas innehåll finns inte i JSON-filen) och moderationen som rör dig (de bannlysningar och tystningar du står under, och de moderationsåtgärder du utförde eller som utfördes mot dig, var och en med server, åtgärd, orsak och tidpunkt; den andra personen namnges inte). Filen har också de direktmeddelanden du har skrivit, vart och ett med konversationens id och den andra personens visningsnamn; den innehåller inget som den andra personen har skrivit.",
         "Där raderar du också kontot. Det sker i den här ordningen:",
         [
           "Vi raderar dig hos Clerk. Misslyckas det stoppas raderingen och inget har tagits bort hos oss, så du kan försöka igen.",
-          "Vi raderar ditt konto, dina medlemskap, dina läsmarkörer, dina reaktioner och kopplingarna som visar vem ett meddelande nämner, och varje fil du har laddat upp, ur databasen och från serverns disk.",
+          "Vi raderar ditt konto, dina medlemskap, dina läsmarkörer, dina reaktioner, de bannlysningar och tystningar du står under och kopplingarna som visar vem ett meddelande nämner, och varje fil du har laddat upp, ur databasen och från serverns disk.",
           "Servrar du äger raderas med alla sina medlemmar, meddelanden och filer, även andras.",
           "Dina meddelanden i andra servrar blir kvar med sin text men utan koppling till dig, och visas som Raderad användare; filerna du bifogade till dem raderas med kontot. Därefter kan ingen radera dem ett och ett; de försvinner när servern raderas. Vill du bli av med något av dem, radera det först.",
+          "Posterna i en servers moderationslogg som nämner dig ligger kvar där utan koppling till dig, som Raderad användare. De innehåller åtgärden och orsaken och ingen text från något meddelande.",
           "Dina direktmeddelanden ligger kvar i den andra personens konversation på samma sätt, som Raderad användare, utan filerna du bifogade. Din sida av varje konversation och dina läsmarkörer raderas, och en konversation där båda personerna är borta raderas med sina meddelanden.",
         ],
         "Samma Clerk-konto används av de andra tjänsterna på konradsystems.se som drivs av Konrad Dahl, så när du raderar kontot här upphör inloggningen också där.",
@@ -478,7 +489,7 @@ const privacySv: LegalDoc = {
           "**Rättelse (artikel 16):** namn och e-postadress kopieras från Clerk när kontot skapas. Skriv till oss om något är fel, så rättar vi det hos oss.",
           "**Radering (artikel 17):** radera kontot under Inställningar, eller enstaka meddelanden i servern.",
           "**Begränsning (artikel 18):** du kan i vissa fall begära att behandlingen begränsas.",
-          "**Invändning (artikel 21):** du kan invända mot behandling som bygger på berättigat intresse, alltså serverloggen, säkerhetskopiorna och uppgiften om ditt godkännande av villkoren.",
+          "**Invändning (artikel 21):** du kan invända mot behandling som bygger på berättigat intresse, alltså serverloggen, säkerhetskopiorna, moderationsloggen och uppgiften om ditt godkännande av villkoren.",
         ],
         "Skriv till [contact@konradsystems.se](mail) så svarar vi inom en månad. Du har också rätt att lämna klagomål till Integritetsskyddsmyndigheten (IMY) på [imy.se](imy).",
       ],
@@ -541,7 +552,7 @@ const termsSv: LegalDoc = {
       title: "Uppförande och moderering",
       blocks: [
         "Du får inte lägga ut olagligt innehåll, hota eller trakassera andra, skicka skräppost eller försöka ta dig in på konton, servrar eller system som inte är dina.",
-        "Servrarna modereras av sina ägare och moderatorer. De kan radera meddelanden och ta bort medlemmar enligt sin roll, och ägaren kan radera servern. Den som bryter mot villkoren kan tas bort ur en server, och vi kan stänga av eller radera konton som missbrukar tjänsten.",
+        "Servrarna modereras av sina ägare och moderatorer. De kan radera meddelanden samt ta bort, bannlysa och tysta medlemmar enligt sin roll, och ägaren kan radera servern. Den som bryter mot villkoren kan tas bort eller bannlysas ur en server, och vi kan stänga av eller radera konton som missbrukar tjänsten.",
       ],
     },
     {
@@ -553,7 +564,7 @@ const termsSv: LegalDoc = {
     {
       title: "Borttagning och avslut",
       blocks: [
-        "Du kan sluta använda TheCord när som helst genom att radera ditt konto under Inställningar. Vad som då händer med dina uppgifter beskrivs i [integritetspolicyn](privacy). Ägare och moderatorer kan ta bort innehåll och medlemmar ur sina servrar, och vi kan radera innehåll, servrar och konton som bryter mot villkoren.",
+        "Du kan sluta använda TheCord när som helst genom att radera ditt konto under Inställningar. Vad som då händer med dina uppgifter beskrivs i [integritetspolicyn](privacy). Ägare och moderatorer kan ta bort innehåll och medlemmar ur sina servrar och bannlysa eller tysta medlemmar, och vi kan radera innehåll, servrar och konton som bryter mot villkoren.",
       ],
     },
     {
@@ -619,10 +630,11 @@ const guidelinesSv: LegalDoc = {
     {
       title: "Vad ägare och moderatorer gör",
       blocks: [
-        "Servrarna modereras av sina ägare och moderatorer, som [villkoren](terms) säger. En ägare kan radera meddelanden, ta bort medlemmar och radera servern. En moderator kan radera meddelanden och ta bort gäster. Vi förväntar oss att de:",
+        "Servrarna modereras av sina ägare och moderatorer, som [villkoren](terms) säger. En ägare kan radera meddelanden, ta bort, bannlysa och tysta medlemmar och radera servern. En moderator kan göra detsamma mot gäster. Vi förväntar oss att de:",
         [
           "agerar mot innehåll som bryter mot riktlinjerna genom att radera meddelandet och ta bort den som lade ut det ur servern",
           "tillämpar reglerna lika för alla medlemmar och aldrig använder verktygen för att trakassera någon",
+          "anger en sann orsak när de bannlyser eller tystar någon, som personen läser, och när de tar bort någon annans meddelande; varje orsak sparas i serverns moderationslogg",
           "ger moderatorrollen bara till personer de litar på och delar inbjudningslänken bara med dem de vill ha i servern",
           "lämnar vidare till oss det de inte kan eller bör hantera själva: olagligt innehåll, hot om våld och allt som rör barn, som det beskrivs under [Rapportera ett problem](report)",
         ],
@@ -632,7 +644,7 @@ const guidelinesSv: LegalDoc = {
     {
       title: "Vad som händer när reglerna bryts",
       blocks: [
-        "Ägare och moderatorer kan radera meddelandet och ta bort personen ur sin server. Vi kan stänga av eller radera kontot för den som missbrukar tjänsten, och radera innehåll och servrar som bryter mot villkoren.",
+        "Ägare och moderatorer kan radera meddelandet och ta bort, bannlysa eller tysta personen i sin server. Vi kan stänga av eller radera kontot för den som missbrukar tjänsten, och radera innehåll och servrar som bryter mot villkoren.",
         "Hur hårt vi agerar beror på hur allvarlig överträdelsen är. Allvarliga överträdelser, som sexuellt innehåll som rör barn, hot om våld eller försök att ta sig in på andras konton, kan leda till att kontot raderas direkt och till en polisanmälan. Vi lovar ingen varning i förväg.",
         "Tycker du att ett beslut från oss är fel, skriv till [contact@konradsystems.se](mail) så tittar vi på det igen.",
       ],
@@ -807,9 +819,11 @@ const en = {
     abilities: [
       { action: "Post in a server that is read only for guests", allowed: [true, true, false] },
       { action: "Delete their own messages", allowed: [true, true, true] },
-      { action: "Delete messages from guests and moderators", allowed: [true, true, false] },
-      { action: "Remove a guest", allowed: [true, true, false] },
-      { action: "Remove a moderator", allowed: [true, false, false] },
+      { action: "Delete messages from guests", allowed: [true, true, false] },
+      { action: "Delete messages from moderators", allowed: [true, false, false] },
+      { action: "Remove, ban or time out a guest", allowed: [true, true, false] },
+      { action: "Remove, ban or time out a moderator", allowed: [true, false, false] },
+      { action: "Read the moderation log", allowed: [true, true, false] },
       { action: "Change someone's role", allowed: [true, false, false] },
       { action: "Delete the server", allowed: [true, false, false] },
     ] as { action: string; allowed: [boolean, boolean, boolean] }[],
@@ -1262,9 +1276,11 @@ const sv: Dict = {
     abilities: [
       { action: "Skriva i en server som är skrivskyddad för gäster", allowed: [true, true, false] },
       { action: "Radera sina egna meddelanden", allowed: [true, true, true] },
-      { action: "Radera meddelanden från gäster och moderatorer", allowed: [true, true, false] },
-      { action: "Ta bort en gäst", allowed: [true, true, false] },
-      { action: "Ta bort en moderator", allowed: [true, false, false] },
+      { action: "Radera meddelanden från gäster", allowed: [true, true, false] },
+      { action: "Radera meddelanden från moderatorer", allowed: [true, false, false] },
+      { action: "Ta bort, bannlysa eller tysta en gäst", allowed: [true, true, false] },
+      { action: "Ta bort, bannlysa eller tysta en moderator", allowed: [true, false, false] },
+      { action: "Läsa moderationsloggen", allowed: [true, true, false] },
       { action: "Ändra någons roll", allowed: [true, false, false] },
       { action: "Radera servern", allowed: [true, false, false] },
     ],

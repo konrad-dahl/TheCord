@@ -16,6 +16,9 @@ import { removeStoredFiles } from "@/lib/uploads";
  *     the mentions of the person. Their direct messages stay in the other person's conversation with no author (they
  *     read "Deleted user"), the person's side of each conversation is set to null, and a conversation whose two sides
  *     are both null is deleted with its messages, in the same transaction.
+ *     The bans and time-outs the person is under go with the cascade, and so do those of a server they owned. The audit
+ *     entries they appear in stay in the server's log with the person set to null (it reads "Deleted user"); an entry
+ *     holds links to accounts and no names, and no message text.
  *  3. Remove the files. The rows of every file the person uploaded, wherever it ended up (the message it was on stays,
  *     without it), and of every file in a server they owned, go with the cascade; the files on disk are removed once the
  *     delete has committed, from the ids read before it.

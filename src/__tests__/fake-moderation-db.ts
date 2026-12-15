@@ -24,15 +24,20 @@ export function createFakeModeration() {
       if (pair && (row.serverId !== pair.serverId || row.userId !== pair.userId)) return false;
       if (typeof where.serverId === "string" && row.serverId !== where.serverId) return false;
       if (typeof where.userId === "string" && row.userId !== where.userId) return false;
+      const or = where.OR as Array<Record<string, unknown>> | undefined;
+      if (or && !or.some((clause) => Object.entries(clause).every(([key, value]) => row[key] === value))) return false;
       const until = where.until as { gt?: Date } | undefined;
       if (until?.gt && !((row.until as Date).getTime() > until.gt.getTime())) return false;
       return true;
     });
 
+  /** A row with the server it belongs to, as a query that selects the server returns it. */
+  const withServer = (row: Row) => ({ ...row, server: { id: row.serverId, name: `Server ${row.serverId}` } });
+
   const table = (rows: Row[]) => ({
     findUnique: async ({ where }: { where: Partial<Pair> }) => select(rows, where)[0] ?? null,
     findFirst: async ({ where }: { where: Record<string, unknown> }) => select(rows, where)[0] ?? null,
-    findMany: async ({ where }: { where?: Record<string, unknown> } = {}) => select(rows, where),
+    findMany: async ({ where }: { where?: Record<string, unknown> } = {}) => select(rows, where).map(withServer),
     upsert: async ({ where, create, update }: { where: Pair; create: Row; update: Row }) => {
       const found = select(rows, where)[0];
       if (found) return Object.assign(found, update);
@@ -58,7 +63,7 @@ export function createFakeModeration() {
       },
       findFirst: async ({ where }: { where: { id: string; serverId: string } }) =>
         audit.find((row) => row.id === where.id && row.serverId === where.serverId) ?? null,
-      findMany: async ({ where }: { where?: Record<string, unknown> } = {}) => select(audit, where),
+      findMany: async ({ where }: { where?: Record<string, unknown> } = {}) => select(audit, where).map(withServer),
     },
   };
 

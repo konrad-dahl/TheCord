@@ -17,9 +17,11 @@ vi.mock("@/lib/prisma", () => ({
     user: { findUnique: vi.fn() },
     directMessage: { findMany: vi.fn(async () => []) },
     attachment: { findMany: vi.fn(async () => []) },
+    ban: { findMany: vi.fn(async () => []) },
+    auditEntry: { findMany: vi.fn(async () => []) },
     member: { findMany: vi.fn() },
     message: { update: vi.fn() },
-    timeout: { findUnique: vi.fn(async () => null) },
+    timeout: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
   },
 }));
 vi.mock("@/lib/rbac-message-edit", () => ({ canEditMessage: vi.fn(async () => true) }));

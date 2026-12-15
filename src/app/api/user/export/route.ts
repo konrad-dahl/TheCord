@@ -14,7 +14,9 @@ import { attachmentUrl, cleanFileName } from "@/lib/attachments";
  * participant's display name and nothing else about them, and never the other person's text), the files the person
  * uploaded (the name, type, size and time, where it went and a path to download it while signed in; the bytes are not in
  * the JSON, and a file another person uploaded is not listed), the version of the terms the person accepted and when
- * (null before they accept), and stays open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
+ * (null before they accept), the moderation that concerns the person (the bans and time-outs they are under, and the
+ * actions they took or that were taken on them, with the server, the action, the reason and the time, and no name or
+ * address of the other person), and stays open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
  */
 export async function GET(request: NextRequest) {
   const user = await getAuthenticatedUser(request.headers);
@@ -123,6 +125,34 @@ export async function GET(request: NextRequest) {
       },
     });
 
+    // The moderation that concerns the person: what was done to them and what they did. The other person in an entry is not
+    // named: the person reads what was said to them and by which action, not who the moderator was.
+    const [bans, timeouts, moderationActions] = await Promise.all([
+      prisma.ban.findMany({
+        where: { userId: user.id },
+        orderBy: { createdAt: "asc" },
+        select: { role: true, reason: true, createdAt: true, server: { select: { id: true, name: true } } },
+      }),
+      prisma.timeout.findMany({
+        where: { userId: user.id },
+        orderBy: { createdAt: "asc" },
+        select: { until: true, reason: true, createdAt: true, server: { select: { id: true, name: true } } },
+      }),
+      prisma.auditEntry.findMany({
+        where: { OR: [{ actorId: user.id }, { targetId: user.id }] },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: {
+          action: true,
+          reason: true,
+          durationSeconds: true,
+          createdAt: true,
+          actorId: true,
+          targetId: true,
+          server: { select: { id: true, name: true } },
+        },
+      }),
+    ]);
+
     // Format export data
     const exportData = {
       exportDate: new Date().toISOString(),
@@ -205,6 +235,33 @@ export async function GET(request: NextRequest) {
           downloadPath: attachmentUrl(file.id, true),
         };
       }),
+      moderation: {
+        bans: bans.map((ban) => ({
+          serverId: ban.server.id,
+          serverName: ban.server.name,
+          role: ban.role,
+          reason: ban.reason,
+          bannedAt: ban.createdAt,
+        })),
+        timeouts: timeouts.map((timeout) => ({
+          serverId: timeout.server.id,
+          serverName: timeout.server.name,
+          reason: timeout.reason,
+          issuedAt: timeout.createdAt,
+          until: timeout.until,
+        })),
+        // An entry the person took part in, as the actor, as the target or both
+        actions: moderationActions.map((entry) => ({
+          serverId: entry.server.id,
+          serverName: entry.server.name,
+          action: entry.action,
+          asActor: entry.actorId === user.id,
+          asTarget: entry.targetId === user.id,
+          reason: entry.reason,
+          durationSeconds: entry.durationSeconds,
+          at: entry.createdAt,
+        })),
+      },
       messages: userData.memberships.flatMap((m) =>
         m.messages.map((msg) => ({
           id: msg.id,

@@ -39,6 +39,8 @@ enum ModerationAction {
   INVITE_REGENERATED
   TRANSFER
   ROLE_CHANGE
+  PIN
+  UNPIN
 }
 
 model User {
@@ -287,6 +289,10 @@ model Message {
   // When the author last changed the text; null for a message that was never edited.
   editedAt DateTime?
 
+  // When an owner or a moderator pinned the message to its channel; null for a message that is not pinned. A channel
+  // holds at most 50 pinned messages (src/lib/pins.ts); the pin route counts them under a lock on the channel row.
+  pinnedAt DateTime?
+
   // The words of content for full-text search: a generated column (the migration add_message_search holds its
   // expression), so the database keeps it current. The search route reads it through raw SQL.
   searchVector Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, regexp_replace(content, '<@[A-Za-z0-9_-]{1,64}>'::text, ' '::text, 'g'::text))"))
@@ -297,6 +303,7 @@ model Message {
   @@index([authorUserId])
   @@index([channelId, sequence])
   @@index([channelId, createdAt])
+  @@index([channelId, pinnedAt])
   @@index([clientId])
   @@index([replyToId])
   @@index([searchVector], type: Gin)

@@ -26,16 +26,20 @@ import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { listReadableChannels } from "@/lib/channel-access";
 import ServerNotificationButton from "@/components/notifications/ServerNotificationButton";
 import { toServerSettings } from "@/lib/notification-levels";
+import { messageIdFromParam, messagePath } from "@/lib/message-link";
 import { channelsForUnread, membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
 
 interface ServerChatPageProps {
   lang: Lang;
   /** The address of a channel has both values; the server's own address has only the id and shows its first channel. */
   params: Promise<{ id: string; channelId?: string }>;
+  /** A channel's address may carry `?m=<message id>`: the channel opens at that message. */
+  searchParams?: Promise<{ m?: string | string[] }>;
 }
 
-export default async function ServerChatPage({ lang, params }: ServerChatPageProps) {
+export default async function ServerChatPage({ lang, params, searchParams }: ServerChatPageProps) {
   const { id: serverId, channelId } = await params;
+  const linkedMessageId = channelId ? messageIdFromParam((await searchParams)?.m) : null;
   const { t } = getT(lang);
   const serversPath = pathTo(lang, "servers");
   const headersList = await headers();
@@ -43,7 +47,11 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
 
   if (!user) {
     await redirectToSignIn(
-      channelId ? pathTo(lang, "channel", { id: serverId, channelId }) : pathTo(lang, "server", { id: serverId }),
+      channelId
+        ? linkedMessageId
+          ? messagePath(lang, serverId, channelId, linkedMessageId)
+          : pathTo(lang, "channel", { id: serverId, channelId })
+        : pathTo(lang, "server", { id: serverId }),
     );
     return null;
   }
@@ -218,6 +226,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
           initialNotifications={ownNotifications}
           otherMentions={otherMentions}
           initialTimeout={ownTimeout ? toTimeoutWire(ownTimeout) : null}
+          initialMessageId={linkedMessageId}
         />
 
         {/* Sidebar: Members */}

@@ -3,6 +3,12 @@ import { appPageMetadata } from "@/site/seo";
 
 export const metadata = appPageMetadata;
 
-export default function Page({ params }: { params: Promise<{ id: string; channelId: string }> }) {
-  return <ServerChatPage lang="sv" params={params} />;
+export default function Page({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string; channelId: string }>;
+  searchParams: Promise<{ m?: string | string[] }>;
+}) {
+  return <ServerChatPage lang="sv" params={params} searchParams={searchParams} />;
 }

@@ -47,6 +47,8 @@ export interface PublicMessage {
   replyTo: ReplyQuote | null;
   /** When the author last changed the text; null for a message never edited. */
   editedAt: Date | null;
+  /** When it was pinned to its channel; null for a message that is not pinned. */
+  pinnedAt: Date | null;
   reactions: ReactionGroup[];
   /** The files on the message (their bytes are fetched from /api/attachments/[id]). */
   attachments: AttachmentWire[];
@@ -74,13 +76,14 @@ export interface ReplyRow {
   member?: { user: UserRow } | null;
 }
 /** The reply, edit and reaction columns are optional here so that a row read without them (an older query) still maps. */
-type MessageRow = Omit<PublicMessage, "member" | "author" | "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "reactions" | "attachments"> & {
+type MessageRow = Omit<PublicMessage, "member" | "author" | "replyToId" | "replyToDeleted" | "replyTo" | "editedAt" | "pinnedAt" | "reactions" | "attachments"> & {
   member: MemberRow | null;
   author?: UserRow | null;
   replyToId?: string | null;
   replyToDeleted?: boolean;
   replyTo?: ReplyRow | null;
   editedAt?: Date | null;
+  pinnedAt?: Date | null;
   reactions?: ReactionRow[];
   attachments?: AttachmentRow[];
 };
@@ -130,6 +133,7 @@ export function toPublicMessage(message: MessageRow): PublicMessage {
     replyToDeleted: message.replyToDeleted ?? false,
     replyTo: message.replyTo ? toReplyQuote(message.replyTo) : null,
     editedAt: message.editedAt ?? null,
+    pinnedAt: message.pinnedAt ?? null,
     reactions: groupReactions(message.reactions ?? []),
     attachments: (message.attachments ?? []).map(toAttachmentWire),
   };

@@ -23,6 +23,8 @@ import { applyChannelEvent, sortChannels } from "@/lib/realtime/channel";
 import { applyRealtimeEvent, mergeSnapshot } from "@/lib/realtime/merge";
 import { pathTo } from "@/site/routes";
 import { messageAuthor } from "@/lib/message-author";
+import { canPinMessages, withPinChange } from "@/lib/pins";
+import ChannelPins from "./ChannelPins";
 
 interface ServerWorkspaceProps {
   serverId: string;
@@ -51,6 +53,8 @@ interface ServerWorkspaceProps {
   otherMentions: number;
   /** The time-out the person is under when the page was made (when it ends and why), or null. The stream and the post routes keep it current. */
   initialTimeout?: { until: string; reason: string } | null;
+  /** The message a link (?m=<id>) names: the channel opens at it and marks it. Only the first value counts; see the effect below. */
+  initialMessageId?: string | null;
 }
 
 /** What a (re)connect fetches: the server's channels, its members, what is unread and the recent messages of the channel on show. */
@@ -65,6 +69,8 @@ interface Page {
   roles: Record<string, MemberRole> | null;
   /** Null when the unread state could not be fetched: the picture the workspace has stays. */
   unread: UnreadMap | null;
+  /** The channel's pinned messages; null when they could not be fetched: the list the workspace has stays. */
+  pins: ClientMessage[] | null;
   /** The channel the messages are of and the person's read marker for it when they were fetched (a newest page only). */
   channelId: string | null;
   readAt: string | null;
@@ -104,6 +110,7 @@ export default function ServerWorkspace({
   initialNotifications = NO_SETTINGS,
   otherMentions,
   initialTimeout = null,
+  initialMessageId = null,
 }: ServerWorkspaceProps) {
   const router = useRouter();
   const { lang, t } = useI18n();
@@ -113,6 +120,8 @@ export default function ServerWorkspace({
   // The newest list, readable by the stream's handlers and the key handler between two renders.
   const channelsRef = useRef(initialChannels);
   const [messages, setMessages] = useState<ClientMessage[]>([]);
+  // The open channel's pinned messages, kept by the page fetch and the stream's pin events
+  const [pins, setPins] = useState<ClientMessage[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [members, setMembers] = useState(initialMembers);
@@ -140,7 +149,7 @@ export default function ServerWorkspace({
   const [typing, setTyping] = useState<TypingMap>({});
   const applyPresence = useApplyPresence();
   // Whether the open channel is scrolled to its newest message, and whether the tab is visible: only then is it read
-  const [atBottom, setAtBottom] = useState(true);
+  const [atBottom, setAtBottom] = useState(initialMessageId === null || channelId === null);
   const [visible, setVisible] = useState(true);
   // What the stream's handlers need between two renders
   const seen = useRef({ channelId, atBottom, visible });
@@ -159,8 +168,12 @@ export default function ServerWorkspace({
   // A search hit being shown in its place. The ref is what the next page fetch reads (it is set in the same step that
   // asks for the fetch); the state is what the chat opens at. `hasNewer` means the list holds a window with newer
   // messages beyond it, so live messages are not added to it until the viewer jumps back to the latest.
-  const aroundRef = useRef<{ messageId: string; channelId: string } | null>(null);
-  const [anchor, setAnchor] = useState<{ id: string; channelId: string; n: number } | null>(null);
+  // A link to a message (?m=<id>) opens the same way: the window around the message, scrolled to and marked
+  const linked = initialMessageId !== null && channelId !== null ? { messageId: initialMessageId, channelId } : null;
+  const aroundRef = useRef<{ messageId: string; channelId: string } | null>(linked);
+  const [anchor, setAnchor] = useState<{ id: string; channelId: string; n: number } | null>(
+    linked ? { id: linked.messageId, channelId: linked.channelId, n: 1 } : null,
+  );
   const [hasNewer, setHasNewer] = useState(false);
   // A new epoch starts the chat afresh, so it opens at the message (or at the newest one again)
   const [epoch, setEpoch] = useState(0);
@@ -170,6 +183,7 @@ export default function ServerWorkspace({
   if (shownChannelId !== channelId) {
     setShownChannelId(channelId);
     setMessages([]);
+    setPins([]);
     setLoaded(false);
     setHasMoreMessages(true);
     setAtBottom(true);
@@ -218,11 +232,12 @@ export default function ServerWorkspace({
       return { res: await fetch(messagesPath, { credentials: "include" }), windowed: false };
     };
 
-    const [channelsRes, fetched, membersData, unreadData] = await Promise.all([
+    const [channelsRes, fetched, membersData, unreadData, pinsData] = await Promise.all([
       fetch(`/api/servers/${serverId}/channels`, { credentials: "include" }),
       fetchMessages(),
       optional(`/api/servers/${serverId}/members`),
       optional(`/api/servers/${serverId}/unread`),
+      channelId ? optional(`/api/servers/${serverId}/channels/${channelId}/pins`) : null,
     ]);
 
     const { res: messagesRes, windowed } = fetched;
@@ -235,6 +250,7 @@ export default function ServerWorkspace({
     return {
       channels: channelsData.channels || [],
       messages: messagesData?.messages || [],
+      pins: Array.isArray(pinsData?.pins) ? pinsData.pins : null,
       channelId,
       readAt: !windowed && typeof messagesData?.readAt === "string" ? messagesData.readAt : null,
       window: windowed && messagesData ? { hasOlder: Boolean(messagesData.hasOlder), hasNewer: Boolean(messagesData.hasNewer) } : null,
@@ -269,6 +285,7 @@ export default function ServerWorkspace({
     if (!page.window) setAnchor(null);
     setLoaded(true);
     setMessages((prev) => mergeSnapshot(prev, page.messages));
+    if (page.pins && page.channelId === channelId) setPins(page.pins);
     if (page.members) setMembers(page.members);
     if (page.roles) setRoles(page.roles);
     if (page.unread) setUnread(page.unread);
@@ -335,6 +352,13 @@ export default function ServerWorkspace({
           setTimedOut(event.until ? { until: event.until, reason: event.reason ?? "" } : null);
         }
         return;
+      case "message.pinned":
+      case "message.unpinned":
+        // The channel's list of pins and the message's own mark; a pin in another channel is that channel's
+        if (event.message.channelId !== channelId) return;
+        setPins((prev) => withPinChange(prev, event.message as ClientMessage));
+        setMessages((prev) => applyRealtimeEvent(prev, event));
+        return;
       case "reaction.added":
       case "reaction.removed":
         if (event.channelId !== channelId) return;
@@ -349,6 +373,9 @@ export default function ServerWorkspace({
         }
         // The stream carries every channel's messages; this chat shows one.
         if (event.message.channelId !== channelId) return;
+        // An edit shows in the list of pins too, and a deleted message leaves it
+        if (event.type === "message.updated") setPins((prev) => (prev.some((p) => p.id === event.message.id) ? prev.map((p) => (p.id === event.message.id ? (event.message as ClientMessage) : p)) : prev));
+        if (event.type === "message.deleted") setPins((prev) => (prev.some((p) => p.id === event.message.id) ? prev.filter((p) => p.id !== event.message.id) : prev));
         // A window around an older message has a gap to the newest; the message would sit on the far side of it
         if (event.type === "message.created" && hasNewer) return;
         setMessages((prev) => applyRealtimeEvent(prev, event));
@@ -513,9 +540,12 @@ export default function ServerWorkspace({
 
   /** Open a search hit: its channel, scrolled to the message and highlighted. The window around it is fetched when the list does not hold it. */
   const openHit = (hit: SearchHit) => {
-    const id = hit.message.id;
-    const target = hit.channel.id;
     setSearch((prev) => ({ ...prev, open: false }));
+    openMessage(hit.message.id, hit.channel.id);
+  };
+
+  /** Open a message in its channel: a search hit, a pin, or the one a link names. */
+  const openMessage = (id: string, target: string) => {
     setAnchor((prev) => ({ id, channelId: target, n: (prev?.n ?? 0) + 1 }));
     panels.show("chat");
     if (target === channelId && loaded && messages.some((m) => m.id === id)) return;
@@ -532,6 +562,23 @@ export default function ServerWorkspace({
       router.push(channelPath(target));
     }
   };
+
+  // A link opened while this page is already on show (an address typed or followed within the app) opens the message
+  // the same way. The first value is what the workspace opened with, so it is not opened twice.
+  const handledLink = useRef(initialMessageId);
+  const openLinked = useRef(openMessage);
+  useEffect(() => {
+    openLinked.current = openMessage;
+  });
+  useEffect(() => {
+    if (!initialMessageId) {
+      handledLink.current = null;
+      return;
+    }
+    if (initialMessageId === handledLink.current || !channelId) return;
+    handledLink.current = initialMessageId;
+    openLinked.current(initialMessageId, channelId);
+  }, [initialMessageId, channelId]);
 
   /** Leave the window around an older message for the newest messages of the channel. */
   const jumpToLatest = () => {
@@ -550,6 +597,8 @@ export default function ServerWorkspace({
   // Whatever order things arrive in, the chat is handed only the messages that carry its channel's id.
   const shownMessages = useMemo(() => messages.filter((m) => m.channelId === channelId), [messages, channelId]);
   const isOwner = currentMember.role === "OWNER";
+  // The names a mention token reads as in the list of pins
+  const names = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
   // The names in the line under the composer: whoever is typing in the open channel and is still a member. The timer
   // above removes a signal when it runs out, so every signal in the picture is live (a time of 0 leaves them all in).
   const typingNames = typersIn(typing, channelId ?? "", currentMember.user.id, 0)
@@ -648,6 +697,22 @@ export default function ServerWorkspace({
                 )}
               </div>
             )}
+            {active && (
+              <ChannelPins
+                // Another channel has its own pins: the panel starts closed
+                key={active.id}
+                serverId={serverId}
+                channelId={active.id}
+                pins={pins}
+                names={names}
+                canManage={canPinMessages(currentMember.role)}
+                onOpen={(id) => openMessage(id, active.id)}
+                onUnpinned={(message) => {
+                  setPins((prev) => withPinChange(prev, message as ClientMessage));
+                  setMessages((prev) => applyRealtimeEvent(prev, { type: "message.unpinned", message }));
+                }}
+              />
+            )}
             <button type="button" className="btn btn-ghost btn-icon chat-bar-button chat-bar-members" aria-label={t.panels.openMembers} onClick={() => panels.show("members")}>
               <Icon name="users" size={22} />
             </button>
@@ -679,6 +744,7 @@ export default function ServerWorkspace({
                 onAtBottomChange={setAtBottom}
                 timedOut={timedOut}
                 onTimedOut={setTimedOut}
+                canPin={canPinMessages(currentMember.role)}
                 anchor={anchor && anchor.channelId === active.id ? { id: anchor.id, n: anchor.n } : null}
                 readAt={openedAt?.channelId === active.id ? openedAt.readAt : null}
               />

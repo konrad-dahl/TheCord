@@ -51,6 +51,8 @@ export function applyRealtimeEvent(list: ClientMessage[], event: WireEvent): Cli
       return upsert(list, { ...event.message, status: "SENT" }, true);
 
     case "message.updated":
+    case "message.pinned":
+    case "message.unpinned":
       return upsert(list, { ...event.message, status: "SENT" }, false);
 
     case "message.deleted":

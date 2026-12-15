@@ -101,10 +101,17 @@ export function createFakeSocialDb() {
         const found = messages.find((m) => (where.clientId ? m.clientId === where.clientId : m.id === where.id));
         return found ? withIncludes(found) : null;
       }),
-      findMany: vi.fn(async ({ where, take }: { where: { channelId: string }; take: number }) =>
+      count: vi.fn(async ({ where }: { where: Row }) => messages.filter((m) => whereMatches(where, m)).length),
+      findMany: vi.fn(async ({ where, take, orderBy }: { where: Row; take: number; orderBy?: Row[] }) =>
         messages
-          .filter((m) => m.channelId === where.channelId)
-          .sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime() || b.sequence - a.sequence)
+          // The channel's messages, or its pins when the query asks for them (the other conditions are not evaluated here)
+          .filter((m) => m.channelId === where.channelId && (where.pinnedAt === undefined || whereMatches({ pinnedAt: where.pinnedAt }, m)))
+          // The list of pins is the one query that asks for the newest pin first
+          .sort((a, b) =>
+            orderBy?.[0]?.pinnedAt === "desc"
+              ? (b.pinnedAt?.getTime() ?? 0) - (a.pinnedAt?.getTime() ?? 0)
+              : b.sentAt.getTime() - a.sentAt.getTime() || b.sequence - a.sequence,
+          )
           .slice(0, take)
           .map(withIncludes),
       ),
@@ -116,6 +123,7 @@ export function createFakeSocialDb() {
           replyToId: null,
           replyToDeleted: false,
           editedAt: null,
+          pinnedAt: null,
           ...columns,
           createdAt: tick(),
         };
@@ -128,8 +136,8 @@ export function createFakeSocialDb() {
         if (data.editedAt !== undefined) message.editedAt = data.editedAt;
         return withIncludes(message);
       }),
-      updateMany: vi.fn(async ({ where, data }: { where: { replyToId: string }; data: Row }) => {
-        const hit = messages.filter((m) => m.replyToId === where.replyToId);
+      updateMany: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
+        const hit = messages.filter((m) => whereMatches(where, m));
         for (const m of hit) Object.assign(m, data);
         return { count: hit.length };
       }),
@@ -175,11 +183,11 @@ export function createFakeSocialDb() {
     // A transaction that throws leaves what it touched as it was: the tables it writes are put back
     $transaction: vi.fn(async (work: unknown) => {
       if (typeof work !== "function") return Promise.all(work as Promise<unknown>[]);
-      const saved = [members, servers, moderation.audit].map((rows) => rows.map((row) => ({ ...row })));
+      const saved = [members, servers, moderation.audit, messages].map((rows) => rows.map((row) => ({ ...row })));
       try {
         return await (work as (tx: unknown) => Promise<unknown>)(prisma);
       } catch (error) {
-        [members, servers, moderation.audit].forEach((rows, i) => rows.splice(0, rows.length, ...saved[i]));
+        [members, servers, moderation.audit, messages].forEach((rows, i) => rows.splice(0, rows.length, ...saved[i]));
         throw error;
       }
     }),
@@ -233,6 +241,7 @@ export function createFakeSocialDb() {
         replyToId: null,
         replyToDeleted: false,
         editedAt: null,
+        pinnedAt: null,
         createdAt: tick(),
         ...extra,
       };

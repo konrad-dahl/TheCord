@@ -68,6 +68,8 @@ export interface RealtimeMessage {
   replyTo: ReplyQuote | null;
   /** When the author last edited it (an ISO string); null for a message never edited. */
   editedAt: string | null;
+  /** When an owner or a moderator pinned it to the channel (an ISO string); null for a message that is not pinned. */
+  pinnedAt: string | null;
   /** One group per emoji with the people who reacted, by public shape. */
   reactions: ReactionGroup[];
   /** The files on the message, in the order they were attached. Their bytes are fetched from /api/attachments/[id]. */
@@ -82,6 +84,10 @@ export type RealtimeEvent =
   | { type: "message.created"; message: RealtimeMessage; audience: Audience }
   | { type: "message.updated"; message: RealtimeMessage; audience: Audience }
   | { type: "message.deleted"; message: RealtimeMessage; audience: Audience }
+  /** An owner or a moderator pinned a message: the channel's list of pins takes it and the message shows the mark. */
+  | { type: "message.pinned"; message: RealtimeMessage; audience: Audience }
+  /** The pin was taken off. */
+  | { type: "message.unpinned"; message: RealtimeMessage; audience: Audience }
   /** Someone reacted. The person is in the public shape ({ id, name }); the event holds no email address. */
   | { type: "reaction.added"; messageId: string; channelId: string; emoji: string; user: PublicUser; audience: Audience }
   /** Someone took their reaction back. Same shape as reaction.added. */

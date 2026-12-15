@@ -346,7 +346,7 @@ export default function ChatContainer({
           replyingTo={replyingTo}
           onCancelReply={() => setReplyingTo(null)}
           hint={direct?.hint}
-          draftScope={draftScopeOf(channelId, !!direct)}
+          draftScope={draftScopeOf(currentMember.user.id, channelId, !!direct)}
           blockedNote={direct?.blockedNote ?? timeoutNote}
         />
       </div>

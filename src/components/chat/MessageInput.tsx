@@ -31,7 +31,7 @@ interface MessageInputProps {
   onCancelReply?: () => void;
   /** Replaces the line under the box that explains the keys (a direct conversation has no @ list). */
   hint?: string;
-  /** Where the draft of this box is kept (`draftScope`): it is put back when the person comes back or reloads. */
+  /** Where the draft of this box is kept (`draftScope`, per person and per channel or conversation): it is put back when that person comes back or reloads. */
   draftScope?: string;
   /** When set, the composer is replaced by this note: the person cannot send here now. */
   blockedNote?: string | null;
@@ -80,12 +80,15 @@ export default function MessageInput({
   const open = options.length > 0;
   const activeIndex = Math.min(active, Math.max(options.length - 1, 0));
 
-  // The draft is read after mount (the server renders an empty box) and again if the box is pointed at another scope
+  // The draft is read after mount (the server renders an empty box) and again when the box is pointed at another scope,
+  // which happens when another person signs in while the chat stays open: the box then shows that person's draft or none
   useEffect(() => {
     if (!draftScope) return;
     const saved = loadDraft(draftScope);
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (saved) setContent(saved);
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setContent(saved);
+    setPicks((previous) => (previous.length ? [] : previous));
+    /* eslint-enable react-hooks/set-state-in-effect */
   }, [draftScope]);
 
   // Starting a reply puts the cursor in the box, ready to type the answer

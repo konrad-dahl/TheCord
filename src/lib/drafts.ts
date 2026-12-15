@@ -1,7 +1,8 @@
 /**
  * Drafts: what a person was typing in a channel or a conversation, kept in the browser under `drafts` (see
- * src/site/storage.ts). One JSON object maps a scope (`ch:<channelId>` or `dm:<conversationId>`) to the text. The
- * functions here are pure; src/components/chat/draftStore.ts reads and writes the browser's storage with them.
+ * src/site/storage.ts). One JSON object maps a scope (`<userId>:ch:<channelId>` or `<userId>:dm:<conversationId>`) to
+ * the text, so two people who sign in on one browser never see each other's unsent text. The functions here are pure;
+ * src/components/chat/draftStore.ts reads and writes the browser's storage with them.
  */
 
 /** The most drafts kept at once; when a new one would make more, the one written longest ago goes. */
@@ -12,8 +13,8 @@ export const MAX_DRAFT_LENGTH = 2000;
 
 export type Drafts = Record<string, string>;
 
-export function draftScope(channelId: string, direct: boolean): string {
-  return `${direct ? "dm" : "ch"}:${channelId}`;
+export function draftScope(userId: string, channelId: string, direct: boolean): string {
+  return `${userId}:${direct ? "dm" : "ch"}:${channelId}`;
 }
 
 /** The stored text as drafts. Nothing stored, damaged text or a value of another shape reads as no drafts. */

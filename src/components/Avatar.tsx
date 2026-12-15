@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type CSSProperties } from "react";
+import { firstGrapheme } from "@/lib/graphemes";
 import { pictureUrl } from "@/lib/pictures";
 
 interface AvatarProps {
@@ -25,7 +26,7 @@ export default function Avatar({ name, pictureId = null, style, className = "ava
   // The picture that failed to load, so a new one is tried again and the letter shows meanwhile
   const [failedId, setFailedId] = useState<string | null>(null);
   const showPicture = Boolean(pictureId) && failedId !== pictureId;
-  const letter = ([...name][0] ?? "?").toUpperCase();
+  const letter = (firstGrapheme(name) || "?").toUpperCase();
 
   return (
     <span className={`${className}${showPicture ? " has-picture" : ""}`} style={style} aria-hidden="true">

@@ -1725,6 +1725,7 @@ input[type="radio"] {
 .notify-choice {
   display: flex;
   align-items: flex-start;
+  justify-content: flex-start; // the global button rule centres, which floated a short label to the middle of its row
   gap: var(--space-sm);
   width: 100%;
   min-height: 44px;
@@ -1735,6 +1736,7 @@ input[type="radio"] {
   font: inherit;
   font-size: var(--font-size-sm);
   text-align: left;
+  white-space: normal; // buttons do not wrap by default, and the hint under the label has to
   color: var(--color-text-primary);
   cursor: pointer;
 
@@ -1780,9 +1782,12 @@ input[type="radio"] {
   overflow-wrap: anywhere;
 }
 
-// A channel's menu showing the notification choices is wider than the plain item list, since the hints need room
+// A channel's menu showing the notification choices is as wide as the channel's row, so it stays inside the column on a
+// desktop and in the drawer on a phone, and the hints wrap under their labels
 .channel-menu.is-notify {
-  width: min(20rem, calc(100vw - 2 * var(--space-md)));
+  left: var(--space-xs);
+  width: auto;
+  min-width: 0;
 }
 
 .channel-menu-back {
@@ -4019,9 +4024,11 @@ input[type="search"].search-input {
       margin: 0 0 var(--space-xs);
     }
 
-    // The two buttons take a row each, the width of the drawer
+    // The buttons take a row each, the width of the drawer. A column that wrapped would send the notification panel (which
+    // asks for the whole row) into a second column off the screen.
     .server-info-actions {
       flex-direction: column;
+      flex-wrap: nowrap;
 
       .btn {
         width: 100%;

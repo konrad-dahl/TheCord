@@ -1,6 +1,7 @@
 import type { ChannelUnread } from "@/lib/unread";
 import { tokenIds } from "@/lib/mentions";
 import { messageAuthor } from "@/lib/message-author";
+import { resolveLevel, type ServerSettings } from "@/lib/notification-levels";
 import type { WireEvent } from "./bus";
 
 /**
@@ -19,6 +20,8 @@ export function mentionsUser(content: string, userId: string): boolean {
 export interface Viewing {
   /** The viewer's own user id. */
   userId: string;
+  /** The viewer's notification settings for this server: a muted channel is never unread, a mentions-only one only for a mention or a reply. */
+  settings?: ServerSettings;
   /** Whether this channel is open, the tab is visible and the list is scrolled to its newest message. */
   isSeen: (channelId: string) => boolean;
 }
@@ -26,7 +29,8 @@ export interface Viewing {
 /**
  * The picture after one stream event. A message from someone else marks its channel unread, and adds a mention when it
  * mentions the viewer, unless the viewer is looking at the channel's newest message (the client then posts the read
- * instead). The viewer's own messages are never unread. A deleted channel leaves the picture. channel.read is not
+ * instead). The viewer's own messages are never unread, and the viewer's notification settings for the channel decide
+ * whether the message counts at all (see notification-levels.ts), the same rule the server applies to its answer. A deleted channel leaves the picture. channel.read is not
  * applied here: the server's answer after it is the truth, since messages newer than the marker stay unread.
  */
 export function applyUnreadEvent(map: UnreadMap, event: WireEvent, viewing: Viewing): UnreadMap {
@@ -35,8 +39,12 @@ export function applyUnreadEvent(map: UnreadMap, event: WireEvent, viewing: View
       const { message } = event;
       if (messageAuthor(message)?.id === viewing.userId) return map;
       if (viewing.isSeen(message.channelId)) return map;
-      const current = map[message.channelId] ?? { unread: false, mentions: 0 };
+      const { level } = resolveLevel(viewing.settings ?? { server: null, channels: {} }, message.channelId);
+      if (level === "MUTED") return map;
       const mention = mentionsUser(message.content, viewing.userId) ? 1 : 0;
+      const reply = message.replyTo?.author?.id === viewing.userId;
+      if (level === "MENTIONS" && !mention && !reply) return map;
+      const current = map[message.channelId] ?? { unread: false, mentions: 0 };
       return { ...map, [message.channelId]: { unread: true, mentions: current.mentions + mention } };
     }
 

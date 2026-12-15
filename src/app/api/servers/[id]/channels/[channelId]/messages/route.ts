@@ -341,7 +341,7 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     const realtime = toRealtimeMessage(message);
     publish(serverId, { type: "message.created", message: realtime, audience: await channelAudience(channelId) });
 
-    // Each mentioned person hears of it on their own stream too, so a browser notification reaches them on any page
+    // Each person the message is worth an alert to (mentioned, answered, or on "all messages") hears of it on their own stream, so a browser notification reaches them on any page
     if (realtime.member) {
       await announceMentions({
         serverId,
@@ -350,6 +350,7 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
         content: message.content,
         author: realtime.member.user,
         mentioned,
+        replyToUserId: message.replyTo?.member?.userId ?? null,
       });
     }
 

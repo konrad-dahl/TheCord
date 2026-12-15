@@ -42,7 +42,7 @@ const RECONNECTING_NOTE_AFTER_MS = 3_000;
 const RETRY_MIN_MS = 3_000;
 const RETRY_MAX_MS = 30_000;
 
-const EVENT_TYPES = ["dm.created", "dm.updated", "dm.deleted", "dm.read", "mention.created"] as const satisfies readonly DirectEvent["type"][];
+const EVENT_TYPES = ["dm.created", "dm.updated", "dm.deleted", "dm.read", "mention.created", "notifications.changed"] as const satisfies readonly DirectEvent["type"][];
 
 /**
  * The person's one live connection to GET /api/me/stream, shared by the header (the unread total), the messages

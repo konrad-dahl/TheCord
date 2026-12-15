@@ -3,6 +3,7 @@ import { acceptMentions, tokenIds } from "@/lib/mentions";
 import { notificationText } from "@/lib/notifications";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { filterChannelReaders } from "@/lib/channel-access";
+import { alertsFor, resolveLevel, toServerSettings, type AlertReason, type SettingRow } from "@/lib/notification-levels";
 import { publishToUsers } from "@/lib/realtime/direct";
 
 /**
@@ -33,10 +34,15 @@ export async function keepMemberMentions(
 }
 
 /**
- * Tell each mentioned person's own stream about a new message that mentions them, so their browser can notify them
- * wherever they are in the app. Called once the message is saved, for a new message only: an edit that adds a mention
- * sends nothing. `content` is the stored text, whose tokens `keepMemberMentions` limited to members. The write has
- * committed, so a failure here is logged and never fails the request.
+ * Tell the right people's own streams about a new message, so their browser can notify them wherever they are in the
+ * app. Called once the message is saved, for a new message only: an edit that adds a mention sends nothing. `content`
+ * is the stored text, whose tokens `keepMemberMentions` limited to members. The write has committed, so a failure here
+ * is logged and never fails the request.
+ *
+ * Who hears it depends on each person's notification setting for the channel (see notification-levels.ts): a person
+ * who is mentioned or answered hears it unless the channel is muted for them; a person who chose "all messages" for
+ * the channel hears every message; nobody else is told. The author never hears their own message. A person who cannot
+ * read the channel (a private channel they are not on) hears nothing, whatever they set: the setting never grants access.
  */
 export async function announceMentions(input: {
   serverId: string;
@@ -45,12 +51,38 @@ export async function announceMentions(input: {
   content: string;
   author: { id: string; name: string };
   mentioned: readonly string[];
+  /** The author of the message this one answers, when it answers one. */
+  replyToUserId?: string | null;
 }): Promise<void> {
-  if (input.mentioned.length === 0) return;
   try {
+    // The settings that can matter for this channel: every member's default for the server and their row for this channel
+    const rows = await prisma.notificationSetting.findMany({
+      where: { member: { serverId: input.serverId }, OR: [{ channelId: null }, { channelId: input.channelId }] },
+      select: { channelId: true, level: true, member: { select: { userId: true } } },
+    });
+    const settingsOf = new Map<string, SettingRow[]>();
+    for (const row of rows) {
+      const list = settingsOf.get(row.member.userId) ?? [];
+      list.push({ channelId: row.channelId, level: row.level });
+      settingsOf.set(row.member.userId, list);
+    }
+
+    const mentioned = new Set(input.mentioned);
+    const candidates = new Set<string>([...mentioned, ...settingsOf.keys()]);
+    if (input.replyToUserId) candidates.add(input.replyToUserId);
+    candidates.delete(input.author.id);
+
+    const told: Record<AlertReason, string[]> = { mention: [], reply: [], message: [] };
+    for (const userId of candidates) {
+      const reason: AlertReason = mentioned.has(userId) ? "mention" : userId === input.replyToUserId ? "reply" : "message";
+      const follows = resolveLevel(toServerSettings(settingsOf.get(userId) ?? []), input.channelId);
+      if (alertsFor(follows, reason)) told[reason].push(userId);
+    }
+    if (told.mention.length + told.reply.length + told.message.length === 0) return;
+
     // Asked again now, at the moment of sending: a person whose place on the channel went in the meantime hears nothing
-    const readers = await filterChannelReaders(input.channelId, input.mentioned);
-    if (readers.length === 0) return;
+    const readers = new Set(await filterChannelReaders(input.channelId, [...told.mention, ...told.reply, ...told.message]));
+    if (readers.size === 0) return;
     const [channel, people] = await Promise.all([
       prisma.channel.findFirst({
         where: { id: input.channelId, serverId: input.serverId },
@@ -61,18 +93,24 @@ export async function announceMentions(input: {
     if (!channel) return;
 
     const names = new Map(people.map((person) => [person.id, toPublicUser(person).name]));
-    publishToUsers(readers, {
-      type: "mention.created",
-      mention: {
-        messageId: input.messageId,
-        serverId: input.serverId,
-        serverName: channel.server.name,
-        channelId: input.channelId,
-        channelName: channel.name,
-        author: input.author,
-        text: notificationText(input.content, names, "?"),
-      },
-    });
+    const text = notificationText(input.content, names, "?");
+    for (const reason of ["mention", "reply", "message"] as const) {
+      const to = told[reason].filter((id) => readers.has(id));
+      if (to.length === 0) continue;
+      publishToUsers(to, {
+        type: "mention.created",
+        mention: {
+          reason,
+          messageId: input.messageId,
+          serverId: input.serverId,
+          serverName: channel.server.name,
+          channelId: input.channelId,
+          channelName: channel.name,
+          author: input.author,
+          text,
+        },
+      });
+    }
   } catch (error) {
     console.error("Mention notice failed:", error);
   }

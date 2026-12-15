@@ -5,9 +5,11 @@ import type { DirectMessageWire, MentionWire } from "@/lib/realtime/direct";
 import { pathTo } from "@/site/routes";
 
 /**
- * Browser notifications for mentions and direct messages. This file is the rules, as pure functions: what a
- * notification says, where a click on it goes, when one is raised and how the list of muted servers is kept. The
- * browser calls (Notification, localStorage) live in src/components/notifications.
+ * Browser notifications for mentions, replies and direct messages. This file is the rules, as pure functions: what a
+ * notification says, where a click on it goes, when one is raised and how the old browser-only list of muted servers
+ * is read (it is only moved to the account now). Which channel alerts whom is decided on the server from each person's
+ * notification settings (src/lib/notification-levels.ts, src/lib/mentions-server.ts). The browser calls (Notification,
+ * localStorage) live in src/components/notifications.
  */
 
 /** How many characters of a message a notification carries; the system cuts it again where its own space ends. */
@@ -72,10 +74,11 @@ export function directNotification(message: DirectMessageWire, t: Dict, lang: La
   };
 }
 
-/** The notification for a mention, from the event the server built (its text is already plain). */
+/** The notification for a mention, a reply or a message of a channel the person hears in full, from the event the server built (its text is already plain). */
 export function mentionNotification(mention: MentionWire, t: Dict, lang: Lang): NotificationContent {
+  const title = { mention: t.notifications.mentionTitle, reply: t.notifications.replyTitle, message: t.notifications.messageTitle }[mention.reason];
   return {
-    title: t.notifications.mentionTitle(mention.author.name, mention.channelName, mention.serverName),
+    title: title(mention.author.name, mention.channelName, mention.serverName),
     body: mention.text,
     tag: `mention:${mention.messageId}`,
     path: pathTo(lang, "channel", { id: mention.serverId, channelId: mention.channelId }),
@@ -91,24 +94,16 @@ export function shouldNotify(environment: { permission: string | undefined; visi
 }
 
 /**
- * The servers a person turned notifications off for, as the browser stores them: a JSON array of server ids. Anything
- * else (nothing stored, damaged text, a value of another shape) reads as no server turned off, so a bad value never
- * hides a notification the person wants.
+ * The servers a person turned notifications off for in the old browser-only setting: a JSON array of server ids. It is
+ * read once, to move it to the account (see NotificationBridge), and then deleted. Anything else (nothing stored,
+ * damaged text, a value of another shape) reads as no server, so a bad value never mutes anything.
  */
-export function parseMutedServers(raw: string | null): Set<string> {
-  if (!raw) return new Set();
+export function parseMutedServers(raw: string | null): string[] {
+  if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? new Set(parsed.filter((id): id is string => typeof id === "string")) : new Set();
+    return Array.isArray(parsed) ? [...new Set(parsed.filter((id): id is string => typeof id === "string"))] : [];
   } catch {
-    return new Set();
+    return [];
   }
-}
-
-/** The set with one server turned off (`muted` true) or on again. */
-export function withServerMuted(muted: ReadonlySet<string>, serverId: string, mute: boolean): Set<string> {
-  const next = new Set(muted);
-  if (mute) next.add(serverId);
-  else next.delete(serverId);
-  return next;
 }

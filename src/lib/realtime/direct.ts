@@ -32,10 +32,13 @@ export interface DirectMessageWire {
 }
 
 /**
- * A message in a server that mentions the person it is sent to: what a browser notification needs and no more. The
- * text is plain (formatting removed, a mention written as @Name) and cut short; the author is `{ id, name }`, no email.
+ * A message in a server that is worth an alert to the person it is sent to: what a browser notification needs and no
+ * more. `reason` says why they hear it: they are mentioned, it answers a message of theirs, or they chose "all
+ * messages" for the channel. The text is plain (formatting removed, a mention written as @Name) and cut short; the
+ * author is `{ id, name }`, no email.
  */
 export interface MentionWire {
+  reason: "mention" | "reply" | "message";
   messageId: string;
   serverId: string;
   serverName: string;
@@ -51,8 +54,13 @@ export type DirectEvent =
   | { type: "dm.deleted"; message: DirectMessageWire }
   /** One participant read a conversation up to lastReadAt. It goes to that person's own connections only. */
   | { type: "dm.read"; conversationId: string; lastReadAt: string }
-  /** A new message in a server mentions this person. Sent once, when the message is created; an edit sends nothing. */
-  | { type: "mention.created"; mention: MentionWire };
+  /**
+   * A new message in a server is worth an alert to this person (see MentionWire.reason), as far as their notification
+   * settings for the channel allow: a muted channel sends nothing. Sent once, when the message is created; an edit sends nothing.
+   */
+  | { type: "mention.created"; mention: MentionWire }
+  /** The person changed their notification settings for a server (on this device or another): their open pages ask again. */
+  | { type: "notifications.changed"; serverId: string };
 
 export type DirectHandler = (event: DirectEvent) => void;
 

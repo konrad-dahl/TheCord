@@ -7,6 +7,7 @@ import { displayName } from "@/lib/display-name";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { ago } from "@/lib/relative-time";
 import { mentionsAsText, tokenIds } from "@/lib/mentions";
+import { settingsSelect } from "@/lib/notification-settings";
 import { channelsForUnread, readableChannels, unreadByChannel, serverUnread } from "@/lib/unread";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
@@ -44,6 +45,8 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
     include: {
       // The read markers of this person, for the unread dot and the mention count of each server
       reads: { select: { channelId: true, lastReadAt: true } },
+      // and their notification settings, which decide what those show
+      notifications: settingsSelect,
       server: {
         include: {
           _count: {

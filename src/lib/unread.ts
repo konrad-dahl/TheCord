@@ -1,12 +1,18 @@
 import type { MemberRole, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { mayReadChannel } from "@/lib/channel-access";
+import { applyLevel, levelFor, type SettingRow } from "@/lib/notification-levels";
+import { settingsSelect } from "@/lib/notification-settings";
 
 /**
  * Unread state, computed on the server for one member. A message is unread for a member when its server-set
  * createdAt is after the member's lastReadAt for that channel and someone else wrote it. A member with no
  * ChannelRead row has read nothing older than their own membership, so joining never shows a server's history as
  * unread; and a marker that is older than the membership counts as the membership's day.
+ *
+ * The person's notification settings (notification-levels.ts) have the last word on what shows: a muted channel has
+ * nothing unread and no count, and a channel set to mentions only is unread only for a mention of the person or a
+ * reply to one of their messages. They only narrow what a person already reads, never widen it.
  */
 
 export interface ChannelUnread {
@@ -17,7 +23,8 @@ export interface ChannelUnread {
 /**
  * What the queries need of a membership: who it is, its role and its day, the channels of its server and its read
  * markers. A channel comes with whether it is private and whether this person is listed on it (`members`, read for this
- * person alone), because a channel the person cannot read has no unread state and is left out of every count.
+ * person alone), because a channel the person cannot read has no unread state and is left out of every count. The
+ * membership's notification settings come with it.
  */
 export interface MembershipForUnread {
   id: string;
@@ -26,6 +33,7 @@ export interface MembershipForUnread {
   role: MemberRole;
   createdAt: Date;
   reads: { channelId: string; lastReadAt: Date }[];
+  notifications: SettingRow[];
   server: { channels: { id: string; isPrivate: boolean; members: { memberId: string }[] }[] };
 }
 
@@ -58,8 +66,9 @@ export function unreadWhere(memberships: MembershipForUnread[]): Prisma.MessageW
 }
 
 /**
- * Unread state of every channel of the given memberships, which must all belong to one person. Two grouped queries
- * (unread messages per channel, and those among them that mention the person), whatever the number of servers.
+ * Unread state of every channel of the given memberships, which must all belong to one person. Three grouped queries
+ * (unread messages per channel, those among them that mention the person and those that answer one of the person's
+ * messages), whatever the number of servers. The person's notification settings are applied last.
  * The result is keyed by channel id, with a row for every channel of every server given that the person may read: a
  * private channel they are not on has no row, so it is in no count and no mark.
  */
@@ -73,22 +82,36 @@ export async function unreadByChannel(memberships: MembershipForUnread[]): Promi
   const where = unreadWhere(memberships);
   const userId = memberships[0].userId;
 
-  const [unread, mentioned] = await Promise.all([
+  const [unread, mentioned, answered] = await Promise.all([
     prisma.message.groupBy({ by: ["channelId"], where, _count: { _all: true } }),
     prisma.message.groupBy({
       by: ["channelId"],
       where: { AND: [where, { mentions: { some: { userId } } }] },
       _count: { _all: true },
     }),
+    // A reply is always in the channel of its original, so the original's author is the person across every server
+    prisma.message.groupBy({
+      by: ["channelId"],
+      where: { AND: [where, { replyTo: { member: { userId } } }] },
+      _count: { _all: true },
+    }),
   ]);
 
-  for (const row of unread) {
-    const entry = result.get(row.channelId);
-    if (entry) entry.unread = row._count._all > 0;
-  }
-  for (const row of mentioned) {
-    const entry = result.get(row.channelId);
-    if (entry) entry.mentions = row._count._all;
+  const counts = new Map<string, { unread: number; mentions: number; replies: number }>();
+  const countsOf = (channelId: string) => {
+    let entry = counts.get(channelId);
+    if (!entry) counts.set(channelId, (entry = { unread: 0, mentions: 0, replies: 0 }));
+    return entry;
+  };
+  for (const row of unread) countsOf(row.channelId).unread = row._count._all;
+  for (const row of mentioned) countsOf(row.channelId).mentions = row._count._all;
+  for (const row of answered) countsOf(row.channelId).replies = row._count._all;
+
+  for (const member of memberships) {
+    for (const channel of readableChannels(member)) {
+      const level = levelFor(member.notifications, channel.id);
+      result.set(channel.id, applyLevel(level, counts.get(channel.id) ?? { unread: 0, mentions: 0, replies: 0 }));
+    }
   }
   return result;
 }
@@ -125,6 +148,7 @@ export function membershipForUnread(userId: string) {
     role: true,
     createdAt: true,
     reads: { select: { channelId: true, lastReadAt: true } },
+    notifications: settingsSelect,
     server: { select: { channels: channelsForUnread(userId) } },
   } satisfies Prisma.MemberSelect;
 }

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemberRole } from "@prisma/client";
 import { dictionary, type Lang, type LegalDoc } from "@/i18n/dictionary";
 
+vi.mock("@/lib/stored-limits", async () => (await import("./no-stored-limits")).noStoredLimits());
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/auth", () => ({
   getAuthenticatedUser: vi.fn(),
@@ -20,16 +21,16 @@ vi.mock("@/lib/prisma", () => ({
     attachment: { findMany: vi.fn(async () => []) },
     ban: { findMany: vi.fn(async () => []) },
     userBlock: { findMany: vi.fn(async () => []) },
-    report: { findMany: vi.fn(async () => []) },
+    report: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     auditEntry: { findMany: vi.fn(async () => []) },
     member: { findMany: vi.fn() },
     channel: { findFirst: vi.fn(async () => ({ id: "c1" })) },
-    message: { update: vi.fn() },
+    message: { update: vi.fn(), findMany: vi.fn(async () => []) },
     timeout: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
   },
 }));
 vi.mock("@/lib/rbac-message-edit", () => ({ canEditMessage: vi.fn(async () => true) }));
-vi.mock("@/lib/rbac", () => ({ getMessageRemoval: vi.fn() }));
+vi.mock("@/lib/rbac", () => ({ getMessageRemoval: vi.fn(), canPost: vi.fn(async () => true) }));
 
 import { getAuthenticatedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";

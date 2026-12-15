@@ -10,11 +10,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { dictionary, type Lang, type LegalDoc } from "@/i18n/dictionary";
 import PrivacyPage from "@/site/pages/PrivacyPage";
 
+vi.mock("@/lib/stored-limits", async () => (await import("./no-stored-limits")).noStoredLimits());
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/auth", () => ({ getAuthenticatedUser: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     user: { findUnique: vi.fn() },
+    message: { findMany: vi.fn(async () => []) },
     directMessage: { findMany: vi.fn() },
     attachment: { findMany: vi.fn() },
     ban: { findMany: vi.fn() },

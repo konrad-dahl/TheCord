@@ -32,6 +32,7 @@ vi.mock("@/lib/prisma", () => ({
     message: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn() },
     channel: { findFirst: vi.fn(), findMany: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn(), delete: vi.fn() },
     member: { delete: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(async () => null) },
+    report: { count: vi.fn(async () => 0) },
     timeout: { findUnique: vi.fn(async () => null) },
     auditEntry: { create: vi.fn() },
     server: { delete: vi.fn(), findUnique: vi.fn(async () => ({ iconId: null })), findMany: vi.fn(async () => []) },

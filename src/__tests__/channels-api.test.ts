@@ -6,6 +6,7 @@ import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemberRole } from "@prisma/client";
 
+vi.mock("@/lib/stored-limits", async () => (await import("./no-stored-limits")).noStoredLimits());
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 // getAcceptedUser is the terms gate over getAuthenticatedUser; these tests are about the routes behind it, so it lets the mocked user through.
 vi.mock("@/lib/auth", () => {
@@ -317,6 +318,12 @@ describe("POST /api/servers", () => {
 
 describe("GET /api/user/export", () => {
   it("names the channel of every message", async () => {
+    // The messages are found by their author, not through the membership
+    const server = { name: "Crew" };
+    vi.mocked(prisma.message.findMany).mockResolvedValue([
+      { id: "msg-1", content: "Hej", sentAt: at, serverId: "s1", server, channelId: "c1", channel: { name: "general", isPrivate: false } },
+      { id: "msg-2", content: "Gear?", sentAt: at, serverId: "s1", server, channelId: "c2", channel: { name: "gear", isPrivate: false } },
+    ] as never);
     vi.mocked(prisma.user.findUnique).mockResolvedValue({
       id: "u-me",
       email: "me@example.test",
@@ -332,10 +339,6 @@ describe("GET /api/user/export", () => {
           createdAt: at,
           reads: [],
           server: { id: "s1", name: "Crew", createdAt: at },
-          messages: [
-            { id: "msg-1", content: "Hej", sentAt: at, createdAt: at, channelId: "c1", channel: { name: "general" } },
-            { id: "msg-2", content: "Gear?", sentAt: at, createdAt: at, channelId: "c2", channel: { name: "gear" } },
-          ],
         },
       ],
     } as never);
@@ -348,8 +351,10 @@ describe("GET /api/user/export", () => {
       ["general", "Hej"],
       ["gear", "Gear?"],
     ]);
-    expect(vi.mocked(prisma.user.findUnique).mock.calls[0][0]!.include).toMatchObject({
-      memberships: { include: { messages: { select: expect.objectContaining({ channel: { select: { name: true } } }) } } },
+    // The channel's name is read with each message, and the messages are the ones the person is the author of
+    expect(vi.mocked(prisma.message.findMany).mock.calls[0][0]).toMatchObject({
+      where: { authorUserId: "u-me" },
+      select: expect.objectContaining({ channel: { select: { name: true, isPrivate: true } } }),
     });
   });
 });

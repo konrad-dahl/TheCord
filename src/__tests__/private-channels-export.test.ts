@@ -40,6 +40,7 @@ const { db, session, extra } = await vi.hoisted(async () => {
   return { db, session: { userId: null as string | null }, extra };
 });
 
+vi.mock("@/lib/stored-limits", async () => (await import("./no-stored-limits")).noStoredLimits());
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/auth", () => ({
   getAuthenticatedUser: async () => db.users.find((u) => u.id === session.userId) ?? null,
@@ -75,10 +76,11 @@ async function exportOf(userId: string) {
 function fillChannel(id: string, userId: string) {
   const member = db.members.find((m) => m.userId === userId);
   if (!member) return;
-  const message = { id: `msg-${id}-${userId}`, content: `mine in ${id}`, sentAt: new Date("2026-12-14T10:00:00Z"), createdAt: new Date("2026-12-14T10:00:00Z"), replyToId: null, editedAt: null, channelId: id, memberId: member.id, serverId: SERVER };
+  const message = { id: `msg-${id}-${userId}`, content: `mine in ${id}`, sentAt: new Date("2026-12-14T10:00:00Z"), createdAt: new Date("2026-12-14T10:00:00Z"), replyToId: null, editedAt: null, channelId: id, memberId: member.id, authorUserId: userId, serverId: SERVER };
   db.messages.push(message);
   extra.reads.push({ memberId: member.id, channelId: id, lastReadAt: new Date("2026-12-14T10:05:00Z") });
-  const other = { ...message, id: `msg-about-${id}-${userId}`, content: `about ${userId}`, memberId: db.members.find((m) => m.userId === (userId === cast.owner ? cast.moderator : cast.owner))!.id };
+  const aboutAuthor = userId === cast.owner ? cast.moderator : cast.owner;
+  const other = { ...message, id: `msg-about-${id}-${userId}`, content: `about ${userId}`, authorUserId: aboutAuthor, memberId: db.members.find((m) => m.userId === aboutAuthor)!.id };
   db.messages.push(other);
   extra.mentions.push({ userId, messageId: other.id });
   db.addAttachment({ id: `file-${id}-${userId}`, fileName: "plan.png", contentType: "image/png", size: 12, uploaderId: userId, channelId: id, messageId: message.id });

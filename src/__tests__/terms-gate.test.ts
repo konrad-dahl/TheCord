@@ -10,6 +10,7 @@ import { TERMS_VERSION } from "@/lib/terms";
 
 const session = vi.hoisted(() => ({ person: null as Record<string, unknown> | null }));
 
+vi.mock("@/lib/stored-limits", async () => (await import("./no-stored-limits")).noStoredLimits());
 vi.mock("@/lib/realtime/presence", async () => (await import("./no-presence")).noPresence());
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
@@ -48,14 +49,14 @@ vi.mock("@/lib/prisma", () => ({
     attachment: { findMany: vi.fn(async () => []) },
     ban: { findMany: vi.fn(async () => []) },
     userBlock: { findMany: vi.fn(async () => []) },
-    report: { findMany: vi.fn(async () => []) },
     timeout: { findMany: vi.fn(async () => []) },
     auditEntry: { findMany: vi.fn(async () => []) },
     conversation: { deleteMany: vi.fn() },
     member: { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), delete: vi.fn() },
     server: { findUnique: vi.fn(), findMany: vi.fn(async () => []), create: vi.fn() },
     channel: { findMany: vi.fn(), findFirst: vi.fn(), count: vi.fn(), aggregate: vi.fn() },
-    message: { findMany: vi.fn(), findFirst: vi.fn() },
+    message: { findMany: vi.fn(async () => []), findFirst: vi.fn() },
+    report: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     $transaction: vi.fn(),
   },
 }));

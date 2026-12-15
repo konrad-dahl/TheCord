@@ -5,10 +5,18 @@ import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { attachmentUrl, cleanFileName } from "@/lib/attachments";
 import { pictureUrl } from "@/lib/pictures";
 import { readableChannelIds } from "@/lib/channel-access";
+import { EXPORT_RATE } from "@/lib/limits";
+import { storedRateRefusal } from "@/lib/stored-limits";
 
 /**
  * GET /api/user/export
- * GDPR Compliance: Export all user data.
+ * GDPR Compliance: Export all user data. A person may export EXPORT_RATE times in a window (lib/limits.ts, counted in the
+ * database); the next answers 429 with `Retry-After`.
+ * Every message the person wrote is in it: they are read by the author on the message (`authorUserId`), not through the
+ * membership, so the messages in a server the person left, or was removed or banned from, are in the file too (a kick, a ban
+ * and a leave remove the membership and clear the message's link to it, and leave the author). The earlier texts of a
+ * message the person edited while a report of it was open (the edit trail the server keeps for its moderators) are not: like
+ * a report about the person, they are not read by the person they concern.
  * The file holds the person's own email address and nobody else's: other members of the person's servers
  * appear only as counts. It carries the person's read markers (the channel, with the time they have read up to) and the
  * mentions of them (the server, the channel and the time), the person's reactions (the emoji, the message id and the time), the
@@ -33,6 +41,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Counted before the database is read: an export reads everything the person wrote
+  const tooMany = await storedRateRefusal("export", user.id, EXPORT_RATE);
+  if (tooMany) return tooMany;
+
   try {
     // Fetch all user data
     const userData = await prisma.user.findUnique({
@@ -45,18 +57,6 @@ export async function GET(request: NextRequest) {
                 id: true,
                 name: true,
                 createdAt: true,
-              },
-            },
-            messages: {
-              select: {
-                id: true,
-                content: true,
-                sentAt: true,
-                createdAt: true,
-                replyToId: true,
-                editedAt: true,
-                channelId: true,
-                channel: { select: { name: true } },
               },
             },
             notifications: {
@@ -115,6 +115,24 @@ export async function GET(request: NextRequest) {
       },
     });
 
+    // Every message the person wrote, wherever it is now. They are found by the account on the message and not through the
+    // memberships: a kick, a ban or leaving removes the membership and the message loses its link to it, but not its author.
+    const authored = await prisma.message.findMany({
+      where: { authorUserId: user.id },
+      orderBy: [{ sentAt: "asc" }, { sequence: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        content: true,
+        sentAt: true,
+        replyToId: true,
+        editedAt: true,
+        channelId: true,
+        serverId: true,
+        server: { select: { name: true } },
+        channel: { select: { name: true, isPrivate: true } },
+      },
+    });
+
     // The files the person uploaded, in channels and in conversations, sent or still waiting in a composer. Only the
     // person's own: a file another person uploaded is that person's to export, and the other participant of a
     // conversation appears as a display name.
@@ -146,6 +164,10 @@ export async function GET(request: NextRequest) {
     );
     const channelNameIfReadable = (channelId: string | null, name: string | undefined) =>
       channelId !== null && name !== undefined && readable.has(channelId) ? name : null;
+    // A message in a server the person has left keeps its channel's name when the channel is a public one, which they knew
+    // while they were in it; a private channel they do not read stays unnamed, as everywhere else in the file.
+    const channelNameOfMessage = (message: (typeof authored)[number]) =>
+      readable.has(message.channelId) || !message.channel.isPrivate ? message.channel.name : null;
 
     // The moderation that concerns the person: what was done to them and what they did. The other person in an entry is not
     // named: the person reads what was said to them and by which action, not who the moderator was.
@@ -222,7 +244,7 @@ export async function GET(request: NextRequest) {
         serverName: m.server.name,
         role: m.role,
         joinedAt: m.createdAt,
-        messageCount: m.messages.length,
+        messageCount: authored.filter((message) => message.serverId === m.server.id).length,
       })),
       ownedServers: userData.servers.map((s) => ({
         id: s.id,
@@ -342,19 +364,16 @@ export async function GET(request: NextRequest) {
         reportedAt: report.createdAt,
         handled: report.handledAt !== null,
       })),
-      messages: userData.memberships.flatMap((m) =>
-        m.messages.map((msg) => ({
-          id: msg.id,
-          serverId: m.server.id,
-          serverName: m.server.name,
-          channelName: channelNameIfReadable(msg.channelId, msg.channel.name),
-          content: msg.content,
-          sentAt: msg.sentAt,
-          replyToId: msg.replyToId,
-          editedAt: msg.editedAt,
-        }))
-      ),
-    };
+      messages: authored.map((msg) => ({
+        id: msg.id,
+        serverId: msg.serverId,
+        serverName: msg.server.name,
+        channelName: channelNameOfMessage(msg),
+        content: msg.content,
+        sentAt: msg.sentAt,
+        replyToId: msg.replyToId,
+        editedAt: msg.editedAt,
+      })),    };
 
     return NextResponse.json(exportData);
   } catch (error) {

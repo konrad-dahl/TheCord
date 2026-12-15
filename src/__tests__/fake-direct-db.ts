@@ -202,6 +202,8 @@ export function createFakeDirectDb() {
         reads.find((r) => r.conversationId === where.conversationId_userId.conversationId && r.userId === where.conversationId_userId.userId) ?? null,
       ),
     },
+    // Nor channel messages: the export asks for the ones the person wrote, and there are none
+    message: { findMany: vi.fn(async () => []) },
     // No files in these tests: the routes that delete or export ask which files there are, and there are none
     attachment: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(async (work: Promise<unknown>[]) => Promise.all(work)),

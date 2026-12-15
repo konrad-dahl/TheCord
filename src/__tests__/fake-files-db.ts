@@ -73,6 +73,9 @@ export function createFakeFilesDb() {
 
   const messageWith = (message: Row) => ({
     ...message,
+    // The export reads the server and the channel of each message it finds by its author
+    server: servers.find((s) => s.id === message.serverId) ?? null,
+    channel: channels.find((c) => c.id === message.channelId) ?? null,
     member: memberWithUser(members.find((m) => m.id === message.memberId)),
     replyTo: null,
     reactions: [],

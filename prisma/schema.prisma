@@ -109,6 +109,13 @@ model User {
   reportsAbout   Report[]    @relation("ReportTarget")
   reportsHandled Report[]    @relation("ReportHandler")
 
+  // The second factor (TheCord's own, keyed on this id and never on the email): the authenticator app, its backup codes,
+  // the passkeys and the challenge a passkey ceremony is waiting on. All of it goes with the account.
+  twoFactor            TwoFactor?
+  twoFactorBackupCodes TwoFactorBackupCode[]
+  passkeys             Passkey[]
+  webauthnChallenges   WebauthnChallenge[]
+
   createdAt DateTime @default(now())
 }
 
@@ -654,4 +661,78 @@ model RateCounter {
 
   @@id([userId, bucket])
   @@index([windowStart])
+}
+
+// The authenticator-app factor of one person. A row with confirmedAt null is an enrolment that has been started and not
+// confirmed: it counts for nothing until a code from the app has been entered. The secret is sealed with AES-256-GCM under
+// the application key (TWO_FACTOR_KEY, src/lib/second-factor/crypto.ts) and is never read back to the browser.
+model TwoFactor {
+  userId String @id
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  secret      String
+  confirmedAt DateTime?
+
+  // The time step of the last code accepted: a step at or before it is refused, so a code works once
+  lastUsedStep Int?
+
+  // Wrong codes since the last right one; five lock the factor until lockedUntil (backup codes count here too)
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// One backup code: a keyed hash of it (never the code), and when it was used. A code works once.
+model TwoFactorBackupCode {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  hash   String
+  usedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@unique([userId, hash])
+  @@index([userId])
+}
+
+// A WebAuthn credential of TheCord's own, kept apart from Clerk's. It stores what a later sign-in check and the
+// recovery-key unlock need: the credential id, the public key (SPKI), the signature counter, the transports and the
+// two backup flags (deviceType says whether the passkey can be synced, backedUp whether it is). prfEnabled records
+// whether the authenticator offered the PRF extension at registration; its output is not used yet.
+model Passkey {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name         String
+  credentialId String   @unique
+  publicKey    Bytes
+  counter      BigInt   @default(0)
+  transports   String[]
+  deviceType   String
+  backedUp     Boolean  @default(false)
+  prfEnabled   Boolean  @default(false)
+
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+
+  @@index([userId])
+}
+
+// The challenge a passkey ceremony is waiting on: one per person and purpose ("register" or "assert"), used once and
+// good for two minutes. Asking for a new one replaces the old.
+model WebauthnChallenge {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  purpose   String
+  challenge String
+  expiresAt DateTime
+
+  @@unique([userId, purpose])
 }

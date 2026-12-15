@@ -5944,7 +5944,9 @@ a.attachment-file {
     }
   }
 
+  // The topic's flex basis of 0 (beside the name) would be a height of 0 in the column: size it by its own line
   .has-panels .chat-channel-topic {
+    flex: none;
     width: 100%;
     padding-left: 0;
     border-left: 0;

@@ -3,7 +3,7 @@ import { isInlineImage } from "./file-type";
 
 /**
  * Profile pictures and server icons: the limits and the shapes the server and the browser share. Nothing here touches the
- * disk or the database (src/lib/pictures-db.ts and src/lib/picture-route.ts do), so the components import it too.
+ * disk or the database (getReadablePicture in src/lib/rbac.ts and src/lib/picture-route.ts do), so the components import it too.
  *
  * A picture is a file stored under UPLOADS_DIR by a random id (the same folder and the same rules as the files on
  * messages, src/lib/uploads.ts). It is its own thing and not an attachment: it belongs to a person or a server, not to a

@@ -46,7 +46,7 @@ model User {
   // The profile picture, when the person has set one: a file stored under UPLOADS_DIR by avatarId (a random id the server
   // makes, new at every change, so a browser never shows an old picture under a new one), the type found from its bytes
   // (one of the four inline image types) and its size. The three are set and cleared together. Whoever shares a server or
-  // a conversation with the person may read the file (src/lib/pictures-db.ts). It goes with the account: the delete route
+  // a conversation with the person may read the file (getReadablePicture in src/lib/rbac.ts). It goes with the account: the delete route
   // reads avatarId before the row goes and removes the file after.
   avatarId   String? @unique
   avatarType String?

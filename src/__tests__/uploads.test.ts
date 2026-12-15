@@ -133,6 +133,27 @@ describe("storeUpload", () => {
     expect(await readdir(dir)).toEqual([]);
   });
 
+  it("does not cancel the body when the limit is passed, and a source still feeding it cannot make an exception", async () => {
+    // The server feeds a chunked request body as the bytes come in and writes into it without asking; a cancelled stream
+    // is closed, so that write throws where no route can catch it. The body is left alone instead.
+    let cancelled = false;
+    let controllerOf!: ReadableStreamDefaultController<Uint8Array>;
+    const fed = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controllerOf = controller;
+        controller.enqueue(filled(3000));
+        controller.enqueue(filled(3000));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    await expect(storeUpload(fed, ID, 4000)).rejects.toBeInstanceOf(UploadTooLargeError);
+    expect(cancelled).toBe(false);
+    expect(() => controllerOf.enqueue(filled(10))).not.toThrow();
+    expect(await readdir(dir)).toEqual([]);
+  });
+
   it("refuses an empty body and leaves nothing", async () => {
     await expect(storeUpload(bodyOf([]), ID)).rejects.toBeInstanceOf(EmptyUploadError);
     await expect(storeUpload(bodyOf([new Uint8Array(0)]), ID)).rejects.toBeInstanceOf(EmptyUploadError);

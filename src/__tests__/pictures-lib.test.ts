@@ -132,6 +132,13 @@ describe("the migration", () => {
     expect(statements).toMatch(/char_length\("topic"\) <= 120/);
   });
 
+  it("makes a half-set picture fail its check: the set branch names every column IS NOT NULL", () => {
+    // A CHECK that evaluates to NULL passes, so an id with a NULL type or size needs a branch that is false
+    for (const [id, type, size] of [["avatarId", "avatarType", "avatarSize"], ["iconId", "iconType", "iconSize"]]) {
+      expect(statements).toContain(`"${id}" IS NOT NULL AND "${type}" IS NOT NULL AND "${size}" IS NOT NULL`);
+    }
+  });
+
   it("matches the schema column for column", () => {
     for (const column of ["avatarId", "avatarType", "avatarSize"]) {
       expect(model("User")).toMatch(new RegExp(`${column}\\s+\\S+\\?`));
@@ -158,6 +165,11 @@ describe("the stylesheet", () => {
   it("puts a channel's topic on one line with an ellipsis, under the name on a phone", () => {
     expect(scss).toMatch(/\.chat-channel-topic \{[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/);
     expect(scss).toMatch(/\.has-panels \.chat-channel-bar \.chat-channel-heading \{\s*flex-direction: column/);
+  });
+
+  it("sizes the topic by its own line in the phone's column, since a flex basis of 0 collapses it to no height", () => {
+    expect(scss).toMatch(/\.chat-channel-topic \{\s*flex: 1 1 0;/);
+    expect(scss).toMatch(/\.has-panels \.chat-channel-topic \{\s*flex: none;/);
   });
 
   it("keeps the fields of the new forms at 16 px and their buttons at 44 px on a phone", () => {

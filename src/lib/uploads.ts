@@ -1,11 +1,10 @@
 import { createReadStream, createWriteStream } from "node:fs";
+import { once } from "node:events";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable, Transform } from "node:stream";
-import type { ReadableStream as NodeWebStream } from "node:stream/web";
-import { pipeline } from "node:stream/promises";
+import { Readable } from "node:stream";
 import { isAttachmentId, MAX_FILE_BYTES } from "./attachments";
 import { SNIFF_BYTES } from "./file-type";
 
@@ -63,6 +62,11 @@ export class EmptyUploadError extends Error {
  * passes `maxBytes`, so a file of any size costs the server one chunk of memory and at most `maxBytes` of disk, and the
  * part that is left is never read. The bytes go to a temporary name first and are renamed when they are all there, so
  * a download never sees half a file; a failure of any kind removes the temporary file.
+ *
+ * The body is read by hand and never cancelled when the limit is passed. A request body that arrives chunked is fed by
+ * the server as the bytes come in, and cancelling it while it is still being fed makes the server write into a closed
+ * stream (`ReadableStream is already closed`), an exception no route can catch. Not reading on is enough: nothing more is
+ * taken from the body, the answer goes out, and the server drops what is left with the request.
  */
 export async function storeUpload(
   body: ReadableStream<Uint8Array>,
@@ -76,24 +80,40 @@ export async function storeUpload(
   let size = 0;
   const heads: Buffer[] = [];
   let headLength = 0;
-  const counter = new Transform({
-    transform(chunk: Buffer, _encoding, done) {
+  const reader = body.getReader();
+  const file = createWriteStream(temporary, { flags: "wx", mode: 0o600 });
+  let writeError: Error | null = null;
+  file.on("error", (error) => {
+    writeError = error;
+  });
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (writeError) throw writeError;
+      if (done) break;
+      const chunk = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
       size += chunk.length;
-      if (size > maxBytes) return done(new UploadTooLargeError());
+      if (size > maxBytes) throw new UploadTooLargeError();
       if (headLength < SNIFF_BYTES) {
         const part = chunk.subarray(0, SNIFF_BYTES - headLength);
         heads.push(Buffer.from(part));
         headLength += part.length;
       }
-      done(null, chunk);
-    },
-  });
-
-  try {
-    await pipeline(Readable.fromWeb(body as unknown as NodeWebStream<Uint8Array>), counter, createWriteStream(temporary, { flags: "wx", mode: 0o600 }));
+      if (!file.write(chunk)) await once(file, "drain");
+    }
+    await new Promise<void>((resolve, reject) => {
+      if (writeError) return reject(writeError);
+      file.once("error", reject);
+      file.end(resolve);
+    });
     if (size === 0) throw new EmptyUploadError();
     await rename(temporary, target);
   } catch (error) {
+    file.destroy();
+    // The temporary name is removed only once the file is closed, or a late open could make it again
+    if (!file.closed) await once(file, "close").catch(() => undefined);
+    reader.releaseLock();
     await rm(temporary, { force: true });
     throw error;
   }

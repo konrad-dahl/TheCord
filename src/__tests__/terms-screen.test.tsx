@@ -23,6 +23,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     member: { findMany: vi.fn(), create: vi.fn() },
     server: { findUnique: vi.fn() },
+    invite: { updateMany: vi.fn() },
     user: { findUnique: vi.fn() },
     ban: { findUnique: vi.fn(async () => null) },
   },
@@ -36,6 +37,8 @@ import TermsGate from "@/site/pages/TermsGate";
 import ServersPage from "@/site/pages/ServersPage";
 import SettingsPage from "@/site/pages/SettingsPage";
 import InvitePage from "@/site/pages/InvitePage";
+import InviteRedeem from "@/components/invite/InviteRedeem";
+import InviteSignIn from "@/components/invite/InviteSignIn";
 import ServerChatPage from "@/site/pages/ServerChatPage";
 
 const langs: Lang[] = ["en", "sv"];
@@ -189,7 +192,7 @@ describe("the pages behind sign-in", () => {
   const pages: [string, (lang: Lang) => Promise<unknown>][] = [
     ["/servers", (lang) => ServersPage({ lang })],
     ["/settings", (lang) => SettingsPage({ lang })],
-    ["/invite/<code>", (lang) => InvitePage({ lang, params: Promise.resolve({ code: "abc" }) })],
+    ["/invite", (lang) => InvitePage({ lang })],
     [
       "/servers/<id>/<channel>",
       (lang) => ServerChatPage({ lang, params: Promise.resolve({ id: "s1", channelId: "c1" }) }),
@@ -222,11 +225,17 @@ describe("the pages behind sign-in", () => {
     expect(prisma.user.findUnique).not.toHaveBeenCalled();
   });
 
-  it("an invite shows its join card once they have accepted, and adds nobody until the button is pressed", async () => {
+  it("an invite shows its card once they have accepted, and adds nobody until the button is pressed", async () => {
     vi.mocked(getAuthenticatedUser).mockResolvedValue({ ...unaccepted, termsVersion: TERMS_VERSION } as never);
-    vi.mocked(prisma.server.findUnique).mockResolvedValue({ id: "s1", name: "Crew", members: [], _count: { members: 2 } } as never);
-    const page = await InvitePage({ lang: "en", params: Promise.resolve({ code: "abc" }) });
-    expect(page).not.toBeNull();
+    const page = (await InvitePage({ lang: "en" })) as { type: unknown };
+    expect(page.type).toBe(InviteRedeem);
     expect(prisma.member.create).not.toHaveBeenCalled();
+    expect(prisma.invite.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("an invite offers the sign-in to a visitor who is not signed in", async () => {
+    vi.mocked(getAuthenticatedUser).mockResolvedValue(null as never);
+    const page = (await InvitePage({ lang: "en" })) as { type: unknown };
+    expect(page.type).toBe(InviteSignIn);
   });
 });

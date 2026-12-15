@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The invite code goes to owners and moderators only. A guest's API responses and the props of the server-rendered
-// pages carry no inviteCode key at all, not even an empty one. The rules run for real over a mocked database.
+// pages carry no inviteCode key at all, not even an empty one. The code is the token of the invite that works now (Invite), and
+// the column of the first kind (Server.inviteCode) is not read. The rules run for real over a mocked database.
 import { NextRequest } from "next/server";
 import { isValidElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,7 +58,9 @@ const memberRow = (id: string, role: MemberRole, user: { id: string; name: strin
 const server = {
   id: "s1",
   name: "Crew",
-  inviteCode: CODE,
+  inviteCode: "the-column-of-the-first-kind-is-not-read",
+  // The link that works now (the secret is the invite's token)
+  invites: [{ token: CODE, createdAt: at, expiresAt: new Date("2099-01-01T00:00:00Z"), maxUses: null, uses: 0, revokedAt: null }],
   isRestricted: false,
   createdAt: at,
   ownerId: alice.id,
@@ -106,6 +109,7 @@ const noCode = (value: unknown) => {
 const withCode = (value: unknown) => {
   expect(keys(value)).toContain("inviteCode");
   expect(JSON.stringify(value)).toContain(CODE);
+  expect(JSON.stringify(value)).not.toContain("the-column-of-the-first-kind");
 };
 
 beforeEach(() => {

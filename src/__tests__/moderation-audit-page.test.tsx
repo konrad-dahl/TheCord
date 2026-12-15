@@ -37,6 +37,8 @@ vi.mock("@/lib/auth", () => ({ getAuthenticatedUser: vi.fn(), redirectToSignIn: 
 vi.mock("@/lib/rbac", () => ({ getServerMember: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    // The people waiting to join (the settings page lists them); none here
+    joinRequest: { findMany: vi.fn(async () => []) },
     auditEntry: {
       // The query as the page writes it: this server's entries, newest first with the id as the tie-break, after a cursor
       findFirst: reads.auditFindFirst.mockImplementation(async ({ where }: { where: { id: string; serverId: string } }) =>

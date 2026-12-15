@@ -32,7 +32,9 @@ describe("routes", () => {
     expect(routes.sv.server).toBe("/servers/[id]");
     expect(routes.sv.channel).toBe("/servers/[id]/[channelId]");
     expect(routes.sv.settings).toBe("/settings");
-    expect(routes.sv.invite).toBe("/invite/[code]");
+    // An invite's secret is in the fragment of /invite; the first kind of link, with the code in the path, is kept for one release
+    expect(routes.sv.invite).toBe("/invite");
+    expect(routes.sv.inviteLegacy).toBe("/invite/[code]");
   });
   it("puts a channel under its server in each language", () => {
     expect(routes.sv.channel).toBe(`${routes.sv.server}/[channelId]`);
@@ -94,8 +96,10 @@ describe("pathTo", () => {
     expect(pathTo("en", "conversation", { id: "d-1" })).toBe("/en/messages/d-1");
     expect(pathTo("sv", "messages")).toBe("/meddelanden");
     expect(pathTo("en", "messages")).toBe("/en/messages");
-    expect(pathTo("sv", "invite", { code: "x_Y-9" })).toBe("/invite/x_Y-9");
-    expect(pathTo("en", "invite", { code: "x_Y-9" })).toBe("/en/invite/x_Y-9");
+    expect(pathTo("sv", "inviteLegacy", { code: "x_Y-9" })).toBe("/invite/x_Y-9");
+    expect(pathTo("en", "inviteLegacy", { code: "x_Y-9" })).toBe("/en/invite/x_Y-9");
+    expect(pathTo("sv", "invite")).toBe("/invite");
+    expect(pathTo("en", "invite")).toBe("/en/invite");
   });
   it("encodes a value that is not URL safe", () => {
     expect(pathTo("sv", "server", { id: "a b/c" })).toBe("/servers/a%20b%2Fc");
@@ -123,7 +127,8 @@ describe("matchRoute", () => {
     expect(matchRoute("sv", "/servers/abc")).toEqual({ key: "server", params: { id: "abc" } });
     expect(matchRoute("sv", "/servers/abc/c1")).toEqual({ key: "channel", params: { id: "abc", channelId: "c1" } });
     expect(matchRoute("en", "/en/servers/abc/c1")).toEqual({ key: "channel", params: { id: "abc", channelId: "c1" } });
-    expect(matchRoute("en", "/en/invite/abc")).toEqual({ key: "invite", params: { code: "abc" } });
+    expect(matchRoute("en", "/en/invite/abc")).toEqual({ key: "inviteLegacy", params: { code: "abc" } });
+    expect(matchRoute("en", "/en/invite")).toEqual({ key: "invite", params: {} });
     expect(matchRoute("sv", "/")?.key).toBe("home");
     expect(matchRoute("en", "/en")?.key).toBe("home");
   });
@@ -150,7 +155,8 @@ describe("otherLang", () => {
     conversation: { id: "d1" },
     settings: undefined,
     siteReports: undefined,
-    invite: { code: "c1" },
+    invite: undefined,
+    inviteLegacy: { code: "c1" },
     demo: undefined,
     privacy: undefined,
     terms: undefined,

@@ -26,7 +26,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const show = (lang: "en" | "sv", onChange?: (code: string) => void) =>
+const show = (lang: "en" | "sv", onChange?: (state: unknown) => void) =>
   act(() => {
     root.render(
       <I18nProvider lang={lang}>
@@ -62,18 +62,62 @@ describe("New link", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("posts to the route once confirmed, then shows the new link in the language of the page and hands the code on", async () => {
-    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ inviteCode: "newcode" }) });
+  it("offers the expiry, a week by default, and a use limit that is empty by default", async () => {
+    show("en");
+    await click(button("New link"));
+    const select = container.querySelector(".invite-options select") as HTMLSelectElement;
+    expect(select.value).toBe("7d");
+    expect([...select.options].map((o) => o.value)).toEqual(["1h", "1d", "7d", "30d"]);
+    expect((container.querySelector(".invite-options input") as HTMLInputElement).value).toBe("");
+  });
+
+  it("posts the defaults when nothing is changed, then shows the new link under the fragment and hands the state on", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ inviteCode: "newcode", inviteExpiresAt: "2026-12-22T12:00:00.000Z", inviteMaxUses: null, inviteUses: 0 }),
+    });
     const onChange = vi.fn();
     show("sv", onChange);
     await click(button("Ny länk"));
     await click(button("Byt länk"));
     expect(fetchMock).toHaveBeenCalledWith("/api/servers/srv-1/invite/regenerate", expect.objectContaining({ method: "POST" }));
-    expect(onChange).toHaveBeenCalledWith("newcode");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ expiresIn: "7d", maxUses: null });
+    expect(onChange).toHaveBeenCalledWith({ inviteCode: "newcode", inviteExpiresAt: "2026-12-22T12:00:00.000Z", inviteMaxUses: null, inviteUses: 0 });
     const done = container.querySelector(".invite-done");
     expect(done?.textContent).toContain("Ny länk klar");
-    expect(done?.querySelector("code")?.textContent).toBe(`${window.location.origin}/invite/newcode`);
+    expect(done?.querySelector("code")?.textContent).toBe(`${window.location.origin}/invite#newcode`);
     expect(container.querySelector(".invite-confirm")).toBeNull();
+  });
+
+  it("sends the chosen expiry and limit", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ inviteCode: "newcode", inviteExpiresAt: null, inviteMaxUses: 5, inviteUses: 0 }) });
+    show("en");
+    await click(button("New link"));
+    const select = container.querySelector(".invite-options select") as HTMLSelectElement;
+    const input = container.querySelector(".invite-options input") as HTMLInputElement;
+    await act(async () => {
+      const setSelect = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+      setSelect.call(select, "1d");
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      const setInput = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setInput.call(input, "5");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(button("Replace link"));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ expiresIn: "1d", maxUses: 5 });
+  });
+
+  it("does not post a limit outside 1 to 1000", async () => {
+    show("en");
+    await click(button("New link"));
+    const input = container.querySelector(".invite-options input") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "5000");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(button("Replace link").disabled).toBe(true);
+    await click(button("Replace link"));
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("builds the English link under /en", async () => {
@@ -81,7 +125,7 @@ describe("New link", () => {
     show("en");
     await click(button("New link"));
     await click(button("Replace link"));
-    expect(container.querySelector(".invite-done code")?.textContent).toBe(`${window.location.origin}/en/invite/newcode`);
+    expect(container.querySelector(".invite-done code")?.textContent).toBe(`${window.location.origin}/en/invite#newcode`);
   });
 
   it("shows a refusal as an error and no link", async () => {
@@ -91,5 +135,16 @@ describe("New link", () => {
     await click(button("Byt länk"));
     expect(container.querySelector(".invite-done")).toBeNull();
     expect(container.querySelector('[role="alert"]')?.textContent).toBe("Förbjudet: bara ägare och moderatorer kan byta inbjudningslänken");
+  });
+
+  it("says so when no link works", () => {
+    act(() => {
+      root.render(
+        <I18nProvider lang="en">
+          <InviteControls serverId="srv-1" inviteCode={null} />
+        </I18nProvider>,
+      );
+    });
+    expect(container.querySelector(".invite-terms")?.textContent).toBe("No link works right now. Make a new one.");
   });
 });

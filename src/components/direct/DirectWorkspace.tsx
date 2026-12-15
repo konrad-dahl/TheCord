@@ -14,6 +14,7 @@ import { Panel, usePanels } from "@/components/chat/Panels";
 import ConversationList from "./ConversationList";
 import { useDirect, type DirectSignal } from "./DirectProvider";
 import { useBlocks } from "@/components/safety/BlocksProvider";
+import SafetyChoices, { type SafetyMode } from "@/components/safety/SafetyChoices";
 
 /** The composer offers no @ list in a conversation; one array, so the chat's memo on it holds. */
 const NO_MEMBERS: PublicUser[] = [];
@@ -65,6 +66,10 @@ export default function DirectWorkspace({
   const [hasMore, setHasMore] = useState(true);
   const [canSend, setCanSend] = useState(active?.canSend ?? false);
   const { blocked } = useBlocks();
+  // The block and report choices under the bar, for the conversation they were opened in (another conversation starts closed)
+  const [personMenu, setPersonMenu] = useState<{ conversationId: string; mode: SafetyMode } | null>(null);
+  const personMenuButton = useRef<HTMLButtonElement>(null);
+  const personMenuMode = personMenu && personMenu.conversationId === activeId ? personMenu.mode : null;
   const [atBottom, setAtBottom] = useState(true);
   const [visible, setVisible] = useState(true);
 
@@ -207,6 +212,10 @@ export default function DirectWorkspace({
   }, [activeId, loaded, atBottom, visible, newestId, refresh]);
 
   const otherName = active?.other?.name ?? t.chat.deletedUser;
+  const closePersonMenu = () => {
+    setPersonMenu(null);
+    personMenuButton.current?.focus();
+  };
   const viewerMember = useMemo(() => ({ id: viewer.id, role: "GUEST" as const, user: viewer }), [viewer]);
   const chat = useMemo(
     () =>
@@ -269,9 +278,34 @@ export default function DirectWorkspace({
                 <h2 className="chat-channel-title">
                   <span className="chat-channel-name">{t.direct.conversationWith(otherName)}</span>
                 </h2>
+                {/* Block or report the person without a message of theirs to press it on; a deleted account has no one to */}
+                {active.other && (
+                  <button
+                    ref={personMenuButton}
+                    type="button"
+                    className="btn btn-ghost btn-icon direct-bar-more"
+                    onClick={() => setPersonMenu(personMenuMode ? null : { conversationId: active.id, mode: "menu" })}
+                    title={t.safety.moreTitle(otherName)}
+                    aria-label={t.safety.moreTitle(otherName)}
+                    aria-expanded={personMenuMode !== null}
+                  >
+                    <Icon name="more" />
+                  </button>
+                )}
               </>
             )}
           </div>
+          {active?.other && personMenuMode && (
+            <div className="direct-safety">
+              <SafetyChoices
+                userId={active.other.id}
+                name={otherName}
+                mode={personMenuMode}
+                onMode={(mode) => setPersonMenu({ conversationId: active.id, mode })}
+                onClose={closePersonMenu}
+              />
+            </div>
+          )}
           {active && chat ? (
             <ChatContainer
               key={active.id}

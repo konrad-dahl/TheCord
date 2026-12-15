@@ -6930,7 +6930,55 @@ a.attachment-file {
   gap: var(--space-sm);
 }
 
+// The conversation bar's own "more" button and the choices that open under the bar: block or report the person
+.direct-bar-more {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--color-text-secondary);
+}
+
+.direct-safety {
+  flex-shrink: 0;
+  // The form can be taller than a phone's screen with the keyboard up: it scrolls inside itself, and the messages keep a share
+  max-height: 60%;
+  overflow-y: auto;
+  padding: var(--space-xs) var(--space-lg) var(--space-sm);
+  background: var(--color-bg-primary);
+  border-bottom: 1px solid var(--color-border);
+
+  .safety-form {
+    max-width: 32rem;
+    margin-top: var(--space-xs);
+  }
+
+  .member-safety-buttons {
+    padding-top: var(--space-xs);
+  }
+}
+
+// A search hit by a person the viewer has blocked: the notice stands where the matched text would be
+.search-hit-snippet.is-blocked {
+  color: var(--color-text-tertiary);
+  font-style: italic;
+}
+
 @media (width <= 768px) {
+  // The conversation bar's button is a 44 px target at the bar's end, and its choices take the width of the screen
+  .has-panels .chat-channel-bar .direct-bar-more {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    margin-left: 0;
+  }
+
+  .has-panels .direct-safety {
+    padding: var(--space-xs) var(--space-sm) var(--space-sm);
+  }
+
+  .direct-safety :is(button, input, select) {
+    min-height: 44px;
+  }
+
   // 44 px targets and 16 px fields, so the browser does not zoom the page when one takes the focus
   .btn.member-safety-toggle {
     width: 44px;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MemberRole } from "@prisma/client";
 import { useDebug } from "@/contexts/DebugContext";
@@ -12,9 +12,7 @@ import { onlineFirst, stateOf } from "@/lib/realtime/presence-state";
 import { usePresence } from "./PresenceContext";
 import { pathTo } from "@/site/routes";
 import { outranks, REASON_MAX, TIMEOUT_PRESET_SECONDS } from "@/lib/moderation";
-import { useBlocks } from "@/components/safety/BlocksProvider";
-import BlockPrompt from "@/components/safety/BlockPrompt";
-import ReportForm from "@/components/safety/ReportForm";
+import SafetyChoices, { type SafetyMode } from "@/components/safety/SafetyChoices";
 
 interface Member {
   id: string;
@@ -61,8 +59,9 @@ export default function MembersList({
   const [liftingId, setLiftingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   // The block and report choices of one member (the "more" button on their row): who it is open on, and what it shows
-  const [safety, setSafety] = useState<{ memberId: string; mode: "menu" | "block" | "report" } | null>(null);
-  const { blocked, unblock } = useBlocks();
+  const [safety, setSafety] = useState<{ memberId: string; mode: SafetyMode } | null>(null);
+  // The row whose button takes the focus back once its choices close, so a keyboard user is not left on nothing
+  const refocus = useRef<string | null>(null);
   const formId = useId();
 
   // A time-out ends at its time: one timer is set for the soonest end, and the entries that are over are dropped. Nothing
@@ -153,13 +152,17 @@ export default function MembersList({
     }
   };
 
-  /** Take back a block from the member's own row. */
-  const unblockMember = async (member: Member) => {
-    setActionError(null);
-    const failure = await unblock(member.user.id);
-    if (failure) setActionError(failure);
-    else setSafety(null);
+  const closeSafety = (memberId: string) => {
+    refocus.current = memberId;
+    setSafety(null);
   };
+
+  useEffect(() => {
+    if (safety !== null || refocus.current === null) return;
+    const memberId = refocus.current;
+    refocus.current = null;
+    document.querySelector<HTMLElement>(`[data-safety-toggle="${CSS.escape(memberId)}"]`)?.focus();
+  }, [safety]);
 
   const openForm = (memberId: string, kind: ModerationKind) => {
     setActionError(null);
@@ -350,6 +353,7 @@ export default function MembersList({
             <button
               type="button"
               className="btn btn-ghost btn-icon member-safety-toggle"
+              data-safety-toggle={member.id}
               onClick={(e) => {
                 e.stopPropagation();
                 setSafety((open) => (open?.memberId === member.id ? null : { memberId: member.id, mode: "menu" }));
@@ -373,30 +377,14 @@ export default function MembersList({
         {/* Block and report this person */}
         {!isCurrentUser && safety?.memberId === member.id && (
           <div className="member-safety">
-            {safety.mode === "menu" && (
-              <div className="member-safety-buttons">
-                {blocked.has(member.user.id) ? (
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => void unblockMember(member)}>
-                    {t.safety.unblock}
-                  </button>
-                ) : (
-                  <button type="button" className="btn btn-ghost btn-sm btn-danger-quiet" onClick={() => setSafety({ memberId: member.id, mode: "block" })}>
-                    <Icon name="ban" size={14} /> {t.safety.block}
-                  </button>
-                )}
-                <button type="button" className="btn btn-ghost btn-sm btn-danger-quiet" onClick={() => setSafety({ memberId: member.id, mode: "report" })}>
-                  <Icon name="flag" size={14} /> {t.safety.report}
-                </button>
-              </div>
-            )}
-            {safety.mode === "block" && <BlockPrompt userId={member.user.id} name={member.user.name} onDone={() => setSafety(null)} />}
-            {safety.mode === "report" && (
-              <ReportForm
-                target={{ kind: "user", userId: member.user.id, serverId }}
-                title={t.safety.reportUserTitle(member.user.name)}
-                onDone={() => setSafety(null)}
-              />
-            )}
+            <SafetyChoices
+              userId={member.user.id}
+              name={member.user.name}
+              serverId={serverId}
+              mode={safety.mode}
+              onMode={(mode) => setSafety({ memberId: member.id, mode })}
+              onClose={() => closeSafety(member.id)}
+            />
           </div>
         )}
 

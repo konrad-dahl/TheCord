@@ -7,6 +7,7 @@ import type { PublicMessage, PublicUser } from "@/lib/public-user";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
 import { MIN_QUERY_LENGTH, type SnippetPart } from "@/lib/search";
 import { messageAuthor } from "@/lib/message-author";
+import { useBlocks } from "@/components/safety/BlocksProvider";
 
 /** What the person has typed and chosen. The workspace holds it so the box and the panel share it. */
 export interface SearchState {
@@ -153,6 +154,7 @@ interface Answer {
  */
 export function SearchPanel({ id, serverId, state, members, channels, inputRef, onChange, onClose, onPick }: PanelProps) {
   const { t } = useI18n();
+  const { blocked } = useBlocks();
   const listRef = useRef<HTMLUListElement>(null);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -315,29 +317,37 @@ export function SearchPanel({ id, serverId, state, members, channels, inputRef, 
 
         {current && current.hits.length > 0 && (
           <ul ref={listRef} className="search-hit-list">
-            {current.hits.map((hit) => (
-              <li key={hit.message.id}>
-                <button type="button" className="search-hit" data-search-hit onClick={() => onPick(hit)}>
-                  <span className="search-hit-meta">
-                    <span className="search-hit-channel">
-                      <span className="channel-hash" aria-hidden="true">
-                        #
+            {current.hits.map((hit) => {
+              // A hit by a person the viewer has blocked says so instead of showing the text it matched; the server marked it
+              // when it answered, and a block made since is in the viewer's own list
+              const author = messageAuthor(hit.message);
+              const hidden = hit.message.authorBlocked === true || (author !== null && blocked.has(author.id));
+              return (
+                <li key={hit.message.id}>
+                  <button type="button" className="search-hit" data-search-hit onClick={() => onPick(hit)}>
+                    <span className="search-hit-meta">
+                      <span className="search-hit-channel">
+                        <span className="channel-hash" aria-hidden="true">
+                          #
+                        </span>
+                        {hit.channel.name}
                       </span>
-                      {hit.channel.name}
+                      <span className={`search-hit-author${author ? "" : " is-gone"}`}>{author?.name ?? t.chat.deletedUser}</span>
+                      <time className="search-hit-time" dateTime={hit.message.sentAt}>
+                        {time(hit.message.sentAt)}
+                      </time>
                     </span>
-                    <span className={`search-hit-author${messageAuthor(hit.message) ? "" : " is-gone"}`}>
-                      {messageAuthor(hit.message)?.name ?? t.chat.deletedUser}
-                    </span>
-                    <time className="search-hit-time" dateTime={hit.message.sentAt}>
-                      {time(hit.message.sentAt)}
-                    </time>
-                  </span>
-                  <span className="search-hit-snippet">
-                    {hit.snippet.map((part, i) => (part.match ? <mark key={i}>{part.text}</mark> : part.text))}
-                  </span>
-                </button>
-              </li>
-            ))}
+                    {hidden ? (
+                      <span className="search-hit-snippet is-blocked">{t.safety.blockedMessage}</span>
+                    ) : (
+                      <span className="search-hit-snippet">
+                        {hit.snippet.map((part, i) => (part.match ? <mark key={i}>{part.text}</mark> : part.text))}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
 

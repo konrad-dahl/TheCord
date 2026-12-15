@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { ChannelKind, Prisma } from "@prisma/client";
 import type { RealtimeChannel, WireEvent } from "./bus";
 
 /**
@@ -14,6 +14,8 @@ interface ChannelRow {
   topic?: string | null;
   /** Left off by a query that never read it, which is a public channel (the column's default). */
   isPrivate?: boolean;
+  /** A row read before the column existed, or by a query that leaves it out, is a text channel. */
+  kind?: ChannelKind;
   serverId: string;
   createdAt: Date;
 }
@@ -33,6 +35,7 @@ export function toRealtimeChannel(channel: ChannelRow): RealtimeChannel {
     position: channel.position,
     topic: channel.topic ?? null,
     isPrivate: channel.isPrivate ?? false,
+    kind: channel.kind ?? "TEXT",
     serverId: channel.serverId,
     createdAt: channel.createdAt.toISOString(),
   };
@@ -88,5 +91,5 @@ export function applyChannelEvent(list: RealtimeChannel[], event: WireEvent): Re
 }
 
 function sameChannel(a: RealtimeChannel, b: RealtimeChannel): boolean {
-  return a.name === b.name && a.position === b.position && a.topic === b.topic && a.isPrivate === b.isPrivate && a.createdAt === b.createdAt && a.serverId === b.serverId;
+  return a.name === b.name && a.position === b.position && a.topic === b.topic && a.isPrivate === b.isPrivate && a.kind === b.kind && a.createdAt === b.createdAt && a.serverId === b.serverId;
 }

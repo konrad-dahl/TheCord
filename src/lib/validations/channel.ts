@@ -51,14 +51,19 @@ export const channelUserIdsSchema = z
   .array(z.string("A person is named by their id").min(1, "A person is named by their id").max(64, "A person is named by their id"))
   .max(CHANNEL_MEMBERS_MAX, `A channel lists at most ${CHANNEL_MEMBERS_MAX} people`);
 
+/** The two kinds of channel: one holds messages, the other is a room people talk in. */
+export const channelKindSchema = z.enum(["TEXT", "VOICE"], { error: "Channel kind must be TEXT or VOICE" });
+
 /**
  * Create Channel validation schema
  * - name: a valid channel name
+ * - kind: optional, TEXT (the default) or VOICE
  * - isPrivate: optional, true for a channel only the owner, the moderators and the listed members read
  * - userIds: optional, the members of the server who read it besides the owner and the moderators (only for a private channel)
  */
 export const createChannelSchema = z.object({
   name: channelNameSchema,
+  kind: channelKindSchema.default("TEXT"),
   isPrivate: z.boolean("isPrivate must be true or false").optional(),
   userIds: channelUserIdsSchema.optional(),
 });

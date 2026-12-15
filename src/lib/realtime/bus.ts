@@ -1,4 +1,4 @@
-import type { MemberRole } from "@prisma/client";
+import type { ChannelKind, MemberRole } from "@prisma/client";
 import type { AttachmentWire } from "@/lib/attachments";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReactionGroup } from "@/lib/reactions";
@@ -32,8 +32,29 @@ export interface RealtimeChannel {
   position: number;
   /** What the channel is for, plain text of up to 120 characters; null for none. */
   topic: string | null;
+  /** TEXT holds messages; VOICE is a room people talk in and holds none. */
+  kind: ChannelKind;
   serverId: string;
   createdAt: string;
+}
+
+/**
+ * A person in a voice channel as the clients see it: who, where, and what they and the moderators have set. The name
+ * and the picture are read from the member list the client already has, so the event holds an id and no address.
+ */
+export interface RealtimeVoiceParticipant {
+  userId: string;
+  channelId: string;
+  /** The person's role in the server, which decides whether a moderator may mute or move them (the ladder in moderation.ts). */
+  role: MemberRole;
+  /** The person turned their own microphone off. */
+  muted: boolean;
+  /** The person turned the sound off for themselves (which also leaves their microphone off). */
+  deafened: boolean;
+  /** An owner or a moderator muted the person: their microphone is off and they cannot turn it on. */
+  serverMuted: boolean;
+  /** When the person's connection began (an ISO string); the list in a channel is in this order. */
+  joinedAt: string;
 }
 
 /** A message as the clients see it: the shape the messages routes return, with dates as ISO strings. */
@@ -131,7 +152,25 @@ export type RealtimeEvent =
    * A member is typing in a channel. A signal that lasts a few seconds on the clients and is never stored; the person
    * is named by id only, and the client reads the name from the member list it already has.
    */
-  | { type: "typing"; channelId: string; userId: string; audience: Audience };
+  | { type: "typing"; channelId: string; userId: string; audience: Audience }
+  /**
+   * The voice events carry the audience of their channel like every event about a channel: a private voice channel's
+   * room (who is in it, what they have set, who speaks) reaches the people who may read the channel and nobody else.
+   * A member joined a voice channel, or went from one to another (the client puts them in the new one and takes them out of the old).
+   */
+  | { type: "voice.joined"; participant: RealtimeVoiceParticipant; audience: Audience }
+  /** A member in a voice channel muted or deafened themselves, or was muted or unmuted by a moderator. */
+  | { type: "voice.updated"; participant: RealtimeVoiceParticipant; audience: Audience }
+  /** A member is no longer in the voice channel (they left, lost the connection, were removed from the server, or the channel is gone). */
+  | { type: "voice.left"; channelId: string; userId: string; audience: Audience }
+  /** A member in a voice channel started or stopped speaking. A signal, never stored; it ends with voice.left. */
+  | { type: "voice.speaking"; channelId: string; userId: string; speaking: boolean; audience: Audience }
+  /**
+   * A moderator moved the member to another voice channel. It is about one person: the stream delivers it only to
+   * connections of the member it names, and their client connects to the new channel's room (everyone else learns of
+   * the move from voice.joined).
+   */
+  | { type: "voice.moved"; userId: string; channelId: string };
 
 /** An event as a client receives it: channel.read arrives without the userId it was routed by, and an event about a channel without its audience. */
 export type WireEvent = Exclude<RealtimeEvent, { type: "channel.read" | ChannelEvent["type"] }> | OmitAudience<ChannelEvent> | { type: "channel.read"; channelId: string; lastReadAt: string };
@@ -141,13 +180,14 @@ type ChannelEvent = Extract<RealtimeEvent, { audience: Audience }>;
 type OmitAudience<E> = E extends unknown ? Omit<E, "audience"> : never;
 
 /**
- * Whether a connection of this person may receive this event: channel.read and member.timedout are about one person
- * alone, and an event about a channel goes only to its audience (everyone for a public channel).
+ * Whether a connection of this person may receive this event: channel.read, member.timedout and voice.moved are about one
+ * person alone, and an event about a channel goes only to its audience (everyone for a public channel).
  */
 export function isFor(event: RealtimeEvent, userId: string): boolean {
   switch (event.type) {
     case "channel.read":
     case "member.timedout":
+    case "voice.moved":
       return event.userId === userId;
     case "member.removed":
     case "member.updated":

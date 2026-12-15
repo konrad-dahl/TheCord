@@ -29,9 +29,15 @@ describe("toRealtimeChannel", () => {
       position: 0,
       topic: null,
       isPrivate: false,
+      kind: "TEXT",
       serverId: "s1",
       createdAt: "2026-12-14T09:00:00.000Z",
     });
+  });
+
+  it("carries a voice channel's kind", () => {
+    const row = { id: "c9", name: "lounge", position: 3, kind: "VOICE" as const, serverId: "s1", createdAt: new Date("2026-12-14T09:00:00Z") };
+    expect(toRealtimeChannel(row).kind).toBe("VOICE");
   });
 });
 

@@ -32,6 +32,11 @@ const EVENT_TYPES = [
   "channel.read",
   "presence.changed",
   "typing",
+  "voice.joined",
+  "voice.updated",
+  "voice.left",
+  "voice.speaking",
+  "voice.moved",
 ] as const satisfies readonly RealtimeEvent["type"][];
 
 interface Options<Page> {

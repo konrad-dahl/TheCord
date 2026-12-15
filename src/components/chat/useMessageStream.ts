@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeEvent, WireEvent } from "@/lib/realtime/bus";
+import { STREAM_SUPERSEDED } from "@/lib/realtime/superseded";
 
 /** How long the connection has to be gone before the list says so. A blink of a reconnect shows nothing. */
 export const RECONNECTING_NOTE_AFTER_MS = 3_000;
@@ -58,6 +59,10 @@ interface Options<Page> {
  * EventSource gives up on its own for good on an answer that is not an event stream (a 502 from the proxy while a
  * new version starts, an expired session). Then a new EventSource is made, with a growing wait.
  *
+ * The server closes a person's oldest stream to a server when they open a sixth, after sending `stream.superseded`.
+ * That tab makes no new stream by itself (it would only close another tab's, and the tabs would take turns): it
+ * keeps the list it has and connects again when the tab is shown (visibilitychange) or the person acts (`reload`).
+ *
  * The connection belongs to the server, so it stays open when the viewer moves to another channel of it; `reload`
  * fetches the page again for the channel now on show, through the same path as a reconnect.
  */
@@ -76,6 +81,7 @@ export function useMessageStream<Page>(options: Options<Page>): { reconnecting: 
   useEffect(() => {
     let disposed = false; // the effect was cleaned up
     let ended = false; // the viewer was removed from the server: no more connecting, no more fetching
+    let superseded = false; // the server closed this stream for a newer one: no connecting until the tab is shown or the person acts
     let source: EventSource | null = null;
     let inOutage = false;
     let reconnectAttempts = 0;
@@ -157,7 +163,16 @@ export function useMessageStream<Page>(options: Options<Page>): { reconnecting: 
       }
     };
 
+    const onSuperseded = () => {
+      superseded = true;
+      source?.close();
+      clearTimeout(reconnectTimer);
+      reconnectTimer = undefined;
+      endOutage();
+    };
+
     const connect = () => {
+      superseded = false;
       const stream = new EventSource(`/api/servers/${serverId}/stream${latest.current.tab ? `?tab=${latest.current.tab}` : ""}`);
       source = stream;
       beginOutage();
@@ -178,7 +193,12 @@ export function useMessageStream<Page>(options: Options<Page>): { reconnecting: 
         });
       }
 
+      stream.addEventListener(STREAM_SUPERSEDED, () => {
+        if (source === stream) onSuperseded();
+      });
+
       stream.onerror = () => {
+        if (superseded || source !== stream) return;
         beginOutage();
         // A dropped connection is retried by the browser. A closed one will not be: make a new one.
         if (stream.readyState === EventSource.CLOSED) {
@@ -193,12 +213,27 @@ export function useMessageStream<Page>(options: Options<Page>): { reconnecting: 
       };
     };
 
+    /** Open a stream again for a tab that was superseded, when it is shown or the person acts. */
+    const resume = () => {
+      if (!superseded || disposed || ended) return;
+      connect();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") resume();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
     connect();
     void load();
-    reloadRef.current = () => void load();
+    reloadRef.current = () => {
+      // The person acted (a channel opened, a jump): a superseded tab connects again, then fetches the page.
+      resume();
+      void load();
+    };
 
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", onVisibility);
       reloadRef.current = () => {};
       source?.close();
       clearTimeout(noteTimer);

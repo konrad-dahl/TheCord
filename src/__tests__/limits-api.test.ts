@@ -87,14 +87,24 @@ describe("streams", () => {
       expect(response.status).toBe(200);
       readers.push(response.body!.getReader());
     }
-    // Read to the end of the oldest: it was closed. The others are still open and hold more than their first frames.
+    // Read to the end of the oldest: it was closed, after the one event that tells its tab not to reconnect. The others are still open and hold more than their first frames.
+    const decoder = new TextDecoder();
+    let text = "";
     const drain = async (reader: ReadableStreamDefaultReader<Uint8Array>) => {
-      for (;;) if ((await reader.read()).done) return true;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return true;
+        text += decoder.decode(value);
+      }
     };
     expect(await drain(readers[0])).toBe(true);
+    expect(text.match(/event: stream\.superseded/g)).toHaveLength(1);
+    expect(text.trimEnd().endsWith('data: {"type":"stream.superseded"}')).toBe(true);
+    text = "";
     for (const reader of readers.slice(1)) {
       const raced = await Promise.race([drain(reader), new Promise((resolve) => setTimeout(() => resolve("open"), 50))]);
       expect(raced).toBe("open");
+      expect(text).not.toContain("stream.superseded");
       await reader.cancel();
     }
   });

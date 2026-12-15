@@ -43,6 +43,7 @@ class FakeEventSource {
 
   /** The connection dropped; the browser keeps the object and retries by itself. */
   drop() {
+    if (this.readyState === FakeEventSource.CLOSED) return; // closed by the page: the browser neither retries nor reports
     this.readyState = FakeEventSource.CONNECTING;
     this.onerror?.();
   }
@@ -51,6 +52,12 @@ class FakeEventSource {
   fail() {
     this.readyState = FakeEventSource.CLOSED;
     this.onerror?.();
+  }
+
+  /** An event the server sends that is not one of the bus's. */
+  emitRaw(type: string, data: unknown) {
+    if (this.readyState === FakeEventSource.CLOSED) return;
+    for (const listener of this.listeners.get(type) ?? []) listener({ data: JSON.stringify(data) });
   }
 
   emit(event: RealtimeEvent) {
@@ -126,6 +133,72 @@ describe("useMessageStream", () => {
     expect(FakeEventSource.latest.url).toBe("/api/servers/server-a/stream");
     expect(loadPage).toHaveBeenCalledTimes(1);
     expect(log).toEqual(["page:page"]);
+  });
+
+  describe("when the server closes the stream for a newer one", () => {
+    const superseded = () => FakeEventSource.latest.emitRaw("stream.superseded", { type: "stream.superseded" });
+
+    it("makes no new stream by itself within a minute, however the connection ends", async () => {
+      await mount();
+      await act(async () => FakeEventSource.latest.open());
+      await settle();
+      const first = FakeEventSource.latest;
+
+      // What the server does: the last event, then the end of the response.
+      await act(async () => {
+        superseded();
+        first.drop();
+      });
+      await advance(60_000);
+
+      expect(FakeEventSource.instances).toHaveLength(1);
+      expect(first.readyState).toBe(FakeEventSource.CLOSED);
+      expect(reconnecting()).toBe(false);
+      // No fetching on a timer either: the tab keeps the list it has.
+      expect(loadPage).toHaveBeenCalledTimes(2);
+    });
+
+    it("connects once when the tab is shown again, and not when it is hidden", async () => {
+      await mount();
+      await act(async () => FakeEventSource.latest.open());
+      await act(async () => superseded());
+
+      const visibility = (state: "visible" | "hidden") => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+        document.dispatchEvent(new Event("visibilitychange"));
+      };
+      await act(async () => visibility("hidden"));
+      expect(FakeEventSource.instances).toHaveLength(1);
+      await act(async () => visibility("visible"));
+      expect(FakeEventSource.instances).toHaveLength(2);
+      await act(async () => visibility("visible"));
+      expect(FakeEventSource.instances).toHaveLength(2);
+
+      // The new stream works as any: it fetches the page when it opens.
+      loadPage.mockClear();
+      await act(async () => FakeEventSource.latest.open());
+      expect(loadPage).toHaveBeenCalledTimes(1);
+    });
+
+    it("connects again when the person acts (reload), once", async () => {
+      await mount();
+      await act(async () => FakeEventSource.latest.open());
+      await act(async () => superseded());
+
+      await act(async () => reload());
+      await act(async () => reload());
+
+      expect(FakeEventSource.instances).toHaveLength(2);
+    });
+
+    it("keeps reconnecting after an ordinary failure", async () => {
+      await mount();
+      await act(async () => FakeEventSource.latest.open());
+      await act(async () => FakeEventSource.latest.fail());
+      await advance(3_000);
+
+      expect(FakeEventSource.instances).toHaveLength(2);
+    });
   });
 
   it("hands the channel events of the server to the list, whichever channel the viewer shows", async () => {

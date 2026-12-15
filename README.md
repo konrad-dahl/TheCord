@@ -245,12 +245,12 @@ The app runs as a container on a Linux server I administer myself, with PostgreS
 | Searches | 10 per 10 seconds per person | `SEARCH_RATE` |
 | Uploaded files (in channels and conversations together) | 10 per minute per person | `UPLOAD_RATE` |
 | Typing signals | one per 3 seconds per member | `TYPING_INTERVAL_MS` (`src/lib/realtime/typing.ts`) |
-| Open live streams to one server | 5 per person; the sixth closes the oldest | `MAX_STREAMS_PER_SERVER` |
+| Open live streams to one server | 5 per person; the sixth closes the oldest, once | `MAX_STREAMS_PER_SERVER` |
 | Open live streams in all | 20 per person; one more closes the oldest | `MAX_STREAMS_TOTAL` |
 | Servers owned | 20 per person | `MAX_OWNED_SERVERS` |
 | Channels in a server | 50 | `MAX_CHANNELS_PER_SERVER` |
 
-A person who types and reacts at a normal pace reaches none of them. The two caps are checked under a lock on the row they count against (the person's, the server's), so two creates at once cannot both pass.
+A person who types and reacts at a normal pace reaches none of them. A stream the server closes for a newer one is sent one last event, `stream.superseded`, first. The tab that held it keeps the messages it shows, makes no new stream and fetches nothing on a timer, so six tabs open to one server do not take streams from each other in turn. It connects again, and fetches the page, when the tab is shown (`visibilitychange`) or the person acts in it (opens a channel or jumps to a message); that then closes the oldest of the others once, and they wait the same way. The two caps are checked under a lock on the row they count against (the person's, the server's), so two creates at once cannot both pass.
 
 **Presence and typing.** Whether a person is online, idle or offline, and that they are typing in a channel, is kept in the memory of the running server only (`src/lib/realtime/presence.ts`) and is never written to the database or the backups. While you are connected, the members of your servers see whether you are online and when you are typing; a few seconds after you close the last tab nothing is left. The events carry your id and the state, no name and no email address, and reach only the members of the servers you belong to. The privacy policy says the same in both languages.
 

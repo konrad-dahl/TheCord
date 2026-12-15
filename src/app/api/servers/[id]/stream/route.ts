@@ -7,6 +7,7 @@ import { isFor, subscribe, toWire, type RealtimeEvent } from "@/lib/realtime/bus
 import { memberUserIds, presence } from "@/lib/realtime/presence";
 import { TAB_ID_PATTERN } from "@/lib/realtime/tab";
 import { registerStream } from "@/lib/limits";
+import { STREAM_SUPERSEDED_FRAME } from "@/lib/realtime/superseded";
 
 // A long-lived response held in this process: it needs Node, and it must never be cached or prerendered.
 export const runtime = "nodejs";
@@ -47,7 +48,7 @@ function frame(event: RealtimeEvent): string {
  * connection counts as the caller being online (see lib/realtime/presence.ts) until it closes; the address may carry
  * `?tab=<id>`, the tab it belongs to, which POST /api/presence refers to.
  * A person has at most MAX_STREAMS_PER_SERVER of these open to one server and MAX_STREAMS_TOTAL in all (lib/limits.ts): a new one
- * closes their oldest.
+ * closes their oldest, after one last `stream.superseded` event that tells that tab not to reconnect by itself.
  * The stream ends when the caller's own membership is removed. It carries no history: a client fetches the channels
  * and the recent page of its channel (GET /api/servers/[id]/channels and .../channels/[channelId]/messages)
  * whenever it (re)connects, then applies these events on top.
@@ -107,9 +108,13 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
         let finished = false;
         const heartbeat = setInterval(() => send(": heartbeat\n\n"), HEARTBEAT_MS);
 
-        // Counted per person and server and in all: past the most, the person's oldest stream is closed, and the
-        // browser reconnects the ones they still use (see lib/limits.ts)
-        const forgetStream = registerStream(user.id, serverId, () => finish());
+        // Counted per person and server and in all: past the most, the person's oldest stream is told it was
+        // superseded and closed. That tab stays closed until it is shown again or the person acts, so tabs
+        // beyond the limit do not take streams from each other in turn (see lib/limits.ts)
+        const forgetStream = registerStream(user.id, serverId, () => {
+          send(STREAM_SUPERSEDED_FRAME);
+          finish();
+        });
 
         finish = () => {
           if (finished) return;

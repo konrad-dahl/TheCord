@@ -39,6 +39,20 @@ describe("markCuts", () => {
     expect(markCuts(whole, content)).toEqual(whole);
   });
 
+  it("adds no ellipsis to a piece that is the whole message less its closing full stop", () => {
+    const content = "Thursday critique starts here: one thread per piece, newest on top.";
+    const piece = "Thursday critique starts here: one thread per piece, newest on top";
+    const parts = toSnippetParts(marked(piece, "starts"));
+    expect(markCuts(parts, content)).toEqual(parts);
+    expect(plain(markCuts(parts, content))).toBe(piece);
+  });
+
+  it("still ends in an ellipsis when the piece leaves a real word out at the end", () => {
+    const content = "Thursday critique starts here: one thread per piece, newest on top. Bring coffee.";
+    const piece = "Thursday critique starts here: one thread per piece, newest on top";
+    expect(plain(markCuts(toSnippetParts(marked(piece, "starts")), content))).toBe(`${piece}…`);
+  });
+
   it("says the piece stops short when it cannot be placed in the text", () => {
     expect(plain(markCuts(toSnippetParts("not in it"), message))).toBe("not in it…");
   });

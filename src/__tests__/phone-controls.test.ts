@@ -2,7 +2,7 @@
 // directions at 390 px. A component test sees no layout, so the rules themselves are checked: the compiled CSS is cut into
 // rules with the media query each sits in, and a control counts when some rule that applies at 390 px gives it the size.
 import { describe, expect, it } from "vitest";
-import { css, pixels, rules } from "./compiled-css";
+import { bodyOf, css, pixels, rules } from "./compiled-css";
 
 describe("type on a phone", () => {
   it("floors the smallest size at 12 px even when the root size drops to 14 px", () => {
@@ -47,6 +47,10 @@ describe("tap targets at 390 px", () => {
     expect(pixels(".btn.member-message", "height")).toBeGreaterThanOrEqual(44);
     expect(pixels(".switch", "min-height")).toBeGreaterThanOrEqual(44);
     expect(pixels(".switch", "height")).toBeGreaterThanOrEqual(44);
+  });
+
+  it("keeps a switch from shrinking below its 44 px track in a flex row beside a long label", () => {
+    expect(bodyOf(".switch")).toMatch(/flex-shrink:\s*0/);
   });
 
   it("makes the language switch 44 px", () => {

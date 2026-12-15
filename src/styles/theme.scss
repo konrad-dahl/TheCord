@@ -2877,6 +2877,8 @@ input[type="radio"] {
 .switch {
   position: relative;
   width: 44px;
+  // In a flex row beside a long label the track shrinks below its 44 px tap width
+  flex-shrink: 0;
   height: 24px !important;
   min-height: 24px !important;
   max-height: 24px !important;
@@ -4991,10 +4993,11 @@ input[type="search"].search-input {
   }
 }
 
-.emoji-picker-search {
+input[type="search"].emoji-picker-search {
   flex-shrink: 0;
   // The field is as wide as the picker less its margins: the global input rule makes a field 100% wide, which with a margin
-  // pushes its right edge out of the box, where the picker clips it
+  // pushes its right edge out of the box, where the picker clips it. That global `input[type="search"]` rule (specificity
+  // 0,1,1) beat the old `.emoji-picker-search` selector (0,1,0), so this selector carries the type as well.
   width: auto;
   align-self: stretch;
   margin: var(--space-sm);

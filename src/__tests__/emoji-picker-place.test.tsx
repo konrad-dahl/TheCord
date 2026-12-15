@@ -106,7 +106,9 @@ describe("the picker in the page", () => {
   });
 
   it("has a search field that is not wider than the box it sits in", () => {
-    const search = bodyOf(".emoji-picker-search");
+    // The selector carries the input type: the global input[type="search"] rule (width 100%) is more specific than a class.
+    // Sass prints the attribute value without its quotes, and bodyOf matches the compiled selector exactly.
+    const search = bodyOf("input[type=search].emoji-picker-search");
     expect(search).toMatch(/width:\s*auto/);
     expect(search).toMatch(/align-self:\s*stretch/);
   });

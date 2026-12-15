@@ -168,9 +168,11 @@ export function markCuts(parts: SnippetPart[], content: string): SnippetPart[] {
   const piece = parts.map((part) => part.text).join("").trim();
   if (!piece || piece === source) return parts;
   const at = source.indexOf(piece);
+  // What the piece leaves out counts as a cut only when it holds a word: the database drops a closing full stop
+  const holdsWords = (text: string) => /[\p{L}\p{N}]/u.test(text);
   // A piece that cannot be placed (the database changed a character) is taken to start the message and stop short of its end
-  const cutBefore = at > 0;
-  const cutAfter = at === -1 ? piece.length < source.length : at + piece.length < source.length;
+  const cutBefore = at > 0 && holdsWords(source.slice(0, at));
+  const cutAfter = at === -1 ? piece.length < source.length : holdsWords(source.slice(at + piece.length));
   if (!cutBefore && !cutAfter) return parts;
 
   const out = parts.map((part) => ({ ...part }));

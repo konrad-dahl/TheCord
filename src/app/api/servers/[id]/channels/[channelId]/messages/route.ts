@@ -195,6 +195,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * The stored `sentAt` is the server's time at the write; a `sentAt` in the body is ignored. `attachmentIds` puts files the sender uploaded earlier on it (at most 5; each has to be theirs, from this channel and
  * not yet sent), and the text may then be empty. The files are claimed in the same transaction that creates the message.
  * A person may send MESSAGE_RATE messages (lib/limits.ts) in a window, here and in conversations together; the next answers 429 with `Retry-After`.
+ * A repeated `clientId` with the same content answers the stored message, to its author only: the same id from anyone else is a 409.
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -265,8 +266,10 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     });
 
     if (existing) {
-      // Idempotent: Verify content, sequence and channel match
+      // Idempotent: Verify the author, content, sequence and channel match. A clientId another person already used is
+      // never answered with their message: it is a 409, as in a conversation.
       if (
+        (existing.authorUserId ?? existing.member?.userId ?? null) !== user.id ||
         existing.content !== content ||
         existing.sequence !== validation.data.sequence ||
         existing.channelId !== channelId ||

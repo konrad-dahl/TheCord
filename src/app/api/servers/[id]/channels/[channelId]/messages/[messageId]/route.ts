@@ -3,7 +3,7 @@ import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getMessageRemoval } from "@/lib/rbac";
+import { canPost, getMessageRemoval } from "@/lib/rbac";
 import { channelAudience, findReadableChannel } from "@/lib/channel-access";
 import { canEditMessage } from "@/lib/rbac-message-edit";
 import { publish } from "@/lib/realtime/bus";
@@ -18,8 +18,9 @@ import { guardMutation } from "@/lib/same-origin";
 /**
  * PATCH /api/servers/[id]/channels/[channelId]/messages/[messageId]
  * Edit a message; the message gets its editedAt time
- * Authorization: Only message author can edit. A member who is timed out cannot: an edit puts new text in front of
- * the server, which is posting (403 `timed_out`, with when it ends and why). Someone who may not read the channel (a
+ * Authorization: Only message author can edit. An edit puts new text in front of the server, which is posting, so it asks what
+ * sending asks: a member who may no longer post (a guest in a server that is read only for guests) gets 403, and one who is
+ * timed out gets 403 `timed_out`, with when it ends and why. Someone who may not read the channel (a
  * private one they are not on, which includes an author who has been taken off it) gets 404, as for a missing channel.
  */
 export const PATCH = guardMutation(withStorableParams(async function PATCH(
@@ -43,6 +44,11 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
     // Step 1b: A private channel is a missing one to whoever may not read it
     if (!(await findReadableChannel(user.id, serverId, channelId))) {
       return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+    }
+
+    // Step 1c: A member who may not post may not edit either: the same rule as sending
+    if (!(await canPost(user.id, serverId))) {
+      return NextResponse.json({ error: "You do not have permission to post in this server" }, { status: 403 });
     }
 
     // Step 2: A timed-out member reads and does not write
@@ -74,18 +80,27 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
       );
     }
 
-    // Step 4: Update message
-    const updatedMessage = await prisma.message.update({
-      where: { id: messageId },
-      data: {
-        content,
-        // Saving an edit marks the message, whatever the new text is
-        editedAt: new Date(),
-        // The mentions follow the new text: the rows of the old text go, the rows of the new one come
-        mentions: { deleteMany: {}, create: mentioned.map((userId) => ({ userId })) },
-      },
-      include: messageWithAuthor,
-    });
+    // Step 4: Update message. While a report of it is open the old text goes into the edit trail, in the same transaction.
+    const update = (db: Pick<typeof prisma, "message">) =>
+      db.message.update({
+        where: { id: messageId },
+        data: {
+          content,
+          // Saving an edit marks the message, whatever the new text is
+          editedAt: new Date(),
+          // The mentions follow the new text: the rows of the old text go, the rows of the new one come
+          mentions: { deleteMany: {}, create: mentioned.map((userId) => ({ userId })) },
+        },
+        include: messageWithAuthor,
+      });
+    const reported = (await prisma.report.count({ where: { targetMessageId: messageId, handledAt: null } })) > 0;
+    const updatedMessage = reported
+      ? await prisma.$transaction(async (tx) => {
+          const before = await tx.message.findUnique({ where: { id: messageId }, select: { content: true } });
+          if (before) await tx.messageEdit.create({ data: { messageId, previousContent: before.content } });
+          return update(tx);
+        })
+      : await update(prisma);
 
     // Step 5: Tell every open client of this server, then return the updated message (the same shape the event carries)
     const message = toRealtimeMessage(updatedMessage);

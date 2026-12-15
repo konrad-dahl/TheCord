@@ -203,7 +203,7 @@ describe("messages routes", () => {
   });
 
   it("POST /messages answers a repeated clientId with the stored message and no address", async () => {
-    vi.mocked(prisma.message.findUnique).mockResolvedValue({ ...fromBo, content: send.content, sequence: send.sequence } as never);
+    vi.mocked(prisma.message.findUnique).mockResolvedValue({ ...fromBo, authorUserId: me.id, content: send.content, sequence: send.sequence } as never);
     const res = await postMessage(request("POST", send), params({ id: "s1", channelId: "c1" }));
     const body = await res.json();
     expect(res.status).toBe(201);

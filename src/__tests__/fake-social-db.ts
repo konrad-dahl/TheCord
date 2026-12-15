@@ -16,6 +16,7 @@ export function createFakeSocialDb() {
   const channelMembers: ChannelMemberRow[] = [];
   const messages: Row[] = [];
   const reactions: Row[] = [];
+  const edits: Row[] = [];
   let nextId = 1;
   let clock = Date.UTC(2026, 11, 14, 9, 0, 0);
   const tick = () => new Date((clock += 1000));
@@ -151,6 +152,15 @@ export function createFakeSocialDb() {
         return gone;
       }),
     },
+    // The earlier texts of a message that was edited while a report of it was open
+    messageEdit: {
+      create: vi.fn(async ({ data }: { data: Row }) => {
+        const row = { id: `edit-${nextId++}`, createdAt: tick(), ...data };
+        edits.push(row);
+        return row;
+      }),
+      findMany: vi.fn(async ({ where }: { where: { messageId: string } }) => edits.filter((e) => e.messageId === where.messageId)),
+    },
     reaction: {
       findUnique: vi.fn(async ({ where }: { where: { messageId_userId_emoji: { messageId: string; userId: string; emoji: string } } }) => {
         const key = where.messageId_userId_emoji;
@@ -183,11 +193,11 @@ export function createFakeSocialDb() {
     // A transaction that throws leaves what it touched as it was: the tables it writes are put back
     $transaction: vi.fn(async (work: unknown) => {
       if (typeof work !== "function") return Promise.all(work as Promise<unknown>[]);
-      const saved = [members, servers, moderation.audit, messages].map((rows) => rows.map((row) => ({ ...row })));
+      const saved = [members, servers, moderation.audit, messages, edits].map((rows) => rows.map((row) => ({ ...row })));
       try {
         return await (work as (tx: unknown) => Promise<unknown>)(prisma);
       } catch (error) {
-        [members, servers, moderation.audit, messages].forEach((rows, i) => rows.splice(0, rows.length, ...saved[i]));
+        [members, servers, moderation.audit, messages, edits].forEach((rows, i) => rows.splice(0, rows.length, ...saved[i]));
         throw error;
       }
     }),
@@ -203,8 +213,9 @@ export function createFakeSocialDb() {
     channelMembers,
     messages,
     reactions,
+    edits,
     reset() {
-      for (const table of [users, servers, members, channels, channelMembers, messages, reactions, moderation.timeouts, moderation.bans, moderation.audit]) table.length = 0;
+      for (const table of [users, servers, members, channels, channelMembers, messages, reactions, edits, moderation.timeouts, moderation.bans, moderation.audit]) table.length = 0;
     },
     addUser(id: string, name: string | null = id) {
       users.push({ id, name, email: `${id}@example.test` });
@@ -236,6 +247,7 @@ export function createFakeSocialDb() {
         sentAt: tick(),
         sequence: 1,
         memberId: member?.id ?? null,
+        authorUserId: userId,
         serverId: channel.serverId,
         channelId,
         replyToId: null,

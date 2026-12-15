@@ -556,7 +556,8 @@ describe("removing a message", () => {
     as("carla");
     const res = await REMOVE(new NextRequest(call(), json("DELETE", { reason: "Spam from a banned account" })), ctx({ id: "s1", channelId: "c1", messageId: orphan.id }));
     expect(res.status).toBe(200);
-    expect(db.moderation.audit.at(-1)).toMatchObject({ action: "MESSAGE_DELETE", actorId: "carla", targetId: null, reason: "Spam from a banned account" });
+    // The ban cleared the link to the membership and left the author on the message, so the entry names the banned person
+    expect(db.moderation.audit.at(-1)).toMatchObject({ action: "MESSAGE_DELETE", actorId: "carla", targetId: "bob", reason: "Spam from a banned account" });
   });
 
   it("writes exactly one entry for the action, not one for the replies it marks", async () => {

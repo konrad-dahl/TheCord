@@ -19,6 +19,7 @@ const { db, counters, session } = await vi.hoisted(async () => {
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/auth", () => ({
   getAuthenticatedUser: async () => db.users.find((u) => u.id === session.userId) ?? null,
+  getVerifiedUser: async () => ({ user: db.users.find((u) => u.id === session.userId) ?? null, refusal: null }),
   getAcceptedUser: async () => ({ user: session.userId ? { id: session.userId } : null, refusal: null }),
 }));
 vi.mock("@/lib/prisma", async () => ({ prisma: (await import("./fake-rate-counters")).withRateCounters(db.prisma, counters) }));

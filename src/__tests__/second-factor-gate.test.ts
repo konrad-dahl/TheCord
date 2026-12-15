@@ -58,7 +58,11 @@ vi.mock("@/lib/prisma", async () => {
     prisma: new Proxy(real as Record<string, unknown>, {
       get(target, key) {
         if (key in target) return target[key as string];
-        throw new Error(`data touched: prisma.${String(key)}`);
+        if (typeof key === "symbol" || key === "then") return undefined;
+        // A model the fake does not hold: every call on it rejects, so a route that starts several reads at once
+        // (Promise.all) handles each of them and none is left unhandled
+        const touched = () => Promise.reject(new Error(`data touched: prisma.${String(key)}`));
+        return new Proxy(touched, { get: (_model, method) => (typeof method === "symbol" || method === "then" ? undefined : touched) });
       },
     }),
   };
@@ -121,10 +125,12 @@ function cookieHeader(proof: Proof | string | null, sid = session.sid): string {
 const proofOf = (overrides: Partial<Proof> = {}): Proof => ({ userId: "u-1", sessionId: "sess_1", verifiedAt: NOW, renewedAt: NOW, ...overrides });
 
 function requestFor({ path, method }: Entry, cookie: string | null): NextRequest {
+  // The join route is a form's target: it reads form data and answers a body of another type with 400
+  const form = path === "/api/servers/join";
   return new NextRequest(urlFor(path), {
     method,
-    headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) },
-    body: method === "GET" ? undefined : "{}",
+    headers: { "content-type": form ? "application/x-www-form-urlencoded" : "application/json", ...(cookie ? { cookie } : {}) },
+    body: method === "GET" ? undefined : form ? "lang=en&code=abcdefgh" : "{}",
   });
 }
 

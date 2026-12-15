@@ -16,7 +16,11 @@ vi.mock("@/lib/realtime/presence", async () => (await import("./no-presence")).n
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/auth", () => {
   const find = () => db.users.find((u) => u.id === session.userId) ?? null;
-  return { getAcceptedUser: async () => ({ user: find(), refusal: null }), getAuthenticatedUser: async () => find() };
+  return {
+    getAcceptedUser: async () => ({ user: find(), refusal: null }),
+    getVerifiedUser: async () => ({ user: find(), refusal: null }),
+    getAuthenticatedUser: async () => find(),
+  };
 });
 vi.mock("@/lib/prisma", () => {
   const server = (id: string) => db.servers.find((s) => s.id === id);

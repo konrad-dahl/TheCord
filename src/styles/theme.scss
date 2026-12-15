@@ -6032,43 +6032,6 @@ a.attachment-file {
   }
 }
 
-@media (max-width: 768px) {
-  .server-info-description {
-    -webkit-line-clamp: 3;
-  }
-
-  // Name above topic, each on one line, so neither is pushed off by the buttons at the bar's ends
-  .has-panels .chat-channel-bar .chat-channel-heading {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0;
-
-    .chat-channel-title {
-      flex: none;
-      max-width: 100%;
-    }
-  }
-
-  // The topic's flex basis of 0 (beside the name) would be a height of 0 in the column: size it by its own line
-  .has-panels .chat-channel-topic {
-    flex: none;
-    width: 100%;
-    padding-left: 0;
-    border-left: 0;
-    font-size: var(--font-size-xs);
-    line-height: 1.3;
-  }
-
-  // The fields and buttons of the forms keep the 44 px targets of the rest of the phone's controls
-  .picture-control .btn,
-  .server-identity .btn {
-    min-height: 44px;
-  }
-
-  .server-description-input {
-    font-size: 16px; // under 16 px the browser zooms the page when the field takes the focus
-  }
-}
 
 // ----------------------------------------------------------------------------
 // Tap targets on a phone: every small control is at least 44 px in both directions (the size the chat bar's buttons and
@@ -6211,5 +6174,43 @@ a.attachment-file {
     left: calc(-0.5 * var(--space-md) - 1px);
     width: 1px;
     background: var(--color-border);
+  }
+}
+
+@media (max-width: 768px) {
+  .server-info-description {
+    -webkit-line-clamp: 3;
+  }
+
+  // Name above topic, each on one line, so neither is pushed off by the buttons at the bar's ends
+  .has-panels .chat-channel-bar .chat-channel-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+
+    .chat-channel-title {
+      flex: none;
+      max-width: 100%;
+    }
+  }
+
+  // The topic's flex basis of 0 (beside the name) would be a height of 0 in the column: size it by its own line
+  .has-panels .chat-channel-topic {
+    flex: none;
+    width: 100%;
+    padding-left: 0;
+    border-left: 0;
+    font-size: var(--font-size-xs);
+    line-height: 1.3;
+  }
+
+  // The fields and buttons of the forms keep the 44 px targets of the rest of the phone's controls
+  .picture-control .btn,
+  .server-identity .btn {
+    min-height: 44px;
+  }
+
+  .server-description-input {
+    font-size: 16px; // under 16 px the browser zooms the page when the field takes the focus
   }
 }

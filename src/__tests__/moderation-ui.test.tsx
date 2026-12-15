@@ -402,8 +402,13 @@ describe("removing a message", () => {
     await render("en", <Harness viewer={bob} role="GUEST" />);
     await hover("from-bob");
     await click(deleteButton("from-bob"));
-    expect(globalThis.confirm).toHaveBeenCalledTimes(1);
+    // The author is asked inline, not with the browser's box, and nothing is sent until they confirm
+    expect(globalThis.confirm).not.toHaveBeenCalled();
     expect(container.querySelector(".message-remove-form")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    const confirmBar = item("from-bob")!.querySelector(".message-confirm")!;
+    expect(confirmBar.textContent).toContain(dictionary.en.chat.confirmDelete);
+    await click([...confirmBar.querySelectorAll("button")].find((b) => b.textContent === dictionary.en.chat.delete)!);
     await flush();
     expect(fetchMock.mock.calls[0][1].body).toBeUndefined();
     expect(item("from-bob")).toBeNull();

@@ -198,6 +198,12 @@ describe("the workspace as panels", () => {
 
     const box = container.querySelector<HTMLInputElement>("input[type=search]")!;
     await act(async () => box.focus());
+    // Focusing the box shows no results yet: the chat stays out of reach until the query is long enough to search
+    expect(container.querySelector(".search-panel")).toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, "st");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     expect(container.querySelector(".search-panel")).not.toBeNull();
     expect(body("chat").hasAttribute("inert")).toBe(false);
     expect(container.querySelector(".panel-scrim")!.classList.contains("is-shown")).toBe(false);

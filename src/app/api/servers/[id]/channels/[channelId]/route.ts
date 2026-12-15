@@ -108,14 +108,31 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     // Step 6: Update, all or none
     let updated;
     try {
-      updated = await prisma.$transaction(
-        changes.map((change) => prisma.channel.update({ where: { id: change.id }, data: change.data }))
-      );
+      // (serverId, position) is unique and checked on every row, so a swap would meet itself half way: the channels that
+      // move first step to a negative position (free, since positions count from 0), then take their own.
+      const moved = changes.filter((change) => change.data.position !== undefined);
+      updated = await prisma.$transaction([
+        ...moved.map((change) =>
+          prisma.channel.update({ where: { id: change.id }, data: { position: -1 - change.data.position! } })
+        ),
+        ...changes.map((change) => prisma.channel.update({ where: { id: change.id }, data: change.data })),
+      ]);
+      updated = updated.slice(moved.length);
     } catch (error) {
-      // The name is unique inside a server
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        // Another reorder or create took a position in between; nothing was written
+        const taken = await prisma.channel.findFirst({
+          where: { serverId, name: validatedData.name ?? undefined, id: { not: channelId } },
+          select: { id: true },
+        });
+        if (validatedData.name !== undefined && taken) {
+          return NextResponse.json(
+            { error: "A channel with that name already exists" },
+            { status: 409 }
+          );
+        }
         return NextResponse.json(
-          { error: "A channel with that name already exists" },
+          { error: "The channels were changed at the same time, try again" },
           { status: 409 }
         );
       }

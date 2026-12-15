@@ -129,6 +129,7 @@ model Channel {
   createdAt DateTime @default(now())
 
   @@unique([serverId, name])
+  @@unique([serverId, position])
 }
 
 model Member {

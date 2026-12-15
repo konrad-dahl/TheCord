@@ -54,6 +54,8 @@ export async function GET(req: NextRequest, context: RouteContext) {
   }
 }
 
+const MAX_POSITION_RETRIES = 10;
+
 /**
  * POST /api/servers/[id]/channels
  * Create a channel at the end of the list
@@ -93,30 +95,39 @@ export async function POST(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
 
-    // The new channel goes last
-    const last = await prisma.channel.aggregate({
-      where: { serverId },
-      _max: { position: true },
-    });
-
+    // The new channel goes last. Two creates that overlap read the same last position; (serverId, position) is unique,
+    // so the second insert fails with P2002 and reads again.
     let channel;
-    try {
-      channel = await prisma.channel.create({
-        data: {
-          serverId,
-          name: validatedData.name,
-          position: (last._max.position ?? -1) + 1,
-        },
+    for (let attempt = 0; ; attempt++) {
+      const last = await prisma.channel.aggregate({
+        where: { serverId },
+        _max: { position: true },
       });
-    } catch (error) {
-      // The name is unique inside a server
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-        return NextResponse.json(
-          { error: "A channel with that name already exists" },
-          { status: 409 }
-        );
+      try {
+        channel = await prisma.channel.create({
+          data: {
+            serverId,
+            name: validatedData.name,
+            position: (last._max.position ?? -1) + 1,
+          },
+        });
+        break;
+      } catch (error) {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
+        // The name is unique inside a server
+        const sameName = await prisma.channel.findFirst({
+          where: { serverId, name: validatedData.name },
+          select: { id: true },
+        });
+        if (sameName) {
+          return NextResponse.json(
+            { error: "A channel with that name already exists" },
+            { status: 409 }
+          );
+        }
+        // Otherwise another create took the position: try the next free one
+        if (attempt >= MAX_POSITION_RETRIES) throw error;
       }
-      throw error;
     }
 
     // The write has committed: tell every open client of this server.

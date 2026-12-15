@@ -203,7 +203,10 @@ describe("PATCH /api/servers/[id]/channels/[channelId]", () => {
     })) as never);
     await PATCH(request("PATCH", { position: 0 }), ctx({ id: "s1", channelId: "c2" }));
     const writes = vi.mocked(prisma.channel.update).mock.calls.map((c) => [c[0].where.id, c[0].data]);
+    // Each moved channel steps to a free negative place first (the position index is unique), then takes its own
     expect(writes).toEqual([
+      ["c2", { position: -1 }],
+      ["c1", { position: -2 }],
       ["c2", { position: 0 }],
       ["c1", { position: 1 }],
     ]);

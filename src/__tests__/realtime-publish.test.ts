@@ -404,7 +404,8 @@ describe("Write routes publish after the database write commits", () => {
       ["chan-1", 1],
       ["chan-2", 2],
     ]);
-    expect(writesSeenAtPublish.every((seen) => seen.length === 3)).toBe(true);
+    // Each moved channel is written twice: to a free negative place first, then to its own (the position index is unique)
+    expect(writesSeenAtPublish.every((seen) => seen.length === 6)).toBe(true);
   });
 
   it("PATCH channel: a move to the place it already has publishes nothing", async () => {

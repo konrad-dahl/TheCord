@@ -298,10 +298,10 @@ export async function POST(req: NextRequest, context: RouteContext) {
       ...(mentioned.length > 0 && { mentions: { create: mentioned.map((userId) => ({ userId })) } }),
     };
     let message;
-    if (attachmentIds.length === 0) {
-      message = await prisma.message.create({ data, include: messageWithAuthor });
-    } else {
-      try {
+    try {
+      if (attachmentIds.length === 0) {
+        message = await prisma.message.create({ data, include: messageWithAuthor });
+      } else {
         message = await prisma.$transaction(async (tx) => {
           const created = await tx.message.create({ data, include: messageWithAuthor });
           const attachments = await claimUploads(tx, {
@@ -311,12 +311,21 @@ export async function POST(req: NextRequest, context: RouteContext) {
           });
           return { ...created, attachments };
         });
-      } catch (error) {
-        if (error instanceof AttachmentClaimError) {
-          return NextResponse.json({ error: "Attachment not found" }, { status: 400 });
-        }
-        throw error;
       }
+    } catch (error) {
+      if (error instanceof AttachmentClaimError) {
+        return NextResponse.json({ error: "Attachment not found" }, { status: 400 });
+      }
+      // The membership or the channel went between the check above and the insert (a kick, a deleted channel or
+      // server): the foreign key refuses the row, and the answer is the one the person gets when not a member
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
+        const field = String(error.meta?.field_name ?? error.meta?.constraint ?? "");
+        if (field.includes("channelId")) {
+          return NextResponse.json({ error: "Channel not found" }, { status: 404 });
+        }
+        return NextResponse.json({ error: "You are not a member of this server" }, { status: 403 });
+      }
+      throw error;
     }
 
     // The write has committed: tell every open client of this server (the message carries its channel).

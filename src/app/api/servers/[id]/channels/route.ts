@@ -11,6 +11,7 @@ import { channelAudience, listedMemberIds, listReadableChannels, UnknownMemberEr
 import { createChannelSchema } from "@/lib/validations/channel";
 import { publish } from "@/lib/realtime/bus";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
+import { MAX_CHANNELS_PER_SERVER, TOO_MANY_CHANNELS } from "@/lib/limits";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -59,7 +60,9 @@ const MAX_POSITION_RETRIES = 10;
 /**
  * POST /api/servers/[id]/channels
  * Create a channel at the end of the list. `isPrivate` makes it private, and `userIds` lists the members of the server who
- * read it besides the owner and the moderators (who read every channel).
+ * read it besides the owner and the moderators (who read every channel). A server holds at most MAX_CHANNELS_PER_SERVER
+ * (lib/limits.ts); one more answers 409 `{ error }`. The count is read under the same lock on the server's row as the
+ * position, so creates at once cannot pass it.
  * Authorization: Owner only
  */
 export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
@@ -113,6 +116,7 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
             where: { serverId },
             _max: { position: true },
           });
+          if ((await tx.channel.count({ where: { serverId } })) >= MAX_CHANNELS_PER_SERVER) return null;
           return tx.channel.create({
             data: {
               serverId,
@@ -122,6 +126,7 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
             },
           });
         });
+        if (!channel) return NextResponse.json({ error: TOO_MANY_CHANNELS }, { status: 409 });
         break;
       } catch (error) {
         if (error instanceof UnknownMemberError) {

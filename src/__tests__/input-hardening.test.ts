@@ -91,6 +91,7 @@ beforeEach(() => {
       createdAt: new Date(),
     })),
     update: vi.fn(),
+    count: vi.fn(async () => 0),
   });
 });
 

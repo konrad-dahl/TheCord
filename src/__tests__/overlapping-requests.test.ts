@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { prisma } = vi.hoisted(() => ({
   prisma: {
     message: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
-    channel: { findFirst: vi.fn(), findMany: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn() },
+    channel: { findFirst: vi.fn(), findMany: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn(async () => 0) },
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
   },

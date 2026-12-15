@@ -27,7 +27,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     channel: { findMany: vi.fn(), findFirst: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn(), delete: vi.fn() },
     message: { findMany: vi.fn(), findFirst: vi.fn() },
-    server: { create: vi.fn() },
+    server: { create: vi.fn(), count: vi.fn() },
     user: { findUnique: vi.fn() },
     directMessage: { findMany: vi.fn(async () => []) },
     attachment: { findMany: vi.fn(async () => []) },

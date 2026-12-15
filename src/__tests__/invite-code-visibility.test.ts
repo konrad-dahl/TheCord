@@ -13,11 +13,13 @@ vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     member: { findMany: vi.fn(), findFirst: vi.fn() },
-    server: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+    server: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn(async () => 0) },
     message: { groupBy: vi.fn(), findFirst: vi.fn(async () => null) },
     channel: { findMany: vi.fn(async () => [{ id: "c1", name: "general", position: 0, serverId: "s1", createdAt: new Date("2026-12-14T10:00:00Z") }]) },
     timeout: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
     ban: { findUnique: vi.fn(async () => null) },
+    $queryRaw: vi.fn(),
+    $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>) => work(prisma)),
   },
 }));
 vi.mock("@/lib/auth", () => {

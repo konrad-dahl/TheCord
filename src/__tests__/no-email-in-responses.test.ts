@@ -15,8 +15,8 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     member: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     message: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
-    server: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
-    channel: { findMany: vi.fn(async () => []), findFirst: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn() },
+    server: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
+    channel: { findMany: vi.fn(async () => []), findFirst: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
     timeout: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
     ban: { findUnique: vi.fn(async () => null) },
     $transaction: vi.fn(),
@@ -284,6 +284,7 @@ describe("server routes", () => {
 
   it("POST /servers answers with the new server and no address", async () => {
     vi.mocked(prisma.server.create).mockResolvedValue({ ...server, owner: me, members: [memberRow("m-me", MemberRole.OWNER, me)] } as never);
+    vi.mocked(prisma.$transaction).mockImplementation((async (work: (tx: unknown) => Promise<unknown>) => work(prisma)) as never);
     const res = await postServer(request("POST", { name: "Crew", isRestricted: false }));
     const body = await res.json();
     expect(res.status).toBe(201);

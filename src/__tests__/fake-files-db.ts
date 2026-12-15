@@ -21,7 +21,8 @@ export function createFakeFilesDb() {
   const directMessages: Row[] = [];
   const attachments: Row[] = [];
   let nextId = 1;
-  let clock = Date.UTC(2026, 11, 14, 9, 0, 0);
+  // Rows start an hour before the run, so an upload is never older than the 24 h after which an unsent one is swept.
+  let clock = Date.now() - 60 * 60 * 1000;
   const tick = () => new Date((clock += 1000));
 
   const userOf = (id: string | null) => users.find((u) => u.id === id) ?? null;

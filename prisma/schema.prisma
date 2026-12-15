@@ -277,7 +277,7 @@ model Conversation {
   @@index([userTwoId])
 }
 
-// A message in a conversation, ordered like a channel's: sentAt (the sender's clock, checked to within five minutes),
+// A message in a conversation, ordered like a channel's: sentAt (the server's time at the write),
 // then sequence, then id. The author is set to null when the account is deleted, and the message then reads
 // "Deleted user". clientId makes a send safe to repeat.
 model DirectMessage {

@@ -52,6 +52,7 @@ const created: RealtimeEvent = {
     createdAt: "2026-12-14T10:00:00.000Z",
     member: { id: "member-bob", role: "GUEST", user: { id: "user-bob", name: "Bob" } },
   },
+  audience: null,
 };
 
 describe("GET /api/servers/[id]/stream", () => {
@@ -115,7 +116,10 @@ describe("GET /api/servers/[id]/stream", () => {
     publish("server-a", created);
 
     const frame = await read(reader);
-    expect(frame).toBe(`event: message.created\ndata: ${JSON.stringify(created)}\n\n`);
+    // The audience decides who is sent the event and is not on the wire
+    const { audience, ...onTheWire } = created as Extract<RealtimeEvent, { audience: unknown }>;
+    void audience;
+    expect(frame).toBe(`event: message.created\ndata: ${JSON.stringify(onTheWire)}\n\n`);
     abort.abort();
   });
 

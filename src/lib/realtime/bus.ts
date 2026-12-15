@@ -126,9 +126,17 @@ type OmitAudience<E> = E extends unknown ? Omit<E, "audience"> : never;
  * alone, and an event about a channel goes only to its audience (everyone for a public channel).
  */
 export function isFor(event: RealtimeEvent, userId: string): boolean {
-  if (event.type === "channel.read" || event.type === "member.timedout") return event.userId === userId;
-  if ("audience" in event) return event.audience === null || event.audience.includes(userId);
-  return true;
+  switch (event.type) {
+    case "channel.read":
+    case "member.timedout":
+      return event.userId === userId;
+    case "member.removed":
+    case "presence.changed":
+      return true;
+    default:
+      // Every other event is about a channel. One with no audience at all (it should not exist) reaches nobody.
+      return event.audience === null || (event.audience?.includes(userId) ?? false);
+  }
 }
 
 /** The event as it goes to the client: without the id or the audience it was routed by. */

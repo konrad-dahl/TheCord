@@ -241,7 +241,7 @@ describe("channel.read on the stream", () => {
     expect(await alicePhone.next()).toBe(expected);
 
     // Bob's stream holds nothing for it: the next frame he gets is the marker event sent after the read
-    publish("s1", { type: "channel.deleted", channel: { id: "c9", name: "x", position: 9, serverId: "s1", createdAt: sent.createdAt } });
+    publish("s1", { type: "channel.deleted", channel: { id: "c9", name: "x", position: 9, isPrivate: false, serverId: "s1", createdAt: sent.createdAt }, audience: null });
     expect(await bobStream.next()).toContain("event: channel.deleted");
 
     for (const stream of [aliceLaptop, alicePhone, bobStream]) stream.abort.abort();

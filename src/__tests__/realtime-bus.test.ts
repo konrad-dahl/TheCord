@@ -17,6 +17,7 @@ function created(id: string): RealtimeEvent {
       createdAt: "2026-12-14T10:00:00.100Z",
       member: { id: "member-1", role: "GUEST", user: { id: "user-1", name: "Alice" } },
     },
+    audience: null,
   };
 }
 
@@ -211,9 +212,9 @@ describe("Realtime event shape", () => {
 
   it("types every event the bus carries", () => {
     const events: RealtimeEvent[] = [
-      { type: "message.created", message: toRealtimeMessage(row) },
-      { type: "message.updated", message: toRealtimeMessage(row) },
-      { type: "message.deleted", message: toRealtimeMessage(row) },
+      { type: "message.created", message: toRealtimeMessage(row), audience: null },
+      { type: "message.updated", message: toRealtimeMessage(row), audience: null },
+      { type: "message.deleted", message: toRealtimeMessage(row), audience: null },
       { type: "member.removed", userId: "user-1", memberId: "member-1" },
     ];
     expect(events.map((e) => e.type)).toEqual([

@@ -62,7 +62,7 @@ async function openStream(userId: string, serverId: string, tab = `tab-${userId}
 
   /** Everything the stream holds up to a marker published now: the frames that came before it, parsed. */
   const settled = async () => {
-    publish(serverId, { type: "channel.deleted", channel: { id: "marker", name: "marker", position: 0, serverId, createdAt: "2026-12-14T10:00:00.000Z" } });
+    publish(serverId, { type: "channel.deleted", channel: { id: "marker", name: "marker", position: 0, isPrivate: false, serverId, createdAt: "2026-12-14T10:00:00.000Z" }, audience: null });
     const frames: ReturnType<typeof parse>[] = [];
     for (;;) {
       const frame = parse(decoder.decode((await reader.read()).value));

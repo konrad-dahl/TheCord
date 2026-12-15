@@ -80,8 +80,11 @@ export function createFakeVoiceDb() {
         const channel = channelOf(where.id);
         return channel ? { serverId: channel.serverId, isPrivate: false, members: [] } : null;
       }),
+      findMany: vi.fn(async ({ where }: { where: { serverId: string } }) =>
+        channels.filter((c) => c.serverId === where.serverId).map((c) => ({ ...c, isPrivate: false, members: [] })),
+      ),
       findFirst: vi.fn(async ({ where }: { where: Row }) =>
-        channels.find((c) => c.id === where.id && c.serverId === where.serverId && (where.kind === undefined || c.kind === where.kind)) ?? null,
+        channels.find((c) => c.id === where.id && (where.serverId === undefined || c.serverId === where.serverId) && (where.kind === undefined || c.kind === where.kind)) ?? null,
       ),
     },
     voiceParticipant: {

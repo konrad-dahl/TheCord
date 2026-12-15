@@ -1,5 +1,5 @@
 import { withStorableParams } from "@/lib/path-params";
-import { channelAudience } from "@/lib/channel-access";
+import { canReadChannel, channelAudience } from "@/lib/channel-access";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { getAcceptedUser } from "@/lib/auth";
@@ -49,7 +49,8 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
 
     // The channel has to be a voice channel of this server's
     const channel = await prisma.channel.findFirst({ where: { id: channelId, serverId }, select: { id: true, kind: true } });
-    if (!channel) {
+    // A private channel is a missing one to everyone who may not read it
+    if (!channel || !(await canReadChannel(user.id, channelId))) {
       return NextResponse.json({ error: "Channel not found" }, { status: 404 });
     }
     if (channel.kind !== "VOICE") {

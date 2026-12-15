@@ -2,6 +2,7 @@ import { withStorableParams } from "@/lib/path-params";
 import { NextRequest, NextResponse } from "next/server";
 import { getAcceptedUser } from "@/lib/auth";
 import { getServerMember } from "@/lib/rbac";
+import { readableChannelIds } from "@/lib/channel-access";
 import { listVoice } from "@/lib/voice-db";
 import { readVoiceConfig } from "@/lib/voice/config";
 
@@ -31,7 +32,10 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
       return NextResponse.json({ error: "You are not a member of this server" }, { status: 403 });
     }
 
-    return NextResponse.json({ available: readVoiceConfig() !== null, participants: await listVoice(serverId) });
+    // A private voice channel is not in the list of a person who may not read it, and neither is anyone in it
+    const readable = new Set(await readableChannelIds(user.id, serverId));
+    const participants = (await listVoice(serverId)).filter((participant) => readable.has(participant.channelId));
+    return NextResponse.json({ available: readVoiceConfig() !== null, participants });
   } catch (error) {
     console.error("GET /api/servers/[id]/voice error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

@@ -13,6 +13,7 @@ import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
 import TermsGate from "@/site/pages/TermsGate";
+import { secondFactorBarrier } from "@/site/pages/SecondFactorBarrier";
 import type { Lang } from "@/i18n/dictionary";
 
 /**
@@ -30,6 +31,10 @@ export default async function MessagesPage({ lang, params }: { lang: Lang; param
     await redirectToSignIn(conversationId ? pathTo(lang, "conversation", { id: conversationId }) : pathTo(lang, "messages"));
     return null;
   }
+  // The second factor comes before the terms: a session that has not shown it sees the check, not the page
+  const barrier = await secondFactorBarrier(user, headersList);
+  if (barrier) return barrier;
+
   if (!hasAcceptedTerms(user)) return <TermsGate lang={lang} acceptedVersion={user.termsVersion} />;
 
   let active: ActiveConversation | null = null;

@@ -12,10 +12,14 @@ import { publish, type RealtimeEvent } from "@/lib/realtime/bus";
 vi.mock("@/lib/stored-limits", async () => (await import("./no-stored-limits")).noStoredLimits());
 vi.mock("@/lib/realtime/presence", async () => (await import("./no-presence")).noPresence());
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("@/lib/auth", () => ({
-  getAuthenticatedUser: vi.fn(),
-  getAcceptedUser: async () => ({ user: { id: "u-me" }, refusal: null }),
-}));
+vi.mock("@/lib/auth", () => {
+  const getAuthenticatedUser = vi.fn();
+  return {
+    getAuthenticatedUser,
+    getVerifiedUser: async (headers: Headers) => ({ user: await getAuthenticatedUser(headers), refusal: null }),
+    getAcceptedUser: async () => ({ user: { id: "u-me" }, refusal: null }),
+  };
+});
 vi.mock("@/lib/rbac", () => ({ getServerMember: vi.fn(async () => ({ id: "member-me" })) }));
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels(["c-general"]));
 vi.mock("@/lib/prisma", () => ({ prisma: { user: { findUnique: vi.fn() }, message: { findMany: vi.fn(async () => []) }, directMessage: { findMany: vi.fn(async () => []) }, attachment: { findMany: vi.fn(async () => []) }, ban: { findMany: vi.fn(async () => []) }, userBlock: { findMany: vi.fn(async () => []) }, report: { findMany: vi.fn(async () => []) }, timeout: { findMany: vi.fn(async () => []) }, auditEntry: { findMany: vi.fn(async () => []) } } }));

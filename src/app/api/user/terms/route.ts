@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readJson } from "@/lib/read-body";
-import { getAuthenticatedUser } from "@/lib/auth";
+import { getVerifiedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { TERMS_VERSION } from "@/lib/terms";
 import { acceptTermsSchema } from "@/lib/validations/terms";
@@ -10,14 +10,15 @@ import { guardMutation } from "@/lib/same-origin";
  * POST /api/user/terms
  * Records that the signed-in person accepted the terms and the privacy policy and confirmed they are at least 13:
  * the version and the time go on the user row. This is one of the routes the terms gate leaves open (it is how a
- * person gets through it), so it reads the user with getAuthenticatedUser.
+ * person gets through it), so it reads the user with getVerifiedUser (the second factor still applies, and comes first).
  *
  * Body: { version, terms: true, age: true }
  * 400 when either tick is missing, 409 when the version is not the current one (the person saw an older text and
  * reloads to see the current one), 401 without a session.
  */
 export const POST = guardMutation(async function POST(request: NextRequest) {
-  const user = await getAuthenticatedUser(request.headers);
+  const { user, refusal } = await getVerifiedUser(request.headers);
+  if (refusal) return refusal;
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

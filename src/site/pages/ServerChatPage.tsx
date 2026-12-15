@@ -24,6 +24,7 @@ import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
 import TermsGate from "@/site/pages/TermsGate";
+import { secondFactorBarrier } from "@/site/pages/SecondFactorBarrier";
 import { PUBLIC_USER_SELECT, toPublicMember, toPublicUser } from "@/lib/public-user";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { listReadableChannels } from "@/lib/channel-access";
@@ -58,6 +59,10 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
     );
     return null;
   }
+  // The second factor comes before the terms: a session that has not shown it sees the check, not the page
+  const barrier = await secondFactorBarrier(user, headersList);
+  if (barrier) return barrier;
+
   if (!hasAcceptedTerms(user)) return <TermsGate lang={lang} acceptedVersion={user.termsVersion} />;
 
   // Check membership

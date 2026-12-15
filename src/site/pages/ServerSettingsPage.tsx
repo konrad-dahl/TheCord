@@ -17,6 +17,7 @@ import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
 import TermsGate from "@/site/pages/TermsGate";
+import { secondFactorBarrier } from "@/site/pages/SecondFactorBarrier";
 
 interface ServerSettingsPageProps {
   lang: Lang;
@@ -42,6 +43,10 @@ export default async function ServerSettingsPage({ lang, params, searchParams }:
     await redirectToSignIn(pathTo(lang, "serverSettings", { id: serverId }));
     return null;
   }
+  // The second factor comes before the terms: a session that has not shown it sees the check, not the page
+  const barrier = await secondFactorBarrier(user, headersList);
+  if (barrier) return barrier;
+
   if (!hasAcceptedTerms(user)) return <TermsGate lang={lang} acceptedVersion={user.termsVersion} />;
 
   const member = await getServerMember(user.id, serverId);

@@ -20,7 +20,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: db.prisma }));
 vi.mock("@/lib/search-db", () => ({ searchRows: async () => [] }));
 vi.mock("@/lib/auth", () => {
   const find = () => db.users.find((u) => u.id === session.userId) ?? null;
-  return { getAcceptedUser: async () => ({ user: find(), refusal: null }), getAuthenticatedUser: async () => find() };
+  return { getAcceptedUser: async () => ({ user: find(), refusal: null }), getAuthenticatedUser: async () => find(), getVerifiedUser: async () => ({ user: find(), refusal: null }) };
 });
 
 import { POST as CREATE_SERVER } from "@/app/api/servers/route";

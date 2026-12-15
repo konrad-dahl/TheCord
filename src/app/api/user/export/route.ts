@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUser } from "@/lib/auth";
+import { getVerifiedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { attachmentUrl, cleanFileName } from "@/lib/attachments";
@@ -32,10 +32,11 @@ import { storedRateRefusal } from "@/lib/stored-limits";
  * markers and the mentions and not named over their own messages and files, which stay because they wrote them, the people
  * the person has blocked (their display names and when) and the reports the person filed (the reason, their line, what kind
  * of thing was reported, the server and the time, and whether it is handled; never who or what was reported, and never a
- * report about the person, which they do not read), and stays open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
+ * report about the person, which they do not read), and stays open to a person who has not accepted the current terms: it reads the user with getVerifiedUser (the second factor still applies).
  */
 export async function GET(request: NextRequest) {
-  const user = await getAuthenticatedUser(request.headers);
+  const { user, refusal } = await getVerifiedUser(request.headers);
+  if (refusal) return refusal;
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

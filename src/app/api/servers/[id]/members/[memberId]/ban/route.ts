@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { getAcceptedUser } from "@/lib/auth";
+import { requireFreshProof } from "@/lib/second-factor/gate";
 import { prisma } from "@/lib/prisma";
 import { resolveMemberAction } from "@/lib/rbac";
 import { banMemberSchema } from "@/lib/validations/moderation";
@@ -30,6 +31,10 @@ export const POST = guardMutation(withStorableParams(async function POST(
     if (!user) {
       return NextResponse.json({ error: "Unauthorized: No valid session" }, { status: 401 });
     }
+
+    // Destructive: a proof of the second factor younger than ten minutes, and never an impersonated session
+    const stale = await requireFreshProof(user, request.headers);
+    if (stale) return stale;
 
     const action = await resolveMemberAction(user.id, memberId, serverId);
     if (!action) {

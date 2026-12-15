@@ -9,10 +9,14 @@ import { dictionary, type Lang, type LegalDoc } from "@/i18n/dictionary";
 
 vi.mock("@/lib/stored-limits", async () => (await import("./no-stored-limits")).noStoredLimits());
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("@/lib/auth", () => ({
-  getAuthenticatedUser: vi.fn(),
-  getAcceptedUser: async () => ({ user: { id: "u-me" }, refusal: null }),
-}));
+vi.mock("@/lib/auth", () => {
+  const getAuthenticatedUser = vi.fn();
+  return {
+    getAuthenticatedUser,
+    getVerifiedUser: async (headers: Headers) => ({ user: await getAuthenticatedUser(headers), refusal: null }),
+    getAcceptedUser: async () => ({ user: { id: "u-me" }, refusal: null }),
+  };
+});
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels(["c-general", "c-gear"]));
 vi.mock("@/lib/prisma", () => ({
   prisma: {

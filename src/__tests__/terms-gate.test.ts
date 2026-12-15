@@ -393,6 +393,17 @@ describe("no route can forget the gate", () => {
     "api/user/terms/route.ts": "the way through the gate",
     "api/user/export/route.ts": "the person's data stays theirs to take",
     "api/user/delete/route.ts": "the person's account stays theirs to erase",
+    // The second factor comes before the terms (D-0417): these set it up and check it, so they cannot wait for an acceptance.
+    // Each reads the person through getFactorUser, which holds the session to the second factor itself (second-factor-gate.test.ts).
+    "api/user/second-factor/verify/route.ts": "gives the proof of the second factor",
+    "api/user/second-factor/totp/setup/route.ts": "enrolment of the authenticator app",
+    "api/user/second-factor/totp/confirm/route.ts": "enrolment of the authenticator app",
+    "api/user/second-factor/totp/disable/route.ts": "management of the second factor",
+    "api/user/second-factor/backup-codes/route.ts": "management of the second factor",
+    "api/user/second-factor/passkeys/register/options/route.ts": "enrolment of a passkey",
+    "api/user/second-factor/passkeys/register/verify/route.ts": "enrolment of a passkey",
+    "api/user/second-factor/passkeys/authenticate/options/route.ts": "shows a passkey as the second factor",
+    "api/user/second-factor/passkeys/[id]/route.ts": "management of the second factor",
   };
 
   const routeFiles = (dir: string): string[] =>

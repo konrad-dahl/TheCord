@@ -3,6 +3,7 @@ import { nanoid } from "nanoid";
 import { Prisma } from "@prisma/client";
 import { withStorableParams } from "@/lib/path-params";
 import { getAcceptedUser } from "@/lib/auth";
+import { requireFreshProof } from "@/lib/second-factor/gate";
 import { prisma } from "@/lib/prisma";
 import { canGenerateInvite } from "@/lib/rbac";
 import { writeAudit } from "@/lib/moderation-db";
@@ -26,6 +27,10 @@ export const POST = guardMutation(withStorableParams(async function POST(request
     if (!user) {
       return NextResponse.json({ error: "Unauthorized: No valid session" }, { status: 401 });
     }
+
+    // Destructive: a proof of the second factor younger than ten minutes, and never an impersonated session
+    const stale = await requireFreshProof(user, request.headers);
+    if (stale) return stale;
 
     if (!(await canGenerateInvite(user.id, serverId))) {
       return NextResponse.json({ error: "Forbidden: Only owners and moderators can replace the invite link" }, { status: 403 });

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { getAcceptedUser, isServerMember } from "@/lib/auth";
+import { requireFreshProof } from "@/lib/second-factor/gate";
 import { canEditServer, canDeleteServer, canGenerateInvite } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { updateServerSchema } from "@/lib/validations/server";
@@ -175,6 +176,10 @@ export const DELETE = guardMutation(withStorableParams(async function DELETE(
       { status: 401 },
     );
   }
+
+  // Destructive: a proof of the second factor younger than ten minutes, and never an impersonated session
+  const stale = await requireFreshProof(user, request.headers);
+  if (stale) return stale;
 
   // Step 2: Check ownership (RBAC)
   const canDelete = await canDeleteServer(user.id, serverId);

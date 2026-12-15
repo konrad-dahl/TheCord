@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAuthenticatedUser } from "@/lib/auth";
+import { getVerifiedUser } from "@/lib/auth";
+import { requireFreshProof } from "@/lib/second-factor/gate";
 import { prisma } from "@/lib/prisma";
 import { deleteClerkUser } from "@konrad-dahl/clerk-kit/next";
 import { publish } from "@/lib/realtime/bus";
@@ -36,14 +37,20 @@ import { guardMutation } from "@/lib/same-origin";
  * caller can retry. (Direction 2: Clerk → DB via webhook on `user.deleted`,
  * not yet implemented.)
  *
- * Open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
+ * Open to a person who has not accepted the current terms: it reads the user with getVerifiedUser. It needs a proof of the
+ * second factor younger than ten minutes (403 `reverification_required`, which the client answers with its prompt and a
+ * retry) and refuses a session whose token carries an `act` claim (403 `impersonation_refused`).
  */
 export const DELETE = guardMutation(async function DELETE(request: NextRequest) {
-  const user = await getAuthenticatedUser(request.headers);
+  const { user, refusal } = await getVerifiedUser(request.headers);
+  if (refusal) return refusal;
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const stale = await requireFreshProof(user, request.headers);
+  if (stale) return stale;
 
   try {
     // 0. A server with other people in it has to be handed over or deleted first

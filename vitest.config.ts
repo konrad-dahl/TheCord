@@ -7,7 +7,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
-    setupFiles: ['./src/__tests__/setup-limits.ts'],
+    setupFiles: ['./src/__tests__/setup-limits.ts', './src/__tests__/setup-demo-auth.ts'],
   },
   resolve: {
     alias: {

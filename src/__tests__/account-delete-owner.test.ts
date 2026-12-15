@@ -17,6 +17,7 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@konrad-dahl/clerk-kit/next", () => ({ deleteClerkUser: vi.fn() }));
 vi.mock("@/lib/auth", () => ({
   getAuthenticatedUser: async () => db.users.find((u) => u.id === session.userId) ?? null,
+  getVerifiedUser: async () => ({ user: db.users.find((u) => u.id === session.userId) ?? null, refusal: null }),
   getAcceptedUser: async () => ({ user: session.userId ? { id: session.userId } : null, refusal: null }),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db.prisma }));

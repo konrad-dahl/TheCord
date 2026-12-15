@@ -62,7 +62,7 @@
   --font-sans: var(--font-schibsted), system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: var(--font-jetbrains-mono), 'Consolas', 'Monaco', 'Courier New', monospace;
 
-  --font-size-xs: 0.75rem;    // 12px
+  --font-size-xs: max(0.75rem, 12px);    // 12px: the phone's smaller root size (14px) would make 0.75rem 10.5px, so 12px is the floor
   --font-size-sm: 0.875rem;   // 14px
   --font-size-base: 1rem;     // 16px
   --font-size-lg: 1.125rem;   // 18px
@@ -3887,10 +3887,10 @@ input[type="search"].search-input {
     position: absolute;
     top: 2px;
     right: 0;
-    min-width: 1rem;
-    height: 1rem;
-    padding: 0 0.25rem;
-    font-size: 0.625rem;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    padding: 0 0.3rem;
+    font-size: var(--font-size-xs);
     box-shadow: 0 0 0 2px var(--color-bg-secondary);
   }
 
@@ -5985,5 +5985,149 @@ a.attachment-file {
 
   .server-description-input {
     font-size: 16px; // under 16 px the browser zooms the page when the field takes the focus
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Tap targets on a phone: every small control is at least 44 px in both directions (the size the chat bar's buttons and
+// the drawer's rows already have), so a thumb does not hit the neighbour. The box itself is 44 px, not a padded
+// pseudo-element, so what a browser measures is what the thumb gets.
+// ----------------------------------------------------------------------------
+
+@media (max-width: 768px) {
+  // The message's toolbar: react, reply and edit, and the delete button set apart from them
+  .message-actions {
+    gap: var(--space-xs);
+
+    .btn-icon {
+      width: 44px;
+      height: 44px;
+    }
+  }
+
+  .reaction-chip {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding: 0 var(--space-md);
+  }
+
+  .message-reactions {
+    gap: var(--space-sm);
+  }
+
+  // The message button on a member, and the switches (the debug toggle, the servers list's read-only switch): the track
+  // stays 44 × 24 and is drawn by ::before, the button around it is the 44 px tall hit area
+  .btn.member-message {
+    width: 44px;
+    height: 44px;
+  }
+
+  .switch {
+    height: 44px !important;
+    min-height: 44px !important;
+    max-height: 44px !important;
+    background: transparent;
+    border-color: transparent;
+
+    &::before {
+      content: "";
+      position: absolute;
+      left: -2px;
+      right: -2px;
+      top: 50%;
+      height: 24px;
+      transform: translateY(-50%);
+      box-sizing: border-box;
+      background: var(--color-bg-tertiary);
+      border: 2px solid var(--color-border);
+      border-radius: 12px;
+      transition: all var(--transition-base);
+    }
+
+    &:hover {
+      background: transparent;
+      border-color: transparent;
+
+      &::before {
+        background: var(--color-bg-input);
+        border-color: var(--color-text-tertiary);
+      }
+    }
+
+    &.active {
+      background: transparent;
+      border-color: transparent;
+
+      &::before {
+        background: var(--color-accent);
+        border-color: var(--color-accent);
+      }
+
+      &:hover {
+        background: transparent;
+        border-color: transparent;
+
+        &::before {
+          background: var(--color-accent-hover);
+          border-color: var(--color-accent-hover);
+        }
+      }
+    }
+  }
+
+  // The composer: the attach button and the send button are as tall as the box between them
+  .btn.composer-attach {
+    width: 44px;
+    height: 44px;
+  }
+
+  .message-send,
+  .message-input-field {
+    min-height: 44px;
+  }
+
+  // The footer's links: each in a row of its own height, the one in the sentence too
+  .footer-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .footer-text {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-xs);
+  }
+
+  .footer-legal,
+  .footer-links {
+    gap: 0 var(--space-lg);
+  }
+}
+
+@media (max-width: 480px) {
+  // The language switch in the header
+  .header .header-lang {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+// The delete button of a message sits apart from react, reply and edit, with a hairline between, so a slip of the
+// thumb on a neighbour does not remove the message
+.message-actions .message-action-delete {
+  position: relative;
+  margin-left: var(--space-md);
+
+  &::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    left: calc(-0.5 * var(--space-md) - 1px);
+    width: 1px;
+    background: var(--color-border);
   }
 }

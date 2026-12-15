@@ -272,6 +272,40 @@ Every answer from `/api` carries `Cache-Control: no-store`, put there by `next.c
 
 Editing a message asks what sending asks (`canPost`, and no time-out). When the message has a report that is not handled yet, the edit copies the text it had to `MessageEdit` in the same transaction, and the owner and the moderators of the server read the trail at `GET .../messages/[messageId]/edits` (the author does not: whoever is reported does not read what shows a report exists). The trail goes with the message and is not in the author's export. A `clientId` repeated by someone other than the message's author is a 409, as in a conversation.
 
+## End-to-end encryption store
+
+The server keeps what end-to-end encrypted conversations (MLS, RFC 9420; D-0417) need to travel between browsers, and never holds anything it can read. Every value in these ten tables is bytes a browser made (`Bytes` columns), an id, a number or a time: there is no column for text, a name, a file name or the kind of a message, and `src/__tests__/e2ee-privacy.test.ts` fails if one is added, and searches a dump taken after a conversation for the text, the names and the kinds. The tables are new and additive (migration `20261216160000_add_e2ee_storage`); no existing table changed. The browser side (OpenMLS in a worker, the encrypted local store) is a separate package and is not part of this store.
+
+Everything is off unless `E2EE_ENABLED=true` is in the environment (`src/lib/e2ee-server/flag.ts`): each route then answers 404 `{ error: "Not found" }`, after the session and the second factor have been checked, so a deploy of the tables and routes changes nothing a person can see. Every route reads the person with `getAcceptedUser` (the second-factor gate first, then the terms) and every route that changes something is wrapped in `guardMutation` (the origin guard); `e2ee-routes.test.ts` reads the sources and fails on one that is not, and `second-factor-gate.test.ts` and `same-origin.test.ts` walk these routes with the rest. Bytes travel as base64url inside JSON, checked on the decoded size; the blob upload is the one raw body.
+
+| Table | Holds | Rule |
+| --- | --- | --- |
+| `E2eeDevice` | a browser's device: its UUID and its certificate (the MLS credential) | the id is made by the browser; a revoked device (`revokedAt`) is refused everywhere and its key packages, welcomes, pending joins and place in groups are deleted |
+| `E2eeKeyPackage` | key packages a device published, with their reference | handed out once (`claimedAt` set by a conditional update); the `lastResort` one is handed out again and never marked |
+| `E2eeGroup` | the group's `epoch`, `nextSeq` and optional `serverId` | the epoch moves by one with each accepted commit, by `UPDATE ... WHERE epoch = <seen>` |
+| `E2eeGroupMember` | which devices of which people are in a group | what the routes check; changed only by an accepted commit |
+| `E2eeCommit` | the commits, keyed (group, epoch) | no sender kept; two commits for one epoch cannot both be stored |
+| `E2eeWelcome` | a welcome for one device, until the device deletes it | at most 200 waiting per device |
+| `E2eeMessage` | one ciphertext, its `seq` in the group, its epoch and a random `clientId` | no sender, no kind; the same `clientId` stores once |
+| `E2eeBlob` | an encrypted file or a piece of one | at most 960 KiB, 256 MiB and 1000 pieces per person; deleted only by who stored it |
+| `E2eePendingJoin` | a device that asked to be added | one per device and group, closed by the commit that adds it |
+| `E2eeKeyLogEntry` | a person's append-only log of key changes | `hash = SHA-256(prevHash || entry)`; (user, prevHash) is unique, so two entries cannot follow the same one |
+
+Routes (all under `/api/e2ee`, all JSON unless said):
+
+- `/api/e2ee/devices`: `GET` the caller's devices; `POST { deviceId, certificate }` registers one (at most 10 live). `/api/e2ee/devices/[deviceId]`: `DELETE` revokes it.
+- `/api/e2ee/devices/[deviceId]/key-packages`: `GET` how many wait (`{ available, lastResort }`); `POST { keyPackages: [{ ref, keyPackage, lastResort?, expiresAt }] }` publishes up to 50 (at most 100 unclaimed, each expiring within 90 days).
+- `/api/e2ee/users/[userId]/devices`: `GET` a person's live devices and certificates. `/api/e2ee/users/[userId]/key-packages/claim`: `POST { deviceIds? }` takes one key package for each live device. Both only for the person and for people who share a server with them (404 for anyone else), and a claim is rate limited, since it uses a package up.
+- `/api/e2ee/groups`: `GET ?deviceId=` the groups a device is in; `POST { deviceId, serverId? }` makes a group in epoch 0. `/api/e2ee/groups/[groupId]`: `GET` the epoch, the last `seq` and the devices in it. A person with no device in the group, and a person who left its server, get 404.
+- `/api/e2ee/groups/[groupId]/commits`: `GET ?after=<epoch>` the commits in order; `POST { deviceId, epoch, commit, adds: [{ deviceId, welcome }], removes: [deviceId] }` is the compare-and-swap: the group moves from `epoch` to `epoch + 1` only if it is still in `epoch`, otherwise 409 `{ epoch }`. The commit, the new devices with their welcomes, the removals and the closing of pending joins are one transaction. A device may be added only if its person is a member of the group's server (a group with no server takes only the caller's own devices) and removed only by its own person or by an owner or moderator of the server.
+- `/api/e2ee/groups/[groupId]/messages`: `GET ?after=<seq>&limit=` the ciphertexts in order; `POST { deviceId, epoch, clientId, ciphertext }` stores one, 409 `{ epoch }` when the group has moved on, 200 with the stored one when `clientId` was already stored.
+- `/api/e2ee/groups/[groupId]/pending-joins`: `GET` the waiting devices (for members); `POST { deviceId }` asks to join a group of a server the caller is in. `/api/e2ee/groups/[groupId]/pending-joins/[deviceId]`: `DELETE` withdraws or declines.
+- `/api/e2ee/welcomes`: `GET ?deviceId=` the welcomes waiting for a device. `/api/e2ee/welcomes/[id]`: `DELETE` once the device has joined.
+- `/api/e2ee/groups/[groupId]/blobs`: `POST ?deviceId=` with the encrypted bytes as the body (`application/octet-stream`, at most 960 KiB, under the 1 MB the proxy takes). `/api/e2ee/blobs/[id]`: `GET` the bytes (members of the group), `DELETE` (who stored it).
+- `/api/e2ee/key-log`: `POST { prevHash, entry }` appends to the caller's log (409 with the head if `prevHash` is not the head). `/api/e2ee/users/[userId]/key-log`: `GET ?after=<seq>` a person's log, for them and for people who share a server.
+
+A device is named in the body or query and is checked against the session's person: the session proves the person, and the server holds no key that proves the device (the certificate is the client's to check). Every number is in `src/lib/e2ee-server/limits.ts`. Nothing is pushed to the browsers yet: they ask. A later change that tells a person's open connections about a new commit, welcome or message goes through the existing user stream (`publishToUsers`), not a timer.
+
 ## Second factor
 
 D-0417 keeps TheCord on the shared Clerk instance and changes none of its settings, so the second factor is TheCord's own. Everything is in `src/lib/second-factor` and keyed on `User.id`, never on the email address.

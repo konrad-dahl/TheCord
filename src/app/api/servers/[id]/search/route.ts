@@ -18,6 +18,7 @@ import {
   toSnippetParts,
 } from "@/lib/search";
 import { searchRows } from "@/lib/search-db";
+import { SEARCH_RATE, rateRefusal } from "@/lib/limits";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -47,6 +48,10 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    // A search is the dearest read there is: more than SEARCH_RATE answers 429 with Retry-After
+    const tooFast = rateRefusal("search", user.id, SEARCH_RATE);
+    if (tooFast) return tooFast;
 
     const { id: serverId } = await context.params;
 

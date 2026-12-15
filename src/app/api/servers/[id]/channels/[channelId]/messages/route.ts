@@ -15,6 +15,7 @@ import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
 import { announceMentions, keepMemberMentions } from "@/lib/mentions-server";
 import { AttachmentClaimError, claimUploads } from "@/lib/attachments-db";
 import { timeoutRefusal } from "@/lib/moderation-db";
+import { MESSAGE_RATE, rateRefusal } from "@/lib/limits";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -174,6 +175,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * the right to read the channel, else 404). `replyToId` makes it a reply to a message of the same channel.
  * The stored `sentAt` is the server's time at the write; a `sentAt` in the body is ignored. `attachmentIds` puts files the sender uploaded earlier on it (at most 5; each has to be theirs, from this channel and
  * not yet sent), and the text may then be empty. The files are claimed in the same transaction that creates the message.
+ * A person may send MESSAGE_RATE messages (lib/limits.ts) in a window, here and in conversations together; the next answers 429 with `Retry-After`.
  */
 export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -184,6 +186,10 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    // More than MESSAGE_RATE messages in a short while answers 429 with Retry-After
+    const tooFast = rateRefusal("message", user.id, MESSAGE_RATE);
+    if (tooFast) return tooFast;
 
     const { id: serverId, channelId } = await context.params;
 

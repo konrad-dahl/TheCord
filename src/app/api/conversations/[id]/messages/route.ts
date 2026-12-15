@@ -17,6 +17,7 @@ import { publishToUsers } from "@/lib/realtime/direct";
 import { createDirectMessageSchema } from "@/lib/validations/direct";
 import type { Prisma } from "@prisma/client";
 import { AttachmentClaimError, claimUploads } from "@/lib/attachments-db";
+import { MESSAGE_RATE, rateRefusal } from "@/lib/limits";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -92,6 +93,10 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    // The same count as the messages of a server: a conversation is no way round the limit
+    const tooFast = rateRefusal("message", user.id, MESSAGE_RATE);
+    if (tooFast) return tooFast;
 
     const { id: conversationId } = await context.params;
     const conversation = await findConversationFor(user.id, conversationId);

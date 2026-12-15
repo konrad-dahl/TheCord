@@ -5,6 +5,7 @@ import { ATTACHMENT_SELECT, cleanFileName, MAX_FILE_BYTES, MAX_PENDING_PER_USER,
 import { sweepStaleUploads } from "@/lib/attachments-db";
 import { canReadChannel } from "@/lib/channel-access";
 import { sniffType } from "@/lib/file-type";
+import { rateRefusal, UPLOAD_RATE } from "@/lib/limits";
 import { EmptyUploadError, removeStoredFiles, storeUpload, UploadTooLargeError } from "@/lib/uploads";
 
 /** Where an upload is for: the channel or the conversation whose composer holds it. */
@@ -28,6 +29,10 @@ export const TOO_LARGE = "The file is larger than 25 MB";
  * and one that is never sent is removed after a day by the next upload's sweep.
  */
 export async function receiveUpload(req: NextRequest, uploaderId: string, place: UploadPlace): Promise<NextResponse> {
+  // Before a byte is read, and before the database is asked anything: a person may start UPLOAD_RATE uploads in a window,
+  // in channels and conversations together
+  const tooFast = rateRefusal("upload", uploaderId, UPLOAD_RATE);
+  if (tooFast) return tooFast;
   if (place.channelId && !(await canReadChannel(uploaderId, place.channelId))) {
     return NextResponse.json({ error: "Channel not found" }, { status: 404 });
   }

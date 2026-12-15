@@ -10,6 +10,7 @@ import { timeoutRefusal } from "@/lib/moderation-db";
 import { MAX_REACTIONS_PER_MESSAGE, normalizeEmoji } from "@/lib/emoji";
 import { toPublicUser } from "@/lib/public-user";
 import { publish } from "@/lib/realtime/bus";
+import { REACTION_RATE, rateRefusal } from "@/lib/limits";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string; messageId: string }>;
@@ -35,6 +36,10 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    // Reacting is quick, so the limit is wide; more than REACTION_RATE answers 429 with Retry-After
+    const tooFast = rateRefusal("reaction", user.id, REACTION_RATE);
+    if (tooFast) return tooFast;
 
     const { id: serverId, channelId, messageId } = await context.params;
 

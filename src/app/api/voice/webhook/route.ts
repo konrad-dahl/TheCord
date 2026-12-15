@@ -1,3 +1,4 @@
+import { channelAudience } from "@/lib/channel-access";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { publish } from "@/lib/realtime/bus";
@@ -51,7 +52,7 @@ export async function POST(request: NextRequest) {
     const removed = await prisma.voiceParticipant.deleteMany({ where: { id: row.id, joinedAt: row.joinedAt } });
     if (removed.count > 0) {
       clearSpeaking(event.identity);
-      publish(row.channel.serverId, { type: "voice.left", channelId: event.room, userId: event.identity });
+      publish(row.channel.serverId, { type: "voice.left", channelId: event.room, userId: event.identity, audience: await channelAudience(event.room) });
     }
 
     return NextResponse.json({ ok: true });

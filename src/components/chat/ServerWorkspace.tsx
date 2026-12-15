@@ -602,7 +602,6 @@ export default function ServerWorkspace({
             onChange={updateChannels}
             unread={unread}
             voice={voice}
-            members={members}
             currentUserId={currentMember.user.id}
             voiceAvailable={voiceAvailable}
           />

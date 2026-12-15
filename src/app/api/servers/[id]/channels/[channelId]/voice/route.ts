@@ -1,3 +1,4 @@
+import { channelAudience } from "@/lib/channel-access";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { getAcceptedUser } from "@/lib/auth";
@@ -86,11 +87,11 @@ export async function POST(req: NextRequest, context: RouteContext) {
       // They are leaving the room they were in: the other clients take them out of it, and the room drops them
       clearSpeaking(user.id);
       if (previous.channel.serverId !== serverId) {
-        publish(previous.channel.serverId, { type: "voice.left", channelId: previous.channelId, userId: user.id });
+        publish(previous.channel.serverId, { type: "voice.left", channelId: previous.channelId, userId: user.id, audience: await channelAudience(previous.channelId) });
       }
       removeParticipant(config, previous.channelId, user.id).catch((error) => console.error("Removing a person from a voice room failed:", error));
     }
-    if (changed) publish(serverId, { type: "voice.joined", participant });
+    if (changed) publish(serverId, { type: "voice.joined", participant, audience: await channelAudience(channelId) });
 
     const token = mintJoinToken(config, {
       room: channelId,
@@ -126,7 +127,7 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
     const removed = await prisma.voiceParticipant.deleteMany({ where: { userId: user.id, channelId, channel: { serverId } } });
     if (removed.count > 0) {
       clearSpeaking(user.id);
-      publish(serverId, { type: "voice.left", channelId, userId: user.id });
+      publish(serverId, { type: "voice.left", channelId, userId: user.id, audience: await channelAudience(channelId) });
       const config = readVoiceConfig();
       if (config) removeParticipant(config, channelId, user.id).catch((error) => console.error("Removing a person from a voice room failed:", error));
     }
@@ -199,9 +200,9 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     const participant = toVoiceWire(row, member);
     const open = micOpen(participant);
     if (stateChanged) {
-      publish(serverId, { type: "voice.updated", participant });
+      publish(serverId, { type: "voice.updated", participant, audience: await channelAudience(channelId) });
       // A closed microphone is not speaking
-      if (!open && clearSpeaking(user.id)) publish(serverId, { type: "voice.speaking", channelId, userId: user.id, speaking: false });
+      if (!open && clearSpeaking(user.id)) publish(serverId, { type: "voice.speaking", channelId, userId: user.id, speaking: false, audience: await channelAudience(channelId) });
     }
 
     if (speaking !== undefined && (open || !speaking)) {
@@ -212,7 +213,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
           { status: 429, headers: { "Retry-After": String(Math.ceil(SPEAKING_INTERVAL_MS / 1000)) } },
         );
       }
-      if (outcome === "changed") publish(serverId, { type: "voice.speaking", channelId, userId: user.id, speaking });
+      if (outcome === "changed") publish(serverId, { type: "voice.speaking", channelId, userId: user.id, speaking, audience: await channelAudience(channelId) });
     }
 
     return NextResponse.json({ participant });

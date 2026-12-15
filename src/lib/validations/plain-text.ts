@@ -1,29 +1,46 @@
 import { z } from "zod";
 
 /**
- * Free text that is shown as plain text: a server's description and a channel's topic. The text is cleaned before it is
- * checked, so what is stored is what the check saw: control characters, line and paragraph breaks, the direction marks
- * and isolates (they flip the text after them), zero-width characters and the byte order mark are replaced by a space,
- * runs of white space become one space and the ends are trimmed. Markup is not stripped and not interpreted: the text is
- * only ever placed in the page as a text node, never as HTML.
+ * Free text that is shown as plain text: a server's name and description and a channel's topic. The text is cleaned
+ * before it is checked, so what is stored is what the check saw: control characters, line and paragraph breaks, the
+ * direction marks and isolates (they flip the text after them), zero-width characters and the byte order mark are
+ * replaced by a space, runs of white space become one space and the ends are trimmed. The zero-width joiner (U+200D)
+ * is the exception when it sits between two visible characters: it stays, so a family, a flag with its variation
+ * selector or a skin-tone sequence is stored whole (the variation selector U+FE0F is not replaced at all). A joiner at
+ * an end, next to a space or another invisible character, or doubled, is replaced like the rest. Markup is not
+ * stripped and not interpreted: the text is only ever placed in the page as a text node, never as HTML.
  */
-const UNSAFE_TEXT_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\ufeff]/g;
-
-/** The text as it is stored. */
-export function cleanPlainText(raw: string): string {
-  return raw.normalize("NFC").replace(UNSAFE_TEXT_CHARS, " ").replace(/\s+/g, " ").trim();
-}
+const UNSAFE_TEXT_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u206f\ufeff]/;
 
 /**
  * What is left of a text when the invisible characters are not counted: white space, zero-width characters, the
  * direction marks, the soft hyphen, the combining grapheme joiner, the invisible math operators and the Hangul and
  * Braille fillers. A text with nothing else in it shows nothing, so it is no text.
  */
-const INVISIBLE_CHARS = /[\s\u00ad\u034f\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0]/g;
+const INVISIBLE_CHARS = /[\s\u00ad\u034f\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0]/;
+
+const ZERO_WIDTH_JOINER = "\u200d";
+
+/** Whether a character shows nothing or is replaced by the cleaning; the end of the text counts as one. */
+function isInvisibleNeighbour(char: string | undefined): boolean {
+  return char === undefined || INVISIBLE_CHARS.test(char) || UNSAFE_TEXT_CHARS.test(char);
+}
+
+/** The text as it is stored. */
+export function cleanPlainText(raw: string): string {
+  const text = raw.normalize("NFC");
+  let cleaned = "";
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    const joinsTwoCharacters = char === ZERO_WIDTH_JOINER && !isInvisibleNeighbour(text[i - 1]) && !isInvisibleNeighbour(text[i + 1]);
+    cleaned += joinsTwoCharacters || !UNSAFE_TEXT_CHARS.test(char) ? char : " ";
+  }
+  return cleaned.replace(/\s+/g, " ").trim();
+}
 
 /** Whether a text shows nothing at all. */
 export function isBlankText(text: string): boolean {
-  return text.replace(INVISIBLE_CHARS, "") === "";
+  return text.replace(new RegExp(INVISIBLE_CHARS.source, "g"), "") === "";
 }
 
 /**

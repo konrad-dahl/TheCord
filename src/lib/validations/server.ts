@@ -7,8 +7,8 @@ export const SERVER_NAME_MAX = 100;
 
 /**
  * A server's name: cleaned the way a description is (control characters, direction marks and zero-width characters
- * become a space, runs of space become one, the ends are trimmed) and checked after that, so what is stored is what the
- * check saw. 3 to 100 characters, and not only invisible ones.
+ * become a space, runs of space become one, the ends are trimmed; a zero-width joiner inside an emoji sequence stays)
+ * and checked after that, so what is stored is what the check saw. 3 to 100 characters, and not only invisible ones.
  */
 export const serverNameSchema = z
   .string()

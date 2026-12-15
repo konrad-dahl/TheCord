@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CHANNEL_TOPIC_MAX, isPictureId, isPictureType, MAX_PICTURE_BYTES, pictureUrl, SERVER_DESCRIPTION_MAX } from "@/lib/pictures";
-import { characterCount, cleanPlainText } from "@/lib/validations/plain-text";
+import { characterCount, cleanPlainText, isBlankText } from "@/lib/validations/plain-text";
 import { updateServerSchema } from "@/lib/validations/server";
 import { updateChannelSchema } from "@/lib/validations/channel";
 import { sniffType } from "@/lib/file-type";
@@ -44,12 +44,61 @@ describe("cleanPlainText", () => {
     expect(cleanPlainText("a\u0000b\u0007c‮d⁦e​f﻿g h")).toBe("a b c d e f g h");
   });
 
+  describe("an emoji sequence", () => {
+    const family = "\u{1F468}\u200d\u{1F469}\u200d\u{1F467}";
+    const rainbowFlag = "\u{1F3F3}\uFE0F\u200d\u{1F308}";
+    const heartOnFire = "\u2764\uFE0F\u200d\u{1F525}";
+    const skinTone = "\u{1F44D}\u{1F3FD}";
+    const womanTechnologist = "\u{1F469}\u{1F3FD}\u200d\u{1F4BB}";
+    const flagWithSelector = "\u{1F3F4}\uFE0F";
+
+    it.each([family, rainbowFlag, heartOnFire, skinTone, womanTechnologist, flagWithSelector])("keeps its joiners and variation selectors: %s", (sequence) => {
+      expect(cleanPlainText(sequence)).toBe(sequence);
+      expect(cleanPlainText(`  my ${sequence} crew `)).toBe(`my ${sequence} crew`);
+      expect(characterCount(cleanPlainText(sequence))).toBe(characterCount(sequence));
+    });
+
+    it("keeps a joiner between letters of a script that needs it", () => {
+      expect(cleanPlainText("\u0915\u094d\u200d\u0937")).toBe("\u0915\u094d\u200d\u0937");
+    });
+
+    it("still replaces a joiner at an end, next to a space, a line break, a control or another invisible character, or doubled", () => {
+      expect(cleanPlainText("\u200dabc")).toBe("abc");
+      expect(cleanPlainText("abc\u200d")).toBe("abc");
+      expect(cleanPlainText("a \u200d b")).toBe("a b");
+      expect(cleanPlainText("a\n\u200db")).toBe("a b");
+      expect(cleanPlainText("a\u0007\u200db")).toBe("a b");
+      expect(cleanPlainText("a\u200d\u200db")).toBe("a b");
+      expect(cleanPlainText("a\u200b\u200db")).toBe("a b");
+      expect(cleanPlainText("a\u200d\u202eb")).toBe("a b");
+      expect(cleanPlainText("\u{1F468}\u200d")).toBe("\u{1F468}");
+    });
+
+    it("still replaces the other zero-width characters, even inside a sequence", () => {
+      expect(cleanPlainText("\u{1F468}\u200b\u{1F469}")).toBe("\u{1F468} \u{1F469}");
+      expect(cleanPlainText("\u{1F468}\u200c\u{1F469}")).toBe("\u{1F468} \u{1F469}");
+      expect(cleanPlainText("\u{1F468}\u2060\u{1F469}")).toBe("\u{1F468} \u{1F469}");
+      expect(cleanPlainText("\u{1F468}\u200e\u{1F469}")).toBe("\u{1F468} \u{1F469}");
+    });
+
+    it("still replaces the direction overrides, isolates, controls and the byte order mark next to a sequence", () => {
+      expect(cleanPlainText(`a\u202e${family}\u2066b\ufeffc\u0000d`)).toBe(`a ${family} b c d`);
+    });
+  });
+
   it("leaves markup, quotes and letters of every language as they are", () => {
     expect(cleanPlainText('<a href="x">å ä ö 日本 😀</a>')).toBe('<a href="x">å ä ö 日本 😀</a>');
   });
 
   it("puts a combining letter in its composed form, so a count is the same wherever the text was typed", () => {
     expect(cleanPlainText("å")).toBe("å");
+  });
+
+  it("counts a text of nothing but invisible characters, joiners and joined spaces as blank, and a sequence as not", () => {
+    expect(isBlankText("\u200d")).toBe(true);
+    expect(isBlankText("\u200d \u200d\u200b\u2060\ufeff")).toBe(true);
+    expect(isBlankText(cleanPlainText("\u200d\u200d\u200d"))).toBe(true);
+    expect(isBlankText("\u{1F468}\u200d\u{1F469}")).toBe(false);
   });
 
   it("counts characters, an emoji as one", () => {

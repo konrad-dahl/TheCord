@@ -192,6 +192,23 @@ describe("a server's name", () => {
     },
   );
 
+  it("keeps the sequences of a joined emoji: a family, a flag with its selector, a skin tone", async () => {
+    const names = ["\u{1F468}\u200d\u{1F469}\u200d\u{1F467} crew", "\u{1F3F3}\uFE0F\u200d\u{1F308} pride", "\u{1F44D}\u{1F3FD} thumbs", "\u2764\uFE0F\u200d\u{1F525} fire"];
+    for (const name of names) {
+      vi.mocked(db.prisma.server.create).mockClear();
+      expect((await create(`  ${name} `)).status).toBe(201);
+      expect(db.prisma.server.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ name }) }));
+    }
+  });
+
+  it("is refused when it is only joiners, and the joiner outside a sequence is still replaced", async () => {
+    await expectRefusal(await create("\u200d\u200d\u200d\u200d"));
+    await expectRefusal(await patch("\u200d \u200d \u200d"));
+    expect(db.prisma.server.create).not.toHaveBeenCalled();
+    expect((await create("\u200dMy\u200d\u200dCrew\u200d")).status).toBe(201);
+    expect(db.prisma.server.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ name: "My Crew" }) }));
+  });
+
   it("is refused above 100 characters, counted after cleaning", async () => {
     expect((await create("a".repeat(101))).status).toBe(400);
     expect((await create(`  ${"a".repeat(100)}​ `)).status).toBe(201);

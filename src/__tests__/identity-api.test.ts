@@ -81,6 +81,12 @@ describe("renaming a server", () => {
     expect(seen).toEqual([{ type: "server.updated", name: "Weekend crew" }]);
   });
 
+  it("keeps a joined emoji in the name", async () => {
+    const name = "\u{1F468}\u200d\u{1F469}\u200d\u{1F467} crew";
+    expect((await patch({ name })).status).toBe(200);
+    expect(vi.mocked(prisma.server.update).mock.calls[0][0].data).toEqual({ name });
+  });
+
   it("tells no one when only the description changed, or when the owner is refused", async () => {
     const seen: RealtimeEvent[] = [];
     const stop = subscribe("s1", (event) => seen.push(event));
@@ -131,6 +137,22 @@ describe("the description of a server", () => {
   it("is cleaned before it is stored: control characters, line breaks, direction marks and runs of space", async () => {
     await patch({ description: "  Open\u0001 to\n\nall ‮evil​  text\u0007 " });
     expect(written()).toEqual({ description: "Open to all evil text" });
+  });
+
+  it("keeps a joined emoji whole: a family, a flag with its selector, a skin tone", async () => {
+    const description = "Family \u{1F468}\u200d\u{1F469}\u200d\u{1F467}, \u{1F3F3}\uFE0F\u200d\u{1F308} and \u{1F44D}\u{1F3FD}\u2764\uFE0F";
+    const res = await patch({ description });
+    expect(res.status).toBe(200);
+    expect(written()).toEqual({ description });
+    expect((await res.json()).description).toBe(description);
+  });
+
+  it("still replaces a joiner that joins nothing, and is cleared by a text of only joiners", async () => {
+    await patch({ description: "\u200dOpen\u200d \u200d to\u200d\u200dall" });
+    expect(written()).toEqual({ description: "Open to all" });
+    vi.mocked(prisma.server.update).mockClear();
+    expect((await patch({ description: "\u200d\u200d \u200d" })).status).toBe(200);
+    expect(written()).toEqual({ description: null });
   });
 
   it("keeps markup as the characters it is, to be shown as text and never run", async () => {
@@ -209,6 +231,19 @@ describe("the topic of a channel", () => {
   it("is cleaned like a description, and markup stays text", async () => {
     await patch({ topic: "  <b>bold</b>\r\n line\u0001  " });
     expect(written()).toEqual([["c2", { topic: "<b>bold</b> line" }]]);
+  });
+
+  it("keeps a joined emoji whole: a family, a flag with its selector, a skin tone", async () => {
+    const topic = "\u{1F468}\u200d\u{1F469}\u200d\u{1F467} \u{1F3F3}\uFE0F\u200d\u{1F308} \u{1F44D}\u{1F3FD}";
+    const res = await patch({ topic });
+    expect(res.status).toBe(200);
+    expect(written()).toEqual([["c2", { topic }]]);
+    expect((await res.json()).channel.topic).toBe(topic);
+  });
+
+  it("still replaces a joiner that joins nothing, and the other invisible characters, in a topic", async () => {
+    await patch({ topic: "\u200dplans\u200d \u202eand\u200b\u200dmore\u200d" });
+    expect(written()).toEqual([["c2", { topic: "plans and more" }]]);
   });
 
   it("writes nothing when the topic is the one the channel has", async () => {

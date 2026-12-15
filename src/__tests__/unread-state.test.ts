@@ -35,9 +35,19 @@ describe("the rule asked of the database", () => {
     id: "m-me",
     userId: "u-me",
     serverId: "s1",
+    role: "GUEST",
     createdAt: at(10),
     reads: [{ channelId: "c1", lastReadAt: at(20) }],
-    server: { channels: [{ id: "c1" }, { id: "c2" }] },
+    server: {
+      channels: [
+        { id: "c1", isPrivate: false, members: [] },
+        { id: "c2", isPrivate: false, members: [] },
+        // A private channel this guest is not on: nothing in it is unread for them
+        { id: "c-private", isPrivate: true, members: [] },
+        // One they are listed on
+        { id: "c-listed", isPrivate: true, members: [{ memberId: "m-me" }] },
+      ],
+    },
   };
   const where = unreadWhere([membership]);
   const message = (channelId: string, memberId: string | null, minute: number) => ({ channelId, memberId, createdAt: at(minute) });
@@ -64,6 +74,16 @@ describe("the rule asked of the database", () => {
 
   it("knows nothing of a channel outside the server", () => {
     expect(matches(where, message("c-elsewhere", "m-other", 30))).toBe(false);
+  });
+
+  it("knows nothing of a private channel the member is not on, and counts one they are listed on", () => {
+    expect(matches(where, message("c-private", "m-other", 30))).toBe(false);
+    expect(matches(where, message("c-listed", "m-other", 30))).toBe(true);
+  });
+
+  it("counts a private channel for a moderator whether or not they are listed", () => {
+    const moderator = unreadWhere([{ ...membership, role: "MODERATOR" }]);
+    expect(matches(moderator, message("c-private", "m-other", 30))).toBe(true);
   });
 });
 

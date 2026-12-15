@@ -6,6 +6,7 @@
 // folder for them.
 import { vi } from "vitest";
 import { createFakeModeration } from "./fake-moderation-db";
+import { createChannelAccessModels, type ChannelMemberRow } from "./fake-channel-access";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -14,6 +15,7 @@ export function createFakeFilesDb() {
   const servers: Row[] = [];
   const members: Row[] = [];
   const channels: Row[] = [];
+  const channelMembers: ChannelMemberRow[] = [];
   const messages: Row[] = [];
   const conversations: Row[] = [];
   const directMessages: Row[] = [];
@@ -136,6 +138,8 @@ export function createFakeFilesDb() {
 
   const moderation = createFakeModeration();
 
+  const access = createChannelAccessModels({ channels, members, channelMembers });
+
   const prisma = {
     ...moderation.models,
     member: {
@@ -160,9 +164,11 @@ export function createFakeFilesDb() {
         return server;
       }),
     },
+    // The access rule's questions (a channel by id, a server's channels with a listing, the audience) come from the shared
+    // models; the channel's own count and delete stay below
+    ...access,
     channel: {
-      findFirst: vi.fn(async ({ where }: { where: Row }) => find("channel", channels, where)[0] ?? null),
-      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => channels.find((c) => c.id === where.id) ?? null),
+      ...access.channel,
       count: vi.fn(async ({ where }: { where: Row }) => find("channel", channels, where).length),
       delete: vi.fn(async ({ where }: { where: { id: string } }) => {
         const channel = channels.find((c) => c.id === where.id)!;
@@ -281,12 +287,15 @@ export function createFakeFilesDb() {
       }),
     },
     user: {
-      // The export reads the person with their memberships; these tests have none, the files are listed separately
+      // The export reads the person with their memberships (no messages or read markers here: the files are listed separately)
       findUnique: vi.fn(async ({ where }: { where: { id?: string; avatarId?: string } }) => {
         // A profile picture is found by its id
         if (where.avatarId !== undefined) return users.find((u) => u.avatarId === where.avatarId) ?? null;
         const user = userOf(where.id!);
-        return user ? { ...user, createdAt: new Date(), termsVersion: null, termsAcceptedAt: null, memberships: [], reactions: [], mentions: [], servers: [] } : null;
+        const memberships = members
+          .filter((m) => m.userId === where.id)
+          .map((m) => ({ ...m, server: servers.find((server) => server.id === m.serverId), messages: [], reads: [] }));
+        return user ? { ...user, createdAt: new Date(), termsVersion: null, termsAcceptedAt: null, memberships, reactions: [], mentions: [], servers: [] } : null;
       }),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Row }) => Object.assign(userOf(where.id)!, data)),
       delete: vi.fn(async ({ where }: { where: { id: string } }) => {
@@ -325,12 +334,13 @@ export function createFakeFilesDb() {
     servers,
     members,
     channels,
+    channelMembers,
     messages,
     conversations,
     directMessages,
     attachments,
     reset() {
-      for (const table of [users, servers, members, channels, messages, conversations, directMessages, attachments]) table.length = 0;
+      for (const table of [users, servers, members, channels, channelMembers, messages, conversations, directMessages, attachments]) table.length = 0;
       nextId = 1;
     },
     addUser(id: string, name: string | null) {
@@ -339,8 +349,14 @@ export function createFakeFilesDb() {
     addServer(id: string, ownerId: string, isRestricted = false) {
       servers.push({ id, name: `Server ${id}`, ownerId, isRestricted, inviteCode: id, description: null, iconId: null, iconType: null, iconSize: null });
     },
-    addChannel(id: string, serverId: string, name = id) {
-      channels.push({ id, serverId, name, position: channels.length, createdAt: tick() });
+    addChannel(id: string, serverId: string, name = id, options: { isPrivate?: boolean } = {}) {
+      channels.push({ id, serverId, name, position: channels.length, createdAt: tick(), isPrivate: options.isPrivate ?? false });
+    },
+    /** Put a member (by user id) on the list of a private channel. */
+    listOn(channelId: string, userId: string) {
+      const channel = channels.find((c) => c.id === channelId)!;
+      const member = members.find((m) => m.userId === userId && m.serverId === channel.serverId)!;
+      channelMembers.push({ channelId, memberId: member.id });
     },
     join(userId: string, serverId: string, role = "GUEST") {
       const member = { id: `member-${userId}-${serverId}`, userId, serverId, role, createdAt: tick() };

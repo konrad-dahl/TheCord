@@ -22,6 +22,7 @@ vi.mock("@/lib/rbac", () => ({
   canReorderChannels: vi.fn(),
   canDeleteChannel: vi.fn(),
 }));
+vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels(["c1", "c2"]));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     channel: { findMany: vi.fn(), findFirst: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn(), delete: vi.fn() },
@@ -330,8 +331,8 @@ describe("GET /api/user/export", () => {
           reads: [],
           server: { id: "s1", name: "Crew", createdAt: at },
           messages: [
-            { id: "msg-1", content: "Hej", sentAt: at, createdAt: at, channel: { name: "general" } },
-            { id: "msg-2", content: "Gear?", sentAt: at, createdAt: at, channel: { name: "gear" } },
+            { id: "msg-1", content: "Hej", sentAt: at, createdAt: at, channelId: "c1", channel: { name: "general" } },
+            { id: "msg-2", content: "Gear?", sentAt: at, createdAt: at, channelId: "c2", channel: { name: "gear" } },
           ],
         },
       ],

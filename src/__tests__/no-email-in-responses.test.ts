@@ -10,12 +10,13 @@ import { getAuthenticatedUser, isServerMember } from "@/lib/auth";
 import { canCreateChannel, canEditServer, canPost, canRenameChannel, getServerMember, isServerOwner } from "@/lib/rbac";
 import { canEditMessage } from "@/lib/rbac-message-edit";
 
+vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     member: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
     message: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
     server: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
-    channel: { findMany: vi.fn(), findFirst: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn() },
+    channel: { findMany: vi.fn(async () => []), findFirst: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn() },
     timeout: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
     ban: { findUnique: vi.fn(async () => null) },
     $transaction: vi.fn(),
@@ -240,7 +241,7 @@ describe("channels routes", () => {
     vi.mocked(canRenameChannel).mockResolvedValue(true);
     vi.mocked(prisma.channel.findMany).mockResolvedValue(channels as never);
     vi.mocked(prisma.channel.update).mockResolvedValue(channelRow("c2", "reviews", 1) as never);
-    vi.mocked(prisma.$transaction).mockImplementation((async (writes: Promise<unknown>[]) => Promise.all(writes)) as never);
+    vi.mocked(prisma.$transaction).mockImplementation((async (work: (tx: unknown) => Promise<unknown>) => work(prisma)) as never);
     const res = await patchChannel(request("PATCH", { name: "reviews" }), params({ id: "s1", channelId: "c2" }));
     const body = await res.json();
     expect(res.status).toBe(200);

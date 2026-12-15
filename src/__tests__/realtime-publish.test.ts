@@ -26,6 +26,7 @@ vi.mock("@/lib/rbac", () => ({
   canReorderChannels: vi.fn(),
   canDeleteChannel: vi.fn(),
 }));
+vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     message: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn() },
@@ -375,7 +376,7 @@ describe("Write routes publish after the database write commits", () => {
 
     expect(res.status).toBe(200);
     expect(events).toEqual([
-      { type: "channel.updated", channel: expect.objectContaining({ id: "chan-2", name: "reviews", position: 1 }) },
+      { type: "channel.updated", channel: expect.objectContaining({ id: "chan-2", name: "reviews", position: 1 }), audience: null },
     ]);
     expect(writesSeenAtPublish[0]).toEqual(["channel.update chan-2"]);
   });
@@ -450,7 +451,7 @@ describe("Write routes publish after the database write commits", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(events).toEqual([{ type: "channel.deleted", channel: expect.objectContaining({ id: "chan-2", name: "critique" }) }]);
+    expect(events).toEqual([{ type: "channel.deleted", channel: expect.objectContaining({ id: "chan-2", name: "critique" }), audience: null }]);
     expect(writesSeenAtPublish[0]).toEqual(["channel.delete"]);
   });
 

@@ -18,6 +18,7 @@ const channel = (id: string, name: string, position: number): RealtimeChannel =>
   id,
   name,
   position,
+  isPrivate: false,
   serverId: "s1",
   createdAt: "2026-12-14T09:00:00.000Z",
 });
@@ -118,8 +119,8 @@ describe("ChannelList", () => {
     await click(button("Options for #general"));
 
     const items = [...container.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
-    expect(items.map((b) => b.textContent)).toEqual(["Rename", "Set topic", "Move up", "Move down", "Delete"]);
-    expect(items.map((b) => b.disabled)).toEqual([false, false, true, false, false]);
+    expect(items.map((b) => b.textContent)).toEqual(["Rename", "Set topic", "Move up", "Move down", "Who can read it", "Delete"]);
+    expect(items.map((b) => b.disabled)).toEqual([false, false, true, false, false, false]);
   });
 
   it("cannot delete the only channel of a server", async () => {

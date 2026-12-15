@@ -46,6 +46,7 @@ export function createFakeSearchDb() {
   const users: Row[] = [];
   const members: Row[] = [];
   const channels: Row[] = [];
+  const channelMembers: { channelId: string; memberId: string }[] = [];
   const messages: Row[] = [];
   let nextId = 1;
   let clock = Date.UTC(2026, 11, 1, 9, 0, 0);
@@ -69,7 +70,25 @@ export function createFakeSearchDb() {
     server: { findUnique: vi.fn(async () => ({ isRestricted: false })) },
     channel: {
       findFirst: vi.fn(async ({ where }: { where: Row }) => channels.find((c) => matches(where, c)) ?? null),
-      findMany: vi.fn(async ({ where }: { where: Row }) => channels.filter((c) => matches(where, c)).map(({ id, name }) => ({ id, name }))),
+      // A channel comes with whether it is private and, when asked, whether this person is listed on it
+      findMany: vi.fn(async ({ where, select }: { where: Row; select?: Row }) => {
+        const asked = (select?.members as { where?: { memberId?: string } } | undefined)?.where?.memberId;
+        // A query that asks for no more than the name gets no more than the name, as the database answers it
+        if (!select?.isPrivate) return channels.filter((c) => matches(where, c)).map(({ id, name }) => ({ id, name }));
+        return channels
+          .filter((c) => matches(where, c))
+          .map((c) => ({
+            id: c.id,
+            name: c.name,
+            isPrivate: c.isPrivate,
+            members: channelMembers.filter((cm) => cm.channelId === c.id && (asked === undefined || cm.memberId === asked)).map((cm) => ({ memberId: cm.memberId })),
+          }));
+      }),
+    },
+    channelMember: {
+      findUnique: vi.fn(async ({ where }: { where: { channelId_memberId: { channelId: string; memberId: string } } }) =>
+        channelMembers.find((cm) => cm.channelId === where.channelId_memberId.channelId && cm.memberId === where.channelId_memberId.memberId) ?? null,
+      ),
     },
     message: {
       findFirst: vi.fn(async ({ where }: { where: Row }) => {
@@ -97,6 +116,7 @@ export function createFakeSearchDb() {
     const tail = f.query.tail.replace(/^'|':\*$/g, "");
     const found = messages
       .filter((m) => m.serverId === f.serverId)
+      .filter((m) => f.channelIds.includes(m.channelId))
       .filter((m) => {
         const tokens = words(m.content);
         return head.every((w) => tokens.includes(w)) && tokens.some((t) => t.startsWith(tail));
@@ -130,17 +150,24 @@ export function createFakeSearchDb() {
     users,
     members,
     channels,
+    channelMembers,
     messages,
     searchRowsLike,
     reset() {
-      for (const table of [users, members, channels, messages]) table.length = 0;
+      for (const table of [users, members, channels, channelMembers, messages]) table.length = 0;
       searchRowsLike.mockClear();
     },
     addUser(id: string, name: string | null = id) {
       users.push({ id, name, email: `${id}@example.test` });
     },
-    addChannel(id: string, serverId: string, name = id) {
-      channels.push({ id, serverId, name, position: channels.length });
+    addChannel(id: string, serverId: string, name = id, options: { isPrivate?: boolean } = {}) {
+      channels.push({ id, serverId, name, position: channels.length, isPrivate: options.isPrivate ?? false });
+    },
+    /** Put a member (by user id and server) on the list of a private channel. */
+    listOn(channelId: string, userId: string) {
+      const channel = channels.find((c) => c.id === channelId)!;
+      const member = members.find((m) => m.userId === userId && m.serverId === channel.serverId)!;
+      channelMembers.push({ channelId, memberId: member.id });
     },
     join(userId: string, serverId: string, role = "GUEST") {
       members.push({ id: `member-${userId}-${serverId}`, userId, serverId, role, createdAt: new Date(clock) });

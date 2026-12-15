@@ -1,5 +1,5 @@
-// A small in-memory stand-in for the parts of the database the unread and mention routes touch: members, channels,
-// messages with their mentions, and the read markers. It evaluates the same `where` objects the app sends, so a test
+// A small in-memory stand-in for the parts of the database the unread and mention routes touch: members, channels (public
+// or private, with the members listed on a private one), messages with their mentions, and the read markers. It evaluates the same `where` objects the app sends, so a test
 // of a route checks the rule itself (who wrote the message, what the marker says) and the shape of a query follows from it.
 import { vi } from "vitest";
 import { createFakeModeration } from "./fake-moderation-db";
@@ -20,7 +20,9 @@ export function matches(where: unknown, row: Row): boolean {
     if (condition === null) return value === null;
     if (condition instanceof Date) return (value as Date).getTime() === condition.getTime();
     if (typeof condition === "object") {
-      const c = condition as { gt?: Date; lt?: Date; not?: unknown };
+      const c = condition as { gt?: Date; lt?: Date; not?: unknown; in?: unknown[]; notIn?: unknown[] };
+      if (c.in !== undefined) return c.in.includes(value);
+      if (c.notIn !== undefined) return !c.notIn.includes(value);
       if (c.gt !== undefined) return (value as Date).getTime() > c.gt.getTime();
       if (c.lt !== undefined) return (value as Date).getTime() < c.lt.getTime();
       if (c.not !== undefined) return value !== c.not;
@@ -39,7 +41,8 @@ export interface FakeUser {
 export function createFakeChatDb() {
   const users: FakeUser[] = [];
   const members: { id: string; userId: string; serverId: string; role: string; createdAt: Date }[] = [];
-  const channels: { id: string; serverId: string; name: string; position: number; createdAt: Date }[] = [];
+  const channels: { id: string; serverId: string; name: string; position: number; createdAt: Date; isPrivate: boolean }[] = [];
+  const channelMembers: { channelId: string; memberId: string }[] = [];
   const messages: Row[] = [];
   const serverNames = new Map<string, string>();
   const reads: { id: string; memberId: string; channelId: string; lastReadAt: Date; updatedAt: Date }[] = [];
@@ -55,24 +58,49 @@ export function createFakeChatDb() {
   const prisma = {
     ...moderation.models,
     member: {
-      findMany: vi.fn(async ({ where }: { where: { serverId?: string; userId?: string } }) =>
-        members.filter((m) => (!where.serverId || m.serverId === where.serverId) && (!where.userId || m.userId === where.userId)),
-      ),
+      findMany: vi.fn(async ({ where }: { where: Row }) => members.filter((m) => matches(where, m as Row))),
+      findFirst: vi.fn(async ({ where }: { where: Row }) => members.find((m) => matches(where, m as Row)) ?? null),
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const member = members.find((m) => m.id === where.id);
         if (!member) return null;
         return {
           ...member,
           reads: reads.filter((r) => r.memberId === member.id).map((r) => ({ channelId: r.channelId, lastReadAt: r.lastReadAt })),
-          server: { channels: channels.filter((c) => c.serverId === member.serverId).map((c) => ({ id: c.id })) },
+          // The channels come with whether they are private and whether this person is listed, as the select asks
+          server: {
+            channels: channels
+              .filter((c) => c.serverId === member.serverId)
+              .map((c) => ({
+                id: c.id,
+                isPrivate: c.isPrivate,
+                members: channelMembers.filter((cm) => cm.channelId === c.id && cm.memberId === member.id).map((cm) => ({ memberId: cm.memberId })),
+              })),
+          },
         };
       }),
     },
     channel: {
-      findFirst: vi.fn(async ({ where }: { where: { id: string; serverId: string } }) => {
-        const channel = channels.find((c) => c.id === where.id && c.serverId === where.serverId);
+      findFirst: vi.fn(async ({ where }: { where: { id: string; serverId?: string } }) => {
+        const channel = channels.find((c) => c.id === where.id && (where.serverId === undefined || c.serverId === where.serverId));
         return channel ? { ...channel, server: { name: serverNames.get(channel.serverId) ?? channel.serverId } } : null;
       }),
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const channel = channels.find((c) => c.id === where.id);
+        if (!channel) return null;
+        const listed = channelMembers.filter((cm) => cm.channelId === channel.id).map((cm) => ({ member: { userId: members.find((m) => m.id === cm.memberId)!.userId } }));
+        return { ...channel, members: listed };
+      }),
+      findMany: vi.fn(async ({ where, select, include }: { where: { serverId: string }; select?: Row; include?: Row }) => {
+        const asked = ((select?.members ?? include?.members) as { where?: { memberId?: string } } | undefined)?.where?.memberId;
+        return channels
+          .filter((c) => c.serverId === where.serverId)
+          .map((c) => ({ ...c, members: channelMembers.filter((cm) => cm.channelId === c.id && (asked === undefined || cm.memberId === asked)).map((cm) => ({ memberId: cm.memberId })) }));
+      }),
+    },
+    channelMember: {
+      findUnique: vi.fn(async ({ where }: { where: { channelId_memberId: { channelId: string; memberId: string } } }) =>
+        channelMembers.find((cm) => cm.channelId === where.channelId_memberId.channelId && cm.memberId === where.channelId_memberId.memberId) ?? null,
+      ),
     },
     user: {
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => users.filter((u) => where.id.in.includes(u.id))),
@@ -125,6 +153,7 @@ export function createFakeChatDb() {
     users,
     members,
     channels,
+    channelMembers,
     messages,
     reads,
     addUser(id: string, name: string) {
@@ -134,8 +163,12 @@ export function createFakeChatDb() {
     nameServer(serverId: string, name: string) {
       serverNames.set(serverId, name);
     },
-    addChannel(id: string, serverId: string, name = id) {
-      channels.push({ id, serverId, name, position: channels.length, createdAt: tick() });
+    addChannel(id: string, serverId: string, name = id, options: { isPrivate?: boolean } = {}) {
+      channels.push({ id, serverId, name, position: channels.length, createdAt: tick(), isPrivate: options.isPrivate ?? false });
+    },
+    /** Put a member on the list of a private channel. */
+    listOn(channelId: string, memberId: string) {
+      channelMembers.push({ channelId, memberId });
     },
     /** The membership begins now: its createdAt is on the database clock. */
     join(userId: string, serverId: string, role = "GUEST") {

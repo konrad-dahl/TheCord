@@ -36,6 +36,7 @@ vi.mock("@/lib/rbac", () => ({
   getReadableAttachment: vi.fn(),
 }));
 vi.mock("@/lib/rbac-message-edit", () => ({ canEditMessage: vi.fn() }));
+vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     user: { update: vi.fn(), findUnique: vi.fn(), delete: vi.fn() },

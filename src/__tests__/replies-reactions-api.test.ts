@@ -199,7 +199,7 @@ describe("reacting", () => {
     const { status, body: answer } = await react("bob", message.id, "👍");
     expect(status).toBe(201);
     expect(answer).toEqual({ messageId: message.id, emoji: "👍", added: true });
-    expect(events).toEqual([{ type: "reaction.added", messageId: message.id, channelId: "c1", emoji: "👍", user: { id: "bob", name: "Bob", avatarId: null } }]);
+    expect(events).toEqual([{ type: "reaction.added", messageId: message.id, channelId: "c1", emoji: "👍", user: { id: "bob", name: "Bob", avatarId: null }, audience: null }]);
 
     const { messages } = await list("alice");
     expect(messages[0].reactions).toEqual([{ emoji: "👍", count: 1, users: [{ id: "bob", name: "Bob", avatarId: null }] }]);
@@ -248,7 +248,7 @@ describe("reacting", () => {
     const removed = await unreact("bob", message.id, "👍");
     expect(removed).toEqual({ status: 200, body: { messageId: message.id, emoji: "👍", removed: true } });
     expect(db.reactions).toHaveLength(0);
-    expect(events.at(-1)).toEqual({ type: "reaction.removed", messageId: message.id, channelId: "c1", emoji: "👍", user: { id: "bob", name: "Bob", avatarId: null } });
+    expect(events.at(-1)).toEqual({ type: "reaction.removed", messageId: message.id, channelId: "c1", emoji: "👍", user: { id: "bob", name: "Bob", avatarId: null }, audience: null });
     expect((await react("bob", message.id, "👍")).status).toBe(201);
   });
 
@@ -378,7 +378,7 @@ describe("the events' public shape", () => {
     await react("bob", message.id, "👍");
     await unreact("bob", message.id, "👍");
     for (const event of events) {
-      expect(Object.keys(event).sort()).toEqual(["channelId", "emoji", "messageId", "type", "user"]);
+      expect(Object.keys(event).sort()).toEqual(["audience", "channelId", "emoji", "messageId", "type", "user"]);
       expect(Object.keys((event as { user: object }).user).sort()).toEqual(["avatarId", "id", "name"]);
     }
     expect(JSON.stringify(events)).not.toMatch(/example\.test|@/);

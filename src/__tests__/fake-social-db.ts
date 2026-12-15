@@ -4,6 +4,7 @@
 // its replies' replyToId to null, and (messageId, userId, emoji) is unique.
 import { vi } from "vitest";
 import { createFakeModeration } from "./fake-moderation-db";
+import { createChannelAccessModels, whereMatches, type ChannelMemberRow } from "./fake-channel-access";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -12,6 +13,7 @@ export function createFakeSocialDb() {
   const servers: Row[] = [];
   const members: Row[] = [];
   const channels: Row[] = [];
+  const channelMembers: ChannelMemberRow[] = [];
   const messages: Row[] = [];
   const reactions: Row[] = [];
   let nextId = 1;
@@ -46,7 +48,7 @@ export function createFakeSocialDb() {
         const member = members.find((m) => m.userId === where.userId && m.serverId === where.serverId);
         return member ? { ...member, server: servers.find((s) => s.id === member.serverId), user: userOf(member.userId) } : null;
       }),
-      findMany: vi.fn(async ({ where }: { where: { serverId: string } }) => members.filter((m) => m.serverId === where.serverId)),
+      findMany: vi.fn(async ({ where }: { where: Row }) => members.filter((m) => whereMatches(where, m))),
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const member = members.find((m) => m.id === where.id);
         return member ? { ...member, user: userOf(member.userId) } : null;
@@ -63,11 +65,7 @@ export function createFakeSocialDb() {
     server: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => servers.find((s) => s.id === where.id) ?? null),
     },
-    channel: {
-      findFirst: vi.fn(async ({ where }: { where: { id: string; serverId: string } }) =>
-        channels.find((c) => c.id === where.id && c.serverId === where.serverId) ?? null,
-      ),
-    },
+    ...createChannelAccessModels({ channels, members, channelMembers }),
     message: {
       findFirst: vi.fn(async ({ where }: { where: Row }) =>
         messages.find((m) => Object.entries(where).every(([key, value]) => m[key] === value)) ?? null,
@@ -159,10 +157,11 @@ export function createFakeSocialDb() {
     servers,
     members,
     channels,
+    channelMembers,
     messages,
     reactions,
     reset() {
-      for (const table of [users, servers, members, channels, messages, reactions, moderation.timeouts, moderation.bans, moderation.audit]) table.length = 0;
+      for (const table of [users, servers, members, channels, channelMembers, messages, reactions, moderation.timeouts, moderation.bans, moderation.audit]) table.length = 0;
     },
     addUser(id: string, name: string | null = id) {
       users.push({ id, name, email: `${id}@example.test` });
@@ -170,8 +169,14 @@ export function createFakeSocialDb() {
     addServer(id: string, ownerId: string, isRestricted = false) {
       servers.push({ id, ownerId, isRestricted, name: id });
     },
-    addChannel(id: string, serverId: string) {
-      channels.push({ id, serverId, name: id, position: channels.length, createdAt: tick() });
+    addChannel(id: string, serverId: string, options: { isPrivate?: boolean } = {}) {
+      channels.push({ id, serverId, name: id, position: channels.length, createdAt: tick(), isPrivate: options.isPrivate ?? false });
+    },
+    /** Put a member (by user id) on the list of a private channel. */
+    listOn(channelId: string, userId: string) {
+      const channel = channels.find((c) => c.id === channelId)!;
+      const member = members.find((m) => m.userId === userId && m.serverId === channel.serverId)!;
+      channelMembers.push({ channelId, memberId: member.id });
     },
     join(userId: string, serverId: string, role = "GUEST") {
       members.push({ id: `member-${userId}-${serverId}`, userId, serverId, role, createdAt: tick() });

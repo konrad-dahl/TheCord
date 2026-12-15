@@ -17,6 +17,7 @@ vi.mock("@/lib/rbac", () => ({
   canRenameChannel: vi.fn(),
   canReorderChannels: vi.fn(),
 }));
+vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     server: { update: vi.fn(), findUnique: vi.fn() },

@@ -16,6 +16,7 @@ vi.mock("@/lib/auth", () => ({
   getAcceptedUser: async () => ({ user: { id: "u-me" }, refusal: null }),
 }));
 vi.mock("@/lib/rbac", () => ({ getServerMember: vi.fn(async () => ({ id: "member-me" })) }));
+vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels(["c-general"]));
 vi.mock("@/lib/prisma", () => ({ prisma: { user: { findUnique: vi.fn() }, directMessage: { findMany: vi.fn(async () => []) }, attachment: { findMany: vi.fn(async () => []) }, ban: { findMany: vi.fn(async () => []) }, timeout: { findMany: vi.fn(async () => []) }, auditEntry: { findMany: vi.fn(async () => []) } } }));
 
 import { getAuthenticatedUser } from "@/lib/auth";
@@ -52,8 +53,8 @@ describe("GET /api/user/export", () => {
         server: { id: "s1", name: "Crew", createdAt: at },
         reads: [],
         messages: [
-          { id: "msg-1", content: "Answering", sentAt: at, createdAt: at, replyToId: "msg-0", editedAt: new Date("2026-12-14T09:30:00Z"), channel: { name: "general" } },
-          { id: "msg-2", content: "Plain", sentAt: at, createdAt: at, replyToId: null, editedAt: null, channel: { name: "general" } },
+          { id: "msg-1", content: "Answering", sentAt: at, createdAt: at, replyToId: "msg-0", editedAt: new Date("2026-12-14T09:30:00Z"), channelId: "c-general", channel: { name: "general" } },
+          { id: "msg-2", content: "Plain", sentAt: at, createdAt: at, replyToId: null, editedAt: null, channelId: "c-general", channel: { name: "general" } },
         ],
       },
     ],

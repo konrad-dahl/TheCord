@@ -9,11 +9,13 @@ import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, isServerMember } from "@/lib/auth";
 import { TERMS_VERSION } from "@/lib/terms";
 
+vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     member: { findMany: vi.fn(), findFirst: vi.fn() },
     server: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
-    message: { groupBy: vi.fn() },
+    message: { groupBy: vi.fn(), findFirst: vi.fn(async () => null) },
+    channel: { findMany: vi.fn(async () => [{ id: "c1", name: "general", position: 0, serverId: "s1", createdAt: new Date("2026-12-14T10:00:00Z") }]) },
     timeout: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
     ban: { findUnique: vi.fn(async () => null) },
   },
@@ -165,7 +167,7 @@ describe("the server list page", () => {
   const membership = (role: MemberRole) => ({
     ...memberRow("m-me", role, me),
     reads: [],
-    server: { ...server, _count: { members: 2 }, messages: [] },
+    server: { ...server, _count: { members: 2 }, channels: [{ id: "c1", isPrivate: false, members: [] }] },
   });
 
   it("gives a guest's row no inviteCode key", async () => {

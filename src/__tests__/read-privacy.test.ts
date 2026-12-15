@@ -12,6 +12,7 @@ vi.mock("@/lib/auth", () => ({
   getAuthenticatedUser: vi.fn(),
   getAcceptedUser: async () => ({ user: { id: "u-me" }, refusal: null }),
 }));
+vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels(["c-general", "c-gear"]));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     user: { findUnique: vi.fn() },
@@ -20,6 +21,7 @@ vi.mock("@/lib/prisma", () => ({
     ban: { findMany: vi.fn(async () => []) },
     auditEntry: { findMany: vi.fn(async () => []) },
     member: { findMany: vi.fn() },
+    channel: { findFirst: vi.fn(async () => ({ id: "c1" })) },
     message: { update: vi.fn() },
     timeout: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
   },
@@ -57,14 +59,14 @@ describe("GET /api/user/export", () => {
         server: { id: "s1", name: "Crew", createdAt: at },
         messages: [],
         reads: [
-          { lastReadAt: new Date("2026-12-14T10:00:00Z"), channel: { name: "general" } },
-          { lastReadAt: new Date("2026-12-14T11:30:00Z"), channel: { name: "gear" } },
+          { lastReadAt: new Date("2026-12-14T10:00:00Z"), channelId: "c-general", channel: { name: "general" } },
+          { lastReadAt: new Date("2026-12-14T11:30:00Z"), channelId: "c-gear", channel: { name: "gear" } },
         ],
       },
     ],
     mentions: [
-      { message: { sentAt: new Date("2026-12-14T12:00:00Z"), channel: { name: "gear" }, server: { id: "s1", name: "Crew" } } },
-      { message: { sentAt: new Date("2026-12-14T10:30:00Z"), channel: { name: "general" }, server: { id: "s1", name: "Crew" } } },
+      { message: { sentAt: new Date("2026-12-14T12:00:00Z"), channelId: "c-gear", channel: { name: "gear" }, server: { id: "s1", name: "Crew" } } },
+      { message: { sentAt: new Date("2026-12-14T10:30:00Z"), channelId: "c-general", channel: { name: "general" }, server: { id: "s1", name: "Crew" } } },
     ],
   };
 

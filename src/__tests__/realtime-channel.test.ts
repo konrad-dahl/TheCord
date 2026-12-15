@@ -10,7 +10,7 @@ import {
 import type { RealtimeChannel, RealtimeEvent } from "@/lib/realtime/bus";
 
 function channel(id: string, name: string, position: number, minute = 0): RealtimeChannel {
-  return { id, name, position, serverId: "server-a", createdAt: new Date(Date.UTC(2026, 11, 14, 9, minute)).toISOString() };
+  return { id, name, position, isPrivate: false, serverId: "server-a", createdAt: new Date(Date.UTC(2026, 11, 14, 9, minute)).toISOString() };
 }
 
 const general = channel("c1", "general", 0);
@@ -28,6 +28,7 @@ describe("toRealtimeChannel", () => {
       name: "general",
       position: 0,
       topic: null,
+      isPrivate: false,
       serverId: "s1",
       createdAt: "2026-12-14T09:00:00.000Z",
     });

@@ -10,6 +10,7 @@ import { toTimeoutWire, writeAudit } from "@/lib/moderation-db";
 import { readOptionalBody } from "@/lib/read-body";
 import { publish } from "@/lib/realtime/bus";
 import { guardMutation } from "@/lib/same-origin";
+import { dropVoice } from "@/lib/voice-db";
 
 type Context = { params: Promise<{ id: string; memberId: string }> };
 
@@ -60,6 +61,8 @@ export const PUT = guardMutation(withStorableParams(async function PUT(request: 
     ]);
 
     publish(serverId, { type: "member.timedout", userId: targetUserId, ...toTimeoutWire(timeout) });
+    // They may not speak while it lasts: a voice channel they are in lets go of them (the join route refuses them until it ends)
+    await dropVoice(serverId, [targetUserId]);
 
     return NextResponse.json({ success: true, timeout: { userId: targetUserId, ...toTimeoutWire(timeout) } });
   } catch (error) {

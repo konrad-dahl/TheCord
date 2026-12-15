@@ -20,6 +20,7 @@ import { publish } from "@/lib/realtime/bus";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { roleCanModerate } from "@/lib/moderation";
 import { guardMutation } from "@/lib/same-origin";
+import { dropVoice } from "@/lib/voice-db";
 
 /**
  * PATCH /api/servers/[id]/members/[memberId]
@@ -243,6 +244,8 @@ export const DELETE = guardMutation(withStorableParams(async function DELETE(
     endStreams(action.target.userId, { serverId });
     // Their devices stay in the server's groups until an admin's device commits their removal; the server cut them off already
     if (e2eeEnabled()) await announceRemovals({ serverId });
+    // A kicked person leaves the voice channel they were in
+    await dropVoice(serverId, [action.target.userId]);
 
     // Step 6: Return success
     return NextResponse.json({

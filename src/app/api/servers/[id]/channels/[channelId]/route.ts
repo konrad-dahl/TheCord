@@ -22,6 +22,7 @@ import { publish } from "@/lib/realtime/bus";
 import { channelOrder, moveChannel, toRealtimeChannel } from "@/lib/realtime/channel";
 import { removeStoredFiles } from "@/lib/uploads";
 import { guardMutation } from "@/lib/same-origin";
+import { closeRooms } from "@/lib/voice-db";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -397,6 +398,9 @@ export const DELETE = guardMutation(withStorableParams(async function DELETE(req
 
     // Step 5: Tell every open client of this server
     publish(serverId, { type: "channel.deleted", channel: toRealtimeChannel(deleted.channel), audience: deleted.audience });
+
+    // A voice channel's room closes, which disconnects whoever is still in it (their rows went with the channel)
+    if (deleted.channel.kind === "VOICE") await closeRooms([channelId]);
 
     // Step 6: Return success
     return NextResponse.json({

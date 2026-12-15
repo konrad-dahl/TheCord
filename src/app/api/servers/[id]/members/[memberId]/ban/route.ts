@@ -12,6 +12,7 @@ import { publish } from "@/lib/realtime/bus";
 import { guardMutation } from "@/lib/same-origin";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { announceRemovals } from "@/lib/e2ee-server/removal";
+import { dropVoice } from "@/lib/voice-db";
 
 /**
  * POST /api/servers/[id]/members/[memberId]/ban
@@ -85,6 +86,8 @@ export const POST = guardMutation(withStorableParams(async function POST(
     endStreams(targetUserId, { serverId });
     // A ban closes the groups of the server to the person at once; an admin's device takes their devices out of the trees
     if (e2eeEnabled()) await announceRemovals({ serverId });
+    // ...and so is their place in a voice channel
+    await dropVoice(serverId, [targetUserId]);
 
     return NextResponse.json({
       success: true,

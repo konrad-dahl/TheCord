@@ -10,6 +10,7 @@ import { removeStoredFiles } from "@/lib/uploads";
 import { guardMutation } from "@/lib/same-origin";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { announceRemovals } from "@/lib/e2ee-server/removal";
+import { hangUp, voiceConnectionsOfAccount } from "@/lib/voice-db";
 
 /**
  * DELETE /api/user/delete
@@ -103,12 +104,16 @@ export const DELETE = guardMutation(async function DELETE(request: NextRequest) 
     // The groups the person's devices were in: the rows that name them go with the account, and the devices that may commit are
     // told afterwards to take the leaves out of the trees
     const e2eeGroupIds = e2eeEnabled() ? [...new Set((await prisma.e2eeGroupMember.findMany({ where: { userId: user.id }, select: { groupId: true } })).map((row) => row.groupId))] : [];
+    // Whoever is in a voice room that goes with the account (their own place, and every room of a server they owned) is
+    // still connected to the media server when the rows go: they are read now and disconnected after
+    const voiceRows = await voiceConnectionsOfAccount(user.id);
     await prisma.$transaction([
       prisma.user.delete({ where: { id: user.id } }),
       // The database has set this person's side of each conversation to null; one with both sides gone has no reader left
       prisma.conversation.deleteMany({ where: { userOneId: null, userTwoId: null } }),
     ]);
     await removeStoredFiles([...fileIds, ...pictureIds]);
+    for (const row of voiceRows) await hangUp(row.channelId, row.userId);
     for (const member of memberships) {
       publish(member.serverId, {
         type: "member.removed",

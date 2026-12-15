@@ -274,11 +274,11 @@ describe("the Message button in the member list", () => {
   });
 
   it("says why when the server refuses, and stays on the page", async () => {
-    fetchMock.mockImplementation(() => answer({ error: "You share no server with this person" }, 403));
+    fetchMock.mockImplementation(() => answer({ error: "You cannot message this person" }, 403));
     await show("sv");
     await act(async () => buttons()[0].click());
     expect(router.push).not.toHaveBeenCalled();
-    expect(container.querySelector("[role='alert']")!.textContent).toBe("Du delar ingen server med den här personen");
+    expect(container.querySelector("[role='alert']")!.textContent).toBe("Du kan inte skicka meddelanden till den här personen");
   });
 });
 
@@ -396,14 +396,14 @@ describe("the conversation", () => {
     }
   });
 
-  it("replaces the composer with a note when the two no longer share a server, in both languages", async () => {
+  it("replaces the composer with a note when the person cannot be written to, in both languages", async () => {
     serve(false);
     await show("en", { canSend: false });
     expect(container.querySelector("textarea")).toBeNull();
-    expect(container.querySelector(".notice")!.textContent).toContain("no longer share a server");
+    expect(container.querySelector(".notice")!.textContent).toContain("cannot send new messages");
     expect(texts()).toHaveLength(2); // the history stays
     await show("sv", { canSend: false });
-    expect(container.querySelector(".notice")!.textContent).toContain("delar inte längre någon server");
+    expect(container.querySelector(".notice")!.textContent).toContain("kan inte skicka nya meddelanden");
   });
 
   it("shows the list and a prompt on the list's own address", async () => {

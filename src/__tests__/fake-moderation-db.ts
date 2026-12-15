@@ -2,6 +2,8 @@
 // the pair of a server and a person is the key of a timeout and of a ban, and an audit entry is appended. The other
 // fake databases carry these models, so a route that checks a timeout or a ban finds the answer "none" unless a test
 // puts one in. The methods are plain functions, so vi.resetAllMocks() in a test does not empty them.
+import { createFakeSafetyTables } from "./fake-safety-db";
+
 type Row = Record<string, unknown> & { serverId: string; userId?: string };
 
 interface Pair {
@@ -52,7 +54,10 @@ export function createFakeModeration() {
     },
   });
 
+  const safety = createFakeSafetyTables();
+
   const models = {
+    ...safety.models,
     timeout: table(timeouts),
     ban: table(bans),
     auditEntry: {
@@ -67,5 +72,5 @@ export function createFakeModeration() {
     },
   };
 
-  return { timeouts, bans, audit, models };
+  return { timeouts, bans, audit, blocks: safety.blocks, reports: safety.reports, models };
 }

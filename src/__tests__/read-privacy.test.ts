@@ -19,6 +19,8 @@ vi.mock("@/lib/prisma", () => ({
     directMessage: { findMany: vi.fn(async () => []) },
     attachment: { findMany: vi.fn(async () => []) },
     ban: { findMany: vi.fn(async () => []) },
+    userBlock: { findMany: vi.fn(async () => []) },
+    report: { findMany: vi.fn(async () => []) },
     auditEntry: { findMany: vi.fn(async () => []) },
     member: { findMany: vi.fn() },
     channel: { findFirst: vi.fn(async () => ({ id: "c1" })) },

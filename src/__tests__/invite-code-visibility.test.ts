@@ -20,6 +20,8 @@ vi.mock("@/lib/prisma", () => ({
     ban: { findUnique: vi.fn(async () => null) },
     $queryRaw: vi.fn(),
     $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>) => work(prisma)),
+    userBlock: { findMany: vi.fn(async () => []) },
+    report: { count: vi.fn(async () => 0) },
   },
 }));
 vi.mock("@/lib/auth", () => {

@@ -41,6 +41,16 @@ enum ModerationAction {
   ROLE_CHANGE
 }
 
+// Why a person reported a message or another person: a short list the reporter picks from.
+enum ReportReason {
+  SPAM
+  HARASSMENT
+  HATE
+  THREATS
+  ILLEGAL
+  OTHER
+}
+
 model User {
   id      String  @id @default(uuid())
   // The Clerk user id. The column keeps its first name, azureId, so a deploy changes no table.
@@ -86,6 +96,14 @@ model User {
   auditAsActor   AuditEntry[] @relation("AuditActor")
   auditAsTarget  AuditEntry[] @relation("AuditTarget")
 
+  // Blocking and reporting. The blocks a person made, and the ones that name them, go with the account. A report keeps
+  // its place in the queue when an account goes: the reporter and the reported person are set to null.
+  blocksMade     UserBlock[] @relation("BlockMaker")
+  blocksReceived UserBlock[] @relation("BlockTarget")
+  reportsFiled   Report[]    @relation("ReportFiler")
+  reportsAbout   Report[]    @relation("ReportTarget")
+  reportsHandled Report[]    @relation("ReportHandler")
+
   createdAt DateTime @default(now())
 }
 
@@ -116,6 +134,7 @@ model Server {
   bans         Ban[]
   timeouts     Timeout[]
   auditEntries AuditEntry[]
+  reports      Report[]
 
   createdAt DateTime @default(now())
 }
@@ -276,6 +295,7 @@ model Message {
   mentions    Mention[]
   reactions   Reaction[]
   attachments Attachment[]
+  reports     Report[]
 
   // The message this one answers, always in the same channel (the routes check it). It is set to null when the
   // original is deleted; replyToDeleted then says the message was a reply, so its quote can read "Original message deleted".
@@ -363,6 +383,7 @@ model DirectMessage {
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   attachments Attachment[]
+  reports     Report[]
 
   // When the author last changed the text; null for a message never edited.
   editedAt DateTime?
@@ -520,4 +541,68 @@ model AuditEntry {
   @@index([serverId, createdAt])
   @@index([actorId])
   @@index([targetId])
+}
+
+// One person's block of another. It works both ways for direct messages (neither can open a conversation with the other or
+// send in one) and it hides the blocked person's messages from the blocker behind a placeholder the blocker can open. Only
+// the blocker can see that the row exists: nothing the blocked person reads says they are blocked. The row goes with
+// either account. A person cannot block themselves (the migration adds the CHECK, the route refuses first).
+model UserBlock {
+  id String @id @default(uuid())
+
+  blockerId String
+  blocker   User   @relation("BlockMaker", fields: [blockerId], references: [id], onDelete: Cascade)
+
+  blockedId String
+  blocked   User   @relation("BlockTarget", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+// A report of a message or of a person. serverId is the server whose owner and moderators read it; null means it concerns
+// a direct message or a person outside any server, and then only the site's owner reads it (SITE_OWNER_EMAILS). The
+// reported person never reads a report: the queue leaves out every report about its reader (src/lib/reports.ts).
+// A report of a message holds the id of the message (a channel message or a direct message, never both), the author of it as
+// targetUserId and the text as it stood when the report was made, so the queue still reads when the message is edited or
+// deleted afterwards. A report of a person holds targetUserId alone. handledAt is the time an owner or moderator closed it.
+// The reporter and the reported person are set to null when their account is deleted; the row goes with the server.
+model Report {
+  id String @id @default(uuid())
+
+  reporterId String?
+  reporter   User?   @relation("ReportFiler", fields: [reporterId], references: [id], onDelete: SetNull)
+
+  targetMessageId String?
+  targetMessage   Message? @relation(fields: [targetMessageId], references: [id], onDelete: SetNull)
+
+  targetDirectMessageId String?
+  targetDirectMessage   DirectMessage? @relation(fields: [targetDirectMessageId], references: [id], onDelete: SetNull)
+
+  targetUserId String?
+  targetUser   User?   @relation("ReportTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  // The text of the reported message when it was reported, cleaned and cut to 1000 characters; null for a report of a person
+  targetText String?
+
+  serverId String?
+  server   Server? @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  reason ReportReason
+  // The reporter's own line, up to 300 characters; null when they wrote none
+  note   String?
+
+  handledAt   DateTime?
+  handledById String?
+  handledBy   User?     @relation("ReportHandler", fields: [handledById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([serverId, handledAt, createdAt])
+  @@index([reporterId])
+  @@index([targetUserId])
+  @@index([targetMessageId])
+  @@index([targetDirectMessageId])
 }

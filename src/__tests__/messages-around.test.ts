@@ -103,4 +103,11 @@ describe("GET messages?around=", () => {
     expect(contents(body)).toEqual(["message 36", "message 37", "message 38", "message 39", "message 40"]);
     expect(body.hasOlder).toBeUndefined();
   });
+
+  it("names the read marker on the newest page only, never earlier than the membership", async () => {
+    const first = await around("alice", "limit=5");
+    expect(Date.parse(first.body.readAt)).toBeGreaterThan(0);
+    const older = await around("alice", `limit=5&before=${ids[30]}`);
+    expect(older.body.readAt).toBeUndefined();
+  });
 });

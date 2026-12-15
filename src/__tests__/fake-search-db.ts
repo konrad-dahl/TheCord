@@ -61,6 +61,8 @@ export function createFakeSearchDb() {
   const moderation = createFakeModeration();
 
   const prisma = {
+    // A member who has read nothing yet has no marker row
+    channelRead: { findUnique: vi.fn(async () => null) },
     ...moderation.models,
     member: {
       findFirst: vi.fn(async ({ where }: { where: { userId: string; serverId: string } }) => {

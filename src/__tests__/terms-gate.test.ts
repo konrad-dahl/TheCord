@@ -21,6 +21,10 @@ vi.mock("@konrad-dahl/clerk-kit/next", () => ({
   }),
   deleteClerkUser: vi.fn(),
 }));
+// The upload routes are outside the proxy and read the session through the kit's Node half
+vi.mock("@konrad-dahl/clerk-kit/node", () => ({
+  createNodeAuth: () => ({ authenticate: async () => session.person }),
+}));
 vi.mock("@/lib/rbac", () => ({
   getServerMember: vi.fn(),
   canPost: vi.fn(),

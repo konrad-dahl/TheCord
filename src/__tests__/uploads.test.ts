@@ -230,10 +230,11 @@ describe("openStored and removeStoredFiles", () => {
 });
 
 describe("the request body the proxy copies", () => {
-  it("is allowed to be bigger than the biggest file, so a file is never cut before the route sees it", () => {
+  it("is 1 MB, smaller than the biggest file: the upload routes are outside the proxy, so a file is never cut or copied (see body-limit.test.ts)", () => {
     const limit = nextConfig.experimental?.proxyClientMaxBodySize;
     expect(limit).toBeDefined();
     const bytes = typeof limit === "number" ? limit : Number.parseFloat(String(limit)) * (/mb$/i.test(String(limit)) ? 1024 * 1024 : 1);
-    expect(bytes).toBeGreaterThan(MAX_FILE_BYTES);
+    expect(bytes).toBe(1024 * 1024);
+    expect(bytes).toBeLessThan(MAX_FILE_BYTES);
   });
 });

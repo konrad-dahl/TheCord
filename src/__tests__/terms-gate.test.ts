@@ -391,6 +391,7 @@ describe("no route can forget the gate", () => {
   /** The routes that stay open to a person who has not accepted, and the reason each does. */
   const open: Record<string, string> = {
     "api/health/route.ts": "reads no person",
+    "api/waitlist/route.ts": "reads no person: the closed beta's newsletter sign-up is open to anyone",
     "api/user/terms/route.ts": "the way through the gate",
     "api/user/export/route.ts": "the person's data stays theirs to take",
     "api/user/delete/route.ts": "the person's account stays theirs to erase",

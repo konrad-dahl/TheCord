@@ -17,6 +17,7 @@ import { currentSessionId } from "./session-id";
 import { isClerkUserId } from "./clerk-api";
 import { syncSession } from "./session-sync";
 import { Prisma } from "@prisma/client";
+import { BetaClosedError, betaClosedRefusal, betaExempt, isBetaClosed, isBetaRefused } from "./beta";
 
 /**
  * Sign-in goes through the shared Clerk kit (contract: docs/CONTRACT.md in the kit, pattern:
@@ -33,6 +34,8 @@ import { Prisma } from "@prisma/client";
  * user id and not a demo one), which its person claims once with a verified address, as they always could.
  */
 export async function linkOrOrphan(user: User, clerkId: string): Promise<User> {
+  // The closed beta (src/lib/beta.ts): an address that is not a tester's is not given an account, nor handed an old one
+  if (isBetaRefused(user.email)) throw new BetaClosedError();
   const beforeClerk = !isClerkUserId(user.clerkId) && !user.clerkId.startsWith("mock-");
   if (beforeClerk) return prisma.user.update({ where: { id: user.id }, data: { clerkId } });
   try {
@@ -56,8 +59,11 @@ const store: AppUserStore<User> = {
   findByEmail: (email) => prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" }, orphanedAt: null } }),
   clerkIdOf: (user) => user.clerkId,
   linkClerkId: linkOrOrphan,
-  create: ({ clerkId, email, name }) =>
-    prisma.user.create({ data: { clerkId, email, name: name ?? email.split("@")[0] } }),
+  // The closed beta refuses before it writes: a stranger Clerk signed in gets no row here (src/lib/beta.ts)
+  create: async ({ clerkId, email, name }) => {
+    if (isBetaRefused(email)) throw new BetaClosedError();
+    return prisma.user.create({ data: { clerkId, email, name: name ?? email.split("@")[0] } });
+  },
 };
 
 /** The store the kit maps sessions through; exported so a test can run the kit's mapping over it. */
@@ -120,6 +126,40 @@ export interface SessionOptions {
  * @param options - `outsideProxy` for the upload routes, which the proxy skips so that it never copies a file into memory
  */
 export async function getAuthenticatedUser(headers: Headers, options: SessionOptions = {}): Promise<User | null> {
+  return (await resolveUser(headers, options)).user;
+}
+
+/** Who the request is: the user, or null with `betaClosed` when the closed beta turned a signed-in person away. */
+export interface SessionState {
+  user: User | null;
+  betaClosed: boolean;
+}
+
+/**
+ * Like getAuthenticatedUser, and says why there is no user when the reason is the closed beta (BETA_CLOSED, src/lib/beta.ts):
+ * a person Clerk signed in whose verified email is not a tester's is no user here, whether their row exists or not. The pages
+ * that explain it (the start page) and every gate below read this; nothing else sees the difference.
+ */
+export async function getSessionState(headers: Headers, options: SessionOptions = {}): Promise<SessionState> {
+  return resolveUser(headers, options);
+}
+
+async function resolveUser(headers: Headers, options: SessionOptions): Promise<SessionState> {
+  let user: User | null;
+  try {
+    user = await loadUser(headers, options);
+  } catch (error) {
+    // The store refused to make an account for a stranger: nothing was written
+    if (error instanceof BetaClosedError) return { user: null, betaClosed: true };
+    throw error;
+  }
+  // An account that exists (a tester's from before, or one made while the beta was open) is held to the list as well, by the
+  // address Clerk last reported as verified (session-sync copies it at the first request of every session)
+  if (user && isBetaRefused(user.email)) return { user: null, betaClosed: true };
+  return { user, betaClosed: false };
+}
+
+async function loadUser(headers: Headers, options: SessionOptions): Promise<User | null> {
   if (options.outsideProxy) {
     const user = await outsideProxy().authenticate(headers);
     return user && !user.orphanedAt ? user : null;
@@ -141,7 +181,8 @@ export type AcceptedUser =
 /**
  * The gates of the API. Every route that acts for a signed-in person reads the person through this and not
  * through getAuthenticatedUser. The second factor comes first (see secondFactorRefusalFor below): a session that has
- * not shown it gets 403 { error: "second_factor_required" } and no `user`. Then the terms: a person who has not accepted the current terms version (TERMS_VERSION) gets
+ * not shown it gets 403 { error: "second_factor_required" } and no `user`. Before that comes the closed beta (BETA_CLOSED, see
+ * src/lib/beta.ts): a person who is not a tester gets 403 { error: "beta_closed" } and no `user`, whatever else holds. Then the terms: a person who has not accepted the current terms version (TERMS_VERSION) gets
  * `refusal`, a 403 { error: "terms_required" }, and no `user`. No session gives `user` null and no refusal, so
  * the route keeps its own 401. Only the routes that must stay open to a person who has not accepted call
  * getVerifiedUser (the second factor, without the terms): POST /api/user/terms (the way through the gate), GET
@@ -152,7 +193,8 @@ export type AcceptedUser =
  * @param options - `outsideProxy` for a route the proxy does not run on (see getAuthenticatedUser)
  */
 export async function getAcceptedUser(headers: Headers, options: SessionOptions = {}): Promise<AcceptedUser> {
-  const user = await getAuthenticatedUser(headers, options);
+  const { user, betaClosed } = await resolveUser(headers, options);
+  if (betaClosed) return { user: null, refusal: betaClosedRefusal() };
   if (!user) return { user: null, refusal: null };
   const second = await secondFactorRefusalFor(user, headers, options);
   if (second) return { user: null, refusal: second };
@@ -185,7 +227,8 @@ async function secondFactorRefusalFor(user: User, headers: Headers, options: Ses
  * (the data export and the account deletion): the session still has to hold a proof of the second factor.
  */
 export async function getVerifiedUser(headers: Headers, options: SessionOptions = {}): Promise<AcceptedUser> {
-  const user = await getAuthenticatedUser(headers, options);
+  const { user, betaClosed } = await resolveUser(headers, options);
+  if (betaClosed) return { user: null, refusal: betaClosedRefusal() };
   if (!user) return { user: null, refusal: null };
   const second = await secondFactorRefusalFor(user, headers, options);
   if (second) return { user: null, refusal: second };
@@ -205,7 +248,8 @@ export type FactorUser =
  */
 export async function getFactorUser(headers: Headers, options: SessionOptions & { unproven?: boolean } = {}): Promise<FactorUser> {
   const none = (refusal: NextResponse | null): FactorUser => ({ user: null, session: null, hasFactor: false, refusal });
-  const user = await getAuthenticatedUser(headers, options);
+  const { user, betaClosed } = await resolveUser(headers, options);
+  if (betaClosed) return none(betaClosedRefusal());
   if (!user) return none(null);
   try {
     const session = await readSession(headers, { outsideProxy: options.outsideProxy, demo: isDemoLogin(), demoUserId: user.clerkId });
@@ -233,6 +277,8 @@ const isDemoLogin = (): boolean => process.env.NEXT_PUBLIC_AUTH_MODE === "demo";
 export async function redirectToSignIn(returnBackUrl: string): Promise<never> {
   // The demo login has no Clerk to send anyone to: a visitor who chose "signed out" goes to the start page, which offers the demo sign-in.
   if (isDemoAuth) redirect(pathTo(langOf(returnBackUrl), "home"));
+  // While the beta is closed the start page holds the only way into Clerk, a small link for the testers
+  if (isBetaClosed() && !betaExempt()) redirect(pathTo(langOf(returnBackUrl), "home"));
   const session = await auth();
   // A Clerk session with no app user is a refused sign-in. Clerk's sign-in would send the person straight back here,
   // in a loop, so they go to the home page, which says what happened and offers a sign-out.

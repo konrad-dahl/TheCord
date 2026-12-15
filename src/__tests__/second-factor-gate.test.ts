@@ -98,6 +98,7 @@ for (const { file, path } of routes) {
 /** The routes that stay out of the table, with the reason. Everything else is refused to a session with no proof. */
 const NOT_GATED: Record<string, string> = {
   "/api/health": "reads no person",
+  "/api/waitlist": "reads no person: the closed beta's newsletter sign-up is open to anyone",
   "/api/user/second-factor/verify": "gives the proof (getFactorUser, unproven)",
   "/api/user/second-factor/totp/setup": "the factor's own gate (getFactorUser)",
   "/api/user/second-factor/totp/confirm": "the factor's own gate (getFactorUser)",
@@ -182,7 +183,7 @@ describe("every route under src/app/api", () => {
   it("reads its person through a gate that includes the second factor, in source", () => {
     for (const { file, path } of routes) {
       const source = readFileSync(file, "utf8");
-      if (path === "/api/health") {
+      if (path === "/api/health" || path === "/api/waitlist") {
         expect(source, path).not.toMatch(/get(Accepted|Verified|Factor|Authenticated)User\(/);
       } else if (path.startsWith("/api/user/second-factor/")) {
         expect(source, path).toMatch(/getFactorUser\(/);
@@ -424,7 +425,7 @@ describe("the pages", () => {
   it("puts the second-factor check in front of every page that reads the person, before the terms", () => {
     for (const name of files) {
       const source = readFileSync(join(pagesDir, name), "utf8");
-      if (!/getAuthenticatedUser\(/.test(source) || open.has(name)) continue;
+      if (!/get(AuthenticatedUser|SessionState)\(/.test(source) || open.has(name)) continue;
       const barrier = source.indexOf("secondFactorBarrier(");
       expect(barrier, `${name} reads the signed-in person and must call secondFactorBarrier`).toBeGreaterThan(-1);
       const terms = source.indexOf("hasAcceptedTerms(user)");
@@ -433,7 +434,7 @@ describe("the pages", () => {
   });
 
   it("keeps the pages that read the person and are not checked on a list that is short and named", () => {
-    const unchecked = files.filter((name) => /getAuthenticatedUser\(/.test(readFileSync(join(pagesDir, name), "utf8")) && !/secondFactorBarrier\(/.test(readFileSync(join(pagesDir, name), "utf8")));
+    const unchecked = files.filter((name) => /get(AuthenticatedUser|SessionState)\(/.test(readFileSync(join(pagesDir, name), "utf8")) && !/secondFactorBarrier\(/.test(readFileSync(join(pagesDir, name), "utf8")));
     expect(unchecked.sort()).toEqual(["AboutPage.tsx", "HomePage.tsx"]);
   });
 
@@ -441,5 +442,97 @@ describe("the pages", () => {
     const source = readFileSync(join(__dirname, "../app/api/servers/join/route.ts"), "utf8");
     expect(source).toMatch(/getAcceptedUser\(/);
     expect(source.indexOf("getAcceptedUser(")).toBeLessThan(source.indexOf("redeemInvite(user.id"));
+  });
+});
+
+// ---- the closed beta ---------------------------------------------------------------------------------------------------
+
+// BETA_CLOSED (src/lib/beta.ts) comes before the second factor: a signed-in person who is not a tester is 403 beta_closed on every
+// route, whatever their factor and proof, and nothing of the data is read. Every route of the table above is walked, and
+// the ones the table leaves out because they are the factor's own are walked too: those are refused as well.
+describe("the closed beta", () => {
+  const everyRoute = entries.filter((e) => e.path !== "/api/health" && e.path !== "/api/waitlist");
+  const asPerson = (email: string) => {
+    session.person = { ...person(), email };
+  };
+
+  beforeEach(() => {
+    vi.stubEnv("BETA_CLOSED", "true");
+    vi.stubEnv("TESTER_EMAILS", "tester@example.test");
+    vi.stubEnv("TESTER_DOMAINS", "konradsystems.se");
+    asPerson("stranger@example.test");
+  });
+
+  it("walks every route, the factor's own and the uploads included", () => {
+    expect(everyRoute.length).toBeGreaterThan(gated.length);
+    expect(everyRoute.map((e) => e.path)).toEqual(expect.arrayContaining(["/api/user/avatar", "/api/user/second-factor/verify", "/api/me/stream", "/api/servers/[id]/stream"]));
+  });
+
+  it.each(everyRoute.map((e) => [e.name, e] as const))("%s: a person who is not a tester is 403 beta_closed, before any data", async (_name, entry) => {
+    const outcome = await run(entry, cookieHeader(null));
+    expect(outcome.threw).toBeNull();
+    expect(outcome.status).toBe(403);
+    expect(outcome.body).toEqual({ error: "beta_closed" });
+  });
+
+  it.each(everyRoute.map((e) => [e.name, e] as const))("%s: a stranger with a factor and a valid proof is refused all the same", async (_name, entry) => {
+    giveFactor();
+    const outcome = await run(entry, cookieHeader(proofOf()));
+    expect(outcome.threw).toBeNull();
+    expect(outcome.body).toEqual({ error: "beta_closed" });
+    expect(outcome.status).toBe(403);
+  });
+
+  it.each(gated.map((e) => [e.name, e] as const))("%s: a tester by address, in any case, is let on to the second factor", async (_name, entry) => {
+    asPerson("Tester@EXAMPLE.test");
+    const outcome = await run(entry, cookieHeader(null));
+    expect(outcome.body).toEqual({ error: "second_factor_required", step: "enrol" });
+  });
+
+  it.each(gated.map((e) => [e.name, e] as const))("%s: a tester by domain, in any case, is let on to the data with a proof", async (_name, entry) => {
+    asPerson("proof-1@KonradSystems.SE");
+    giveFactor();
+    const outcome = await run(entry, cookieHeader(proofOf()));
+    expect(outcome.body.error).not.toBe("beta_closed");
+    expect(reachedData(outcome), JSON.stringify(outcome)).toBe(true);
+  });
+
+  it("is not opened by a lookalike address or domain", async () => {
+    const entry = gated.find((e) => e.name === "GET /api/servers/[id]/channels")!;
+    for (const email of ["tester@example.test.evil.example", "xtester@example.test", "a@mail.konradsystems.se", "a@konradsystems.se.evil.example", "a@evil.example@konradsystems.se"]) {
+      asPerson(email);
+      expect((await run(entry, cookieHeader(null))).body, email).toEqual({ error: "beta_closed" });
+    }
+  });
+
+  it("lets nobody in when both lists are empty", async () => {
+    vi.stubEnv("TESTER_EMAILS", "");
+    vi.stubEnv("TESTER_DOMAINS", "");
+    asPerson("tester@example.test");
+    for (const entry of everyRoute.slice(0, 20)) expect((await run(entry, cookieHeader(null))).body, entry.name).toEqual({ error: "beta_closed" });
+  });
+
+  it("answers a visitor with no session as it always did, and not beta_closed", async () => {
+    session.person = null;
+    const entry = gated.find((e) => e.name === "GET /api/servers/[id]/channels")!;
+    const outcome = await run(entry, cookieHeader(null));
+    expect(outcome.status).toBe(401);
+    expect(outcome.body.error).not.toBe("beta_closed");
+  });
+
+  it.each([undefined, "", "false"])("changes nothing when BETA_CLOSED is %j: a stranger gets the second-factor step as before", async (value) => {
+    vi.stubEnv("BETA_CLOSED", value ?? "");
+    const entry = gated.find((e) => e.name === "GET /api/servers/[id]/channels")!;
+    expect((await run(entry, cookieHeader(null))).body).toEqual({ error: "second_factor_required", step: "enrol" });
+    giveFactor();
+    expect(reachedData(await run(entry, cookieHeader(proofOf())))).toBe(true);
+  });
+
+  it("exempts the demo login in development only", async () => {
+    const entry = gated.find((e) => e.name === "GET /api/servers/[id]/channels")!;
+    vi.stubEnv("NEXT_PUBLIC_AUTH_MODE", "demo");
+    expect((await run(entry, cookieHeader(null))).body.error).not.toBe("beta_closed");
+    vi.stubEnv("NODE_ENV", "production");
+    expect((await run(entry, cookieHeader(null))).body).toEqual({ error: "beta_closed" });
   });
 });

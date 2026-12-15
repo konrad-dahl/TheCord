@@ -150,6 +150,7 @@ There are three roles, set per server:
 | Lift a ban (the ladder over the role the person had when banned) | Yes | Yes, on guests banned as guests | No |
 | Read the moderation log and the list of banned members | Yes | Yes | No |
 | Copy the server's invite link | Yes | Yes | No |
+| Replace the server's invite link | Yes | Yes | No |
 | Edit server settings | Yes | No | No |
 | Delete the server | Yes | No | No |
 | Edit a message | Only its author | Only its author | Only its author |

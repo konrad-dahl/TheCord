@@ -1,0 +1,161 @@
+// An in-memory database for the end-to-end encryption tests: the ten E2ee tables and the members of servers, with the unique keys the
+// real schema has (a duplicate throws Prisma's P2002), the defaults the schema sets, `increment` updates, and transactions that
+// roll back when the function throws, as Postgres does. A write is applied one statement at a time, so a conditional
+// `updateMany` (the compare-and-swap) behaves as the real one does. It answers the calls the routes under /api/e2ee make, and no others.
+import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
+
+type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const conflict = () => new Prisma.PrismaClientKnownRequestError("unique", { code: "P2002", clientVersion: "5" });
+
+const same = (a: unknown, b: unknown): boolean => {
+  if (a == null || b == null) return (a ?? null) === (b ?? null);
+  if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
+  if (Buffer.isBuffer(a) && Buffer.isBuffer(b)) return a.equals(b);
+  return a === b;
+};
+const order = (a: any, b: any) => (a instanceof Date ? a.getTime() - b.getTime() : Buffer.isBuffer(a) ? Buffer.compare(a, b) : a < b ? -1 : a > b ? 1 : 0); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+function matches(row: Row, where: Row | undefined): boolean {
+  if (!where) return true;
+  return Object.entries(where).every(([key, want]) => {
+    const have = row[key];
+    if (want !== null && typeof want === "object" && !(want instanceof Date) && !Buffer.isBuffer(want)) {
+      return Object.entries(want as Row).every(([op, value]) => {
+        if (op === "in") return (value as unknown[]).some((v) => same(have, v));
+        if (op === "gt") return order(have, value) > 0;
+        if (op === "gte") return order(have, value) >= 0;
+        if (op === "lt") return order(have, value) < 0;
+        if (op === "not") return !same(have, value);
+        if (op === "equals") return same(have, value);
+        throw new Error(`the fake database does not know the filter ${op}`);
+      });
+    }
+    return same(have, want);
+  });
+}
+
+interface TableSpec {
+  /** Sets of fields that must be unique together. */
+  unique: string[][];
+  defaults: () => Row;
+}
+
+function table(spec: TableSpec) {
+  let rows: Row[] = [];
+  const api = {
+    get rows() {
+      return rows;
+    },
+    set rows(next: Row[]) {
+      rows = next;
+    },
+    async create({ data }: { data: Row }) {
+      const row = { ...spec.defaults(), ...data };
+      for (const fields of spec.unique) {
+        if (rows.some((r) => fields.every((f) => same(r[f], row[f])))) throw conflict();
+      }
+      rows.push(row);
+      return { ...row };
+    },
+    async findFirst({ where, orderBy }: { where?: Row; orderBy?: Row } = {}) {
+      return (await api.findMany({ where, orderBy, take: 1 }))[0] ?? null;
+    },
+    async findUnique({ where }: { where: Row }) {
+      return rows.find((r) => matches(r, where)) ? { ...rows.find((r) => matches(r, where))! } : null;
+    },
+    async findMany({ where, orderBy, take }: { where?: Row; orderBy?: Row; take?: number } = {}) {
+      let found = rows.filter((r) => matches(r, where)).map((r) => ({ ...r }));
+      if (orderBy) {
+        const [[field, dir]] = Object.entries(orderBy);
+        found.sort((a, b) => order(a[field], b[field]) * (dir === "desc" ? -1 : 1));
+      }
+      if (take !== undefined) found = found.slice(0, take);
+      return found;
+    },
+    async count({ where }: { where?: Row } = {}) {
+      return rows.filter((r) => matches(r, where)).length;
+    },
+    async updateMany({ where, data }: { where?: Row; data: Row }) {
+      const found = rows.filter((r) => matches(r, where));
+      for (const row of found) {
+        for (const [key, value] of Object.entries(data)) {
+          if (value !== null && typeof value === "object" && "increment" in value) {
+            const by = (value as { increment: number | bigint }).increment;
+            row[key] = typeof row[key] === "bigint" ? row[key] + BigInt(by) : row[key] + Number(by);
+          } else row[key] = value;
+        }
+      }
+      return { count: found.length };
+    },
+    async deleteMany({ where }: { where?: Row } = {}) {
+      const before = rows.length;
+      rows = rows.filter((r) => !matches(r, where));
+      return { count: before - rows.length };
+    },
+    async aggregate({ where }: { where?: Row; _sum?: Row; _count?: boolean }) {
+      const found = rows.filter((r) => matches(r, where));
+      return { _sum: { size: found.length ? found.reduce((n, r) => n + (r.size ?? 0), 0) : null }, _count: found.length };
+    },
+  };
+  return api;
+}
+
+const now = () => new Date();
+
+export function createFakeE2eeDb() {
+  let seq = 0;
+  const tables = {
+    e2eeDevice: table({ unique: [["id"]], defaults: () => ({ createdAt: now(), revokedAt: null }) }),
+    e2eeKeyPackage: table({ unique: [["id"], ["ref"]], defaults: () => ({ id: randomUUID(), lastResort: false, claimedAt: null, createdAt: now() }) }),
+    e2eeGroup: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), serverId: null, epoch: BigInt(0), nextSeq: BigInt(0), createdAt: now() }) }),
+    e2eeGroupMember: table({ unique: [["groupId", "deviceId"]], defaults: () => ({ createdAt: now() }) }),
+    e2eeCommit: table({ unique: [["groupId", "epoch"]], defaults: () => ({ createdAt: now() }) }),
+    e2eeWelcome: table({ unique: [["id"], ["groupId", "deviceId", "epoch"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
+    e2eeMessage: table({ unique: [["id"], ["groupId", "seq"], ["groupId", "clientId"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
+    e2eeBlob: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
+    e2eePendingJoin: table({ unique: [["id"], ["groupId", "deviceId"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
+    e2eeKeyLogEntry: table({ unique: [["seq"], ["userId", "prevHash"]], defaults: () => ({ seq: BigInt(++seq), createdAt: now() }) }),
+    member: table({ unique: [["id"], ["userId", "serverId"]], defaults: () => ({ id: randomUUID(), role: "GUEST" }) }),
+  };
+
+  // Transactions run one after another, which is what the row lock the compare-and-swap takes comes to in the real database
+  let queue: Promise<unknown> = Promise.resolve();
+  const prisma = {
+    ...tables,
+    /** The same object is the transaction client; a throw puts every table back as it was. */
+    $transaction<T>(fn: (tx: typeof prisma) => Promise<T>): Promise<T> {
+      const run = queue.then(() => inTransaction(fn));
+      queue = run.catch(() => undefined);
+      return run;
+    },
+  };
+  async function inTransaction<T>(fn: (tx: typeof prisma) => Promise<T>): Promise<T> {
+    {
+      const saved = Object.entries(tables).map(([name, t]) => [name, t.rows.map((r) => ({ ...r }))] as const);
+      const savedSeq = seq;
+      try {
+        return await fn(prisma);
+      } catch (error) {
+        for (const [name, rows] of saved) tables[name as keyof typeof tables].rows = rows;
+        seq = savedSeq;
+        throw error;
+      }
+    }
+  }
+
+  /** Every value stored, one row to a line, the way a data dump of the database would hold it: bytes as hex, dates as ISO text. */
+  function dump(): string {
+    const lines: string[] = [];
+    for (const [name, t] of Object.entries(tables)) {
+      if (name === "member") continue; // the existing table of server memberships, which is not part of this store
+      for (const row of t.rows) {
+        lines.push(Object.values(row).map((v) => (Buffer.isBuffer(v) ? v.toString("hex") : v instanceof Date ? v.toISOString() : String(v))).join("\t"));
+      }
+    }
+    return lines.join("\n");
+  }
+
+  return { prisma, tables, dump };
+}

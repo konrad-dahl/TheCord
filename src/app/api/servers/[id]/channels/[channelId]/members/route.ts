@@ -14,7 +14,7 @@ interface RouteContext {
  * GET /api/servers/[id]/channels/[channelId]/members
  * Who is listed on the channel: `{ isPrivate, userIds }`, the members of the server who read it besides the owner and
  * the moderators (who read every channel and are never listed). The list is what the owner and the moderators edit with
- * PATCH on the channel; it is empty for a public channel.
+ * PATCH on the channel; a public channel keeps the list it had, which does nothing until the channel is private again.
  * Authorization: Owner and Moderator. Everyone else gets 403 whatever the channel is, so the answer says nothing of a
  * private channel they cannot see.
  */
@@ -42,7 +42,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
       return NextResponse.json({ error: "Channel not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ isPrivate: channel.isPrivate, userIds: channel.isPrivate ? await listedUserIds(channelId) : [] });
+    return NextResponse.json({ isPrivate: channel.isPrivate, userIds: await listedUserIds(channelId) });
   } catch (error) {
     console.error("GET /api/servers/[id]/channels/[channelId]/members error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

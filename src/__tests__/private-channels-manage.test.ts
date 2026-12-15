@@ -201,12 +201,15 @@ describe("choosing who reads a private channel", () => {
     expect(listedOn(PRIVATE)).toEqual([memberOf("outsider")]);
   });
 
-  it("clears the list when the channel is made public again", async () => {
+  it("keeps the list when the channel is made public, and the same people read it when it is made private again", async () => {
     db.addChannel("pub2", SERVER);
     as("owner");
     expect((await patch(PRIVATE, { isPrivate: false })).status).toBe(200);
-    expect(listedOn(PRIVATE)).toEqual([]);
     expect(db.channels.find((c) => c.id === PRIVATE)!.isPrivate).toBe(false);
+    expect(listedOn(PRIVATE)).toEqual([memberOf("member")]);
+    expect((await patch(PRIVATE, { isPrivate: true })).status).toBe(200);
+    expect(db.channels.find((c) => c.id === PRIVATE)!.isPrivate).toBe(true);
+    expect(listedOn(PRIVATE)).toEqual([memberOf("member")]);
   });
 
   it("tells the owner and the moderators who is on the list, and no one else", async () => {
@@ -347,6 +350,22 @@ describe("deleting a private channel", () => {
     expect(res.status).toBe(200);
     expect(hearers(ofType("channel.deleted")[0])).toEqual(["member", "moderator", "owner"]);
     expect(listedOn(PRIVATE)).toEqual([]);
+  });
+
+  it("refuses to delete the server's only public channel while private ones remain, so its guests keep a channel to read", async () => {
+    as("owner");
+    const res = await DELETE(request("DELETE"), ctx({ id: SERVER, channelId: PUBLIC }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("A server must keep at least one public channel");
+    expect(db.channels.some((c) => c.id === PUBLIC)).toBe(true);
+    expect(heard).toEqual([]);
+  });
+
+  it("deletes a public channel once another public one exists", async () => {
+    withSecondPublic();
+    as("owner");
+    expect((await DELETE(request("DELETE"), ctx({ id: SERVER, channelId: PUBLIC }))).status).toBe(200);
+    expect(db.channels.some((c) => c.id === PUBLIC)).toBe(false);
   });
 
   it("is the owner's alone", async () => {

@@ -89,6 +89,23 @@ describe("two channel creates at once", () => {
     expect(prisma.channel.create.mock.calls.map((c) => c[0].data.position)).toEqual([2, 3]);
   });
 
+  it("writes the private flag and the list in the same locked section as the position", async () => {
+    prisma.channel.aggregate.mockResolvedValue({ _max: { position: 1 } });
+    prisma.channel.create.mockImplementation(async ({ data }) => ({ id: "n", createdAt: new Date(), topic: null, ...data }));
+    const res = await CREATE_CHANNEL(post({ name: "staff", isPrivate: true, userIds: ["u2"] }), ctx({ id: "s1" }));
+    expect(res.status).toBe(201);
+    expect(prisma.channel.create.mock.calls[0][0].data).toMatchObject({ isPrivate: true, members: { create: [{ memberId: "u2" }] } });
+    expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(prisma.channel.create.mock.invocationCallOrder[0]);
+  });
+
+  it("answers 400 when a person on the list left the server between the check and the write", async () => {
+    prisma.channel.aggregate.mockResolvedValue({ _max: { position: 1 } });
+    prisma.channel.create.mockRejectedValue(refusal("P2003", "ChannelMember_memberId_fkey (index)"));
+    const res = await CREATE_CHANNEL(post({ name: "staff", isPrivate: true, userIds: ["u2"] }), ctx({ id: "s1" }));
+    expect(res.status).toBe(400);
+    expect(prisma.channel.create).toHaveBeenCalledTimes(1);
+  });
+
   it("answers 409 for a name that is taken, without retrying", async () => {
     prisma.channel.aggregate.mockResolvedValue({ _max: { position: 1 } });
     prisma.channel.create.mockRejectedValue(refusal("P2002"));

@@ -53,6 +53,13 @@ describe("tap targets at 390 px", () => {
     expect(bodyOf(".switch")).toMatch(/flex-shrink:\s*0/);
   });
 
+  it("makes a person's row in a private channel's list 44 px and leaves the box in it square", () => {
+    const row = rules.find((r) => r.selector === ".channel-person" && r.media === "(pointer: coarse)");
+    expect(row?.body).toMatch(/min-height:\s*44px/);
+    const box = rules.find((r) => r.selector === ".has-panels .panel-drawer .channel-person input[type=checkbox]");
+    expect(box?.body).toMatch(/min-height:\s*0/);
+  });
+
   it("makes the language switch 44 px", () => {
     expect(pixels(".header .header-lang", "min-width")).toBeGreaterThanOrEqual(44);
     expect(pixels(".header .header-lang", "min-height")).toBeGreaterThanOrEqual(44);

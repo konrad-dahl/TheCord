@@ -4155,6 +4155,11 @@ input[type="search"].search-input {
       min-width: 44px;
     }
 
+    // A person on a private channel's list: the row is the 44 px target and the box inside it keeps its 20 px square
+    .channel-person input[type="checkbox"] {
+      min-height: 0;
+    }
+
     .search-box-clear {
       width: 44px;
       height: 44px;

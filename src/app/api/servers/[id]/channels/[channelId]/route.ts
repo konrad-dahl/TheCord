@@ -45,9 +45,9 @@ class ChannelGoneError extends Error {
  * list (position, counted from 0). The channels around it are renumbered, and every channel that changed gets its own
  * channel.updated event, sent only to the people who may read that channel.
  * `isPrivate` makes the channel private or public, and `userIds` is the list of the members of the server who read a
- * private channel besides the owner and the moderators (the list replaces the old one; making a channel public clears
- * it). The flag cannot be set on the last public channel of the server (409). Whoever stops reading the channel is sent
- * channel.deleted on their own stream, so it leaves their list at once; whoever starts gets it as channel.updated.
+ * private channel besides the owner and the moderators (the list replaces the old one; making a channel public keeps
+ * it, so making it private again brings the same people back). The flag cannot be set on the last public channel of the
+ * server (409). Whoever stops reading the channel is sent channel.deleted on their own stream, so it leaves their list at once; whoever starts gets it as channel.updated.
  * Authorization: name, topic and position are for the Owner only; isPrivate and userIds are for the Owner and the moderators
  */
 export const PATCH = withStorableParams(async function PATCH(request: NextRequest, context: RouteContext) {
@@ -123,13 +123,14 @@ export const PATCH = withStorableParams(async function PATCH(request: NextReques
     const after =
       validatedData.position === undefined ? wire : moveChannel(wire, channelId, validatedData.position);
 
-    // Who reads it afterwards: private or public, and for a private one the memberships on its list (the list is kept
-    // when only the flag is sent, and made empty for a channel that has just become private)
+    // Who reads it afterwards: private or public, and for a private one the memberships on its list. The list is
+    // replaced only when one is sent; making a channel public leaves it as it is (a public channel is read by everyone,
+    // so the rows do nothing), and making it private again brings the same people back.
     const nextPrivate = validatedData.isPrivate ?? channel.isPrivate;
     let listed: string[] | null = null;
-    if (nextPrivate && (validatedData.userIds !== undefined || !channel.isPrivate)) {
+    if (nextPrivate && validatedData.userIds !== undefined) {
       try {
-        listed = await listedMemberIds(serverId, validatedData.userIds ?? []);
+        listed = await listedMemberIds(serverId, validatedData.userIds);
       } catch (error) {
         if (error instanceof UnknownMemberError) {
           return NextResponse.json({ error: "A person on the list is not a member of this server" }, { status: 400 });
@@ -187,10 +188,7 @@ export const PATCH = withStorableParams(async function PATCH(request: NextReques
         const rows = [];
         for (const change of changes) rows.push(await tx.channel.update({ where: { id: change.id }, data: change.data }));
 
-        if (wantsAccess) {
-          if (!nextPrivate) await setChannelMembers(channelId, [], tx);
-          else if (listed) await setChannelMembers(channelId, listed, tx);
-        }
+        if (listed) await setChannelMembers(channelId, listed, tx);
         const audienceAfter = wantsAccess ? await channelAudience(channelId, tx) : null;
         return { rows, audienceBefore, audienceAfter };
       });

@@ -1,3 +1,4 @@
+import { channelAudience } from "@/lib/channel-access";
 import type { MemberRole } from "@prisma/client";
 import { prisma } from "./prisma";
 import { publish, type RealtimeVoiceParticipant } from "./realtime/bus";
@@ -70,7 +71,7 @@ export async function dropVoice(serverId: string, userIds: string[]): Promise<vo
     const config = readVoiceConfig();
     for (const row of rows) {
       clearSpeaking(row.userId);
-      publish(serverId, { type: "voice.left", channelId: row.channelId, userId: row.userId });
+      publish(serverId, { type: "voice.left", channelId: row.channelId, userId: row.userId, audience: await channelAudience(row.channelId) });
       if (config) await removeParticipant(config, row.channelId, row.userId).catch(logged("Removing a person from a voice room failed"));
     }
   } catch (error) {

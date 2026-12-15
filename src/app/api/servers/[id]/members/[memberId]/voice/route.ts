@@ -1,3 +1,4 @@
+import { channelAudience } from "@/lib/channel-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -100,13 +101,13 @@ export async function PATCH(request: NextRequest, context: Context) {
       clearSpeaking(targetUserId);
       // The old room drops them; their own client connects to the new one when it hears voice.moved
       removeParticipant(config, from, targetUserId).catch((error) => console.error("Removing a person from a voice room failed:", error));
-      publish(serverId, { type: "voice.joined", participant: toVoiceWire(row, current) });
+      publish(serverId, { type: "voice.joined", participant: toVoiceWire(row, current), audience: await channelAudience(destination.id) });
       publish(serverId, { type: "voice.moved", userId: targetUserId, channelId: destination.id });
     } else if (row && mutedChanged) {
       const participant = toVoiceWire(row, current);
-      publish(serverId, { type: "voice.updated", participant });
+      publish(serverId, { type: "voice.updated", participant, audience: await channelAudience(row.channelId) });
       if (!micOpen(participant) && clearSpeaking(targetUserId)) {
-        publish(serverId, { type: "voice.speaking", channelId: row.channelId, userId: targetUserId, speaking: false });
+        publish(serverId, { type: "voice.speaking", channelId: row.channelId, userId: targetUserId, speaking: false, audience: await channelAudience(row.channelId) });
       }
     }
 

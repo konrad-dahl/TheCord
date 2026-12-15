@@ -13,6 +13,7 @@ import MembersList from "@/components/chat/MembersList";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
 import Link from "next/link";
 import InviteControls from "@/components/InviteControls";
+import LeaveServerButton from "@/components/LeaveServerButton";
 import Icon from "@/components/Icon";
 import Avatar from "@/components/Avatar";
 import DebugToggle from "@/components/DebugToggle";
@@ -179,6 +180,8 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
         </Link>
         <ServerNotificationButton />
         {showInvite && <InviteControls serverId={serverId} inviteCode={server.inviteCode} />}
+        {/* The owner hands the server over in its settings before leaving it */}
+        {member.role !== "OWNER" && <LeaveServerButton serverId={serverId} serverName={server.name} memberId={member.id} />}
         {moderates && (
           <Link
             href={pathTo(lang, "serverSettings", { id: serverId })}

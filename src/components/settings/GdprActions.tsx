@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
 import { pathTo } from "@/site/routes";
@@ -11,6 +12,8 @@ export default function GdprActions() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The servers the account owns that have other members: it is not deleted until each is handed over or deleted
+  const [blocking, setBlocking] = useState<{ id: string; name: string; otherMembers: number }[]>([]);
 
   const handleExportData = async () => {
     setError(null);
@@ -48,12 +51,22 @@ export default function GdprActions() {
 
   const handleDeleteAccount = async () => {
     setError(null);
+    setBlocking([]);
     setIsDeleting(true);
     try {
       const response = await fetch("/api/user/delete", {
         method: "DELETE",
       });
 
+      if (response.status === 409) {
+        const data = await response.json().catch(() => ({}));
+        if (data.error === "owner_has_members" && Array.isArray(data.servers)) {
+          setBlocking(data.servers);
+          setShowDeleteConfirm(false);
+          setIsDeleting(false);
+          return;
+        }
+      }
       if (!response.ok) {
         throw new Error("Deletion failed");
       }
@@ -93,6 +106,25 @@ export default function GdprActions() {
           <p className="gdpr-text">
             {t.settings.deleteText}
           </p>
+
+          {blocking.length > 0 && (
+            <div className="danger-panel" role="alert">
+              <p className="danger-panel-title">
+                <Icon name="warning" /> {t.settings.deleteBlockedTitle}
+              </p>
+              <p className="gdpr-text">{t.settings.deleteBlockedText}</p>
+              <ul className="owned-servers">
+                {blocking.map((server) => (
+                  <li key={server.id}>
+                    <Link href={pathTo(lang, "serverSettings", { id: server.id })} aria-label={t.settings.deleteBlockedOpen(server.name)}>
+                      {server.name}
+                    </Link>{" "}
+                    <span className="owned-servers-meta">{t.settings.deleteBlockedMembers(server.otherMembers)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {!showDeleteConfirm ? (
             <button

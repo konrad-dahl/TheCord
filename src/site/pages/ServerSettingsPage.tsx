@@ -10,6 +10,7 @@ import Icon from "@/components/Icon";
 import LocalTime from "@/components/LocalTime";
 import UnbanButton from "@/components/server/UnbanButton";
 import ServerIdentityForm from "@/components/settings/ServerIdentityForm";
+import ServerTransferForm from "@/components/settings/ServerTransferForm";
 import ServerRenameForm from "@/components/settings/ServerRenameForm";
 import ServerDangerZone from "@/components/settings/ServerDangerZone";
 import { getT, type Lang } from "@/i18n/dictionary";
@@ -61,6 +62,16 @@ export default async function ServerSettingsPage({ lang, params, searchParams }:
     );
   }
 
+  // The members the owner may hand the server to; a moderator is not offered the form
+  const others =
+    member.role === "OWNER"
+      ? await prisma.member.findMany({
+          where: { serverId, userId: { not: user.id } },
+          include: { user: { select: PUBLIC_USER_SELECT } },
+          orderBy: { createdAt: "asc" },
+        })
+      : [];
+
   const [page, bans] = await Promise.all([
     loadAuditPage(serverId, before),
     prisma.ban.findMany({
@@ -107,6 +118,22 @@ export default async function ServerSettingsPage({ lang, params, searchParams }:
           <div className="settings-body">
             <p className="settings-lead">{s.nameLead}</p>
             <ServerRenameForm serverId={serverId} serverName={member.server.name} />
+          </div>
+        </section>
+      )}
+
+      {member.role === "OWNER" && (
+        <section className="settings-section" aria-labelledby="transfer-heading">
+          <h2 id="transfer-heading" className="settings-heading">
+            {s.transferTitle}
+          </h2>
+          <div className="settings-body">
+            <p className="settings-lead">{s.transferLead}</p>
+            <ServerTransferForm
+              serverId={serverId}
+              serverName={member.server.name}
+              candidates={others.map((m) => toPublicUser(m.user))}
+            />
           </div>
         </section>
       )}

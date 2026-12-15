@@ -117,6 +117,14 @@ export default function ServerWorkspace({
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [members, setMembers] = useState(initialMembers);
   const [roles, setRoles] = useState(initialRoles);
+  // A hand-over changes two roles and the page asks again: the roles it sends win over the ones held here. They are
+  // compared by value, since the page builds a new object on every render.
+  const rolesSent = JSON.stringify(initialRoles);
+  const [rolesSeen, setRolesSeen] = useState(rolesSent);
+  if (rolesSeen !== rolesSent) {
+    setRolesSeen(rolesSent);
+    setRoles(initialRoles);
+  }
   const [unread, setUnread] = useState(initialUnread);
   // How far the person had read the open channel when it was opened, for the New divider
   const [openedAt, setOpenedAt] = useState<{ channelId: string; readAt: string } | null>(null);

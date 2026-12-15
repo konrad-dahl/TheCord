@@ -6341,7 +6341,8 @@ a.attachment-file {
 
 
 
-.server-rename {
+.server-rename,
+.server-transfer {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -6543,8 +6544,20 @@ a.attachment-file {
   .picture-control .btn,
   .server-identity .btn,
   .server-rename .btn,
+  .server-transfer .btn,
   .server-danger .btn {
     min-height: 44px;
+  }
+
+  .owned-servers a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .server-transfer select {
+    min-height: 44px;
+    font-size: 16px; // under 16 px the browser zooms the page when the field takes the focus
   }
 
   .server-description-input,
@@ -6623,4 +6636,32 @@ a.attachment-file {
 
 .server-notify-wrap .server-notify {
   align-self: stretch;
+}
+
+// The servers that stop an account from being deleted: the name links to its settings, where it is handed over
+.owned-servers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  a {
+    overflow-wrap: anywhere;
+    text-decoration: underline;
+  }
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: var(--space-sm);
+    min-width: 0;
+  }
+}
+
+.owned-servers-meta {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
 }

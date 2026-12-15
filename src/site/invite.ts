@@ -1,13 +1,23 @@
-// What a person pastes to join a server: the invite link they were sent, in either language, or the code at its end.
-// The code is what the invite page looks up; whether it belongs to a server is that page's answer.
+// What a person pastes to join a server: the invite link they were sent, in either language, or the secret at its end. The
+// link of today is /invite#<secret>: the secret is in the fragment, which a browser never sends to a server, so an access log
+// holds none of it. The first kind of link, /invite/<code> with the code in the path, is read too (it still works for one release,
+// as a link that expires, and sends the visitor on to the new form).
+import type { Lang } from "../i18n/dictionary";
+import { pathTo } from "./routes";
 
-// Codes are nanoid(10) over A-Z a-z 0-9 _ - (src/app/api/servers/route.ts); the range leaves room for another length.
+// Secrets are nanoid over A-Z a-z 0-9 _ - (src/lib/invites.ts); the range takes the codes of the first kind (10) and the new (24).
 const CODE = /^[A-Za-z0-9_-]{6,64}$/;
 
-/** The invite code in a pasted link or code, or null when the text is neither. */
+/** The secret in a pasted link or code, or null when the text is neither. */
 export function inviteCodeFrom(input: string): string | null {
   const text = input.trim();
-  const fromLink = /\/invite\/([^/?#\s]+)/.exec(text)?.[1];
-  const code = fromLink ?? text;
+  const fromFragment = /\/invite\/?#([^/?#\s]+)/.exec(text)?.[1];
+  const fromPath = /\/invite\/([^/?#\s]+)/.exec(text)?.[1];
+  const code = fromFragment ?? fromPath ?? text;
   return CODE.test(code) ? code : null;
+}
+
+/** The link to share for a secret: the address of the invite page in a language, with the secret in the fragment. */
+export function inviteLink(origin: string, lang: Lang, secret: string): string {
+  return `${origin}${pathTo(lang, "invite")}#${secret}`;
 }

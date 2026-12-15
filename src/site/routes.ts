@@ -12,6 +12,9 @@ export const SITE = "https://thecord.konradsystems.se"; // the site's public add
 // The privacy policy, the terms, the community guidelines, the report page and the accessibility statement have a slug of
 // their own in each language (/integritet and /en/privacy, /villkor and /en/terms, /riktlinjer and /en/guidelines,
 // /rapportera and /en/report, /tillganglighet and /en/accessibility).
+// An invite's secret is in the fragment of the address (/invite#<secret>) and never in a path: a browser does not send a
+// fragment to a server, so an access log holds none of it. `inviteLegacy` is the first kind of link, /invite/<code>, which still
+// works for one release and sends the visitor on to the new form.
 // A server's address shows its first channel; a channel has its own address under the server's (/servers/<id>/<channelId>).
 // Direct messages have a slug of their own in each language: the list is /meddelanden and /en/messages, and one
 // conversation sits under it (/meddelanden/<id> and /en/messages/<id>).
@@ -32,7 +35,8 @@ const en = {
   conversation: "/en/messages/[id]",
   settings: "/en/settings",
   siteReports: "/en/reports",
-  invite: "/en/invite/[code]",
+  invite: "/en/invite",
+  inviteLegacy: "/en/invite/[code]",
   demo: "/en/demo",
   privacy: "/en/privacy",
   terms: "/en/terms",
@@ -56,7 +60,8 @@ const sv: Record<RouteKey, string> = {
   conversation: "/meddelanden/[id]",
   settings: "/settings",
   siteReports: "/rapporter",
-  invite: "/invite/[code]",
+  invite: "/invite",
+  inviteLegacy: "/invite/[code]",
   demo: "/demo",
   privacy: "/integritet",
   terms: "/villkor",
@@ -88,7 +93,7 @@ type Params = {
   serverReports: { id: string };
   channel: { id: string; channelId: string };
   conversation: { id: string };
-  invite: { code: string };
+  inviteLegacy: { code: string };
 };
 
 const ROUTE_KEYS = Object.keys(en) as RouteKey[];

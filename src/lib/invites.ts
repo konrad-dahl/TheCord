@@ -1,0 +1,219 @@
+import { nanoid } from "nanoid";
+import { MemberRole, Prisma, type Invite, type JoinRequestStatus } from "@prisma/client";
+import { prisma } from "./prisma";
+import { getBan } from "./moderation-db";
+
+/**
+ * Invites: a way into a server that expires, can be limited in uses and, on a server that asks for it, lands the person in a
+ * list of join requests instead of in the server. The secret is the invite's `token`. It is in the fragment of the address
+ * (/invite#<token>), which a browser does not send to a server, so Caddy's access log never holds it, and it reaches the app in
+ * the body of a POST. Nothing here is in a path or a query. The model is `Invite` in prisma/schema.prisma.
+ */
+
+/** What an owner or a moderator picks the lifetime of a new link from, in seconds; the first is what they get when they pick nothing. */
+export const INVITE_EXPIRIES = { "7d": 7 * 86_400, "1h": 3_600, "1d": 86_400, "30d": 30 * 86_400 } as const;
+export type InviteExpiry = keyof typeof INVITE_EXPIRIES;
+export const DEFAULT_INVITE_EXPIRY: InviteExpiry = "7d";
+/** The most uses a link may be limited to. A link with no limit is the others' choice, not a very large number. */
+export const MAX_INVITE_USES = 1000;
+/** The length of a new token: 24 characters of 64, so a guess is hopeless; the codes of the first kind are 10 long and still redeem. */
+export const INVITE_TOKEN_LENGTH = 24;
+
+export const newInviteToken = (): string => nanoid(INVITE_TOKEN_LENGTH);
+
+type Usable = Pick<Invite, "expiresAt" | "maxUses" | "uses" | "revokedAt">;
+
+/** Whether an invite admits anyone now: not replaced, not expired, not used up. The one rule; every reader asks it. */
+export function inviteUsable(invite: Usable, now: Date = new Date()): boolean {
+  return invite.revokedAt === null && invite.expiresAt.getTime() > now.getTime() && (invite.maxUses === null || invite.uses < invite.maxUses);
+}
+
+/** What the people who may share a server's link are shown of it. `inviteCode` is the token, kept under the name the clients have. */
+export interface InviteView {
+  inviteCode: string;
+  inviteExpiresAt: string;
+  inviteMaxUses: number | null;
+  inviteUses: number;
+}
+
+export const toInviteView = (invite: Pick<Invite, "token" | "expiresAt" | "maxUses" | "uses">): InviteView => ({
+  inviteCode: invite.token,
+  inviteExpiresAt: invite.expiresAt.toISOString(),
+  inviteMaxUses: invite.maxUses,
+  inviteUses: invite.uses,
+});
+
+/** The newest invite of a server that still admits people, from the invites a query returned; null when there is none. */
+export function pickLiveInvite<T extends Usable & Pick<Invite, "createdAt">>(invites: readonly T[] | undefined | null, now: Date = new Date()): T | null {
+  return [...(invites ?? [])].filter((invite) => inviteUsable(invite, now)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0] ?? null;
+}
+
+/** The link of a server for whoever may share it: the live invite's view, or `inviteCode: null` when none admits anyone now. */
+export function inviteSummary(invites: readonly (Usable & Pick<Invite, "token" | "createdAt">)[] | undefined | null, now: Date = new Date()): InviteView | { inviteCode: null; inviteExpiresAt: null; inviteMaxUses: null; inviteUses: 0 } {
+  const live = pickLiveInvite(invites, now);
+  return live ? toInviteView(live) : { inviteCode: null, inviteExpiresAt: null, inviteMaxUses: null, inviteUses: 0 };
+}
+
+/** The part of a query that reads a server's invites for pickLiveInvite: the ones not replaced and not expired, newest first. */
+export const liveInvitesInclude = () => ({
+  where: { revokedAt: null, expiresAt: { gt: new Date() } },
+  orderBy: { createdAt: "desc" as const },
+  take: 5,
+});
+
+/** What the owner or moderator picked for a new link, checked: the lifetime (a key of INVITE_EXPIRIES) and the use limit (null for none). */
+export function inviteOptions(input: { expiresIn?: unknown; maxUses?: unknown } | null | undefined): { expiresAt: Date; maxUses: number | null } | null {
+  const expiresIn = input?.expiresIn ?? DEFAULT_INVITE_EXPIRY;
+  if (typeof expiresIn !== "string" || !Object.hasOwn(INVITE_EXPIRIES, expiresIn)) return null;
+  const maxUses = input?.maxUses ?? null;
+  if (maxUses !== null && (!Number.isInteger(maxUses) || (maxUses as number) < 1 || (maxUses as number) > MAX_INVITE_USES)) return null;
+  return { expiresAt: new Date(Date.now() + INVITE_EXPIRIES[expiresIn as InviteExpiry] * 1000), maxUses: maxUses as number | null };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Redeeming
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** What an invite says to the person who holds it, before they press join. Nothing is written. */
+export type InvitePreview =
+  | { state: "invalid" }
+  | { state: "member"; serverId: string }
+  | { state: "banned"; serverName: string; reason: string }
+  | { state: "pending"; serverName: string }
+  | { state: "ok"; serverId: string; serverName: string; memberCount: number; needsApproval: boolean };
+
+export type InviteOutcome =
+  | { outcome: "invalid" }
+  | { outcome: "member"; serverId: string }
+  | { outcome: "joined"; serverId: string }
+  | { outcome: "pending"; serverName: string }
+  | { outcome: "banned"; serverName: string; reason: string };
+
+/** Which tokens the invite page and the join field take: what nanoid writes, at the lengths the first kind and this kind have. */
+export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{6,64}$/;
+
+async function findInvite(token: string) {
+  if (!TOKEN_PATTERN.test(token)) return null;
+  return prisma.invite.findUnique({
+    where: { token },
+    include: { server: { select: { id: true, name: true, requireApproval: true, _count: { select: { members: true } } } } },
+  });
+}
+
+/** Reads what a token leads to, for the card the person sees. A token that does not work for any reason reads the same. */
+export async function previewInvite(userId: string, token: string): Promise<InvitePreview> {
+  const invite = await findInvite(token);
+  if (!invite || !inviteUsable(invite)) return { state: "invalid" };
+  const { server } = invite;
+  const member = await prisma.member.findFirst({ where: { userId, serverId: server.id }, select: { id: true } });
+  if (member) return { state: "member", serverId: server.id };
+  const ban = await getBan(userId, server.id);
+  if (ban) return { state: "banned", serverName: server.name, reason: ban.reason };
+  const waiting = await prisma.joinRequest.findUnique({ where: { serverId_userId: { serverId: server.id, userId } }, select: { id: true } });
+  if (waiting) return { state: "pending", serverName: server.name };
+  return { state: "ok", serverId: server.id, serverName: server.name, memberCount: server._count.members, needsApproval: server.requireApproval };
+}
+
+/**
+ * Redeems a token for a person, the one place anyone is let in through an invite. The checks are the card's, again, because the
+ * card is only a view: the invite has to work, a member just goes in, a banned account is not admitted, and on a server that
+ * asks for approval the person is put in its list of join requests and not in the server (a person who was kicked has no
+ * way round it; one who was refused is told they wait, so they learn nothing and ask nobody twice). A use is counted in the
+ * same transaction as the membership or the request, by a write that only lands on an invite that still admits people,
+ * so two presses at the limit cannot both get in.
+ */
+export async function redeemInvite(userId: string, token: string): Promise<InviteOutcome> {
+  const invite = await findInvite(token);
+  if (!invite || !inviteUsable(invite)) return { outcome: "invalid" };
+  const { server } = invite;
+
+  const member = await prisma.member.findFirst({ where: { userId, serverId: server.id }, select: { id: true } });
+  if (member) return { outcome: "member", serverId: server.id };
+  const ban = await getBan(userId, server.id);
+  if (ban) return { outcome: "banned", serverName: server.name, reason: ban.reason };
+  const waiting = await prisma.joinRequest.findUnique({ where: { serverId_userId: { serverId: server.id, userId } }, select: { id: true } });
+  if (waiting) return { outcome: "pending", serverName: server.name };
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const counted = await tx.invite.updateMany({
+        where: {
+          id: invite.id,
+          revokedAt: null,
+          expiresAt: { gt: now },
+          ...(invite.maxUses === null ? {} : { uses: { lt: invite.maxUses } }),
+        },
+        data: { uses: { increment: 1 } },
+      });
+      if (counted.count === 0) return { outcome: "invalid" as const };
+      if (server.requireApproval) {
+        await tx.joinRequest.create({ data: { serverId: server.id, userId } });
+        return { outcome: "pending" as const, serverName: server.name };
+      }
+      await tx.member.create({ data: { userId, serverId: server.id, role: MemberRole.GUEST } });
+      return { outcome: "joined" as const, serverId: server.id };
+    });
+  } catch (error) {
+    // Two presses that overlap (two tabs, a replayed request) both pass the checks above; the unique index on the
+    // membership or on the request lets one win. The transaction of the other is rolled back, its use with it.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const joined = await prisma.member.findFirst({ where: { userId, serverId: server.id }, select: { id: true } });
+      return joined ? { outcome: "member", serverId: server.id } : { outcome: "pending", serverName: server.name };
+    }
+    throw error;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The list of join requests
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** One person waiting, as the owners and moderators read the list: the public shape, never an address. */
+export interface PendingRequest {
+  userId: string;
+  name: string;
+  avatarId: string | null;
+  requestedAt: string;
+}
+
+export type JoinDecision = "accept" | "refuse";
+
+/**
+ * Decides a request of a server: accepting makes the person a guest (a ban stands in the way, as it does at the door) and
+ * removes the request; refusing keeps the row as REFUSED, which still reads to the person as waiting. Returns null when there
+ * is no pending request of that person here (the route answers 404). Whoever may decide is the route's check.
+ */
+export async function decideJoinRequest(
+  serverId: string,
+  userId: string,
+  decision: JoinDecision,
+  decidedById: string,
+): Promise<{ status: "accepted" | "refused" | "banned" } | null> {
+  const request = await prisma.joinRequest.findUnique({ where: { serverId_userId: { serverId, userId } } });
+  if (!request || request.status !== ("PENDING" satisfies JoinRequestStatus)) return null;
+  if (decision === "refuse") {
+    const changed = await prisma.joinRequest.updateMany({
+      where: { id: request.id, status: "PENDING" },
+      data: { status: "REFUSED", decidedById, decidedAt: new Date() },
+    });
+    return changed.count === 0 ? null : { status: "refused" };
+  }
+  if (await getBan(userId, serverId)) return { status: "banned" };
+  try {
+    const accepted = await prisma.$transaction(async (tx) => {
+      const gone = await tx.joinRequest.deleteMany({ where: { id: request.id, status: "PENDING" } });
+      if (gone.count === 0) return false;
+      await tx.member.create({ data: { userId, serverId, role: MemberRole.GUEST } });
+      return true;
+    });
+    return accepted ? { status: "accepted" } : null;
+  } catch (error) {
+    // The person is a member already: the request is removed all the same, and the answer is the same
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      await prisma.joinRequest.deleteMany({ where: { id: request.id } });
+      return { status: "accepted" };
+    }
+    throw error;
+  }
+}

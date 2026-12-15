@@ -17,6 +17,8 @@ export interface RateRule {
 export const MESSAGE_RATE: RateRule = { max: 10, windowMs: 10_000 };
 /** Reactions added. */
 export const REACTION_RATE: RateRule = { max: 30, windowMs: 10_000 };
+/** Looks at an invite before joining (the invite card): a person guessing tokens meets this long before one is found. */
+export const PREVIEW_RATE: RateRule = { max: 30, windowMs: 60_000 };
 /** Searches. */
 export const SEARCH_RATE: RateRule = { max: 10, windowMs: 10_000 };
 /** Uploaded files, in a channel or a conversation. */

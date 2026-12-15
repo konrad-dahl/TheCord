@@ -56,6 +56,12 @@ enum SecurityEventKind {
   STEP_UP_USED
 }
 
+// Where a person who came through an invite of a server that needs approval stands (see JoinRequest).
+enum JoinRequestStatus {
+  PENDING
+  REFUSED
+}
+
 // Why a person reported a message or another person: a short list the reporter picks from.
 enum ReportReason {
   SPAM
@@ -145,6 +151,11 @@ model User {
   // The security events of this account (see SecurityEvent); they go with it
   securityEvents SecurityEvent[]
 
+  // The invites the person made (they stay with the server, the maker set to null) and their requests to join a server
+  invitesMade    Invite[]      @relation("InviteMaker")
+  joinRequests   JoinRequest[] @relation("JoinRequester")
+  joinsDecided   JoinRequest[] @relation("JoinDecider")
+
   createdAt DateTime @default(now())
 
   @@index([email])
@@ -173,10 +184,66 @@ model SecurityEvent {
   @@index([createdAt])
 }
 
+// A way into a server: the secret in a link. The secret is `token`; it travels in the fragment of the address (/invite#<token>),
+// which a browser never sends to a server, so no access log holds it, and in the body of a POST. An invite stops working when
+// it expires (`expiresAt`, always set), when it has been used `maxUses` times (null for no limit), or when it is replaced
+// (`revokedAt`). A use is counted when a person lands in the server or in its list of join requests, not when the page is
+// opened. An owner or a moderator makes one (a new link replaces the live ones); it goes with the server.
+model Invite {
+  id    String @id @default(uuid())
+  token String @unique
+
+  serverId String
+  server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  createdById String?
+  createdBy   User?   @relation("InviteMaker", fields: [createdById], references: [id], onDelete: SetNull)
+
+  expiresAt DateTime
+  maxUses   Int?
+  uses      Int       @default(0)
+  revokedAt DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([serverId, createdAt])
+}
+
+// A person who came through an invite of a server with requireApproval and waits for an owner or a moderator. PENDING shows in
+// the server's list; REFUSED is kept so the person cannot ask again and again, and reads to them exactly as waiting does. The
+// row goes when the person is accepted (they have a membership then), when the server goes and when the account goes.
+model JoinRequest {
+  id String @id @default(uuid())
+
+  serverId String
+  server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation("JoinRequester", fields: [userId], references: [id], onDelete: Cascade)
+
+  status JoinRequestStatus @default(PENDING)
+
+  decidedById String?
+  decidedBy   User?     @relation("JoinDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  decidedAt   DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@unique([serverId, userId])
+  @@index([serverId, status])
+}
+
 model Server {
   id         String @id @default(uuid())
   name       String
+  // The first kind of invite: one code in the address, for good. It admits nobody now (invites are looked up in Invite) and
+  // is kept for one release only so a deploy changes no column: the migration copied each one into Invite as an invite that
+  // expires, and a new server gets one from the server route and nothing reads it. A later release drops the column.
   inviteCode String @unique
+
+  // When true, a person who comes through an invite lands in the server's list of join requests (JoinRequest) and is a member
+  // only once an owner or a moderator accepts. Set by an owner or a moderator.
+  requireApproval Boolean @default(false)
 
   // Security Setting
   isRestricted Boolean @default(false)
@@ -201,6 +268,8 @@ model Server {
   timeouts     Timeout[]
   auditEntries AuditEntry[]
   reports      Report[]
+  invites      Invite[]
+  joinRequests JoinRequest[]
 
   createdAt DateTime @default(now())
 }

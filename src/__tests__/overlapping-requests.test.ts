@@ -8,8 +8,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { prisma } = vi.hoisted(() => ({
   prisma: {
     message: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
-    channel: { findFirst: vi.fn(), aggregate: vi.fn(), create: vi.fn() },
+    channel: { findFirst: vi.fn(), findMany: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn() },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
   },
 }));
 
@@ -20,6 +21,8 @@ vi.mock("@/lib/rbac", () => ({
   getServerMember: async () => ({ id: "m1", role: "GUEST" }),
   canPost: () => true,
   canCreateChannel: async () => true,
+  canRenameChannel: async () => true,
+  canReorderChannels: async () => true,
 }));
 vi.mock("@/lib/moderation-db", () => ({ timeoutRefusal: async () => null }));
 vi.mock("@/lib/mentions-server", () => ({
@@ -29,6 +32,7 @@ vi.mock("@/lib/mentions-server", () => ({
 
 import { POST as SEND } from "@/app/api/servers/[id]/channels/[channelId]/messages/route";
 import { POST as CREATE_CHANNEL } from "@/app/api/servers/[id]/channels/route";
+import { PATCH as MOVE_CHANNEL } from "@/app/api/servers/[id]/channels/[channelId]/route";
 
 const refusal = (code: string, field_name?: string) =>
   new Prisma.PrismaClientKnownRequestError("refused", { code, clientVersion: "test", meta: { field_name } });
@@ -47,6 +51,9 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   prisma.message.findUnique.mockResolvedValue(null);
   prisma.channel.findFirst.mockResolvedValue({ id: "c1" });
+  prisma.$transaction.mockImplementation(async (work: unknown) =>
+    typeof work === "function" ? (work as (tx: unknown) => Promise<unknown>)(prisma) : Promise.all(work as Promise<unknown>[])
+  );
 });
 
 describe("a message that overlaps a kick or a delete", () => {
@@ -87,5 +94,29 @@ describe("two channel creates at once", () => {
     prisma.channel.findFirst.mockResolvedValue({ id: "other" });
     expect((await create()).status).toBe(409);
     expect(prisma.channel.create).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the order of a server's channels is written under one lock", () => {
+  const row = (id: string, name: string, position: number) => ({ id, name, position, topic: null, serverId: "s1", createdAt: new Date(position * 1000) });
+
+  it("takes the server's row before a create reads the last position", async () => {
+    prisma.channel.aggregate.mockResolvedValue({ _max: { position: 1 } });
+    prisma.channel.create.mockImplementation(async ({ data }) => ({ id: "n", createdAt: new Date(), topic: null, ...data }));
+    expect((await CREATE_CHANNEL(post({ name: "news" }), ctx({ id: "s1" }))).status).toBe(201);
+    expect(String(prisma.$queryRaw.mock.calls[0][0])).toContain("FOR UPDATE");
+    expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(prisma.channel.aggregate.mock.invocationCallOrder[0]);
+  });
+
+  it("takes the server's row before a reorder writes a position", async () => {
+    prisma.channel.findMany.mockResolvedValue([row("c1", "general", 0), row("c2", "news", 1), row("c3", "gear", 2)]);
+    prisma.channel.update.mockImplementation(async ({ where, data }) => ({ ...row(where.id, "x", 0), ...data }));
+    const res = await MOVE_CHANNEL(
+      new NextRequest("http://localhost/api", { method: "PATCH", body: JSON.stringify({ position: 0 }), headers: { "content-type": "application/json" } }),
+      ctx({ id: "s1", channelId: "c3" })
+    );
+    expect(res.status).toBe(200);
+    expect(String(prisma.$queryRaw.mock.calls[0][0])).toContain("FOR UPDATE");
+    expect(prisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(prisma.channel.update.mock.invocationCallOrder[0]);
   });
 });

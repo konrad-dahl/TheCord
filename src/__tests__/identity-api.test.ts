@@ -23,6 +23,7 @@ vi.mock("@/lib/prisma", () => ({
     channel: { findMany: vi.fn(), update: vi.fn() },
     member: { findMany: vi.fn() },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
   },
 }));
 

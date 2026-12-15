@@ -95,21 +95,26 @@ export async function POST(req: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
 
-    // The new channel goes last. Two creates that overlap read the same last position; (serverId, position) is unique,
-    // so the second insert fails with P2002 and reads again.
+    // The new channel goes last. Creates of one server run one after the other under a lock on the server's row; should
+    // one still meet a taken position (serverId, position is unique), the insert fails with P2002 and it reads again.
     let channel;
     for (let attempt = 0; ; attempt++) {
-      const last = await prisma.channel.aggregate({
-        where: { serverId },
-        _max: { position: true },
-      });
       try {
-        channel = await prisma.channel.create({
-          data: {
-            serverId,
-            name: validatedData.name,
-            position: (last._max.position ?? -1) + 1,
-          },
+        // The server's row is locked first, so the creates and reorders of one server go one after the other and each
+        // create reads the position the one before it took; the unique index stays as the backstop
+        channel = await prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "Server" WHERE "id" = ${serverId} FOR UPDATE`;
+          const last = await tx.channel.aggregate({
+            where: { serverId },
+            _max: { position: true },
+          });
+          return tx.channel.create({
+            data: {
+              serverId,
+              name: validatedData.name,
+              position: (last._max.position ?? -1) + 1,
+            },
+          });
         });
         break;
       } catch (error) {

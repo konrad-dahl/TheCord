@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readJson } from "@/lib/read-body";
-import { Prisma } from "@prisma/client";
+import { Prisma, type Channel } from "@prisma/client";
 import { ZodError } from "zod";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -106,18 +106,21 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
 
     // Step 6: Update, all or none
-    let updated;
+    let updated: Channel[];
     try {
       // (serverId, position) is unique and checked on every row, so a swap would meet itself half way: the channels that
       // move first step to a negative position (free, since positions count from 0), then take their own.
       const moved = changes.filter((change) => change.data.position !== undefined);
-      updated = await prisma.$transaction([
+      // The server's row is locked first, so reorders and creates of one server go one after the other: left to run
+      // together, their row and index waits form a cycle and Postgres ends one of them with a deadlock (a 500).
+      const written = await prisma.$transaction([
+        prisma.$queryRaw`SELECT "id" FROM "Server" WHERE "id" = ${serverId} FOR UPDATE`,
         ...moved.map((change) =>
           prisma.channel.update({ where: { id: change.id }, data: { position: -1 - change.data.position! } })
         ),
         ...changes.map((change) => prisma.channel.update({ where: { id: change.id }, data: change.data })),
       ]);
-      updated = updated.slice(moved.length);
+      updated = written.slice(1 + moved.length) as Channel[];
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         // Another reorder or create took a position in between; nothing was written

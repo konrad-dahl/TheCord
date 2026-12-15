@@ -19,6 +19,7 @@ vi.mock("@/lib/prisma", () => ({
     timeout: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
     ban: { findUnique: vi.fn(async () => null) },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
   },
 }));
 // getAcceptedUser is the terms gate over getAuthenticatedUser; these tests are about the responses behind it, so it lets the mocked user through.
@@ -227,6 +228,7 @@ describe("channels routes", () => {
     vi.mocked(canCreateChannel).mockResolvedValue(true);
     vi.mocked(prisma.channel.aggregate).mockResolvedValue({ _max: { position: 1 } } as never);
     vi.mocked(prisma.channel.create).mockResolvedValue(channelRow("c3", "gear", 2) as never);
+    vi.mocked(prisma.$transaction).mockImplementation((async (work: (tx: unknown) => Promise<unknown>) => work(prisma)) as never);
     const res = await postChannel(request("POST", { name: "gear" }), params({ id: "s1" }));
     const body = await res.json();
     expect(res.status).toBe(201);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { firstGrapheme } from "@/lib/graphemes";
+import { firstGrapheme, nameInitial } from "@/lib/graphemes";
 
 describe("the first character of a name", () => {
   it("is a whole emoji sequence: a family, a flag, a skin tone", () => {
@@ -15,5 +15,15 @@ describe("the first character of a name", () => {
 
   it("is empty for an empty text", () => {
     expect(firstGrapheme("")).toBe("");
+  });
+});
+
+describe("nameInitial", () => {
+  it("keeps a name that starts with a surrogate pair whole", () => {
+    expect(nameInitial("\u{1F600}Anna")).toBe("\u{1F600}");
+  });
+
+  it("capitalizes the first letter of a plain name", () => {
+    expect(nameInitial("anna")).toBe("A");
   });
 });

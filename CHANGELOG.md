@@ -4,6 +4,10 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- A member whose name starts with an emoji, or any character outside the basic plane, shows that whole character as the initial in the mention list of the message input, where a lone half of a surrogate pair (a replacement box) showed before. `nameInitial` in `src/lib/graphemes.ts` takes the first character the way the avatar does and keeps the capital; 2 tests.
+
 ### Added
 
 - A channel with unread messages opens at a New divider. The newest page of `GET /api/servers/[id]/channels/[channelId]/messages` now also answers `readAt`, the caller's read marker for the channel (never earlier than their membership), and the list puts a New divider (in Swedish, Nytt) before the first message after it written by someone else. When the unread messages fit in one screen the channel opens at the divider; otherwise it opens at the newest message as before and a Jump to first unread button (Hoppa till första olästa) hangs from the top of the list, clear of the composer and the phone keyboard, and loads older pages when the first unread message is further back than the page held. The divider is taken once when the channel opens, so messages that arrive while reading do not move it, and it fades out (keeping its height, so nothing shifts) and the button goes once the person has read on past it. A divider the person has never had in view counts as unread, so the list scrolling itself to the newest message while it opens neither fades the divider nor hides the button; only a scroll, key press or tap of the person's own does. The unread rule reads a message's author from the account, so a message the viewer wrote before they were removed and let back in is never counted as new. No schema change: the marker is the existing `ChannelRead`, and the pure rule is `src/lib/first-unread.ts` with tests.

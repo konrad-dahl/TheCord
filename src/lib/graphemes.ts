@@ -11,3 +11,8 @@ export function firstGrapheme(text: string): string {
   }
   return [...text][0] ?? "";
 }
+
+/** The capital shown in a circle for a name: its first character whole, so a name that starts with an emoji never shows half of it. */
+export function nameInitial(name: string): string {
+  return firstGrapheme(name).toUpperCase();
+}

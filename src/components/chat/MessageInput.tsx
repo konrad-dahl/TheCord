@@ -5,6 +5,7 @@ import { MemberRole } from "@prisma/client";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
+import { nameInitial } from "@/lib/graphemes";
 import { filterMembers, mentionQueryAt, mentionsAsText, toTokens, type MentionPick } from "@/lib/mentions";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
@@ -300,7 +301,7 @@ export default function MessageInput({
                   onMouseMove={() => setActive(index)}
                 >
                   <span className="mention-option-initial" aria-hidden="true">
-                    {member.name[0]?.toUpperCase()}
+                    {nameInitial(member.name)}
                   </span>
                   <span className="mention-option-name">{member.name}</span>
                 </li>

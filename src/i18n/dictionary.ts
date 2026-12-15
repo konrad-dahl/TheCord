@@ -16,7 +16,7 @@ export type LegalDoc = {
 const privacyEn: LegalDoc = {
   title: "Privacy policy",
   description: "What TheCord stores about you, why, for how long, and how to export or delete it.",
-  applies: "Applies from 2026-12-14",
+  applies: "Applies from 2026-12-15",
   sections: [
     {
       title: "Controller",
@@ -159,7 +159,7 @@ const privacyEn: LegalDoc = {
 const termsEn: LegalDoc = {
   title: "Terms of use",
   description: "The terms for using TheCord: your account, content and conduct, and what we are responsible for.",
-  applies: "Applies from 2026-12-14",
+  applies: "Applies from 2026-12-15",
   sections: [
     {
       title: "Who provides the service",
@@ -396,7 +396,7 @@ const accessibilityEn: LegalDoc = {
 const privacySv: LegalDoc = {
   title: "Integritetspolicy",
   description: "Vad TheCord sparar om dig, varför, hur länge och hur du exporterar eller raderar det.",
-  applies: "Gäller från 2026-12-14",
+  applies: "Gäller från 2026-12-15",
   sections: [
     {
       title: "Personuppgiftsansvarig",
@@ -539,7 +539,7 @@ const privacySv: LegalDoc = {
 const termsSv: LegalDoc = {
   title: "Användarvillkor",
   description: "Villkoren för att använda TheCord: konto, innehåll och uppförande, och vad vi ansvarar för.",
-  applies: "Gäller från 2026-12-14",
+  applies: "Gäller från 2026-12-15",
   sections: [
     {
       title: "Vem som tillhandahåller tjänsten",

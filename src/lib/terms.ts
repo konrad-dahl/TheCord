@@ -3,7 +3,7 @@
  * privacy policy beside them) take effect, the same date the dictionary shows as "Applies from". A material change
  * to either text moves both together: a test fails when they differ, and every account is asked to accept again.
  */
-export const TERMS_VERSION = "2026-12-14";
+export const TERMS_VERSION = "2026-12-15";
 
 /** The age the terms set as the minimum (D-0396). The person confirms it when they accept. */
 export const MINIMUM_AGE = 13;

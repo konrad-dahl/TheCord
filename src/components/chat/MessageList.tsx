@@ -140,7 +140,12 @@ export default function MessageList({
   // Where the unread messages began when the channel opened. Taken once, so a message that arrives while the person reads
   // does not move it; looked at again only while older pages could still hold the real first unread message.
   const [unreadStart, setUnreadStart] = useState<{ id: string | null; known: boolean } | null>(null);
-  const [dividerPlace, setDividerPlace] = useState<"below" | "visible" | "above">("below");
+  const [dividerPlace, setDividerPlace] = useState<"below" | "visible" | "above">("visible");
+  // Set once the person has had the divider in view. A divider above the view that they have not seen is unread, to be
+  // jumped to; one they have been past is read. The list scrolling itself to the newest message passes the divider on the
+  // way and counts for nothing, so only a scroll the person made (touchedRef) or the landing at the divider sets it.
+  const [dividerSeen, setDividerSeen] = useState(false);
+  const touchedRef = useRef(false);
   const [dividerScroll, setDividerScroll] = useState(0);
   const landedRef = useRef(false);
   if (readAt && !anchor && loaded && messages.length > 0 && (unreadStart === null || !unreadStart.known)) {
@@ -166,7 +171,9 @@ export default function MessageList({
     if (!container || !element) return;
     const box = container.getBoundingClientRect();
     const at = element.getBoundingClientRect();
-    setDividerPlace(at.bottom < box.top ? "above" : at.top > box.bottom ? "below" : "visible");
+    const place = at.bottom < box.top ? "above" : at.top > box.bottom ? "below" : "visible";
+    if (place === "visible" && touchedRef.current) setDividerSeen(true);
+    setDividerPlace(place);
   };
 
   const messagesPath = direct?.messagesPath ?? `/api/servers/${serverId}/channels/${channelId}/messages`;
@@ -428,9 +435,17 @@ export default function MessageList({
   useEffect(() => {
     const container = scrollContainerRef.current;
     if (!container || !dividerId) return;
+    const touched = () => {
+      touchedRef.current = true;
+    };
+    const kinds = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const kind of kinds) container.addEventListener(kind, touched, { passive: true });
     container.addEventListener("scroll", measureDivider, { passive: true });
     measureDivider();
-    return () => container.removeEventListener("scroll", measureDivider);
+    return () => {
+      for (const kind of kinds) container.removeEventListener(kind, touched);
+      container.removeEventListener("scroll", measureDivider);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dividerId, loaded]);
 
@@ -486,6 +501,7 @@ export default function MessageList({
         if (container.scrollHeight - top <= container.clientHeight) {
           container.scrollTo({ top: Math.max(top - 12, 0), behavior: "auto" });
           wasAtBottomRef.current = isUserAtBottom();
+          setDividerSeen(true);
           return;
         }
       }
@@ -583,8 +599,9 @@ export default function MessageList({
   const viewerImages = viewer ? (messages.find((m) => m.id === viewer.messageId)?.attachments ?? []).filter(isImageAttachment) : [];
 
   // The button is offered while the first unread message is out of sight; reading on past it, or reaching it, ends it
-  const showJump = unreadStart?.id != null && dividerPlace === "below";
+  const showJump = unreadStart?.id != null && !dividerSeen && (!unreadStart.known || dividerPlace === "above");
   const jumpToFirstUnread = async () => {
+    touchedRef.current = true;
     if (unreadStart?.known) {
       setDividerScroll((n) => n + 1);
       return;
@@ -604,7 +621,7 @@ export default function MessageList({
         if (page.length < 50) break;
         before = page[0].id;
       }
-      setDividerPlace("below");
+      setDividerPlace("above");
       setDividerScroll((n) => n + 1);
     } catch (error) {
       console.error("Failed to find the first unread message:", error);
@@ -702,7 +719,7 @@ export default function MessageList({
               data-unread-divider
               role="separator"
               aria-label={t.chat.newDivider}
-              className={`unread-divider${dividerPlace === "above" ? " is-read" : ""}`}
+              className={`unread-divider${dividerPlace === "above" && dividerSeen ? " is-read" : ""}`}
             >
               <span aria-hidden="true">{t.chat.newDivider}</span>
             </div>
@@ -1055,7 +1072,7 @@ export default function MessageList({
         />
       )}
 
-      {showJump && dividerPlace === "below" && (
+      {showJump && (
         <button
           type="button"
           onClick={() => void jumpToFirstUnread()}

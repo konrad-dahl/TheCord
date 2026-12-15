@@ -3,6 +3,7 @@ export interface UnreadCandidate {
   id: string;
   status: string;
   createdAt?: string;
+  author?: { id: string } | null;
   member: { user: { id: string } } | null;
 }
 
@@ -25,7 +26,7 @@ export function findFirstUnread(
   if (Number.isNaN(marker)) return { id: null, known: true };
   const stored = messages.filter((m) => m.status === "SENT" && m.createdAt);
   const isNew = (m: UnreadCandidate) => Date.parse(m.createdAt as string) > marker;
-  const first = stored.find((m) => isNew(m) && m.member?.user.id !== viewerId);
+  const first = stored.find((m) => isNew(m) && (m.author?.id ?? m.member?.user.id) !== viewerId);
   if (!first) return { id: null, known: true };
   const oldest = stored[0];
   const known = !hasOlder || (oldest !== undefined && !isNew(oldest));

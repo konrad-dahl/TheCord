@@ -36,4 +36,11 @@ describe("findFirstUnread", () => {
   it("treats a message whose author is gone as someone else's", () => {
     expect(findFirstUnread([{ id: "x", status: "SENT", createdAt: at(5), member: null }], at(1), "me", false).id).toBe("x");
   });
+
+  it("reads the author from the account, so a message of the viewer's from before a removal is never unread", () => {
+    const own = { id: "o", status: "SENT", createdAt: at(5), author: { id: "me" }, member: null };
+    const kicked = { id: "k", status: "SENT", createdAt: at(6), author: { id: "gone" }, member: null };
+    expect(findFirstUnread([own], at(1), "me", false).id).toBeNull();
+    expect(findFirstUnread([own, kicked], at(1), "me", false).id).toBe("k");
+  });
 });

@@ -91,7 +91,7 @@ export async function PATCH(request: NextRequest, context: Context) {
       voiceMuted = muted;
     }
 
-    const current = { role: target.role, voiceMuted };
+    const current = { id: target.id, role: target.role, voiceMuted };
     const mutedChanged = muted !== undefined && muted !== target.voiceMuted;
 
     if (row && destination && destination.id !== row.channelId) {

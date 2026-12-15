@@ -45,6 +45,8 @@ export interface RealtimeChannel {
 export interface RealtimeVoiceParticipant {
   userId: string;
   channelId: string;
+  /** The id of the person's membership: what the moderation routes (mute, move) are addressed by. */
+  memberId: string;
   /** The person's role in the server, which decides whether a moderator may mute or move them (the ladder in moderation.ts). */
   role: MemberRole;
   /** The person turned their own microphone off. */

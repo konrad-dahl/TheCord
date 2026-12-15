@@ -45,7 +45,7 @@ export function createFakeVoiceDb() {
     ...row,
     ...(args.include?.channel || args.select?.channel ? { channel: { serverId: channelOf(row.channelId)?.serverId } } : {}),
     ...(args.include?.user
-      ? { user: { memberships: members.filter((m) => m.userId === row.userId && m.serverId === (args.include.user.select.memberships.where.serverId)).map((m) => ({ role: m.role, voiceMuted: m.voiceMuted })) } }
+      ? { user: { memberships: members.filter((m) => m.userId === row.userId && m.serverId === (args.include.user.select.memberships.where.serverId)).map((m) => ({ id: m.id, role: m.role, voiceMuted: m.voiceMuted })) } }
       : {}),
   });
 

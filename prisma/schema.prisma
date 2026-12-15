@@ -1033,3 +1033,29 @@ model E2eeKeyLogEntry {
   @@unique([userId, prevHash])
   @@index([userId, seq])
 }
+
+// An address that asked, on the start page of the closed beta, to hear when TheCord opens. One row per address (lower case); a
+// repeat sign-up changes nothing. Kept until the opening announcement plus 12 months, or until the person asks at contact@
+// (the privacy policy says so, and src/__tests__/waitlist-privacy.test.ts ties its text to these columns). It is nobody's
+// account: no relation to User, and nothing but the address, the language, the time and the version of the consent text.
+model WaitlistSignup {
+  id             String   @id @default(uuid())
+  email          String   @unique
+  lang           String
+  consentVersion String
+  createdAt      DateTime @default(now())
+}
+
+// RateCounter for a caller who has no account (the newsletter sign-up): the same fixed window, keyed by `caller:<hash>`, a SHA-256
+// of the caller's network address, never the address (src/lib/beta.ts callerKey, src/lib/stored-limits.ts takeCallerRate). There is no
+// User to point at, so it has no foreign key; a row whose window ended more than a day ago is removed by the next call.
+model CallerRateCounter {
+  callerKey   String
+  bucket      String
+  // When the window opened, in milliseconds since 1970
+  windowStart BigInt
+  count       Int
+
+  @@id([callerKey, bucket])
+  @@index([windowStart])
+}

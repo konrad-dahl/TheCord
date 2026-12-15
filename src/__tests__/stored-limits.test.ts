@@ -90,3 +90,16 @@ describe("the named limits", () => {
     }
   });
 });
+
+describe("takeCallerRate", () => {
+  it("counts a caller with no account in its own table, in the same fixed window, apart from the people's counters", async () => {
+    const { takeCallerRate } = await import("@/lib/stored-limits");
+    counters.callerRows.length = 0;
+    for (let i = 0; i < 3; i++) expect(await takeCallerRate("waitlist", "caller:abc", rule, T0 + i * 1000)).toEqual({ ok: true });
+    expect(await takeCallerRate("waitlist", "caller:abc", rule, T0 + 10_000)).toEqual({ ok: false, retryAfterMs: 50_000 });
+    expect(await takeCallerRate("waitlist", "caller:def", rule, T0 + 10_000)).toEqual({ ok: true });
+    expect(await takeCallerRate("waitlist", "caller:abc", rule, T0 + 60_000)).toEqual({ ok: true });
+    expect(counters.rows).toEqual([]);
+    expect(counters.callerRows.map((r) => [r.userId, r.count])).toEqual([["caller:abc", 1], ["caller:def", 1]]);
+  });
+});

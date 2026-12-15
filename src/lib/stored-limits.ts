@@ -18,6 +18,7 @@ const KEEP_AFTER_END_MS = 24 * 60 * 60_000;
 /** The clean-up runs at most this often in a process. */
 const SWEEP_EVERY_MS = 10 * 60_000;
 let lastSweep = 0;
+let lastCallerSweep = 0;
 
 /**
  * Whether this person may make another call under a rule now. `bucket` names the rule, so each kind of call has its own
@@ -50,6 +51,46 @@ export async function takeStoredRate(
   if (!row) throw new Error("The rate counter returned no row");
   if (Number(row.count) <= rule.max) return { ok: true };
   return { ok: false, retryAfterMs: Number(row.windowStart) + rule.windowMs - now };
+}
+
+/**
+ * The same window for a caller who has no account (the newsletter sign-up of the closed beta, src/lib/beta.ts): the key is
+ * `callerKey(headers)`, a hash of the caller's network address, and the counts are in CallerRateCounter, which has no User to point
+ * at. The statement, the clean-up and the verdict are those of takeStoredRate.
+ */
+export async function takeCallerRate(
+  bucket: string,
+  caller: string,
+  rule: RateRule,
+  now: number = Date.now(),
+): Promise<{ ok: true } | { ok: false; retryAfterMs: number }> {
+  const opened = BigInt(now);
+  const expired = BigInt(now - rule.windowMs);
+  const rows = await prisma.$queryRaw<{ windowStart: bigint; count: number }[]>`
+    INSERT INTO "CallerRateCounter" ("callerKey", "bucket", "windowStart", "count")
+    VALUES (${caller}, ${bucket}, ${opened}::bigint, 1)
+    ON CONFLICT ("callerKey", "bucket") DO UPDATE SET
+      "windowStart" = CASE WHEN "CallerRateCounter"."windowStart" <= ${expired}::bigint THEN ${opened}::bigint ELSE "CallerRateCounter"."windowStart" END,
+      "count" = CASE WHEN "CallerRateCounter"."windowStart" <= ${expired}::bigint THEN 1 ELSE "CallerRateCounter"."count" + 1 END
+    RETURNING "windowStart", "count"`;
+
+  if (now - lastCallerSweep >= SWEEP_EVERY_MS) {
+    lastCallerSweep = now;
+    await prisma.callerRateCounter
+      .deleteMany({ where: { windowStart: { lt: BigInt(now - KEEP_AFTER_END_MS) } } })
+      .catch((error: unknown) => console.error("Caller rate counter clean-up:", error));
+  }
+
+  const row = rows[0];
+  if (!row) throw new Error("The caller rate counter returned no row");
+  if (Number(row.count) <= rule.max) return { ok: true };
+  return { ok: false, retryAfterMs: Number(row.windowStart) + rule.windowMs - now };
+}
+
+/** The 429 for a caller over a stored rule, or null when the call may go on. */
+export async function callerRateRefusal(bucket: string, caller: string, rule: RateRule): Promise<NextResponse | null> {
+  const slot = await takeCallerRate(bucket, caller, rule);
+  return slot.ok ? null : tooManyRequests(slot.retryAfterMs, TOO_MANY_TIMES);
 }
 
 /** The 429 for a person over a stored rule (with `Retry-After`), or null when the call may go on. */

@@ -29,6 +29,8 @@ function withBrowserCookie(response: NextResponse, browser: { id: string; fresh:
 const clerkProxy = createClerkProxy().withMiddleware((request) => {
   const browser = browserIdFor(request.cookies.get(BROWSER_COOKIE)?.value);
   const headers = withBrowserId(withPath(request.headers, request.nextUrl.pathname), browser.id);
+  // The newsletter sign-up is open to anyone and sets no cookie, the browser's id included
+  if (request.nextUrl.pathname === '/api/waitlist') return NextResponse.next({ request: { headers } });
   if (request.nextUrl.pathname.startsWith('/api/')) return withBrowserCookie(NextResponse.next({ request: { headers } }), browser);
   const csp = pageCsp({
     nonce: generateNonce(),

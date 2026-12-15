@@ -33,7 +33,27 @@ export function createRateCounters() {
     return [{ windowStart: BigInt(row.windowStart), count: row.count }];
   }
 
-  return { rows, deleteMany, step };
+  // The same for CallerRateCounter: rows keyed by caller instead of by person
+  const callerRows: RateRow[] = [];
+  const callerDeleteMany = vi.fn(async ({ where }: { where: { windowStart: { lt: bigint } } }) => {
+    const before = callerRows.length;
+    for (let i = callerRows.length - 1; i >= 0; i--) if (BigInt(callerRows[i].windowStart) < where.windowStart.lt) callerRows.splice(i, 1);
+    return { count: before - callerRows.length };
+  });
+  async function callerStep(values: unknown[]) {
+    const [callerKey, bucket, opened, expired] = values as [string, string, bigint, bigint];
+    const row = callerRows.find((r) => r.userId === callerKey && r.bucket === bucket);
+    if (!row) {
+      const made = { userId: callerKey, bucket, windowStart: Number(opened), count: 1 };
+      callerRows.push(made);
+      return [{ windowStart: BigInt(made.windowStart), count: made.count }];
+    }
+    if (BigInt(row.windowStart) <= expired) Object.assign(row, { windowStart: Number(opened), count: 1 });
+    else row.count += 1;
+    return [{ windowStart: BigInt(row.windowStart), count: row.count }];
+  }
+
+  return { rows, deleteMany, step, callerRows, callerDeleteMany, callerStep };
 }
 
 type Raw = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
@@ -44,8 +64,10 @@ export function withRateCounters<T extends { $queryRaw?: unknown }>(prisma: T, c
   return {
     ...prisma,
     rateCounter: { deleteMany: counters.deleteMany },
+    callerRateCounter: { deleteMany: counters.callerDeleteMany },
     $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
       if (strings.join("?").includes('INSERT INTO "RateCounter"')) return counters.step(values);
+      if (strings.join("?").includes('INSERT INTO "CallerRateCounter"')) return counters.callerStep(values);
       return other ? other(strings, ...values) : [];
     }),
   };

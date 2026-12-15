@@ -269,3 +269,26 @@ describe("paging", () => {
     expect(second.body.nextCursor).toBeNull();
   });
 });
+
+describe("a person who was kicked or banned, and one who deleted the account", () => {
+  it("keeps the author id and the name on what they wrote, and finds it by author", async () => {
+    db.post("c1", "bob", "my stove, my rules");
+    db.remove("bob", "s1");
+    const { body } = await search("carla", { q: "stove" });
+    const hit = body.results[0].message;
+    expect(hit.member).toBeNull();
+    expect(hit.memberId).toBeNull();
+    expect(hit.author).toEqual({ id: "bob", name: "Bob", avatarId: null });
+    expect((await search("carla", { q: "stove", from: "bob" })).body.results).toHaveLength(1);
+    expect(JSON.stringify(hit)).not.toContain("@example");
+  });
+
+  it("anonymises it when the account itself is deleted", async () => {
+    db.post("c1", "bob", "my stove, my rules");
+    db.deleteAccount("bob");
+    const { body } = await search("carla", { q: "stove" });
+    expect(body.results[0].message.author).toBeNull();
+    expect(body.results[0].message.member).toBeNull();
+    expect((await search("carla", { q: "stove", from: "bob" })).body.results).toEqual([]);
+  });
+});

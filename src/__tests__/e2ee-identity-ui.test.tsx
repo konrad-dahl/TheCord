@@ -1,0 +1,252 @@
+// The screens of the identity: the recovery key and its mandatory acknowledgement (with the text that losing every device and the key
+// loses the history, in both languages), a new device's code and restore, the approving device, the safety number and the warning
+// when a contact's key has changed. The engine is stood in for with the same methods; its own behaviour is in e2ee-identity-engine.test.ts.
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import ApproveDevice from "@/components/e2ee/ApproveDevice";
+import ContactKeyWarning from "@/components/e2ee/ContactKeyWarning";
+import IdentitySetup from "@/components/e2ee/IdentitySetup";
+import NewDevice from "@/components/e2ee/NewDevice";
+import RecoveryKeySetup from "@/components/e2ee/RecoveryKeySetup";
+import SafetyNumber from "@/components/e2ee/SafetyNumber";
+import type { IdentityClient, IdentityEvent } from "@/components/e2ee/types";
+import { I18nProvider } from "@/i18n/I18nProvider";
+import { dictionary } from "@/i18n/dictionary";
+import { RECOVERY_LOSS_WARNING } from "@/i18n/recovery-warning";
+import type { ContactStatus } from "@/lib/e2ee/engine";
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+const show = (node: React.ReactNode, lang: "en" | "sv" = "en") => act(() => root.render(<I18nProvider lang={lang}>{node}</I18nProvider>));
+const click = async (el: Element | null | undefined) => {
+  if (!el) throw new Error("nothing to click");
+  await act(async () => (el as HTMLElement).click());
+};
+const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(text));
+const type = async (input: HTMLInputElement, value: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const flush = () => act(async () => void (await Promise.resolve()));
+
+const KEY = "ABCDE-FGHJK-MNPQR-STVWX-YZ012-34567-89ABC-DEFGH-JKMNP-QRSTV-WXYZ0";
+
+describe("the recovery key at enrolment", () => {
+  it("shows the key and says, in the words the tests hold it to, that losing every device and the key loses the history", async () => {
+    for (const lang of ["en", "sv"] as const) {
+      show(<RecoveryKeySetup recoveryKey={KEY} onConfirm={async () => {}} />, lang);
+      expect(document.body.textContent).toContain(KEY);
+      expect(document.querySelector(".e2ee-warning")?.textContent).toBe(RECOVERY_LOSS_WARNING[lang]);
+      expect(document.querySelector(".e2ee-ack")?.textContent).toBe(dictionary[lang].e2ee.recoveryAck);
+    }
+    expect(dictionary.en.e2ee.recoveryAck).toMatch(/lose every device and this key.*gone/);
+    expect(dictionary.sv.e2ee.recoveryAck).toMatch(/förlorar alla enheter och den här nyckeln.*borta/);
+  });
+
+  it("does not finish without the box ticked: the button asks for the confirmation and calls nothing", async () => {
+    const onConfirm = vi.fn(async () => {});
+    show(<RecoveryKeySetup recoveryKey={KEY} onConfirm={onConfirm} />);
+    expect(button("Finish set-up")?.getAttribute("aria-disabled")).toBe("true");
+    await click(button("Finish set-up"));
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(document.querySelector("[role=alert]")?.textContent).toBe(dictionary.en.e2ee.recoveryAckRequired);
+    await click(document.querySelector("input[type=checkbox]"));
+    expect(button("Finish set-up")?.getAttribute("aria-disabled")).toBe("false");
+    await click(button("Finish set-up"));
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("copies the key", async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    show(<RecoveryKeySetup recoveryKey={KEY} onConfirm={async () => {}} />);
+    await click(button("Copy the key"));
+    expect(writeText).toHaveBeenCalledWith(KEY);
+  });
+});
+
+function fakeClient(state: IdentityClient["state"], overrides: Partial<IdentityClient> = {}): IdentityClient {
+  return {
+    state,
+    refresh: vi.fn(async () => ({ deviceId: "d", state: "ready" as const })),
+    beginSetup: vi.fn(async () => ({ recoveryKey: KEY })),
+    completeSetup: vi.fn(async () => ({ deviceId: "d" })),
+    restoreWithRecoveryKey: vi.fn(async () => ({ deviceId: "d" })),
+    restoreWithPasskey: vi.fn(async () => ({ deviceId: "d" })),
+    requestEnrolment: vi.fn(async () => ({ id: "e1", code: "ABCDE-FGHJK", expiresAt: "" })),
+    completeEnrolment: vi.fn(async () => ({ done: true, deviceId: "d" })),
+    cancelEnrolment: vi.fn(async () => {}),
+    waitingEnrolments: vi.fn(async () => []),
+    approveEnrolment: vi.fn(async () => ({ deviceId: "d" })),
+    recoveryStatus: vi.fn(async () => ({ enrolled: true, acknowledgedAt: null, lockedUntil: null, passkeys: [] })),
+    contact: vi.fn(),
+    markVerified: vi.fn(),
+    acceptKeyChange: vi.fn(),
+    ...overrides,
+  } as IdentityClient;
+}
+
+describe("the first device", () => {
+  it("asks for the key, shows it, and only after the acknowledgement completes the set-up", async () => {
+    const client = fakeClient("setup");
+    const onReady = vi.fn();
+    show(<IdentitySetup client={client} onReady={onReady} />);
+    await flush();
+    expect(client.beginSetup).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain(KEY);
+    expect(client.completeSetup).not.toHaveBeenCalled();
+    await click(button("Finish set-up"));
+    expect(client.completeSetup).not.toHaveBeenCalled();
+    await click(document.querySelector("input[type=checkbox]"));
+    await click(button("Finish set-up"));
+    expect(client.completeSetup).toHaveBeenCalledExactlyOnceWith(true);
+    expect(onReady).toHaveBeenCalled();
+  });
+
+  it("says so when the device has been taken out of the person's list", async () => {
+    show(<IdentitySetup client={fakeClient("removed")} onReady={() => {}} />);
+    expect(document.querySelector("[role=alert]")?.textContent).toBe(dictionary.en.e2ee.deviceRemoved);
+  });
+});
+
+describe("a new device", () => {
+  it("shows the code to type on another device and takes the answer when the stream says it came, without asking on a timer", async () => {
+    vi.useFakeTimers();
+    const client = fakeClient("enrol");
+    const handlers: ((e: IdentityEvent) => void)[] = [];
+    const subscribe = (h: (e: IdentityEvent) => void) => {
+      handlers.push(h);
+      return () => handlers.splice(handlers.indexOf(h), 1);
+    };
+    const onReady = vi.fn();
+    show(<NewDevice client={client} subscribe={subscribe} onReady={onReady} />);
+    await click(button("Ask a device I already use"));
+    expect(document.querySelector(".e2ee-digits")?.textContent).toBe("ABCDE-FGHJK");
+    // a long wait with no event: nothing is asked
+    await act(async () => void vi.advanceTimersByTime(10 * 60_000));
+    expect(client.completeEnrolment).not.toHaveBeenCalled();
+    await act(async () => handlers.forEach((h) => h({ type: "e2ee.enrolment.requested", id: "other" })));
+    expect(client.completeEnrolment).not.toHaveBeenCalled();
+    await act(async () => handlers.forEach((h) => h({ type: "e2ee.enrolment.approved", id: "e1" })));
+    expect(client.completeEnrolment).toHaveBeenCalledTimes(1);
+    expect(onReady).toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("restores with the recovery key, removing the other devices by default, and says what went wrong", async () => {
+    const restore = vi.fn().mockRejectedValueOnce(Object.assign(new Error("typing mistake"), { name: "RecoveryError" })).mockResolvedValue({ deviceId: "d" });
+    const client = fakeClient("enrol", { restoreWithRecoveryKey: restore });
+    const onReady = vi.fn();
+    show(<NewDevice client={client} onReady={onReady} />);
+    const input = document.querySelector<HTMLInputElement>("input[type=text]")!;
+    await type(input, KEY.toLowerCase());
+    await click(button("Restore"));
+    expect(document.querySelector("[role=alert]")?.textContent).toBe(dictionary.en.e2ee.restoreTypo);
+    expect(onReady).not.toHaveBeenCalled();
+    await click(button("Restore"));
+    expect(restore).toHaveBeenLastCalledWith(KEY.toLowerCase(), { revokeOthers: true });
+    expect(onReady).toHaveBeenCalled();
+  });
+
+  it("tells a locked recovery from a wrong key", async () => {
+    const wrong = Object.assign(new Error("POST /recovery/blob: 403 invalid_proof"), { name: "E2eeRemoteError", status: 403 });
+    const locked = Object.assign(new Error("POST /recovery/blob: 429 locked"), { name: "E2eeRemoteError", status: 429 });
+    const restore = vi.fn().mockRejectedValueOnce(wrong).mockRejectedValueOnce(locked);
+    show(<NewDevice client={fakeClient("enrol", { restoreWithRecoveryKey: restore })} onReady={() => {}} />);
+    await type(document.querySelector<HTMLInputElement>("input[type=text]")!, KEY);
+    await click(button("Restore"));
+    expect(document.querySelector("[role=alert]")?.textContent).toBe(dictionary.en.e2ee.restoreWrong);
+    await click(button("Restore"));
+    expect(document.querySelector("[role=alert]")?.textContent).toBe(dictionary.en.e2ee.restoreLocked);
+  });
+
+  it("offers a new start for a person who lost every device and the key", async () => {
+    const onStartOver = vi.fn();
+    show(<NewDevice client={fakeClient("enrol")} onReady={() => {}} onStartOver={onStartOver} />);
+    await click(button("I have lost every device and the key"));
+    expect(onStartOver).toHaveBeenCalled();
+  });
+});
+
+describe("the device that approves", () => {
+  it("counts the waiting devices when it opens and when the stream says one arrived, and approves the code that is typed", async () => {
+    const waiting = vi.fn().mockResolvedValueOnce([]).mockResolvedValue([{ id: "e1", deviceId: "d", code: "ABCDE-FGHJK", expiresAt: "" }]);
+    const client = fakeClient("ready", { waitingEnrolments: waiting });
+    const handlers: ((e: IdentityEvent) => void)[] = [];
+    show(<ApproveDevice client={client} subscribe={(h) => (handlers.push(h), () => {})} />);
+    await flush();
+    expect(document.body.textContent).not.toContain("waiting");
+    await act(async () => handlers.forEach((h) => h({ type: "e2ee.enrolment.requested", id: "e1" })));
+    expect(document.body.textContent).toContain("1 device is waiting");
+    await type(document.querySelector<HTMLInputElement>("input")!, "abcde fghjk");
+    await click(button("Add the device"));
+    expect(client.approveEnrolment).toHaveBeenCalledWith("abcde fghjk");
+    expect(document.querySelector("[role=status]")?.textContent).toBe(dictionary.en.e2ee.approveDone);
+  });
+
+  it("says no waiting device has the code when none does", async () => {
+    const approve = vi.fn().mockRejectedValue(Object.assign(new Error("No waiting device has that code"), { name: "EnrolmentError" }));
+    show(<ApproveDevice client={fakeClient("ready", { approveEnrolment: approve })} />);
+    await type(document.querySelector<HTMLInputElement>("input")!, "AAAAA-AAAAA");
+    await click(button("Add the device"));
+    expect(document.querySelector("[role=alert]")?.textContent).toBe(dictionary.en.e2ee.approveNoMatch);
+  });
+});
+
+const contact = (over: Partial<ContactStatus> = {}): ContactStatus => ({
+  userId: "u-bertil",
+  status: "unchanged",
+  verified: false,
+  safetyNumber: "12345 67890 12345 67890 12345 67890 12345 67890 12345 67890 12345 67890",
+  qr: "TC-SN1:AAAA",
+  devices: [],
+  ...over,
+});
+
+describe("a contact", () => {
+  it("shows the safety number and its QR, and marks it verified when the numbers match", async () => {
+    const onVerified = vi.fn(async () => {});
+    show(<SafetyNumber name="Bertil" contact={contact()} onVerified={onVerified} />);
+    expect(document.querySelector(".e2ee-digits code")?.textContent).toBe(contact().safetyNumber);
+    expect(document.querySelector(".factor-qr svg")).not.toBeNull();
+    await click(button("The numbers match"));
+    expect(onVerified).toHaveBeenCalled();
+    show(<SafetyNumber name="Bertil" contact={contact({ verified: true })} onVerified={onVerified} />);
+    expect(document.querySelector("[role=status]")?.textContent).toBe(dictionary.en.e2ee.safetyVerified);
+  });
+
+  it("shows nothing for a key that has not changed", () => {
+    show(<ContactKeyWarning name="Bertil" contact={contact()} onAccept={async () => {}} />);
+    expect(container.textContent).toBe("");
+  });
+
+  it("warns when the key has changed, with the old and the new safety number, in both languages, and accepts only when told to", async () => {
+    const onAccept = vi.fn(async () => {});
+    const changed = contact({ status: "changed", previousSafetyNumber: "11111 11111 11111 11111 11111 11111 11111 11111 11111 11111 11111 11111" });
+    show(<ContactKeyWarning name="Bertil" contact={changed} onAccept={onAccept} />);
+    expect(document.querySelector("[role=alert] h3")?.textContent).toBe("Bertil's security key has changed");
+    expect(document.body.textContent).toContain(changed.previousSafetyNumber);
+    expect(document.body.textContent).toContain(changed.safetyNumber);
+    expect(onAccept).not.toHaveBeenCalled();
+    await click(button("Accept the new key"));
+    expect(onAccept).toHaveBeenCalledTimes(1);
+    show(<ContactKeyWarning name="Bertil" contact={changed} onAccept={onAccept} />, "sv");
+    expect(document.querySelector("[role=alert] h3")?.textContent).toBe("Bertils säkerhetsnyckel har ändrats");
+  });
+});

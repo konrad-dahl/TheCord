@@ -107,3 +107,41 @@ export async function verifyWithPasskey(): Promise<Reply> {
   const credential = await getPasskey(options.data);
   return post("/verify", { method: "passkey", credential });
 }
+
+/** The passkey was used but the authenticator gave no PRF output (it was made without the extension, or this browser does not pass it). */
+export class PasskeyWithoutPrf extends Error {}
+
+/**
+ * One passkey prompt that does two jobs: it shows the second step (the assertion goes to POST .../verify, which gives the session a
+ * fresh proof: the step-up the recovery routes ask for) and it asks the authenticator for its PRF output for the fixed salt of the
+ * recovery (`salt`, from `prfSalt()` in src/lib/e2ee/recovery.ts). The output is 32 bytes that never leave the browser; the page hands
+ * it to the end-to-end encryption worker, which wraps the recovery key under it or opens a wrap with it.
+ */
+export async function unlockWithPasskey(salt: Uint8Array): Promise<{ credentialId: string; prfOutput: Uint8Array }> {
+  const options = await post<RequestOptions>("/passkeys/authenticate/options");
+  if (!options.ok) throw new Error(options.error);
+  let credential: PublicKeyCredential | null;
+  try {
+    credential = (await navigator.credentials.get({
+      publicKey: {
+        ...options.data,
+        challenge: fromB64u(options.data.challenge),
+        allowCredentials: options.data.allowCredentials.map((key) => ({ ...key, id: fromB64u(key.id) })),
+        extensions: { prf: { eval: { first: salt as BufferSource } } } as AuthenticationExtensionsClientInputs,
+      },
+    })) as PublicKeyCredential | null;
+  } catch {
+    throw new PasskeyCancelled();
+  }
+  if (!credential) throw new PasskeyCancelled();
+  const extensions = credential.getClientExtensionResults() as { prf?: { results?: { first?: ArrayBuffer } } };
+  const first = extensions.prf?.results?.first;
+  if (!first || first.byteLength !== 32) throw new PasskeyWithoutPrf();
+  const response = credential.response as AuthenticatorAssertionResponse;
+  const verified = await post("/verify", {
+    method: "passkey",
+    credential: { id: credential.id, clientDataJSON: toB64u(response.clientDataJSON), authenticatorData: toB64u(response.authenticatorData), signature: toB64u(response.signature) },
+  });
+  if (!verified.ok) throw new Error(verified.error);
+  return { credentialId: credential.id, prfOutput: new Uint8Array(first) };
+}

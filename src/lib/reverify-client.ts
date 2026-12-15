@@ -30,3 +30,27 @@ export async function fetchWithReverification(input: RequestInfo | URL, init?: R
   if (!(await prompt())) return first;
   return fetch(input, init);
 }
+
+/**
+ * Asks the person for a fresh proof of the second factor through the same prompt, for a call that does not go through `fetch` here
+ * (the end-to-end encryption worker makes its own requests). Answers false when there is no prompt or the person cancelled.
+ */
+export async function requestReverification(): Promise<boolean> {
+  return prompt ? prompt() : false;
+}
+
+/** Whether an error is the 403 `reverification_required` a worker's request came back with (a status, and the name of the answer in its message). */
+export function isStepUpError(error: unknown): boolean {
+  const e = error as { status?: number; message?: string } | null;
+  return e?.status === 403 && typeof e.message === "string" && e.message.includes("reverification_required");
+}
+
+/** Runs `action`; when a request in it is refused for a stale proof, asks for a fresh one and runs it once more. */
+export async function withStepUp<T>(action: () => Promise<T>): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    if (!isStepUpError(error) || !(await requestReverification())) throw error;
+    return action();
+  }
+}

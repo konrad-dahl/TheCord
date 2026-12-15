@@ -13,6 +13,8 @@ import type { Reply, Request } from "@/lib/e2ee/rpc";
 import { asUser, bytes, newBrowser, openTab, str } from "./e2ee-browser-fakes";
 
 const LIB = path.resolve(__dirname, "../lib/e2ee");
+/** The screens of the identity (recovery key, new device, safety numbers) are the package's own; the test below holds that no page mounts them. */
+const SCREENS = path.resolve(__dirname, "../components/e2ee");
 
 /** A Worker that is the real handler in this thread: the page's messages go in, the replies come back. */
 function fakeWorker(handle: (request: Request) => Promise<Reply>) {
@@ -168,10 +170,22 @@ describe("nothing visible changes", () => {
     const walk = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
         const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) return entry.name === "__tests__" || full === LIB ? [] : walk(full);
+        if (entry.isDirectory()) return entry.name === "__tests__" || full === LIB || full === SCREENS ? [] : walk(full);
         return /\.(ts|tsx|mjs|js)$/.test(entry.name) ? [full] : [];
       });
     const importers = walk(src).filter((file) => /from\s+["'](@\/lib\/e2ee|(\.\.?\/)+(lib\/)?e2ee)(\/[^"']*)?["']/.test(readFileSync(file, "utf8")));
     expect(importers).toEqual([]);
+  });
+
+  it("has no page or route that mounts the identity screens yet", () => {
+    const src = path.resolve(__dirname, "..");
+    const walk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) return entry.name === "__tests__" || full === SCREENS ? [] : walk(full);
+        return /\.(ts|tsx|mjs|js)$/.test(entry.name) ? [full] : [];
+      });
+    const mounts = walk(src).filter((file) => /from\s+["'](@\/components\/e2ee|(\.\.?\/)+(components\/)?e2ee)(\/[^"']*)?["']/.test(readFileSync(file, "utf8")));
+    expect(mounts).toEqual([]);
   });
 });

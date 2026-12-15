@@ -1,0 +1,25 @@
+import type { E2eeClient } from "@/lib/e2ee/client";
+
+/** What the screens of the identity use of the page's handle on the worker: a test gives them a stand-in with the same methods. */
+export type IdentityClient = Pick<
+  E2eeClient,
+  | "state"
+  | "refresh"
+  | "beginSetup"
+  | "completeSetup"
+  | "restoreWithRecoveryKey"
+  | "restoreWithPasskey"
+  | "requestEnrolment"
+  | "completeEnrolment"
+  | "cancelEnrolment"
+  | "waitingEnrolments"
+  | "approveEnrolment"
+  | "recoveryStatus"
+  | "contact"
+  | "markVerified"
+  | "acceptKeyChange"
+>;
+
+/** The events of the person's own stream that these screens react to (`e2ee.enrolment.requested`, `e2ee.enrolment.approved`). */
+export type IdentityEvent = { type: string; id?: string };
+export type Subscribe = (handler: (event: IdentityEvent) => void) => () => void;

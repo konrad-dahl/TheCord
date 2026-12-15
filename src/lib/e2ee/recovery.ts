@@ -30,14 +30,7 @@ const CHECK_BYTES = 2;
 const BLOB_MAGIC = "TCRB1";
 const WRAP_MAGIC = "TCRW1";
 
-/**
- * What a person is told wherever the recovery key is shown or asked for, and the one sentence the acknowledgement stands for.
- * The test of this package holds both languages to it.
- */
-export const RECOVERY_LOSS_WARNING = {
-  en: "If you lose every device and this key, your identity and your message history are gone. TheCord cannot recover them.",
-  sv: "Om du förlorar alla dina enheter och den här nyckeln är din identitet och din meddelandehistorik borta. TheCord kan inte återställa dem.",
-};
+export { RECOVERY_LOSS_WARNING } from "@/i18n/recovery-warning";
 
 async function check(secret: Uint8Array): Promise<Uint8Array> {
   return (await sha256(utf8("thecord/recovery-key-check/v1"), secret)).subarray(0, CHECK_BYTES);

@@ -1497,7 +1497,10 @@ input[type="radio"] {
   padding: var(--page-top) var(--gutter) var(--section-gap);
 }
 
-.page-narrow {
+// The terms gate keeps its text to a reading width but starts at the page's own left edge, the one the header and the other
+// pages start at: the frame is the full page and only what is in it is narrow (a narrow frame, centred, started the column
+// a few hundred pixels in from the edge of the grid on a wide screen)
+.terms-gate > * {
   max-width: 52rem;
 }
 

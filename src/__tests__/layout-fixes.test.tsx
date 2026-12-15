@@ -1,6 +1,12 @@
 // Layout rules the audit found wrong at 390 and 1440 px, read from the compiled stylesheet (no browser draws here).
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
 import { bodyOf, css } from "./compiled-css";
+import TermsGate from "@/site/pages/TermsGate";
+
+vi.mock("@/components/settings/GdprActions", () => ({ default: () => <div /> }));
+vi.mock("@/components/auth/TermsAcceptance", () => ({ default: () => <form /> }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }));
 
 /** The WCAG contrast ratio of two #rrggbb colours. */
 function contrast(a: string, b: string): number {
@@ -47,5 +53,20 @@ describe("a reply's quote", () => {
     expect(quote).toMatch(/border-left:\s*2px solid/);
     expect(quote).toMatch(/border-radius:\s*0/);
     expect(quote).toMatch(/min-height:\s*0/);
+  });
+});
+
+describe("the terms gate", () => {
+  it("is a full page frame, the same as the header's, with only its content held to a reading width", () => {
+    const html = renderToStaticMarkup(<TermsGate lang="en" acceptedVersion={null} />);
+    expect(html).toMatch(/class="page terms-gate"/);
+    expect(html).not.toContain("page-narrow");
+    // The frame: as wide as the header's container, centred, with the page's gutter
+    expect(bodyOf(".page", 1440)).toMatch(/max-width:\s*1240px/);
+    expect(bodyOf(".header .header-container", 1440)).toMatch(/max-width:\s*1240px/);
+    expect(bodyOf(".page", 1440)).toMatch(/padding:[^;]*var\(--gutter\)/);
+    expect(bodyOf(".header .header-container", 1440)).toMatch(/padding:\s*0 var\(--gutter\)/);
+    // Its children are the narrow part
+    expect(bodyOf(".terms-gate > *", 1440)).toMatch(/max-width:\s*52rem/);
   });
 });

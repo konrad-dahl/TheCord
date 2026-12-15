@@ -13,7 +13,7 @@ export default function TermsGate({ lang, acceptedVersion }: { lang: Lang; accep
   const { t } = getT(lang);
 
   return (
-    <div className="page page-narrow terms-gate">
+    <div className="page terms-gate">
       <header className="page-header">
         <h1 className="page-title">{t.termsGate.title}</h1>
         <p className="page-lede">{acceptedVersion ? t.termsGate.changed(acceptedVersion) : t.termsGate.lead}</p>

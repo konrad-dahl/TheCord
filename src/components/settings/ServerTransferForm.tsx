@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/i18n/I18nProvider";
+import { fetchWithReverification } from "@/lib/reverify-client";
 
 interface ServerTransferFormProps {
   serverId: string;
@@ -38,7 +39,7 @@ export default function ServerTransferForm({ serverId, serverName, candidates }:
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/servers/${serverId}/transfer`, {
+      const res = await fetchWithReverification(`/api/servers/${serverId}/transfer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",

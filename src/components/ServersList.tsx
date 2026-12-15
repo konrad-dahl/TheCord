@@ -11,6 +11,7 @@ import JoinInvite from "@/components/JoinInvite";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useMentionTitle } from "@/components/useMentionTitle";
 import { pathTo } from "@/site/routes";
+import { fetchWithReverification } from "@/lib/reverify-client";
 
 export interface ServerSummary {
   id: string;
@@ -135,7 +136,7 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
     setBusy(true);
     setListError(null);
     try {
-      const res = await fetch(`/api/servers/${serverId}`, {
+      const res = await fetchWithReverification(`/api/servers/${serverId}`, {
         method: "DELETE",
         credentials: "include",
       });

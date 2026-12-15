@@ -5,6 +5,7 @@ import Link from "next/link";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
 import { pathTo } from "@/site/routes";
+import { fetchWithReverification } from "@/lib/reverify-client";
 
 export default function GdprActions() {
   const { lang, t, err } = useI18n();
@@ -60,7 +61,7 @@ export default function GdprActions() {
     setBlocking([]);
     setIsDeleting(true);
     try {
-      const response = await fetch("/api/user/delete", {
+      const response = await fetchWithReverification("/api/user/delete", {
         method: "DELETE",
       });
 

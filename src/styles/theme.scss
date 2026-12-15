@@ -7228,3 +7228,208 @@ a.attachment-file {
     justify-content: center;
   }
 }
+
+// Two-step sign-in: the gate that stands in front of the app, the settings section and the prompt of the ten-minute rule
+.factor-gate > * {
+  max-width: 36rem;
+}
+
+.factor-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg) 0;
+  border-top: 1px solid var(--color-rule);
+}
+
+.factor-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.factor-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  width: min(100%, 22rem);
+
+  input {
+    width: 100%;
+  }
+
+  label {
+    margin-bottom: 0;
+  }
+}
+
+.factor-hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.factor-or {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.factor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.factor-notice {
+  margin: 0;
+  color: var(--color-success);
+}
+
+.factor-badge {
+  margin-left: var(--space-sm);
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
+  vertical-align: middle;
+}
+
+.factor-badge-on {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+// The QR code is drawn black on white so every scanner reads it, whatever the theme
+.factor-qr {
+  width: min(100%, 14rem);
+  line-height: 0;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+
+  svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+}
+
+.factor-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  align-items: baseline;
+  margin: 0;
+  max-width: 100%;
+
+  code {
+    font-family: var(--font-mono);
+    letter-spacing: 0.08em;
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+}
+
+.factor-codes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.factor-code-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm) var(--space-lg);
+  margin: 0;
+  padding: var(--space-md);
+  list-style: none;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+
+  code {
+    font-family: var(--font-mono);
+    user-select: all;
+  }
+}
+
+.factor-passkeys {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 36rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.factor-passkey {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-sm) 0;
+  border-top: 1px solid var(--color-border);
+
+  &:first-child {
+    border-top: 0;
+  }
+}
+
+.factor-passkey-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.factor-passkey-name {
+  overflow-wrap: anywhere;
+}
+
+.factor-dialog {
+  width: min(92vw, 26rem);
+  padding: var(--space-lg);
+  color: var(--color-text-primary);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+
+  &::backdrop {
+    background: rgba(0, 0, 0, 0.6);
+  }
+
+  // A dialog is seen now and then, so it gets a short ease-out and nothing more
+  &[open] {
+    animation: factor-dialog-in 160ms var(--ease-out);
+  }
+}
+
+.factor-dialog-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+}
+
+@keyframes factor-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@media (max-width: 640px) {
+  .factor-code-list {
+    grid-template-columns: 1fr;
+  }
+
+  .factor-form input {
+    font-size: 16px;
+  }
+}

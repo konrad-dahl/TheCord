@@ -4,6 +4,7 @@ import { useState } from "react";
 import CopyInviteButton from "@/components/CopyInviteButton";
 import { useI18n } from "@/i18n/I18nProvider";
 import { pathTo } from "@/site/routes";
+import { fetchWithReverification } from "@/lib/reverify-client";
 
 interface InviteControlsProps {
   serverId: string;
@@ -36,7 +37,7 @@ export default function InviteControls({ serverId, inviteCode, onChange, disable
     setPending(true);
     setError(null);
     try {
-      const res = await fetch(`/api/servers/${serverId}/invite/regenerate`, { method: "POST", credentials: "include" });
+      const res = await fetchWithReverification(`/api/servers/${serverId}/invite/regenerate`, { method: "POST", credentials: "include" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || typeof data.inviteCode !== "string") {
         setError(typeof data.error === "string" ? err(data.error) : t.servers.newLinkFailed);

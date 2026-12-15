@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
 import { pathTo } from "@/site/routes";
+import { fetchWithReverification } from "@/lib/reverify-client";
 
 interface ServerDangerZoneProps {
   serverId: string;
@@ -27,7 +28,7 @@ export default function ServerDangerZone({ serverId, serverName }: ServerDangerZ
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/servers/${serverId}`, { method: "DELETE", credentials: "include" });
+      const res = await fetchWithReverification(`/api/servers/${serverId}`, { method: "DELETE", credentials: "include" });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         setError(data.error ? err(data.error) : s.deleteFailed);

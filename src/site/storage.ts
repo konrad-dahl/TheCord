@@ -47,6 +47,14 @@ export const storageAllowlist: StorageEntry[] = [
     inProduction: true,
   },
   {
+    key: "thecord_2fa",
+    where: "cookie",
+    purpose:
+      "The proof that this Clerk session has shown the second factor: signed, HTTP-only, tied to the Clerk session id, twelve hours from the last use. Essential: the app refuses a session without it, and it is set only after the person has entered a code or used a passkey.",
+    essential: true,
+    inProduction: true,
+  },
+  {
     key: "demo_user",
     where: "cookie",
     purpose: "Picks the demo user in demo mode. Never set in production.",

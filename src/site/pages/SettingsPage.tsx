@@ -3,6 +3,8 @@ import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import GdprActions from "@/components/settings/GdprActions";
+import TwoStepSettings from "@/components/settings/TwoStepSettings";
+import { factorStatus, listPasskeys } from "@/lib/second-factor/store";
 import PictureControl from "@/components/settings/PictureControl";
 import { displayName } from "@/lib/display-name";
 import NotificationSettings from "@/components/settings/NotificationSettings";
@@ -14,6 +16,7 @@ import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
 import TermsGate from "@/site/pages/TermsGate";
+import { secondFactorBarrier } from "@/site/pages/SecondFactorBarrier";
 
 export default async function SettingsPage({ lang }: { lang: Lang }) {
   const headersList = await headers();
@@ -24,6 +27,10 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
     await redirectToSignIn(pathTo(lang, "settings"));
     return null;
   }
+
+  // The second factor comes before the terms: a session that has not shown it sees the check, not the page
+  const barrier = await secondFactorBarrier(user, headersList);
+  if (barrier) return barrier;
 
   if (!hasAcceptedTerms(user)) return <TermsGate lang={lang} acceptedVersion={user.termsVersion} />;
 
@@ -47,6 +54,7 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
   }
 
   const blockedPeople = await listBlocked(user.id);
+  const [factors, passkeys] = await Promise.all([factorStatus(user.id), listPasskeys(user.id)]);
   const owned = userData.servers.length;
   const joined = userData.memberships.length;
   const servers = userData.memberships
@@ -96,6 +104,18 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
           <PictureControl name={displayName(userData)} pictureId={userData.avatarId} endpoint="/api/user/avatar" field="avatarId" />
         </div>
       </section>
+
+      <TwoStepSettings
+        totp={factors.totp}
+        backupCodesLeft={factors.backupCodesLeft}
+        passkeys={passkeys.map((key) => ({
+          id: key.id,
+          name: key.name,
+          createdAt: key.createdAt.toISOString(),
+          lastUsedAt: key.lastUsedAt?.toISOString() ?? null,
+          backedUp: key.backedUp,
+        }))}
+      />
 
       <section className="settings-section" aria-labelledby="settings-blocked">
         <h2 id="settings-blocked" className="settings-heading">{t.safety.settingsTitle}</h2>

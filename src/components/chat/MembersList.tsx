@@ -13,6 +13,7 @@ import { usePresence } from "./PresenceContext";
 import { pathTo } from "@/site/routes";
 import { outranks, REASON_MAX, TIMEOUT_PRESET_SECONDS } from "@/lib/moderation";
 import SafetyChoices, { type SafetyMode } from "@/components/safety/SafetyChoices";
+import { fetchWithReverification } from "@/lib/reverify-client";
 
 interface Member {
   id: string;
@@ -90,7 +91,7 @@ export default function MembersList({
     setUpdatingMemberId(memberId);
     setActionError(null);
     try {
-      const res = await fetch(`/api/servers/${serverId}/members/${memberId}`, {
+      const res = await fetchWithReverification(`/api/servers/${serverId}/members/${memberId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -197,7 +198,7 @@ export default function MembersList({
     setActionError(null);
     setKickingMemberId(member.id);
     try {
-      const res = await fetch(request.path, {
+      const res = await fetchWithReverification(request.path, {
         method: request.method,
         credentials: "include",
         ...(request.body && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(request.body) }),

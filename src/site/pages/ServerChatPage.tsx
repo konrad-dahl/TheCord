@@ -16,6 +16,7 @@ import { blockedIdsOf } from "@/lib/blocks";
 import { openReportCount } from "@/lib/reports";
 import Link from "next/link";
 import InviteControls from "@/components/InviteControls";
+import { liveInvitesInclude, pickLiveInvite } from "@/lib/invites";
 import LeaveServerButton from "@/components/LeaveServerButton";
 import Icon from "@/components/Icon";
 import Avatar from "@/components/Avatar";
@@ -103,6 +104,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
           { createdAt: "asc" },
         ],
       },
+      invites: liveInvitesInclude(),
     },
   });
 
@@ -196,7 +198,18 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
           <Icon name="arrow-left" /> {t.server.back}
         </Link>
         <ServerNotificationButton />
-        {showInvite && <InviteControls serverId={serverId} inviteCode={server.inviteCode} />}
+        {showInvite && (() => {
+          const live = pickLiveInvite(server.invites);
+          return (
+            <InviteControls
+              serverId={serverId}
+              inviteCode={live?.token ?? null}
+              expiresAt={live?.expiresAt.toISOString() ?? null}
+              maxUses={live?.maxUses ?? null}
+              uses={live?.uses ?? 0}
+            />
+          );
+        })()}
         {/* The owner hands the server over in its settings before leaving it */}
         {member.role !== "OWNER" && <LeaveServerButton serverId={serverId} serverName={server.name} memberId={member.id} />}
         {moderates && (

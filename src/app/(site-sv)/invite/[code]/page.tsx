@@ -1,8 +1,8 @@
-import InvitePage from "@/site/pages/InvitePage";
+import InviteLegacyPage from "@/site/pages/InviteLegacyPage";
 import { appPageMetadata } from "@/site/seo";
 
 export const metadata = appPageMetadata;
 
 export default function Page({ params }: { params: Promise<{ code: string }> }) {
-  return <InvitePage lang="sv" params={params} />;
+  return <InviteLegacyPage lang="sv" params={params} />;
 }

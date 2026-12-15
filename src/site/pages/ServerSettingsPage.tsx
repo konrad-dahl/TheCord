@@ -9,6 +9,7 @@ import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import Icon from "@/components/Icon";
 import LocalTime from "@/components/LocalTime";
 import UnbanButton from "@/components/server/UnbanButton";
+import JoinApproval from "@/components/server/JoinApproval";
 import ServerIdentityForm from "@/components/settings/ServerIdentityForm";
 import ServerTransferForm from "@/components/settings/ServerTransferForm";
 import ServerRenameForm from "@/components/settings/ServerRenameForm";
@@ -77,6 +78,13 @@ export default async function ServerSettingsPage({ lang, params, searchParams }:
         })
       : [];
 
+  // The people waiting to be let in (a refused request is not in the list), oldest first
+  const waiting = await prisma.joinRequest.findMany({
+    where: { serverId, status: "PENDING" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { createdAt: true, user: { select: PUBLIC_USER_SELECT } },
+  });
+
   const [page, bans] = await Promise.all([
     loadAuditPage(serverId, before),
     prisma.ban.findMany({
@@ -142,6 +150,22 @@ export default async function ServerSettingsPage({ lang, params, searchParams }:
           </div>
         </section>
       )}
+
+      <section className="settings-section" aria-labelledby="approval-heading">
+        <h2 id="approval-heading" className="settings-heading">
+          {s.approvalTitle}
+        </h2>
+        <JoinApproval
+          serverId={serverId}
+          requireApproval={member.server.requireApproval}
+          pending={waiting.map((row) => ({
+            userId: row.user.id,
+            name: toPublicUser(row.user).name,
+            avatarId: toPublicUser(row.user).avatarId,
+            requestedAt: row.createdAt.toISOString(),
+          }))}
+        />
+      </section>
 
       <section className="settings-section" aria-labelledby="audit-heading">
         <h2 id="audit-heading" className="settings-heading">

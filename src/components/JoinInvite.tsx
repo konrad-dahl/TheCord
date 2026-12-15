@@ -7,8 +7,9 @@ import { inviteCodeFrom } from "@/site/invite";
 import { pathTo } from "@/site/routes";
 
 /**
- * Joins a server from a pasted invite link or code: the code is taken out of the text and the invite page does the
- * rest (it adds the person as a guest and opens the server, or says the invite does not work). `quiet` draws the
+ * Joins a server from a pasted invite link or code: the secret is taken out of the text and put in the fragment of the invite
+ * page's address, and the page does the rest (it adds the person as a guest and opens the server, asks for approval, or says
+ * the invite does not work). `quiet` draws the
  * button as a secondary one, for a screen where another button is the main action.
  */
 export default function JoinInvite({ autoFocus = false, quiet = false }: { autoFocus?: boolean; quiet?: boolean }) {
@@ -27,7 +28,8 @@ export default function JoinInvite({ autoFocus = false, quiet = false }: { autoF
       return;
     }
     setError(null);
-    startTransition(() => router.push(pathTo(lang, "invite", { code })));
+    // The secret goes in the fragment of the address, which stays in the browser (the invite page reads it there)
+    startTransition(() => router.push(`${pathTo(lang, "invite")}#${code}`));
   };
 
   return (

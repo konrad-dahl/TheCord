@@ -6797,6 +6797,34 @@ a.attachment-file {
   animation: invite-confirm-in 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
+// What a link allows (until when, how many have used it): a muted line under the copy button, as wide as its row
+.invite-terms {
+  flex: 0 0 auto;
+  width: 100%;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+}
+
+// The two choices for a new link: how long it works and how many people it admits
+.invite-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  font-size: 0.875rem;
+
+  input[type="number"] {
+    width: 7rem;
+  }
+
+  select,
+  input {
+    min-height: 32px;
+    font-size: 16px; // under 16 px the browser zooms the page when the field takes the focus
+  }
+}
+
 .invite-confirm-text {
   margin: 0;
   font-size: 0.875rem;
@@ -7432,4 +7460,32 @@ a.attachment-file {
   .factor-form input {
     font-size: 16px;
   }
+
+// The people waiting to join a server that asks for approval, in the server's settings: a row each, with the two answers
+.join-requests {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.join-request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
+}
+
+.join-request-name {
+  flex: 1 1 8rem;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.join-request-actions {
+  display: flex;
+  gap: var(--space-sm);
 }

@@ -16,8 +16,11 @@ import { fetchWithReverification } from "@/lib/reverify-client";
 export interface ServerSummary {
   id: string;
   name: string;
-  /** Present for an owner or a moderator; a guest's row has no code. */
-  inviteCode?: string;
+  /** Present for an owner or a moderator (null when no link admits anyone now); a guest's row has no code at all. */
+  inviteCode?: string | null;
+  inviteExpiresAt?: string | null;
+  inviteMaxUses?: number | null;
+  inviteUses?: number;
   isRestricted: boolean;
   /** What the server says about itself, plain text of up to 240 characters; null for none. */
   description?: string | null;
@@ -322,12 +325,23 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                             {t.servers.delete}
                           </button>
                         )}
-                        {server.inviteCode && (
+                        {server.inviteCode !== undefined && (
                           <InviteControls
                             serverId={server.id}
                             inviteCode={server.inviteCode}
+                            expiresAt={server.inviteExpiresAt ?? null}
+                            maxUses={server.inviteMaxUses ?? null}
+                            uses={server.inviteUses ?? 0}
                             disabled={busy}
-                            onChange={(inviteCode) => setServers((prev) => prev.map((s) => (s.id === server.id ? { ...s, inviteCode } : s)))}
+                            onChange={(view) =>
+                              setServers((prev) =>
+                                prev.map((s) =>
+                                  s.id === server.id
+                                    ? { ...s, inviteCode: view.inviteCode, inviteExpiresAt: view.inviteExpiresAt, inviteMaxUses: view.inviteMaxUses, inviteUses: view.inviteUses }
+                                    : s,
+                                ),
+                              )
+                            }
                           />
                         )}
                         <Link href={pathTo(lang, "server", { id: server.id })} className="btn btn-sm">

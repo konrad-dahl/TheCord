@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { roleCanShareInvite } from "@/lib/rbac";
+import { inviteSummary, liveInvitesInclude } from "@/lib/invites";
 import ServersList, { type ServerSummary } from "@/components/ServersList";
 import { displayName } from "@/lib/display-name";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
@@ -58,6 +59,7 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
             select: { members: true },
           },
           channels: channelsForUnread(user.id),
+          invites: liveInvitesInclude(),
         },
       },
     },
@@ -103,7 +105,7 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
         summary: {
           id: m.server.id,
           name: m.server.name,
-          ...(roleCanShareInvite(m.role) && { inviteCode: m.server.inviteCode }),
+          ...(roleCanShareInvite(m.role) && inviteSummary(m.server.invites)),
           isRestricted: m.server.isRestricted,
           description: m.server.description,
           iconId: m.server.iconId,

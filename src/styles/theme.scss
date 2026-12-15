@@ -1571,6 +1571,8 @@ input[type="radio"] {
 
 .state-title {
   margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere; // a server name is the title of the invite card, and it can be one long word
   font-size: var(--font-size-2xl);
   font-weight: 800;
   letter-spacing: -0.03em;

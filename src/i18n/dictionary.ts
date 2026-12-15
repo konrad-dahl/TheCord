@@ -939,6 +939,9 @@ const en = {
   invite: {
     badTitle: "This invite does not work",
     badText: "The link is wrong, or the server it pointed to is gone. Ask the owner of the server for a new link.",
+    cardLead: "You are invited to join",
+    cardText: "You join as a guest. Nothing happens until you press the button.",
+    join: "Join server",
   },
   termsGate: {
     title: "Before you continue",
@@ -1434,6 +1437,9 @@ const sv: Dict = {
   invite: {
     badTitle: "Inbjudan fungerar inte",
     badText: "Länken är fel, eller så finns servern den pekade på inte längre. Be serverns ägare om en ny länk.",
+    cardLead: "Du är inbjuden till",
+    cardText: "Du går med som gäst. Ingenting händer förrän du trycker på knappen.",
+    join: "Gå med i servern",
   },
   termsGate: {
     title: "Innan du fortsätter",

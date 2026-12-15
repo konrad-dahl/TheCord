@@ -21,10 +21,11 @@ interface VoiceRow {
 }
 
 /** A person in a voice channel as the clients see it. The role and the moderator's mute are the person's membership's. */
-export function toVoiceWire(row: VoiceRow, member: { role: MemberRole; voiceMuted: boolean }): RealtimeVoiceParticipant {
+export function toVoiceWire(row: VoiceRow, member: { id: string; role: MemberRole; voiceMuted: boolean }): RealtimeVoiceParticipant {
   return {
     userId: row.userId,
     channelId: row.channelId,
+    memberId: member.id,
     role: member.role,
     muted: row.muted,
     deafened: row.deafened,
@@ -37,7 +38,7 @@ export function toVoiceWire(row: VoiceRow, member: { role: MemberRole; voiceMute
 export async function listVoice(serverId: string): Promise<RealtimeVoiceParticipant[]> {
   const rows = await prisma.voiceParticipant.findMany({
     where: { channel: { serverId } },
-    include: { user: { select: { memberships: { where: { serverId }, select: { role: true, voiceMuted: true } } } } },
+    include: { user: { select: { memberships: { where: { serverId }, select: { id: true, role: true, voiceMuted: true } } } } },
     orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
   });
   // A row whose person has no membership here any more (they left a moment ago) is left out

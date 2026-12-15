@@ -226,6 +226,7 @@ describe("the client's picture of voice", () => {
   const person = (userId: string, channelId: string, extra: Partial<RealtimeVoiceParticipant> = {}): RealtimeVoiceParticipant => ({
     userId,
     channelId,
+    memberId: `member-${userId}`,
     role: "GUEST",
     muted: false,
     deafened: false,

@@ -120,7 +120,7 @@ describe("GET /api/servers/[id]/voice", () => {
     expect(res.status).toBe(200);
     expect(body.available).toBe(true);
     expect(body.participants.map((p: { userId: string }) => p.userId)).toEqual(["dmitri", "carla", "bob"]);
-    expect(body.participants[1]).toMatchObject({ userId: "carla", channelId: "booth", role: "MODERATOR", muted: false, deafened: false, serverMuted: false });
+    expect(body.participants[1]).toMatchObject({ userId: "carla", channelId: "booth", memberId: "member-carla-s1", role: "MODERATOR", muted: false, deafened: false, serverMuted: false });
     expect(JSON.stringify(body)).not.toContain("@example.test");
   });
 

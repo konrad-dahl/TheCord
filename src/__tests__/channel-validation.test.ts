@@ -98,7 +98,7 @@ describe("toChannelName and typedChannelName", () => {
 
 describe("createChannelSchema and updateChannelSchema", () => {
   it("create takes a name and normalises it", () => {
-    expect(createChannelSchema.parse({ name: "Gear Talk" })).toEqual({ name: "gear-talk" });
+    expect(createChannelSchema.parse({ name: "Gear Talk" })).toEqual({ name: "gear-talk", kind: "TEXT" });
     expect(createChannelSchema.safeParse({}).success).toBe(false);
   });
 

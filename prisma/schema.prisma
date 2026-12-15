@@ -21,6 +21,12 @@ enum MessageStatus {
   SENT
 }
 
+// What a channel is for: TEXT holds messages, VOICE is a room people talk in (see src/lib/voice/).
+enum ChannelKind {
+  TEXT
+  VOICE
+}
+
 // What an owner or a moderator did to a member or a message; the audit log (AuditEntry) holds one entry per action.
 enum ModerationAction {
   KICK
@@ -57,6 +63,9 @@ model User {
   servers     Server[] @relation("ServerOwner")
   mentions    Mention[]
   reactions   Reaction[]
+
+  // The voice channel the person is in, if any (one at a time, across every server)
+  voice VoiceParticipant?
 
   // Direct messages: a conversation between two people, outside any server
   conversationsAsFirst  Conversation[]     @relation("ConversationFirst")
@@ -110,12 +119,15 @@ model Server {
   createdAt DateTime @default(now())
 }
 
-// A text channel inside a server. Every message belongs to one. The list is ordered by position; a move numbers the
-// list 0, 1, 2 again, and a delete leaves a gap, which changes nothing in the order.
+// A channel inside a server: a text channel (every message belongs to one) or a voice channel (kind VOICE; it holds no
+// messages, and the media runs on the LiveKit server, in a room named by this row's id). The list is ordered by
+// position, both kinds together; a move numbers the list 0, 1, 2 again, and a delete leaves a gap, which changes
+// nothing in the order.
 model Channel {
-  id       String @id @default(uuid())
+  id       String      @id @default(uuid())
   name     String
   position Int
+  kind     ChannelKind @default(TEXT)
 
   // What the channel is for: plain text of up to 120 characters (src/lib/validations/channel.ts), null for none.
   topic String?
@@ -132,6 +144,7 @@ model Channel {
   reads       ChannelRead[]
   attachments Attachment[]
   members     ChannelMember[]
+  voice       VoiceParticipant[]
 
   createdAt DateTime @default(now())
 
@@ -142,6 +155,10 @@ model Channel {
 model Member {
   id   String     @id @default(uuid())
   role MemberRole @default(GUEST)
+
+  // An owner or a moderator muted this member in voice. It holds until one of them lifts it, also after the member
+  // leaves a voice channel and joins one again: the token for the media server is made without the right to speak.
+  voiceMuted Boolean @default(false)
 
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -176,6 +193,30 @@ model ChannelMember {
 
   @@id([channelId, memberId])
   @@index([memberId])
+}
+
+// A person in a voice channel. The row is the app's picture of who is in the room: it is written when a member joins and
+// removed when they leave, are moved out, are removed from the server, or the media server says their connection ended
+// (POST /api/voice/webhook). A person is in one voice channel at a time, which the unique userId holds: joining another
+// channel moves the row. joinedAt is when the token for this connection was made; the webhook compares it with the
+// connection that ended, so the end of an old connection cannot remove a newer one. Speaking is not stored: it is a
+// signal on the stream, like typing. The row goes with the channel and with the account.
+model VoiceParticipant {
+  id String @id @default(uuid())
+
+  userId String @unique
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  channelId String
+  channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  // The person's own choices
+  muted    Boolean @default(false)
+  deafened Boolean @default(false)
+
+  joinedAt DateTime @default(now())
+
+  @@index([channelId])
 }
 
 // How far a member has read a channel: the server-set createdAt of the newest message they have seen. A message is

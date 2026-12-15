@@ -18,6 +18,7 @@ import { applyUnreadEvent, clearChannel, totalMentions, type UnreadMap } from "@
 import { useMentionTitle } from "@/components/useMentionTitle";
 import { Panel, usePanels } from "./Panels";
 import { applyChannelEvent, sortChannels } from "@/lib/realtime/channel";
+import { applyVoiceEvent, emptyVoice, voiceFromList, type VoiceState } from "@/lib/voice/state";
 import { applyRealtimeEvent, mergeSnapshot } from "@/lib/realtime/merge";
 import { pathTo } from "@/site/routes";
 
@@ -60,6 +61,8 @@ interface Page {
   roles: Record<string, MemberRole> | null;
   /** Null when the unread state could not be fetched: the picture the workspace has stays. */
   unread: UnreadMap | null;
+  /** Null when voice could not be fetched: the picture the workspace has stays. */
+  voice: { available: boolean; state: VoiceState } | null;
 }
 
 /** The key that focuses the search box when no field has the focus (written as an escape so it is no page address to the path check). */
@@ -106,6 +109,8 @@ export default function ServerWorkspace({
   const [members, setMembers] = useState(initialMembers);
   const [roles, setRoles] = useState(initialRoles);
   const [unread, setUnread] = useState(initialUnread);
+  // Who is in which voice channel and who is speaking; the fetched list replaces it on every (re)connect, the stream's events change it
+  const [voice, setVoice] = useState<VoiceState>(emptyVoice);
   // A time-out the person is under: the composer says so while it holds. It ends by itself at its time (one timer set for
   // that instant, not a check that repeats), or earlier when a moderator lifts it (member.timedout with no end).
   const [timedOut, setTimedOut] = useState(initialTimeout);
@@ -196,11 +201,12 @@ export default function ServerWorkspace({
       return { res: await fetch(messagesPath, { credentials: "include" }), windowed: false };
     };
 
-    const [channelsRes, fetched, membersData, unreadData] = await Promise.all([
+    const [channelsRes, fetched, membersData, unreadData, voiceData] = await Promise.all([
       fetch(`/api/servers/${serverId}/channels`, { credentials: "include" }),
       fetchMessages(),
       optional(`/api/servers/${serverId}/members`),
       optional(`/api/servers/${serverId}/unread`),
+      optional(`/api/servers/${serverId}/voice`),
     ]);
 
     const { res: messagesRes, windowed } = fetched;
@@ -220,6 +226,7 @@ export default function ServerWorkspace({
         : null,
       // Only the answer's own shape is taken: a map of channel ids
       unread: unreadData?.channels && typeof unreadData.channels === "object" && !Array.isArray(unreadData.channels) ? unreadData.channels : null,
+      voice: Array.isArray(voiceData?.participants) ? { available: Boolean(voiceData.available), state: voiceFromList(voiceData.participants) } : null,
     };
   };
 
@@ -244,6 +251,8 @@ export default function ServerWorkspace({
     if (page.members) setMembers(page.members);
     if (page.roles) setRoles(page.roles);
     if (page.unread) setUnread(page.unread);
+    // The list is the truth about who is in a room; whoever was marked as speaking and is still in it stays marked
+    if (page.voice) setVoice((prev) => voiceFromList(Object.values(page.voice!.state.participants), prev));
   };
 
   const applyEvent = (event: WireEvent) => {
@@ -271,20 +280,33 @@ export default function ServerWorkspace({
       case "typing":
         setTyping((prev) => noteTyping(prev, event.channelId, event.userId, Date.now()));
         return;
+      case "voice.joined":
+      case "voice.updated":
+      case "voice.left":
+      case "voice.speaking":
+        setVoice((prev) => applyVoiceEvent(prev, event));
+        return;
+      case "voice.moved":
+        // The person's own client connects to the room they were moved to (see the voice connection)
+        return;
       case "channel.read":
         // Read on another device (or this one): the answer says what is still unread behind it
         void refreshUnread();
         return;
       case "channel.created":
       case "channel.updated":
+        updateChannels(applyChannelEvent(channelsRef.current, event));
+        return;
       case "channel.deleted":
         updateChannels(applyChannelEvent(channelsRef.current, event));
+        setVoice((prev) => applyVoiceEvent(prev, event));
         return;
       case "server.updated":
         // The name sits in the page's header: ask the page again
         router.refresh();
         return;
       case "member.removed":
+        setVoice((prev) => applyVoiceEvent(prev, event));
         setMembers((prev) => prev.filter((m) => m.id !== event.userId));
         setMessages((prev) => applyRealtimeEvent(prev, event));
         // Removed or banned: the stream is over, and the page asks again, so the person reads what happened and why

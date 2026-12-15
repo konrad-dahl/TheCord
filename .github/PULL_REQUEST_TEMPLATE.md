@@ -12,6 +12,7 @@
 - [ ] `pnpm test` passes
 - [ ] `pnpm exec tsc --noEmit` passes
 - [ ] `pnpm build` passes
+- [ ] Every commit has a `Signed-off-by` line (`git commit -s`)
 - [ ] New strings are in `src/i18n/dictionary.ts` in both languages
 - [ ] New page addresses come from `src/site/routes.ts`
 - [ ] New styling is in `src/styles/theme.scss`

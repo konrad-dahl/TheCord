@@ -1,6 +1,6 @@
 # Contributing to TheCord
 
-Thanks for taking an interest in TheCord. This page covers how to run the app on your own machine, the checks a change has to pass, and the few conventions the code follows. By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). The project is released under the [MIT licence](LICENSE), and your contribution is licensed the same way.
+Thanks for taking an interest in TheCord. This page covers how to run the app on your own machine, the checks a change has to pass, and the few conventions the code follows. By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md). The project is source-available under the [PolyForm Shield License 1.0.0](LICENSE); the terms a contribution comes under are in [Contributions and licensing](#contributions-and-licensing).
 
 For how the pieces fit together, read [docs/architecture.md](docs/architecture.md) first.
 
@@ -37,6 +37,12 @@ A change is ready when all of these are green. Add or update tests for the behav
 
 `main` is deployed automatically when CI is green, so it has to stay deployable. Never commit secrets, `.env` files or keys.
 
+## Contributions and licensing
+
+- **Same license.** A contribution comes under the same license as the rest of the project, the [PolyForm Shield License 1.0.0](LICENSE).
+- **Sign-off (DCO).** Every commit carries a `Signed-off-by: Your Name <you@example.com>` line, which you add with `git commit -s`. It says you wrote the change or have the right to submit it, as set out in the [Developer Certificate of Origin 1.1](https://developercertificate.org). A pull request with a commit that lacks the line is not merged.
+- **Right to relicense.** By contributing you give the maintainer, Konrad Dahl, the right to relicense your contribution, in whole or in part, under other terms, including terms that are more or less permissive than PolyForm Shield, and to distribute it under them. You keep the copyright in what you wrote.
+
 ## Commit style
 
 One short sentence in the imperative mood that says what the commit does, with no trailing full stop. Look at `git log` for the tone:
@@ -47,7 +53,7 @@ Replace the default favicon with the header's T and mustard dot
 Pin clerk-kit 0.8.2: the sign-in button keeps its height under the theme's button rule
 ```
 
-Use the body for the reason when the reason is not obvious from the title.
+Use the body for the reason when the reason is not obvious from the title, and end it with the `Signed-off-by` line.
 
 ## Conventions
 

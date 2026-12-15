@@ -1,5 +1,5 @@
-// The 404 text. The global page (an address that matches no route has no language) shows English first and Swedish
-// below; the not-found page inside a language's layout (`only` set) shows that language alone.
+// The 404 text. An address that matches no page is answered inside a language's layout (`only` set), which shows that
+// language alone; the global fallback page, which has no language to go by, shows English first and Swedish below.
 import Link from "next/link";
 import Icon from "@/components/Icon";
 import { dictionary, type Lang } from "../i18n/dictionary";

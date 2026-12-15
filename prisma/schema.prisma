@@ -43,6 +43,15 @@ model User {
   termsVersion    String?
   termsAcceptedAt DateTime?
 
+  // The profile picture, when the person has set one: a file stored under UPLOADS_DIR by avatarId (a random id the server
+  // makes, new at every change, so a browser never shows an old picture under a new one), the type found from its bytes
+  // (one of the four inline image types) and its size. The three are set and cleared together. Whoever shares a server or
+  // a conversation with the person may read the file (src/lib/pictures-db.ts). It goes with the account: the delete route
+  // reads avatarId before the row goes and removes the file after.
+  avatarId   String? @unique
+  avatarType String?
+  avatarSize Int?
+
   memberships Member[]
   servers     Server[] @relation("ServerOwner")
   mentions    Mention[]
@@ -77,6 +86,15 @@ model Server {
   // Security Setting
   isRestricted Boolean @default(false)
 
+  // What the server says about itself: plain text of up to 240 characters (src/lib/validations/server.ts), null for none.
+  description String?
+
+  // The server icon, kept like a profile picture (see User.avatarId); the members of the server may read it, and it goes
+  // with the server.
+  iconId   String? @unique
+  iconType String?
+  iconSize Int?
+
   ownerId String
   owner   User   @relation("ServerOwner", fields: [ownerId], references: [id], onDelete: Cascade)
 
@@ -97,6 +115,9 @@ model Channel {
   id       String @id @default(uuid())
   name     String
   position Int
+
+  // What the channel is for: plain text of up to 120 characters (src/lib/validations/channel.ts), null for none.
+  topic String?
 
   serverId String
   server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)

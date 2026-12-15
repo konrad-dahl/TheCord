@@ -173,3 +173,17 @@ INSERT INTO "DirectMessage" (id, "clientId", content, "authorId", "conversationI
 INSERT INTO "ConversationRead" (id, "conversationId", "userId", "lastReadAt", "updatedAt") VALUES
   (gen_random_uuid(), '00000000-0000-4000-8000-00000000d101', '00000000-0000-4000-8000-0000000000a1', now() - interval '1 day 11 hours', now()),
   (gen_random_uuid(), '00000000-0000-4000-8000-00000000d102', '00000000-0000-4000-8000-0000000000a1', now() - interval '1 day 23 hours', now());
+
+-- What the servers and channels say about themselves: a description for two of the servers (the third has none, to show
+-- the list without one) and a topic for some channels. Pictures are files and are not seeded: everyone starts with the
+-- letter, and a picture is set from Settings (a person) or the server's settings (an owner).
+UPDATE "Server" SET description = 'Where the team shares work in progress and gives honest, kind feedback before anything ships.'
+  WHERE id = '00000000-0000-4000-8000-0000000000c1';
+UPDATE "Server" SET description = 'Day hikes and weekend trips. Routes, gear and who is driving.'
+  WHERE id = '00000000-0000-4000-8000-0000000000c2';
+UPDATE "Channel" SET topic = 'Post a draft, say what you want looked at'
+  WHERE id = '00000000-0000-4000-8000-00000000e102';
+UPDATE "Channel" SET topic = 'Trails, distances and conditions this season'
+  WHERE id = '00000000-0000-4000-8000-00000000e202';
+UPDATE "Channel" SET topic = 'Releases and rollbacks only. Discuss in general.'
+  WHERE id = '00000000-0000-4000-8000-00000000e302';

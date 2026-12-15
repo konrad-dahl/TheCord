@@ -97,6 +97,19 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- Small controls, the delete confirm, the 404 page and phone type, from an audit of the app at 390 and 1440 px. The measured sizes below are the ones the stylesheet gives at 390 px (the root size is 14 px there, so a `rem` is 14 px), read from the compiled CSS by `src/__tests__/phone-controls.test.ts`; they have not yet been measured in a browser, which is still to be done on a preview.
+  - Deleting your own message asks inline under the message ("Delete this message?", Keep and Delete message, Escape closes it), as the servers list does for a server. No browser `confirm()` box is left in `src/components`, and a test fails if one returns. The delete button sits apart from react, reply and edit.
+  - An unknown address answers the 404 page inside the site's header and footer, in the language of the address, with `<html lang>` to match: a catch-all page in each language group (`/en/[...slug]` and `[...slug]`) calls `notFound()`. The bilingual page is now only the fallback.
+  - Text at 390 px: `--font-size-xs` was `0.75rem`, which is 10.5 px when the root is 14 px; it is now `max(0.75rem, 12px)`, so the message time, the role labels, the channel headings, the unread counts and the debug switch's hint are 12 px (before: 10.5 px; the count in the chat bar was 8.75 px, now 12 px).
+  - Tap targets at 390 px: the message toolbar's buttons 32 → 44 px; the reaction chips 28 → 44 px; the member list's message button 32 → 44 px; the switches 24 → 44 px tall (the track is still 44 × 24); the language switch 32 → 44 px; the composer's paperclip 42 → 44 px and send button 42 → 44 px; the footer links about 18 → 44 px tall.
+  - A server's row in the servers list on a phone: an owner's read-only state is written once (on the switch; the chip is for moderators and guests), the actions are one row, and the newest message has a line of its own across the row.
+  - The emoji picker's search field is no longer clipped by the box (it was 100% wide plus a margin), and the picker keeps against its button: it is anchored by the edge that touches the button and placed again when the list scrolls or the window changes.
+  - The "You" tag in the members panel has a contrast of 6:1 on its row (it was 4.47:1).
+  - A reply's quote draws a straight rule at its edge. The quote is a button and had the pill's rounded corners and 44 px height, which bent the rule into an arc; the note for a deleted original, a paragraph, drew a straight one.
+  - Search: focusing the box no longer replaces the chat, the results open once two characters are typed; hits are left-aligned on desktop as on a phone (a button centres its content); a snippet that is cut ends in an ellipsis (and starts with one when the message goes on before it).
+  - The terms gate's column starts on the page grid at 1440 px (its frame was a narrow centred column).
+  - The image viewer's backdrop is opaque, so nothing of the chat shows behind the file name.
+  - 49 new and changed tests, which bring the suite to 1919.
 - A chunked upload over the size limit (a body sent with no `Content-Length`) no longer leaves an uncaught `ReadableStream is already closed` exception in the server log. `storeUpload` reads the body itself and stops reading at the limit, and no longer cancels a body the server is still feeding; the answer is still 413 and the partial file is still removed.
 - The channel topic shows in the channel bar at phone width (it had a height of 0 there).
 

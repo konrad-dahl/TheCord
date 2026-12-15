@@ -3273,6 +3273,108 @@ input[type="radio"] {
   gap: var(--space-xs);
 }
 
+// The lock of a private channel: after its name in the list, and beside it over the messages
+.channel-lock,
+.chat-channel-lock {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  color: var(--color-text-tertiary);
+}
+
+.chat-channel-lock {
+  margin-left: var(--space-xs);
+}
+
+// The private switch and the guests to pick from, in the form that adds a channel and in the one that changes who reads it
+.channel-access {
+  margin: var(--space-xs) 0 var(--space-sm);
+}
+
+.channel-access-switch {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 36px;
+}
+
+.channel-access-form {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-xs);
+}
+
+.channel-access-title {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.channel-people {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.channel-people-legend {
+  padding: 0;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+// A long list of guests scrolls inside its own box and never pushes the buttons off the column
+.channel-people-list {
+  max-height: 14rem;
+  margin: 0 0 var(--space-xs);
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-md);
+}
+
+.channel-person {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 36px;
+  margin: 0;
+  padding: 0 var(--space-sm);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-normal);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  touch-action: manipulation;
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: var(--color-bg-tertiary);
+    }
+  }
+
+  @media (pointer: coarse) {
+    min-height: 44px;
+  }
+}
+
+.channel-person-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channel-people-count {
+  margin-bottom: var(--space-sm);
+}
+
 .channel-shortcut {
   margin: auto 0 0;
   padding: var(--space-md) var(--space-sm) 0;

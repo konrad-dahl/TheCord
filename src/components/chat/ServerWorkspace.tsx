@@ -38,6 +38,8 @@ interface ServerWorkspaceProps {
   isRestricted: boolean;
   /** The server's members when the page was made; the workspace keeps them current on every (re)connect. */
   initialMembers: PublicUser[];
+  /** Each member's role by user id, for the list of guests a private channel can name; kept current like the members. */
+  initialRoles?: Record<string, MemberRole>;
   /** What is unread in each channel when the page was made. */
   initialUnread: UnreadMap;
   /** The mentions waiting in the person's other servers: they count in the tab's title with this server's own. */
@@ -54,6 +56,8 @@ interface Page {
   window: { hasOlder: boolean; hasNewer: boolean } | null;
   /** Null when the members could not be fetched: the list the workspace has stays. */
   members: PublicUser[] | null;
+  /** Their roles by user id; null with the members. */
+  roles: Record<string, MemberRole> | null;
   /** Null when the unread state could not be fetched: the picture the workspace has stays. */
   unread: UnreadMap | null;
 }
@@ -84,6 +88,7 @@ export default function ServerWorkspace({
   currentMember,
   isRestricted,
   initialMembers,
+  initialRoles = {},
   initialUnread,
   otherMentions,
   initialTimeout = null,
@@ -99,6 +104,7 @@ export default function ServerWorkspace({
   const [loaded, setLoaded] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [members, setMembers] = useState(initialMembers);
+  const [roles, setRoles] = useState(initialRoles);
   const [unread, setUnread] = useState(initialUnread);
   // A time-out the person is under: the composer says so while it holds. It ends by itself at its time (one timer set for
   // that instant, not a check that repeats), or earlier when a moderator lifts it (member.timedout with no end).
@@ -209,6 +215,9 @@ export default function ServerWorkspace({
       messages: messagesData?.messages || [],
       window: windowed && messagesData ? { hasOlder: Boolean(messagesData.hasOlder), hasNewer: Boolean(messagesData.hasNewer) } : null,
       members: membersData?.members ? membersData.members.map((m: { user: PublicUser }) => m.user) : null,
+      roles: membersData?.members
+        ? Object.fromEntries(membersData.members.map((m: { user: PublicUser; role: MemberRole }) => [m.user.id, m.role]))
+        : null,
       // Only the answer's own shape is taken: a map of channel ids
       unread: unreadData?.channels && typeof unreadData.channels === "object" && !Array.isArray(unreadData.channels) ? unreadData.channels : null,
     };
@@ -233,6 +242,7 @@ export default function ServerWorkspace({
     setLoaded(true);
     setMessages((prev) => mergeSnapshot(prev, page.messages));
     if (page.members) setMembers(page.members);
+    if (page.roles) setRoles(page.roles);
     if (page.unread) setUnread(page.unread);
   };
 
@@ -536,6 +546,9 @@ export default function ServerWorkspace({
             channels={channels}
             activeId={channelId}
             isOwner={isOwner}
+            canManageAccess={isOwner || currentMember.role === "MODERATOR"}
+            members={members}
+            roles={roles}
             onChange={updateChannels}
             unread={unread}
           />
@@ -577,6 +590,12 @@ export default function ServerWorkspace({
                     #
                   </span>
                   <span className="chat-channel-name">{active.name}</span>
+                  {active.isPrivate && (
+                    <span className="chat-channel-lock" title={t.channels.private}>
+                      <Icon name="lock" size={14} />
+                      <span className="sr-only">{t.channels.private}</span>
+                    </span>
+                  )}
                 </h2>
                 {/* The topic is plain text: React puts it in as a text node, so markup in it is shown and never run */}
                 {active.topic && (

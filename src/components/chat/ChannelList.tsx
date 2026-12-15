@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import type { MemberRole } from "@prisma/client";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
+import ChannelAccessFields from "./ChannelAccessFields";
 import { useDebug } from "@/contexts/DebugContext";
 import { useI18n } from "@/i18n/I18nProvider";
 import { createChannelSchema, typedChannelName } from "@/lib/validations/channel";
@@ -11,6 +13,7 @@ import { characterCount } from "@/lib/validations/plain-text";
 import { CHANNEL_TOPIC_MAX } from "@/lib/pictures";
 import { moveChannel, sortChannels } from "@/lib/realtime/channel";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
+import type { PublicUser } from "@/lib/public-user";
 import type { UnreadMap } from "@/lib/realtime/unread";
 import { pathTo } from "@/site/routes";
 
@@ -20,6 +23,11 @@ interface ChannelListProps {
   /** The channel on show, marked in the list; null when the server has none. */
   activeId: string | null;
   isOwner: boolean;
+  /** The owner and the moderators choose who reads a channel: the menu of each channel carries that one item for a moderator. */
+  canManageAccess?: boolean;
+  /** The server's members and their roles by user id: the guests are who a private channel can list. */
+  members?: PublicUser[];
+  roles?: Record<string, MemberRole>;
   /** The list after a change this person made. The stream carries the same change to everyone else. */
   onChange: (channels: RealtimeChannel[]) => void;
   /** What is unread in each channel: a channel with unread messages shows a dot, and its mentions a mustard count. */
@@ -28,17 +36,36 @@ interface ChannelListProps {
 
 /**
  * The channels of a server as "# name", the one on show marked. Arrow keys move between them and Enter opens one.
- * The Owner has a + to add a channel and a small menu on each channel (rename, move up, move down, delete); in
- * "Show blocked actions" mode everyone sees them, and the server refuses what the role may not do.
+ * The Owner has a + to add a channel and a small menu on each channel (rename, topic, move up, move down, who can
+ * read it, delete); a moderator has the menu with only "who can read it". A private channel shows a lock. In "Show
+ * blocked actions" mode everyone sees the controls, and the server refuses what the role may not do.
  * The list itself is live: the workspace above feeds it the stream's channel events.
  */
-export default function ChannelList({ serverId, channels, activeId, isOwner, onChange, unread = {} }: ChannelListProps) {
+export default function ChannelList({
+  serverId,
+  channels,
+  activeId,
+  isOwner,
+  canManageAccess = isOwner,
+  members = [],
+  roles = {},
+  onChange,
+  unread = {},
+}: ChannelListProps) {
   const router = useRouter();
   const { lang, t, err } = useI18n();
   const { isDebug, logAction } = useDebug();
 
   const [adding, setAdding] = useState(false);
   const [addName, setAddName] = useState("");
+  const [addPrivate, setAddPrivate] = useState(false);
+  const [addPicked, setAddPicked] = useState<string[]>([]);
+  // The form for who reads a channel: the channel it is open for, what it holds and whether the list has arrived
+  const [accessId, setAccessId] = useState<string | null>(null);
+  const [accessPrivate, setAccessPrivate] = useState(false);
+  const [accessPicked, setAccessPicked] = useState<string[]>([]);
+  const [accessState, setAccessState] = useState<"loading" | "ready" | "failed">("loading");
+  const accessIdRef = useRef<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameName, setRenameName] = useState("");
   const [topicId, setTopicId] = useState<string | null>(null);
@@ -54,7 +81,10 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
   const menuRef = useRef<HTMLDivElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
 
-  const showControls = isOwner || isDebug;
+  const showControls = isOwner || canManageAccess || isDebug;
+  const mayAdd = isOwner || isDebug;
+  const mayEdit = isOwner || isDebug;
+  const mayChangeAccess = canManageAccess || isDebug;
   const tabStopId = channels.some((c) => c.id === stopId) ? stopId : (activeId ?? channels[0]?.id ?? null);
 
   // An open menu closes on a click or a tap outside it.
@@ -118,13 +148,15 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
       const { channel } = await request<{ channel: RealtimeChannel }>(
         "POST",
         channelsPath,
-        { name: validation.data.name },
+        { name: validation.data.name, ...(addPrivate && { isPrivate: true, userIds: guestsOf(addPicked) }) },
         t.channels.created,
         "Failed to create channel",
       );
       onChange(sortChannels([...channels.filter((c) => c.id !== channel.id), channel]));
       setAdding(false);
       setAddName("");
+      setAddPrivate(false);
+      setAddPicked([]);
       router.push(pathTo(lang, "channel", { id: serverId, channelId: channel.id }));
     } catch (error) {
       setActionError(err(error instanceof Error ? error.message : "Failed to create channel"));
@@ -186,6 +218,55 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
       setTopicId(null);
     } catch (error) {
       setActionError(err(error instanceof Error ? error.message : "Failed to save the topic"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** The picked people who are still guests of the server: the only ones a list can hold. */
+  const guestsOf = (ids: readonly string[]) => ids.filter((id) => members.some((m) => m.id === id) && (roles[id] ?? "GUEST") === "GUEST");
+
+  const openAccess = (channel: RealtimeChannel) => {
+    closeMenu();
+    setActionError(null);
+    setAccessId(channel.id);
+    accessIdRef.current = channel.id;
+    setAccessPrivate(channel.isPrivate);
+    setAccessPicked([]);
+    setAccessState("loading");
+    request<{ isPrivate: boolean; userIds: string[] }>("GET", `${channelsPath}/${channel.id}/members`, undefined, t.channels.access, "Failed to load the list")
+      .then((data) => {
+        if (accessIdRef.current !== channel.id) return;
+        setAccessPicked(data.userIds);
+        setAccessState("ready");
+      })
+      .catch(() => {
+        if (accessIdRef.current === channel.id) setAccessState("failed");
+      });
+  };
+
+  const closeAccess = () => {
+    accessIdRef.current = null;
+    setAccessId(null);
+  };
+
+  const handleAccess = async (event: React.FormEvent, channel: RealtimeChannel) => {
+    event.preventDefault();
+    setActionError(null);
+
+    setBusy(true);
+    try {
+      const { channel: updated } = await request<{ channel: RealtimeChannel }>(
+        "PATCH",
+        `${channelsPath}/${channel.id}`,
+        { isPrivate: accessPrivate, ...(accessPrivate && { userIds: guestsOf(accessPicked) }) },
+        t.channels.accessSaved,
+        "Failed to save who can read the channel",
+      );
+      onChange(channels.map((c) => (c.id === updated.id ? updated : c)));
+      closeAccess();
+    } catch (error) {
+      setActionError(err(error instanceof Error ? error.message : "Failed to save who can read the channel"));
     } finally {
       setBusy(false);
     }
@@ -269,7 +350,7 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
         <h2 className="channel-nav-title">
           {t.channels.title} <span className="count">{channels.length}</span>
         </h2>
-        {showControls && (
+        {mayAdd && (
           <button
             ref={addButtonRef}
             type="button"
@@ -278,6 +359,8 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
               setAdding((open) => !open);
               setActionError(null);
               setAddName("");
+              setAddPrivate(false);
+              setAddPicked([]);
             }}
             aria-expanded={adding}
             aria-label={t.channels.add}
@@ -328,6 +411,16 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
           <p className="channel-hint" id="new-channel-hint">
             {t.channels.nameHint}
           </p>
+          <ChannelAccessFields
+            idPrefix="new-channel"
+            isPrivate={addPrivate}
+            onPrivateChange={setAddPrivate}
+            picked={addPicked}
+            onPickedChange={setAddPicked}
+            members={members}
+            roles={roles}
+            disabled={busy}
+          />
           <div className="channel-form-actions">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAdding(false)}>
               {t.channels.cancel}
@@ -352,6 +445,7 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
           const isActive = channel.id === activeId;
           const isRenaming = renamingId === channel.id;
           const isEditingTopic = topicId === channel.id;
+          const isEditingAccess = accessId === channel.id;
           const isMenuOpen = menuId === channel.id;
           const isStop = channel.id === tabStopId;
           const isFirst = index === 0;
@@ -436,6 +530,48 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
                     {t.channels.save}
                   </button>
                 </form>
+              ) : isEditingAccess ? (
+                <form
+                  className="channel-access-form"
+                  onSubmit={(e) => handleAccess(e, channel)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      closeAccess();
+                      setActionError(null);
+                    }
+                  }}
+                >
+                  <p className="channel-access-title">{t.channels.accessTitle(channel.name)}</p>
+                  {accessState === "loading" && <p className="channel-hint">{t.channels.accessLoading}</p>}
+                  {accessState === "failed" && (
+                    <p className="inline-error" role="alert">
+                      {t.channels.accessLoadFailed}
+                    </p>
+                  )}
+                  {accessState === "ready" && (
+                    <ChannelAccessFields
+                      idPrefix={`access-${channel.id}`}
+                      channelName={channel.name}
+                      isPrivate={accessPrivate}
+                      onPrivateChange={setAccessPrivate}
+                      picked={accessPicked}
+                      onPickedChange={setAccessPicked}
+                      members={members}
+                      roles={roles}
+                      lockedPublic={!channel.isPrivate && channels.filter((c) => !c.isPrivate).length === 1}
+                      disabled={busy}
+                    />
+                  )}
+                  <div className="channel-form-actions">
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={closeAccess}>
+                      {t.channels.cancel}
+                    </button>
+                    <button type="submit" className="btn btn-sm" disabled={busy || accessState !== "ready"}>
+                      {t.channels.save}
+                    </button>
+                  </div>
+                </form>
               ) : (
                 <>
                   <Link
@@ -450,6 +586,14 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
                       #
                     </span>
                     <span className="channel-name">{channel.name}</span>
+                    {channel.isPrivate && (
+                      <>
+                        <span className="channel-lock" aria-hidden="true">
+                          <Icon name="lock" size={12} />
+                        </span>
+                        <span className="sr-only">{t.channels.private}</span>
+                      </>
+                    )}
                     {isUnread && (
                       <>
                         {state.unread && <span className="unread-dot" aria-hidden="true" />}
@@ -502,60 +646,71 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
                         </div>
                       ) : (
                         <>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="channel-menu-item"
-                            onClick={() => {
-                              closeMenu();
-                              setActionError(null);
-                              setRenamingId(channel.id);
-                              setRenameName(channel.name);
-                            }}
-                          >
-                            {t.channels.rename}
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="channel-menu-item"
-                            onClick={() => {
-                              closeMenu();
-                              setActionError(null);
-                              setTopicId(channel.id);
-                              setTopicText(channel.topic ?? "");
-                            }}
-                          >
-                            {channel.topic ? t.channels.editTopic : t.channels.setTopic}
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="channel-menu-item"
-                            disabled={isFirst && !isDebug}
-                            onClick={() => handleMove(channel, index - 1)}
-                          >
-                            {t.channels.moveUp}
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="channel-menu-item"
-                            disabled={isLast && !isDebug}
-                            onClick={() => handleMove(channel, index + 1)}
-                          >
-                            {t.channels.moveDown}
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            className="channel-menu-item is-danger"
-                            disabled={isOnly && !isDebug}
-                            title={isOnly ? t.channels.onlyChannel : undefined}
-                            onClick={() => setConfirmDeleteId(channel.id)}
-                          >
-                            {t.channels.delete}
-                          </button>
+                          {mayEdit && (
+                            <>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="channel-menu-item"
+                                onClick={() => {
+                                  closeMenu();
+                                  setActionError(null);
+                                  setRenamingId(channel.id);
+                                  setRenameName(channel.name);
+                                }}
+                              >
+                                {t.channels.rename}
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="channel-menu-item"
+                                onClick={() => {
+                                  closeMenu();
+                                  setActionError(null);
+                                  setTopicId(channel.id);
+                                  setTopicText(channel.topic ?? "");
+                                }}
+                              >
+                                {channel.topic ? t.channels.editTopic : t.channels.setTopic}
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="channel-menu-item"
+                                disabled={isFirst && !isDebug}
+                                onClick={() => handleMove(channel, index - 1)}
+                              >
+                                {t.channels.moveUp}
+                              </button>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className="channel-menu-item"
+                                disabled={isLast && !isDebug}
+                                onClick={() => handleMove(channel, index + 1)}
+                              >
+                                {t.channels.moveDown}
+                              </button>
+                            </>
+                          )}
+                          {mayChangeAccess && (
+                            <button type="button" role="menuitem" className="channel-menu-item" onClick={() => openAccess(channel)}>
+                              {t.channels.access}
+                            </button>
+                          )}
+                          {mayEdit && (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="channel-menu-item is-danger"
+                              disabled={isOnly && !isDebug}
+                              title={isOnly ? t.channels.onlyChannel : undefined}
+                              onClick={() => setConfirmDeleteId(channel.id)}
+                            >
+                              {t.channels.delete}
+                            </button>
+                          )}
                         </>
                       )}
                     </div>

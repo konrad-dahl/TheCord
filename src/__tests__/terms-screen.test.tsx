@@ -222,12 +222,11 @@ describe("the pages behind sign-in", () => {
     expect(prisma.user.findUnique).not.toHaveBeenCalled();
   });
 
-  it("an invite still joins the person once they have accepted", async () => {
+  it("an invite shows its join card once they have accepted, and adds nobody until the button is pressed", async () => {
     vi.mocked(getAuthenticatedUser).mockResolvedValue({ ...unaccepted, termsVersion: TERMS_VERSION } as never);
-    vi.mocked(prisma.server.findUnique).mockResolvedValue({ id: "s1", members: [], _count: { members: 2 } } as never);
-    const { redirect } = await import("next/navigation");
-    await InvitePage({ lang: "en", params: Promise.resolve({ code: "abc" }) });
-    expect(prisma.member.create).toHaveBeenCalledWith({ data: { userId: "u1", serverId: "s1", role: "GUEST" } });
-    expect(redirect).toHaveBeenCalledWith("/en/servers/s1");
+    vi.mocked(prisma.server.findUnique).mockResolvedValue({ id: "s1", name: "Crew", members: [], _count: { members: 2 } } as never);
+    const page = await InvitePage({ lang: "en", params: Promise.resolve({ code: "abc" }) });
+    expect(page).not.toBeNull();
+    expect(prisma.member.create).not.toHaveBeenCalled();
   });
 });

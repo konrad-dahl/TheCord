@@ -5129,6 +5129,13 @@ input[type="search"].emoji-picker-search {
     outline: none;
     border-color: var(--color-border-focus);
   }
+
+  // On a phone the field is a 44 px target at 16 px, so the browser does not zoom the page when it takes the focus.
+  // Only the size changes: the width, the margin and the stretch above keep the field inside the box.
+  @media (max-width: 768px) {
+    min-height: 44px;
+    font-size: 16px;
+  }
 }
 
 .emoji-picker-body {

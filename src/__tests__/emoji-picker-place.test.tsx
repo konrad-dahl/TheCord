@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EmojiPicker from "@/components/chat/EmojiPicker";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { PICKER_GAP, PICKER_HEIGHT, PICKER_MARGIN, PICKER_WIDTH, placePicker } from "@/lib/picker-place";
-import { bodyOf } from "./compiled-css";
+import { bodyOf, pixels, rules } from "./compiled-css";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -111,5 +111,21 @@ describe("the picker in the page", () => {
     const search = bodyOf("input[type=search].emoji-picker-search");
     expect(search).toMatch(/width:\s*auto/);
     expect(search).toMatch(/align-self:\s*stretch/);
+  });
+
+  it("makes the field a 44 px target at 16 px on a phone and leaves it as it is on a desktop", () => {
+    // iOS zooms the page when a focused field is under 16 px. The phone rule is on this selector only, and the width, margin
+    // and stretch that keep the field inside the box are not touched by it.
+    const phoneRule = rules.filter((r) => r.media === "(max-width: 768px)" && r.selector === "input[type=search].emoji-picker-search");
+    expect(phoneRule).toHaveLength(1);
+    expect(phoneRule[0].body).toMatch(/min-height:\s*44px/);
+    expect(phoneRule[0].body).toMatch(/font-size:\s*16px/);
+    expect(phoneRule[0].body).not.toMatch(/width|margin|padding|align-self/);
+    expect(pixels("input[type=search].emoji-picker-search", "min-height")).toBe(44);
+    expect(pixels("input[type=search].emoji-picker-search", "font-size")).toBe(16);
+    const desktop = bodyOf("input[type=search].emoji-picker-search", 1440);
+    expect(desktop).toMatch(/font-size:\s*var\(--font-size-sm\)/);
+    expect(desktop).toMatch(/padding:\s*var\(--space-sm\) var\(--space-md\)/);
+    expect(desktop).not.toMatch(/min-height/);
   });
 });

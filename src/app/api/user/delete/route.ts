@@ -24,6 +24,11 @@ import { removeStoredFiles } from "@/lib/uploads";
  *     delete has committed, from the ids read before it. The profile picture of the person and the icon of every server
  *     they owned are removed with them.
  *
+ * An owner of a server that has other members is not deleted: the server and every one of their messages would go with
+ * the account. The answer is 409 `owner_has_members` with the servers (id, name, how many other members), and it
+ * stands until each is handed over (POST /api/servers/[id]/transfer) or deleted. A server with only its owner in it
+ * is deleted with the account, as it always was. The check runs before anything is deleted, Clerk's identity included.
+ *
  * The Clerk-side delete fires first so a transient Clerk failure doesn't
  * leave the user in a state where their DB record is gone but Clerk still
  * lets them sign in. If Clerk delete fails, DB delete is skipped and the
@@ -40,6 +45,23 @@ export async function DELETE(request: NextRequest) {
   }
 
   try {
+    // 0. A server with other people in it has to be handed over or deleted first
+    const blocking = await prisma.server.findMany({
+      where: { ownerId: user.id, members: { some: { userId: { not: user.id } } } },
+      select: { id: true, name: true, _count: { select: { members: { where: { userId: { not: user.id } } } } } },
+      orderBy: { createdAt: "asc" },
+    });
+    if (blocking.length > 0) {
+      return NextResponse.json(
+        {
+          error: "owner_has_members",
+          message: "Hand over or delete the servers you own that have other members first",
+          servers: blocking.map((server) => ({ id: server.id, name: server.name, otherMembers: server._count.members })),
+        },
+        { status: 409 },
+      );
+    }
+
     // 1. Delete Clerk identity first
     // user.clerkId is the Clerk user id; demo users carry a mock- id and have no Clerk identity
     if (user.clerkId && user.clerkId.startsWith("user_")) {

@@ -67,7 +67,7 @@ async function openServerStream(userId: string) {
     frames: async () => {
       publish(SERVER, {
         type: "channel.created",
-        channel: { id: "marker", name: "marker", position: 99, isPrivate: false, serverId: SERVER, createdAt: new Date().toISOString() },
+        channel: { id: "marker", name: "marker", position: 99, topic: null, isPrivate: false, serverId: SERVER, createdAt: new Date().toISOString() },
         audience: null,
       });
       const heard: string[] = [];

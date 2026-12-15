@@ -182,8 +182,8 @@ describe("the stream", () => {
     const reader = response.body!.getReader();
 
     const reaction = { messageId: "m1", channelId: "c1", emoji: "👍", user: { id: "bob", name: "Bob" } };
-    publish("s9", { type: "reaction.added", ...reaction });
-    publish("s9", { type: "reaction.removed", ...reaction });
+    publish("s9", { type: "reaction.added", ...reaction, audience: null });
+    publish("s9", { type: "reaction.removed", ...reaction, audience: null });
 
     const first = await nextFrame(reader);
     expect(first).toBe(`event: reaction.added\ndata: ${JSON.stringify({ type: "reaction.added", ...reaction })}\n\n`);
@@ -196,7 +196,7 @@ describe("the stream", () => {
   });
 
   it("does not hold a reaction back from the person who made it: it is not a single-person event", async () => {
-    const event: RealtimeEvent = { type: "reaction.added", messageId: "m1", channelId: "c1", emoji: "🎉", user: { id: "u-me", name: "Me" } };
+    const event: RealtimeEvent = { type: "reaction.added", messageId: "m1", channelId: "c1", emoji: "🎉", user: { id: "u-me", name: "Me" }, audience: null };
     const abort = new AbortController();
     const response = await STREAM(new NextRequest("http://localhost/api/servers/s9/stream", { signal: abort.signal }), { params: Promise.resolve({ id: "s9" }) });
     const reader = response.body!.getReader();

@@ -37,6 +37,10 @@ function frame(event: RealtimeEvent): string {
  * channel created, updated or deleted, and every member removed (requires membership), plus the caller's own
  * channel.read events (a read marker moved by that person on another device); another member's never arrive. There is one stream per
  * server, whatever channel a client shows: the client keeps the messages of its channel and the whole channel list.
+ * An event about a private channel (its messages, reactions, typing, and the channel itself) goes only to the owner, the
+ * moderators and the members listed on it: each connection is checked against the event's audience before a byte is
+ * written, so a person who cannot read a channel never hears that it exists. When a person is taken off the list, or loses
+ * the role that read every channel, they are sent channel.deleted for it, and channel.updated when they are let in.
  * It also carries presence.changed (a member went online, idle or offline) and typing (a member is typing in a channel);
  * a new connection first receives one presence.changed for every member of the server, so its list starts true. The
  * connection counts as the caller being online (see lib/realtime/presence.ts) until it closes; the address may carry

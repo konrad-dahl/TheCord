@@ -49,6 +49,7 @@ const channel = (id: string, name: string, position: number, isPrivate = false):
   id,
   name,
   position,
+  topic: null,
   isPrivate,
   serverId: "s1",
   createdAt: "2026-12-14T09:00:00.000Z",

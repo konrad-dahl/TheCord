@@ -139,7 +139,7 @@ describe("who may hear an event about a channel", () => {
   });
 
   it("is the owner, the moderators and the listed members for a private one, each once", async () => {
-    expect((await channelAudience(PRIVATE))!.sort()).toEqual([cast.moderator, cast.member, cast.owner].sort());
+    expect([...(await channelAudience(PRIVATE))!].sort()).toEqual([cast.moderator, cast.member, cast.owner].sort());
   });
 
   it("is nobody for a channel that is gone", async () => {

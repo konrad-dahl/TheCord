@@ -154,7 +154,7 @@ describe("the channels a chat page is given", () => {
     const props = findProp(await chat(person, PUBLIC), "initialChannels")!;
     expect((props.initialChannels as { id: string }[]).map((c) => c.id)).toEqual(expected);
     expect(Object.keys(props.initialUnread as object).sort()).toEqual([...expected].sort());
-    expect(JSON.stringify(props.initialChannels).includes(PRIVATE)).toBe(expected.includes(PRIVATE));
+    expect(JSON.stringify(props.initialChannels).includes(PRIVATE)).toBe((expected as readonly string[]).includes(PRIVATE));
   });
 
   it("carries the roles of the members, which the access picker needs and the stranger never sees", async () => {

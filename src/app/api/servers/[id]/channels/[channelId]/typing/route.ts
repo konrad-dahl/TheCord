@@ -7,6 +7,7 @@ import { channelAudience, findReadableChannel } from "@/lib/channel-access";
 import { timeoutRefusal } from "@/lib/moderation-db";
 import { publish } from "@/lib/realtime/bus";
 import { takeTypingSlot } from "@/lib/realtime/typing-limit";
+import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -18,7 +19,7 @@ interface RouteContext {
  * member may send one signal every three seconds; a faster one answers 429 with Retry-After. The signal is published
  * as typing { channelId, userId } and not stored.
  */
-export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
+export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -65,4 +66,4 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     console.error("POST /api/servers/[id]/channels/[channelId]/typing error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

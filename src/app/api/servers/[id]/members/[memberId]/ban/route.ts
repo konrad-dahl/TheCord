@@ -7,6 +7,7 @@ import { resolveMemberAction } from "@/lib/rbac";
 import { banMemberSchema } from "@/lib/validations/moderation";
 import { MemberGoneError, writeAudit } from "@/lib/moderation-db";
 import { publish } from "@/lib/realtime/bus";
+import { guardMutation } from "@/lib/same-origin";
 
 /**
  * POST /api/servers/[id]/members/[memberId]/ban
@@ -16,7 +17,7 @@ import { publish } from "@/lib/realtime/bus";
  * written in one transaction. The person's open stream ends at once: the route publishes member.removed, which the stream
  * route answers by closing that person's connections.
  */
-export const POST = withStorableParams(async function POST(
+export const POST = guardMutation(withStorableParams(async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string; memberId: string }> }
 ) {
@@ -81,4 +82,4 @@ export const POST = withStorableParams(async function POST(
     console.error("POST /api/servers/[id]/members/[memberId]/ban error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

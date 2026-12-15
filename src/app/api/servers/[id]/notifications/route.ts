@@ -9,6 +9,7 @@ import { toServerSettings } from "@/lib/notification-levels";
 import { SettingTargetError, setSetting, settingsOfMember } from "@/lib/notification-settings";
 import { setNotificationSchema } from "@/lib/validations/notification-settings";
 import { publishToUsers } from "@/lib/realtime/direct";
+import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -51,7 +52,7 @@ export const GET = withStorableParams(async function GET(_req: NextRequest, cont
  * not exist: a setting never grants access and never confirms a private channel. The caller's other open connections
  * hear `notifications.changed` on their own stream, so every device shows the same setting. Answers with the settings.
  */
-export const PUT = withStorableParams(async function PUT(req: NextRequest, context: RouteContext) {
+export const PUT = guardMutation(withStorableParams(async function PUT(req: NextRequest, context: RouteContext) {
   try {
     const { user, refusal } = await getAcceptedUser(await headers());
     if (refusal) return refusal;
@@ -87,4 +88,4 @@ export const PUT = withStorableParams(async function PUT(req: NextRequest, conte
     console.error("PUT /api/servers/[id]/notifications error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

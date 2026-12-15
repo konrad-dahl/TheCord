@@ -7,6 +7,7 @@ import { optionalReasonSchema } from "@/lib/validations/moderation";
 import { cleanReason, outranks } from "@/lib/moderation";
 import { getBan, writeAudit } from "@/lib/moderation-db";
 import { readOptionalBody } from "@/lib/read-body";
+import { guardMutation } from "@/lib/same-origin";
 
 /**
  * DELETE /api/servers/[id]/bans/[userId]
@@ -15,7 +16,7 @@ import { readOptionalBody } from "@/lib/read-body";
  * Authorization: the ladder again, over the role the person had when they were banned (the ban keeps it): an Owner lifts
  * any ban, a Moderator the bans of guests. One audit entry.
  */
-export const DELETE = withStorableParams(async function DELETE(
+export const DELETE = guardMutation(withStorableParams(async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string; userId: string }> }
 ) {
@@ -71,4 +72,4 @@ export const DELETE = withStorableParams(async function DELETE(
     console.error("DELETE /api/servers/[id]/bans/[userId] error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

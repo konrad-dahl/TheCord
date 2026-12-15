@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { canEditServer } from "@/lib/rbac";
 import { receivePicture } from "@/lib/picture-route";
 import { removeStoredFiles } from "@/lib/uploads";
+import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -29,7 +30,7 @@ async function swapIcon(serverId: string, next: { id: string; contentType: strin
  * Authorization: Owner only. It replaces the old icon, whose file is removed once the row points at the new one.
  * Answers `{ iconId }`.
  */
-export const PUT = withStorableParams(async function PUT(request: NextRequest, context: RouteContext) {
+export const PUT = guardMutation(withStorableParams(async function PUT(request: NextRequest, context: RouteContext) {
   try {
     const { id: serverId } = await context.params;
     const { user, refusal } = await getAcceptedUser(request.headers, { outsideProxy: true });
@@ -63,13 +64,13 @@ export const PUT = withStorableParams(async function PUT(request: NextRequest, c
     console.error("PUT /api/servers/[id]/icon error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}), { upload: true });
 
 /**
  * DELETE /api/servers/[id]/icon
  * Take the icon away; the server is shown with the first letter of its name again. Authorization: Owner only.
  */
-export const DELETE = withStorableParams(async function DELETE(request: NextRequest, context: RouteContext) {
+export const DELETE = guardMutation(withStorableParams(async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     const { id: serverId } = await context.params;
     const { user, refusal } = await getAcceptedUser(request.headers, { outsideProxy: true });
@@ -88,4 +89,4 @@ export const DELETE = withStorableParams(async function DELETE(request: NextRequ
     console.error("DELETE /api/servers/[id]/icon error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}), { upload: true });

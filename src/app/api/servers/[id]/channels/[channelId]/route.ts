@@ -18,6 +18,7 @@ import { updateChannelSchema } from "@/lib/validations/channel";
 import { publish } from "@/lib/realtime/bus";
 import { channelOrder, moveChannel, toRealtimeChannel } from "@/lib/realtime/channel";
 import { removeStoredFiles } from "@/lib/uploads";
+import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -50,7 +51,7 @@ class ChannelGoneError extends Error {
  * server (409). Whoever stops reading the channel is sent channel.deleted on their own stream, so it leaves their list at once; whoever starts gets it as channel.updated.
  * Authorization: name, topic and position are for the Owner only; isPrivate and userIds are for the Owner and the moderators
  */
-export const PATCH = withStorableParams(async function PATCH(request: NextRequest, context: RouteContext) {
+export const PATCH = guardMutation(withStorableParams(async function PATCH(request: NextRequest, context: RouteContext) {
   try {
     const { id: serverId, channelId } = await context.params;
 
@@ -254,7 +255,7 @@ export const PATCH = withStorableParams(async function PATCH(request: NextReques
       { status: 500 }
     );
   }
-});
+}));
 
 /**
  * DELETE /api/servers/[id]/channels/[channelId]
@@ -262,7 +263,7 @@ export const PATCH = withStorableParams(async function PATCH(request: NextReques
  * channel, so the last one of either kind is refused (409).
  * Authorization: Owner only
  */
-export const DELETE = withStorableParams(async function DELETE(request: NextRequest, context: RouteContext) {
+export const DELETE = guardMutation(withStorableParams(async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     const { id: serverId, channelId } = await context.params;
 
@@ -361,4 +362,4 @@ export const DELETE = withStorableParams(async function DELETE(request: NextRequ
       { status: 500 }
     );
   }
-});
+}));

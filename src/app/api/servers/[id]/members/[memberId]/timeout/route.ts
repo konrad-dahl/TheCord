@@ -9,6 +9,7 @@ import { cleanReason } from "@/lib/moderation";
 import { toTimeoutWire, writeAudit } from "@/lib/moderation-db";
 import { readOptionalBody } from "@/lib/read-body";
 import { publish } from "@/lib/realtime/bus";
+import { guardMutation } from "@/lib/same-origin";
 
 type Context = { params: Promise<{ id: string; memberId: string }> };
 
@@ -20,7 +21,7 @@ type Context = { params: Promise<{ id: string; memberId: string }> };
  * Authorization: the ladder of canKickMember. The timeout and the audit entry are written in one transaction, and the
  * timed-out person's own connections hear of it (member.timedout), so their composer changes at once.
  */
-export const PUT = withStorableParams(async function PUT(request: NextRequest, context: Context) {
+export const PUT = guardMutation(withStorableParams(async function PUT(request: NextRequest, context: Context) {
   try {
     const { id: serverId, memberId } = await context.params;
 
@@ -65,14 +66,14 @@ export const PUT = withStorableParams(async function PUT(request: NextRequest, c
     console.error("PUT /api/servers/[id]/members/[memberId]/timeout error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));
 
 /**
  * DELETE /api/servers/[id]/members/[memberId]/timeout
  * Lift a timeout before it is over. The body may carry `{ reason }`. 404 when the member is not timed out (a timeout that
  * has run out on its own is not one). Authorization: the ladder of canKickMember. One audit entry.
  */
-export const DELETE = withStorableParams(async function DELETE(request: NextRequest, context: Context) {
+export const DELETE = guardMutation(withStorableParams(async function DELETE(request: NextRequest, context: Context) {
   try {
     const { id: serverId, memberId } = await context.params;
 
@@ -120,4 +121,4 @@ export const DELETE = withStorableParams(async function DELETE(request: NextRequ
     console.error("DELETE /api/servers/[id]/members/[memberId]/timeout error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

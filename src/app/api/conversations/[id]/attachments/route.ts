@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { findConversationFor, mayMessage, otherParticipantId } from "@/lib/direct";
 import { receiveUpload } from "@/lib/upload-route";
+import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -15,7 +16,7 @@ interface RouteContext {
  * `{ attachment }`. Only a participant may upload (anyone else gets 404), and, as for sending, the two people have to
  * share a server at this moment (403 otherwise).
  */
-export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
+export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList, { outsideProxy: true });
@@ -41,4 +42,4 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     console.error("POST /api/conversations/[id]/attachments error:", error);
     return NextResponse.json({ error: "Failed to upload the file" }, { status: 500 });
   }
-});
+}), { upload: true });

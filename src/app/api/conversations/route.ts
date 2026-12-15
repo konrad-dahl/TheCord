@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { listConversations, mayMessage, orderPair } from "@/lib/direct";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { openConversationSchema } from "@/lib/validations/direct";
+import { guardMutation } from "@/lib/same-origin";
 
 /**
  * GET /api/conversations
@@ -42,7 +43,7 @@ export async function GET() {
  * direction (403 otherwise, with one answer for every reason and whether or not the other person exists), and never
  * with oneself (400).
  */
-export async function POST(req: NextRequest) {
+export const POST = guardMutation(async function POST(req: NextRequest) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -95,5 +96,5 @@ export async function POST(req: NextRequest) {
     console.error("POST /api/conversations error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});
 

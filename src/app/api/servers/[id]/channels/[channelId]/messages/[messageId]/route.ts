@@ -13,6 +13,7 @@ import { removeStoredFiles } from "@/lib/uploads";
 import { timeoutRefusal, writeAudit } from "@/lib/moderation-db";
 import { editMessageSchema } from "@/lib/validations/message";
 import { removeMessageSchema } from "@/lib/validations/moderation";
+import { guardMutation } from "@/lib/same-origin";
 
 /**
  * PATCH /api/servers/[id]/channels/[channelId]/messages/[messageId]
@@ -21,7 +22,7 @@ import { removeMessageSchema } from "@/lib/validations/moderation";
  * the server, which is posting (403 `timed_out`, with when it ends and why). Someone who may not read the channel (a
  * private one they are not on, which includes an author who has been taken off it) gets 404, as for a missing channel.
  */
-export const PATCH = withStorableParams(async function PATCH(
+export const PATCH = guardMutation(withStorableParams(async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string; channelId: string; messageId: string }> }
 ) {
@@ -98,7 +99,7 @@ export const PATCH = withStorableParams(async function PATCH(
       { status: 500 }
     );
   }
-});
+}));
 
 /**
  * DELETE /api/servers/[id]/channels/[channelId]/messages/[messageId]
@@ -114,7 +115,7 @@ export const PATCH = withStorableParams(async function PATCH(
  * the delete and its audit entry are written in one transaction. Deleting your own message needs no reason and
  * leaves no entry.
  */
-export const DELETE = withStorableParams(async function DELETE(
+export const DELETE = guardMutation(withStorableParams(async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string; channelId: string; messageId: string }> }
 ) {
@@ -189,4 +190,4 @@ export const DELETE = withStorableParams(async function DELETE(
       { status: 500 }
     );
   }
-});
+}));

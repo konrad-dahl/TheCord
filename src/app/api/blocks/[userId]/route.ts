@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { withStorableParams } from "@/lib/path-params";
+import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
   params: Promise<{ userId: string }>;
@@ -13,7 +14,7 @@ interface RouteContext {
  * Take back the caller's own block of a person. 200 whether or not there was one, so a repeated press is harmless; the
  * only block it can remove is the caller's (the other direction, a block of the caller, is not theirs to see or lift).
  */
-export const DELETE = withStorableParams(async function DELETE(_req: NextRequest, context: RouteContext) {
+export const DELETE = guardMutation(withStorableParams(async function DELETE(_req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -27,4 +28,4 @@ export const DELETE = withStorableParams(async function DELETE(_req: NextRequest
     console.error("DELETE /api/blocks/[userId] error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

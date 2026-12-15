@@ -10,6 +10,7 @@ import { ZodError } from "zod";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { attachmentIdsWhere } from "@/lib/attachments-db";
 import { removeStoredFiles } from "@/lib/uploads";
+import { guardMutation } from "@/lib/same-origin";
 
 /**
  * GET /api/servers/[id]
@@ -81,7 +82,7 @@ export const GET = withStorableParams(async function GET(
  * Updates server settings (name, isRestricted, description: plain text of up to 240 characters, "" clears it)
  * Authorization: Owner only
  */
-export const PATCH = withStorableParams(async function PATCH(
+export const PATCH = guardMutation(withStorableParams(async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -151,14 +152,14 @@ export const PATCH = withStorableParams(async function PATCH(
     owner: toPublicUser(server.owner),
     createdAt: server.createdAt,
   });
-});
+}));
 
 /**
  * DELETE /api/servers/[id]
  * Deletes a server and all associated data (members, messages, files, its icon, etc.)
  * Authorization: Owner only
  */
-export const DELETE = withStorableParams(async function DELETE(
+export const DELETE = guardMutation(withStorableParams(async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -207,4 +208,4 @@ export const DELETE = withStorableParams(async function DELETE(
     { message: "Server deleted successfully" },
     { status: 200 },
   );
-});
+}));

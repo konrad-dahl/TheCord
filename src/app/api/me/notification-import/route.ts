@@ -5,6 +5,7 @@ import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { importMutedSchema } from "@/lib/validations/notification-settings";
 import { publishToUsers } from "@/lib/realtime/direct";
+import { guardMutation } from "@/lib/same-origin";
 
 /**
  * POST /api/me/notification-import { mutedServers: string[] }
@@ -13,7 +14,7 @@ import { publishToUsers } from "@/lib/realtime/direct";
  * keeps it, and an id that is not one of their servers is ignored. Answers with how many servers were muted. The
  * browser deletes its list once this answers, so the account is the only place the setting lives.
  */
-export async function POST(req: NextRequest) {
+export const POST = guardMutation(async function POST(req: NextRequest) {
   try {
     const { user, refusal } = await getAcceptedUser(await headers());
     if (refusal) return refusal;
@@ -49,4 +50,4 @@ export async function POST(req: NextRequest) {
     console.error("POST /api/me/notification-import error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

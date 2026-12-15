@@ -11,13 +11,14 @@ import { readJson } from "@/lib/read-body";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { channelOrder, toRealtimeChannel } from "@/lib/realtime/channel";
 import { MAX_OWNED_SERVERS, TOO_MANY_SERVERS } from "@/lib/limits";
+import { guardMutation } from "@/lib/same-origin";
 
 /**
  * POST /api/servers
  * Creates a new server with the authenticated user as owner, and its first channel, general. A person owns at most
  * MAX_OWNED_SERVERS (lib/limits.ts); one more answers 409 `{ error }`.
  */
-export async function POST(request: NextRequest) {
+export const POST = guardMutation(async function POST(request: NextRequest) {
   const { user, refusal } = await getAcceptedUser(request.headers);
   if (refusal) return refusal;
 
@@ -106,4 +107,4 @@ export async function POST(request: NextRequest) {
     },
     { status: 201 }, // 201 Created
   );
-}
+});

@@ -3,6 +3,7 @@ import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { receivePicture } from "@/lib/picture-route";
 import { removeStoredFiles } from "@/lib/uploads";
+import { guardMutation } from "@/lib/same-origin";
 
 /** The id of the file the person's picture has now, taken with the row locked so two changes at once cannot both remove the same old file. */
 async function swapAvatar(userId: string, next: { id: string; contentType: string; size: number } | null): Promise<string | null> {
@@ -22,7 +23,7 @@ async function swapAvatar(userId: string, next: { id: string; contentType: strin
  * from its bytes; see src/lib/picture-route.ts). It replaces the old one: the old file is removed once the row points at
  * the new one. Answers `{ avatarId }`.
  */
-export async function PUT(request: NextRequest) {
+export const PUT = guardMutation(async function PUT(request: NextRequest) {
   try {
     const { user, refusal } = await getAcceptedUser(request.headers, { outsideProxy: true });
     if (refusal) return refusal;
@@ -48,13 +49,13 @@ export async function PUT(request: NextRequest) {
     console.error("PUT /api/user/avatar error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+}, { upload: true });
 
 /**
  * DELETE /api/user/avatar
  * Take the picture away: the person is shown with the letter again, and the file is removed.
  */
-export async function DELETE(request: NextRequest) {
+export const DELETE = guardMutation(async function DELETE(request: NextRequest) {
   try {
     const { user, refusal } = await getAcceptedUser(request.headers, { outsideProxy: true });
     if (refusal) return refusal;
@@ -69,4 +70,4 @@ export async function DELETE(request: NextRequest) {
     console.error("DELETE /api/user/avatar error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+}, { upload: true });

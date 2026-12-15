@@ -5,6 +5,7 @@ import { deleteClerkUser } from "@konrad-dahl/clerk-kit/next";
 import { publish } from "@/lib/realtime/bus";
 import { attachmentIdsWhere } from "@/lib/attachments-db";
 import { removeStoredFiles } from "@/lib/uploads";
+import { guardMutation } from "@/lib/same-origin";
 
 /**
  * DELETE /api/user/delete
@@ -37,7 +38,7 @@ import { removeStoredFiles } from "@/lib/uploads";
  *
  * Open to a person who has not accepted the current terms: it reads the user with getAuthenticatedUser.
  */
-export async function DELETE(request: NextRequest) {
+export const DELETE = guardMutation(async function DELETE(request: NextRequest) {
   const user = await getAuthenticatedUser(request.headers);
 
   if (!user) {
@@ -115,4 +116,4 @@ export async function DELETE(request: NextRequest) {
       { status: 500 }
     );
   }
-}
+});

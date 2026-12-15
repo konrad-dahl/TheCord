@@ -9,6 +9,7 @@ import { publish } from "@/lib/realtime/bus";
 import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
 import { writeAudit } from "@/lib/moderation-db";
 import { PIN_LIMIT, PinLimitError, PinTargetGoneError, canPinMessages, hasRoomForPin } from "@/lib/pins";
+import { guardMutation } from "@/lib/same-origin";
 
 type Context = { params: Promise<{ id: string; channelId: string; messageId: string }> };
 
@@ -51,7 +52,7 @@ async function wireOf(messageId: string) {
  * pin and its PIN audit entry are written together; pinning a message that is already pinned changes nothing and writes
  * nothing. Publishes `message.pinned` to the channel's audience. Returns `{ message }`.
  */
-export const PUT = withStorableParams(async function PUT(request: NextRequest, context: Context) {
+export const PUT = guardMutation(withStorableParams(async function PUT(request: NextRequest, context: Context) {
   try {
     const { user, refusal } = await getAcceptedUser(request.headers);
     if (refusal) return refusal;
@@ -89,14 +90,14 @@ export const PUT = withStorableParams(async function PUT(request: NextRequest, c
     console.error("PUT /api/servers/[id]/channels/[channelId]/messages/[messageId]/pin error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));
 
 /**
  * DELETE /api/servers/[id]/channels/[channelId]/messages/[messageId]/pin
  * Take the pin off a message. The change and its UNPIN audit entry are written together; a message that is not pinned
  * changes nothing and writes nothing. Publishes `message.unpinned`. Returns `{ message }`.
  */
-export const DELETE = withStorableParams(async function DELETE(request: NextRequest, context: Context) {
+export const DELETE = guardMutation(withStorableParams(async function DELETE(request: NextRequest, context: Context) {
   try {
     const { user, refusal } = await getAcceptedUser(request.headers);
     if (refusal) return refusal;
@@ -120,4 +121,4 @@ export const DELETE = withStorableParams(async function DELETE(request: NextRequ
     console.error("DELETE /api/servers/[id]/channels/[channelId]/messages/[messageId]/pin error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

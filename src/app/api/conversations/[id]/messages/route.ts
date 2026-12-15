@@ -19,6 +19,7 @@ import type { Prisma } from "@prisma/client";
 import { AttachmentClaimError, claimUploads } from "@/lib/attachments-db";
 import { markBlockedAuthors } from "@/lib/blocks";
 import { MESSAGE_RATE, rateRefusal } from "@/lib/limits";
+import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -87,7 +88,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * uploaded earlier on it (at most 5; each has to be theirs, from this conversation and not yet sent), and the text may
  * then be empty.
  */
-export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
+export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -170,4 +171,4 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     console.error("POST /api/conversations/[id]/messages error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

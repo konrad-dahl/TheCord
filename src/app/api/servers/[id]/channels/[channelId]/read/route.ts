@@ -9,6 +9,7 @@ import { findReadableChannel } from "@/lib/channel-access";
 import { readChannelSchema } from "@/lib/validations/read";
 import { publish } from "@/lib/realtime/bus";
 import { readBaseline } from "@/lib/unread";
+import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -20,7 +21,7 @@ interface RouteContext {
  * never moves backward: reading an older message than the marker leaves it where it is. The new marker is published as
  * channel.read to the caller's own connections only, so their other devices clear too.
  */
-export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
+export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -81,4 +82,4 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     console.error("POST /api/servers/[id]/channels/[channelId]/read error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

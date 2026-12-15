@@ -18,6 +18,7 @@ import { timeoutRefusal } from "@/lib/moderation-db";
 import { MESSAGE_RATE, rateRefusal } from "@/lib/limits";
 import { readBaseline } from "@/lib/unread";
 import { markBlockedAuthors } from "@/lib/blocks";
+import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -195,7 +196,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * not yet sent), and the text may then be empty. The files are claimed in the same transaction that creates the message.
  * A person may send MESSAGE_RATE messages (lib/limits.ts) in a window, here and in conversations together; the next answers 429 with `Retry-After`.
  */
-export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
+export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -366,4 +367,4 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
       { status: 500 }
     );
   }
-});
+}));

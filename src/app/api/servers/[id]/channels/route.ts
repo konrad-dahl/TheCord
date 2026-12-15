@@ -12,6 +12,7 @@ import { createChannelSchema } from "@/lib/validations/channel";
 import { publish } from "@/lib/realtime/bus";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { MAX_CHANNELS_PER_SERVER, TOO_MANY_CHANNELS } from "@/lib/limits";
+import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -65,7 +66,7 @@ const MAX_POSITION_RETRIES = 10;
  * position, so creates at once cannot pass it.
  * Authorization: Owner only
  */
-export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
+export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -165,4 +166,4 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
       { status: 500 }
     );
   }
-});
+}));

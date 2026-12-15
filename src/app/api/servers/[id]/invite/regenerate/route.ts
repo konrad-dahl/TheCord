@@ -6,6 +6,7 @@ import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { canGenerateInvite } from "@/lib/rbac";
 import { writeAudit } from "@/lib/moderation-db";
+import { guardMutation } from "@/lib/same-origin";
 
 /** How often a new code is drawn when the unique index refuses one that is taken. */
 const ATTEMPTS = 3;
@@ -16,7 +17,7 @@ const ATTEMPTS = 3;
  * on every visit). Returns `{ inviteCode }`. One audit entry, INVITE_REGENERATED, in the same transaction as the change.
  * Authorization: the rule that shows the link, Owner and Moderator (403 for anyone else, a guest and a stranger alike).
  */
-export const POST = withStorableParams(async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+export const POST = guardMutation(withStorableParams(async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const { id: serverId } = await context.params;
 
@@ -53,4 +54,4 @@ export const POST = withStorableParams(async function POST(request: NextRequest,
     console.error("POST /api/servers/[id]/invite/regenerate error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

@@ -11,6 +11,7 @@ import { MAX_REACTIONS_PER_MESSAGE, normalizeEmoji } from "@/lib/emoji";
 import { toPublicUser } from "@/lib/public-user";
 import { publish } from "@/lib/realtime/bus";
 import { REACTION_RATE, rateRefusal } from "@/lib/limits";
+import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string; messageId: string }>;
@@ -28,7 +29,7 @@ const addReactionSchema = z.object({
  * emoji once: the same request again answers 200 and changes nothing. A new reaction answers 201 and reaches every open
  * client of the server as reaction.added.
  */
-export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
+export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const { user, refusal } = await getAcceptedUser(req.headers);
     if (refusal) return refusal;
@@ -117,4 +118,4 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     console.error("POST /api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

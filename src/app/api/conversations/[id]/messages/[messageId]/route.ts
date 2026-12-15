@@ -7,6 +7,7 @@ import { directMessageWithAuthor, findConversationFor, toDirectMessageWire } fro
 import { publishToUsers } from "@/lib/realtime/direct";
 import { editDirectMessageSchema } from "@/lib/validations/direct";
 import { removeStoredFiles } from "@/lib/uploads";
+import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
   params: Promise<{ id: string; messageId: string }>;
@@ -17,7 +18,7 @@ interface RouteContext {
  * Edit one's own message; it gets its editedAt time. A participant who is not the author gets 403, and a person who is
  * not a participant gets 404. The change is published to the two participants.
  */
-export const PATCH = withStorableParams(async function PATCH(request: NextRequest, context: RouteContext) {
+export const PATCH = guardMutation(withStorableParams(async function PATCH(request: NextRequest, context: RouteContext) {
   try {
     const { id: conversationId, messageId } = await context.params;
 
@@ -63,14 +64,14 @@ export const PATCH = withStorableParams(async function PATCH(request: NextReques
     console.error("PATCH /api/conversations/[id]/messages/[messageId] error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));
 
 /**
  * DELETE /api/conversations/[id]/messages/[messageId]
  * Delete one's own message, with its files. A participant who is not the author gets 403, and a person who is not a
  * participant gets 404. The deletion is published to the two participants.
  */
-export const DELETE = withStorableParams(async function DELETE(request: NextRequest, context: RouteContext) {
+export const DELETE = guardMutation(withStorableParams(async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     const { id: conversationId, messageId } = await context.params;
 
@@ -104,4 +105,4 @@ export const DELETE = withStorableParams(async function DELETE(request: NextRequ
     console.error("DELETE /api/conversations/[id]/messages/[messageId] error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

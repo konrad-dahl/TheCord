@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { presence } from "@/lib/realtime/presence";
 import { tabVisibilitySchema } from "@/lib/validations/presence";
+import { guardMutation } from "@/lib/same-origin";
 
 /**
  * POST /api/presence { tab, visible }
@@ -11,7 +12,7 @@ import { tabVisibilitySchema } from "@/lib/validations/presence";
  * fires. The tab is the one named in the stream's address. Presence turns idle five minutes after the last visible tab
  * is hidden; a visible tab turns it online at once. Only the caller's own connections are touched.
  */
-export async function POST(req: NextRequest) {
+export const POST = guardMutation(async function POST(req: NextRequest) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -35,4 +36,4 @@ export async function POST(req: NextRequest) {
     console.error("POST /api/presence error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

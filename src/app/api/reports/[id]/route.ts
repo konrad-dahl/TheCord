@@ -4,6 +4,7 @@ import { getAcceptedUser } from "@/lib/auth";
 import { withStorableParams } from "@/lib/path-params";
 import { markHandled } from "@/lib/reports";
 import { isSiteOwner } from "@/lib/site-owner";
+import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -15,7 +16,7 @@ interface RouteContext {
  * no server the site's owner, and never the reported person. Anyone else gets 404, the answer for a report that does not
  * exist. Marking it again changes nothing (the first time and person stay).
  */
-export const PATCH = withStorableParams(async function PATCH(_req: NextRequest, context: RouteContext) {
+export const PATCH = guardMutation(withStorableParams(async function PATCH(_req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -30,4 +31,4 @@ export const PATCH = withStorableParams(async function PATCH(_req: NextRequest, 
     console.error("PATCH /api/reports/[id] error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

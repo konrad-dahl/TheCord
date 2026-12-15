@@ -9,6 +9,7 @@ import { transferOwnershipSchema } from "@/lib/validations/member";
 import { MemberGoneError, writeAudit } from "@/lib/moderation-db";
 import { publish } from "@/lib/realtime/bus";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
+import { guardMutation } from "@/lib/same-origin";
 
 /** Thrown inside the transfer when the caller stopped being the owner since the check, so nothing is written. */
 class NotOwnerAnymoreError extends Error {}
@@ -21,7 +22,7 @@ class NotOwnerAnymoreError extends Error {}
  * leaves at the same moment, cannot leave a server with two owners or with none.
  * Authorization: the server's owner only (403 for anyone else). The target has to be another member of the server (404).
  */
-export const POST = withStorableParams(async function POST(
+export const POST = guardMutation(withStorableParams(async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -98,4 +99,4 @@ export const POST = withStorableParams(async function POST(
     console.error("POST /api/servers/[id]/transfer error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

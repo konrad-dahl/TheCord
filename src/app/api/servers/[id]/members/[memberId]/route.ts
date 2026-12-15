@@ -14,6 +14,7 @@ import { PUBLIC_USER_SELECT, toPublicMember } from "@/lib/public-user";
 import { publish } from "@/lib/realtime/bus";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { roleCanModerate } from "@/lib/moderation";
+import { guardMutation } from "@/lib/same-origin";
 
 /**
  * PATCH /api/servers/[id]/members/[memberId]
@@ -21,7 +22,7 @@ import { roleCanModerate } from "@/lib/moderation";
  * member.updated on the server stream.
  * Authorization: Server owner only
  */
-export const PATCH = withStorableParams(async function PATCH(
+export const PATCH = guardMutation(withStorableParams(async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string; memberId: string }> }
 ) {
@@ -151,7 +152,7 @@ export const PATCH = withStorableParams(async function PATCH(
       { status: 500 }
     );
   }
-});
+}));
 
 /**
  * DELETE /api/servers/[id]/members/[memberId]
@@ -162,7 +163,7 @@ export const PATCH = withStorableParams(async function PATCH(
  * Authorization: the ladder of canKickMember: Owner can kick anyone (except self), Moderator can kick guests.
  * A kick does not stop the person from joining again through the invite link; a ban (POST .../ban) does.
  */
-export const DELETE = withStorableParams(async function DELETE(
+export const DELETE = guardMutation(withStorableParams(async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string; memberId: string }> }
 ) {
@@ -237,7 +238,7 @@ export const DELETE = withStorableParams(async function DELETE(
       { status: 500 }
     );
   }
-});
+}));
 
 /**
  * The person leaves the server. The delete names what it expects (their own row, not the owner's), so an owner who is

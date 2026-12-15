@@ -7,6 +7,7 @@ import { getReadableAttachment } from "@/lib/rbac";
 import { contentDisposition, isAttachmentId, isImageAttachment } from "@/lib/attachments";
 import { UNKNOWN_TYPE } from "@/lib/file-type";
 import { openStored, removeStoredFiles } from "@/lib/uploads";
+import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -82,7 +83,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * Take back a file that was uploaded and not sent: the composer's remove button. Only the person who uploaded it, and
  * only while it is on no message (a sent file goes with its message). Anything else answers 404.
  */
-export const DELETE = withStorableParams(async function DELETE(req: NextRequest, context: RouteContext) {
+export const DELETE = guardMutation(withStorableParams(async function DELETE(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -110,4 +111,4 @@ export const DELETE = withStorableParams(async function DELETE(req: NextRequest,
     console.error("DELETE /api/attachments/[id] error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

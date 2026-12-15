@@ -4,6 +4,7 @@ import { getAuthenticatedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { TERMS_VERSION } from "@/lib/terms";
 import { acceptTermsSchema } from "@/lib/validations/terms";
+import { guardMutation } from "@/lib/same-origin";
 
 /**
  * POST /api/user/terms
@@ -15,7 +16,7 @@ import { acceptTermsSchema } from "@/lib/validations/terms";
  * 400 when either tick is missing, 409 when the version is not the current one (the person saw an older text and
  * reloads to see the current one), 401 without a session.
  */
-export async function POST(request: NextRequest) {
+export const POST = guardMutation(async function POST(request: NextRequest) {
   const user = await getAuthenticatedUser(request.headers);
 
   if (!user) {
@@ -50,4 +51,4 @@ export async function POST(request: NextRequest) {
     console.error("Terms acceptance error:", error);
     return NextResponse.json({ error: "Failed to record acceptance" }, { status: 500 });
   }
-}
+});

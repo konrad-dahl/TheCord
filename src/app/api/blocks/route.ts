@@ -7,6 +7,7 @@ import { blockedIdsOf, listBlocked } from "@/lib/blocks";
 import { sharesServer } from "@/lib/direct";
 import { blockUserSchema } from "@/lib/validations/report";
 import { Prisma } from "@prisma/client";
+import { guardMutation } from "@/lib/same-origin";
 
 /**
  * GET /api/blocks
@@ -33,7 +34,7 @@ export async function GET() {
  * Block a person: 201 with the block, 200 when it already stood. Never oneself (400), and only a person the caller shares
  * a server or a conversation with (404 otherwise, the same answer as for an id that does not exist).
  */
-export async function POST(req: NextRequest) {
+export const POST = guardMutation(async function POST(req: NextRequest) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -68,4 +69,4 @@ export async function POST(req: NextRequest) {
     console.error("POST /api/blocks error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

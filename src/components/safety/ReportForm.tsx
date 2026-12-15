@@ -25,7 +25,8 @@ export default function ReportForm({ target, title, onDone }: { target: ReportTa
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const toSiteOwner = target.kind === "directMessage" || (target.kind === "user" && !target.serverId);
+  // Who reads it: a direct message and a person met in a conversation go to the site's owner, anything in a server to its moderators
+  const readers = target.kind === "directMessage" ? "siteOwner" : target.kind === "user" && !target.serverId ? "siteOwnerPerson" : "server";
 
   const send = async () => {
     setPending(true);
@@ -101,7 +102,9 @@ export default function ReportForm({ target, title, onDone }: { target: ReportTa
           autoComplete="off"
         />
       </div>
-      <p className="safety-text">{toSiteOwner ? t.safety.reportToSiteOwner : t.safety.reportInServer}</p>
+      <p className="safety-text">
+        {readers === "siteOwner" ? t.safety.reportToSiteOwner : readers === "siteOwnerPerson" ? t.safety.reportPersonToSiteOwner : t.safety.reportInServer}
+      </p>
       {error && (
         <p className="inline-error" role="alert">
           {error}

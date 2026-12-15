@@ -193,7 +193,8 @@ describe.each(["en", "sv"] as const)("the bar of a conversation (%s)", (lang: La
     await click(buttonWithText(s.report, panel()!));
     const form = panel()!.querySelector<HTMLFormElement>("form.safety-form")!;
     expect(form.getAttribute("aria-label")).toBe(s.reportUserTitle("Bob"));
-    expect(form.textContent).toContain(s.reportToSiteOwner);
+    expect(form.textContent).toContain(s.reportPersonToSiteOwner);
+    expect(form.textContent).not.toContain(s.reportToSiteOwner);
     await submit(form);
     const [url, init] = calls("POST")[0];
     expect(url).toBe("/api/reports");

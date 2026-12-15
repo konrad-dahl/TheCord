@@ -10,6 +10,7 @@ import DirectWorkspace from "@/components/direct/DirectWorkspace";
 import HeaderNav from "@/components/HeaderNav";
 import MembersList from "@/components/chat/MembersList";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
+import { BlocksProvider } from "@/components/safety/BlocksProvider";
 import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
@@ -304,11 +305,12 @@ describe("the conversation", () => {
     });
   };
 
-  const show = (lang: Lang, props: { canSend?: boolean; active?: boolean } = {}) =>
+  const show = (lang: Lang, props: { canSend?: boolean; active?: boolean; blocked?: string[] } = {}) =>
     act(async () =>
       root.render(
         fresh(<I18nProvider lang={lang}>
           <DebugProvider>
+            <BlocksProvider initial={props.blocked ?? []}>
             <DirectProvider initialUnread={0}>
               <DirectWorkspace
                 viewer={me}
@@ -317,6 +319,7 @@ describe("the conversation", () => {
                 active={props.active === false ? null : { id: "c1", other: { id: "u-bob", name: "Bob" }, canSend: props.canSend ?? true }}
               />
             </DirectProvider>
+            </BlocksProvider>
           </DebugProvider>
         </I18nProvider>),
       ),
@@ -394,6 +397,27 @@ describe("the conversation", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("tells the person who blocked the other so, with the way back, and keeps the history", async () => {
+    serve(false);
+    await show("en", { canSend: false, blocked: ["u-bob"] });
+    expect(container.querySelector("textarea")).toBeNull();
+    expect(container.querySelector(".notice")!.textContent).toContain("You have blocked Bob");
+    expect(container.querySelector(".notice")!.textContent).toContain("Unblock them in Settings");
+    // Bob's messages are notices here too, and the one who blocked can open them
+    expect(texts()).toEqual(["Yes, and it looks fine"]);
+    expect(container.querySelectorAll(".message-blocked")).toHaveLength(1);
+    await show("sv", { canSend: false, blocked: ["u-bob"] });
+    expect(container.querySelector(".notice")!.textContent).toContain("Du har blockerat Bob");
+  });
+
+  it("tells the person who was blocked nothing more than that they cannot send", async () => {
+    serve(false);
+    await show("en", { canSend: false });
+    const note = container.querySelector(".notice")!.textContent!;
+    expect(note).not.toMatch(/block/i);
+    expect(container.querySelectorAll(".message-blocked")).toHaveLength(0);
   });
 
   it("replaces the composer with a note when the person cannot be written to, in both languages", async () => {

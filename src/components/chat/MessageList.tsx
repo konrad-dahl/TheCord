@@ -22,6 +22,9 @@ import { isImageAttachment } from "@/lib/attachments";
 import { outranks, REASON_MAX } from "@/lib/moderation";
 import { messageAuthor } from "@/lib/message-author";
 import { findFirstUnread } from "@/lib/first-unread";
+import { useBlocks } from "@/components/safety/BlocksProvider";
+import BlockPrompt from "@/components/safety/BlockPrompt";
+import ReportForm from "@/components/safety/ReportForm";
 
 /** How long the message a quote was clicked for stays highlighted. */
 const FLASH_MS = 1400;
@@ -111,6 +114,10 @@ export default function MessageList({
   // Deleting one's own message asks first, inline under the message the way the servers list asks about a server
   const [confirmingMessageId, setConfirmingMessageId] = useState<string | null>(null);
   const [hoveredMessageId, setHoveredMessageId] = useState<string | null>(null);
+  // Blocking and reporting: the message whose question is open under it, and the blocked people's messages the viewer opened
+  const [safetyFor, setSafetyFor] = useState<{ messageId: string; mode: "block" | "report" } | null>(null);
+  const [revealedIds, setRevealedIds] = useState<ReadonlySet<string>>(new Set());
+  const { blocked, unblock } = useBlocks();
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
   // The members picked from the mentions of the message being edited, to write its tokens back on save
@@ -697,7 +704,14 @@ export default function MessageList({
         // In debug mode, show delete button on all messages (a direct conversation has no roles to try)
         const showDeleteButton = canDelete || (isDebug && !direct);
 
-        const mentionsViewer = !isOwnMessage && mentionsUser(message.content, currentMember.user.id);
+        // A message of a person the viewer has blocked is a notice with a button, until the viewer opens it
+        const authorId = person ? person.id : null;
+        const authorName = person?.name ?? "";
+        const isBlockedAuthor = !isOwnMessage && authorId !== null && blocked.has(authorId);
+        const hidden = isBlockedAuthor && !revealedIds.has(message.id);
+        const canSafety = !isOwnMessage && authorId !== null && message.status === "SENT";
+
+        const mentionsViewer = !isOwnMessage && !isBlockedAuthor && mentionsUser(message.content, currentMember.user.id);
         const isDeleting = deletingMessageId === message.id;
         const isEditing = editingMessageId === message.id;
         const isSent = message.status === "SENT";
@@ -705,12 +719,14 @@ export default function MessageList({
         // Replying and reacting are posting, so the same rule applies; debug mode shows them to try the refusal
         const mayPost = !direct && (canPost || isDebug);
         const showActions =
-          isSent && !isEditing && (hoveredMessageId === message.id || focusWithinId === message.id || picker?.messageId === message.id);
+          isSent && !isEditing && !hidden && (hoveredMessageId === message.id || focusWithinId === message.id || picker?.messageId === message.id || safetyFor?.messageId === message.id);
         // The buttons are tab stops only while the message has the focus or the pointer
         const buttonTab = showActions ? 0 : -1;
         const quote = message.replyTo;
-        const quoteAuthor = quote ? (quote.author?.name ?? t.chat.deletedUser) : "";
-        const quoteText = quote ? mentionsAsText(quote.excerpt, names, t.chat.deletedUser) || t.chat.attachmentFallback : "";
+        // What a blocked person wrote is not quoted either
+        const quoteBlocked = quote?.author ? blocked.has(quote.author.id) : false;
+        const quoteAuthor = quote ? (quoteBlocked ? t.safety.blockedMessage : (quote.author?.name ?? t.chat.deletedUser)) : "";
+        const quoteText = quote && !quoteBlocked ? mentionsAsText(quote.excerpt, names, t.chat.deletedUser) || t.chat.attachmentFallback : "";
 
         return (
           <Fragment key={message.id}>
@@ -808,6 +824,42 @@ export default function MessageList({
                     <Icon name="pencil" />
                   </button>
                 )}
+                {canSafety && (
+                  <>
+                    <button
+                      type="button"
+                      tabIndex={buttonTab}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSafetyFor((open) => (open?.messageId === message.id && open.mode === "report" ? null : { messageId: message.id, mode: "report" }));
+                      }}
+                      className="btn btn-ghost btn-icon"
+                      title={t.safety.reportMessageTitle}
+                      aria-label={t.safety.reportMessageTitle}
+                      aria-expanded={safetyFor?.messageId === message.id && safetyFor.mode === "report"}
+                    >
+                      <Icon name="flag" />
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={buttonTab}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (isBlockedAuthor) {
+                          void unblock(authorId);
+                        } else {
+                          setSafetyFor((open) => (open?.messageId === message.id && open.mode === "block" ? null : { messageId: message.id, mode: "block" }));
+                        }
+                      }}
+                      className="btn btn-ghost btn-icon"
+                      title={isBlockedAuthor ? t.safety.unblock : t.safety.blockTitle(authorName)}
+                      aria-label={isBlockedAuthor ? t.safety.unblock : t.safety.blockTitle(authorName)}
+                      aria-expanded={safetyFor?.messageId === message.id && safetyFor.mode === "block"}
+                    >
+                      <Icon name="ban" />
+                    </button>
+                  </>
+                )}
                 {showDeleteButton && (
                   <button
                     type="button"
@@ -834,6 +886,20 @@ export default function MessageList({
               </div>
             )}
 
+            {hidden ? (
+              <div className="message-content message-blocked">
+                <Icon name="ban" size={14} />
+                <span className="message-blocked-text">{t.safety.blockedMessageFrom(authorName)}</span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm message-blocked-show"
+                  onClick={() => setRevealedIds((prev) => new Set(prev).add(message.id))}
+                >
+                  {t.safety.showBlocked}
+                </button>
+              </div>
+            ) : (
+            <>
             <Avatar
               className="avatar avatar-sm bg-tertiary message-avatar"
               style={{ borderColor: roleColor }}
@@ -865,6 +931,21 @@ export default function MessageList({
                   {person ? person.name : t.chat.deletedUser}
                 </span>
                 {isOwnMessage && <span className="message-you">{t.chat.you}</span>}
+                {isBlockedAuthor && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm message-blocked-hide"
+                    onClick={() =>
+                      setRevealedIds((prev) => {
+                        const next = new Set(prev);
+                        next.delete(message.id);
+                        return next;
+                      })
+                    }
+                  >
+                    {t.safety.hideBlocked}
+                  </button>
+                )}
                 <span className="message-timestamp">
                   {new Date(message.sentAt).toLocaleTimeString(t.dateLocale, {
                     hour: "2-digit",
@@ -1028,6 +1109,17 @@ export default function MessageList({
                   </div>
                 </div>
               )}
+              {safetyFor?.messageId === message.id && authorId !== null && (
+                safetyFor.mode === "block" ? (
+                  <BlockPrompt userId={authorId} name={authorName} onDone={() => setSafetyFor(null)} />
+                ) : (
+                  <ReportForm
+                    target={direct ? { kind: "directMessage", messageId: message.id } : { kind: "message", messageId: message.id }}
+                    title={t.safety.reportMessageTitle}
+                    onDone={() => setSafetyFor(null)}
+                  />
+                )
+              )}
               {!isEditing && message.attachments && message.attachments.length > 0 && (
                 <MessageAttachments
                   attachments={message.attachments}
@@ -1043,6 +1135,8 @@ export default function MessageList({
                 />
               )}
             </div>
+            </>
+            )}
           </div>
           </Fragment>
         );

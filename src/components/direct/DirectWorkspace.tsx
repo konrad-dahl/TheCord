@@ -13,6 +13,7 @@ import { mergeSnapshot } from "@/lib/realtime/merge";
 import { Panel, usePanels } from "@/components/chat/Panels";
 import ConversationList from "./ConversationList";
 import { useDirect, type DirectSignal } from "./DirectProvider";
+import { useBlocks } from "@/components/safety/BlocksProvider";
 
 /** The composer offers no @ list in a conversation; one array, so the chat's memo on it holds. */
 const NO_MEMBERS: PublicUser[] = [];
@@ -21,7 +22,7 @@ const NO_NAMES: string[] = [];
 /** How long the newest message has to stay in view before the read is posted. A run of messages posts once. */
 const READ_DEBOUNCE_MS = 400;
 
-/** The conversation on show. `canSend` is whether the two still share a server when the page was made. */
+/** The conversation on show. `canSend` is whether the two still share a server and neither has blocked the other when the page was made. */
 export interface ActiveConversation {
   id: string;
   other: PublicUser | null;
@@ -63,6 +64,7 @@ export default function DirectWorkspace({
   const [loaded, setLoaded] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [canSend, setCanSend] = useState(active?.canSend ?? false);
+  const { blocked } = useBlocks();
   const [atBottom, setAtBottom] = useState(true);
   const [visible, setVisible] = useState(true);
 
@@ -125,6 +127,14 @@ export default function DirectWorkspace({
       }
     }
   }, [activeId]);
+
+  // A block made or lifted while the conversation is open changes whether the person may write: ask the server again
+  const blocksSeen = useRef(blocked);
+  useEffect(() => {
+    if (blocksSeen.current === blocked) return;
+    blocksSeen.current = blocked;
+    void loadMessages();
+  }, [blocked, loadMessages]);
 
   // The stream: every (re)connect fetches what it missed, and each event updates the list and the open conversation
   useEffect(() => {
@@ -207,10 +217,18 @@ export default function DirectWorkspace({
             toClient: toClientMessage,
             empty: { title: t.direct.chatEmptyTitle, text: t.direct.chatEmptyText(otherName) },
             hint: t.direct.hint,
-            blockedNote: canSend ? null : active.other ? t.direct.noSharedServer : t.direct.accountGone,
+            // A block the viewer made says so; a block the other person made reads like the loss of a shared server, so it
+            // tells the viewer nothing
+            blockedNote: !active.other
+              ? t.direct.accountGone
+              : blocked.has(active.other.id)
+                ? t.safety.blockedByYou(otherName)
+                : canSend
+                  ? null
+                  : t.direct.noSharedServer,
           }
         : null,
-    [active, canSend, otherName, t],
+    [active, canSend, blocked, otherName, t],
   );
 
   // What the menu button on the chat's bar says about the drawer behind it: a dot when another conversation has something unread

@@ -6150,6 +6150,7 @@ a.attachment-file {
 
 
 
+
 .server-rename {
   display: flex;
   flex-direction: column;
@@ -6318,6 +6319,359 @@ a.attachment-file {
     left: calc(-0.5 * var(--space-md) - 1px);
     width: 1px;
     background: var(--color-border);
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Voice: a voice channel in the list with the people in it, the room that takes the chat's place, and the dock that
+// stays in the channel column while the person is in a room and reads another channel. The only thing that moves is the
+// ring on someone who is speaking, a short fade of opacity; every state also has its words (see VoiceMember.tsx).
+// ----------------------------------------------------------------------------
+
+.channel-voice-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+// A voice channel lists its people under its name, so the row wraps: the name and its menu on top, the people below
+.channel-item.is-voice {
+  flex-wrap: wrap;
+}
+
+.voice-roster {
+  flex: 0 0 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0 var(--space-sm) var(--space-xs) calc(var(--space-sm) + 20px);
+  list-style: none;
+}
+
+.voice-member {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  min-height: 36px;
+  color: var(--color-text-primary);
+
+  &.is-compact {
+    min-height: 30px;
+    gap: var(--space-xs);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+
+    &.is-speaking {
+      color: var(--color-text-primary);
+    }
+  }
+}
+
+// The picture, with a ring that fades in while the person speaks
+.voice-avatar {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-flex;
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: var(--radius-full);
+    box-shadow: 0 0 0 2px var(--color-success);
+    opacity: 0;
+    transition: opacity 120ms var(--ease-out);
+    pointer-events: none;
+  }
+
+  .is-speaking > &::after {
+    opacity: 1;
+  }
+}
+
+.voice-member-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+}
+
+.voice-you {
+  color: var(--color-text-tertiary);
+}
+
+.voice-marks {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.voice-mark {
+  display: inline-flex;
+  color: var(--color-text-tertiary);
+
+  // Muted by a moderator reads differently from a choice the person made
+  &.is-moderator {
+    color: var(--color-warning);
+  }
+}
+
+// The kind of a new channel: two choices in a row, the radio itself out of sight and the label the control
+.channel-kind {
+  display: flex;
+  gap: var(--space-xs);
+  min-width: 0;
+  margin: 0 0 var(--space-sm);
+  padding: 0;
+  border: 0;
+}
+
+.channel-kind-option {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  min-height: 36px;
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), transform 120ms var(--ease-out);
+
+  input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  &.is-selected {
+    border-color: var(--color-accent);
+    background: var(--color-bg-tertiary);
+    color: var(--color-text-primary);
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+
+  &:has(input:focus-visible) {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: 2px;
+  }
+}
+
+// The room: the chat's place, with the people in a list that scrolls and the buttons under it
+.chat-main-area > .voice-panel {
+  flex: 1;
+  min-height: 0;
+}
+
+.voice-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.voice-body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-lg);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.voice-roster-title {
+  margin: 0 0 var(--space-sm);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.voice-empty {
+  margin: var(--space-md) 0;
+  color: var(--color-text-secondary);
+}
+
+.voice-room {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-rule);
+
+  .voice-member {
+    min-height: 56px;
+    gap: var(--space-md);
+    padding: var(--space-xs) 0;
+    border-bottom: 1px solid var(--color-rule);
+  }
+
+  .voice-member-name {
+    font-size: var(--font-size-base);
+  }
+}
+
+.voice-actions {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.voice-move {
+  max-width: 9rem;
+  min-height: 36px;
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-input);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+}
+
+.voice-footer {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: var(--space-md) var(--space-lg);
+  background: var(--color-bg-secondary);
+  border-top: 1px solid var(--color-border);
+}
+
+.voice-note {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.voice-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+
+  .btn {
+    min-height: 44px;
+    gap: var(--space-sm);
+  }
+
+  .voice-leave {
+    margin-left: auto;
+  }
+}
+
+.voice-join {
+  align-self: flex-start;
+  min-height: 44px;
+  gap: var(--space-sm);
+}
+
+// A microphone or the sound that is off reads in the error colour, and its icon is the slashed one
+.voice-toggle.is-off {
+  color: var(--color-error);
+}
+
+// The dock under the channel list: the room the person is in, and the buttons that act on it
+.voice-dock {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  background: var(--color-bg-tertiary);
+  border-top: 1px solid var(--color-border);
+}
+
+.voice-dock-room {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-xs);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: none;
+  }
+}
+
+.voice-dock-status {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.04em;
+  color: var(--color-success);
+}
+
+.voice-dock-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.voice-dock-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .voice-body {
+    padding: var(--space-md);
+  }
+
+  .voice-footer {
+    padding: var(--space-md) var(--space-md) calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
+  }
+
+  .voice-controls .btn,
+  .voice-join,
+  .voice-dock .btn-icon,
+  .voice-action {
+    min-height: 44px;
+  }
+
+  .voice-dock .btn-icon,
+  .voice-action {
+    min-width: 44px;
+  }
+
+  // Under 16 px the browser zooms the page when a field takes the focus
+  .voice-move {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  // The leave button no longer floats to the far end when the row wraps under the other two
+  .voice-controls .voice-leave {
+    margin-left: 0;
+  }
+
+  .chat-bar-voice {
+    color: var(--color-success);
   }
 }
 

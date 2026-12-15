@@ -21,8 +21,9 @@ import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
 import TermsGate from "@/site/pages/TermsGate";
 import { PUBLIC_USER_SELECT, toPublicMember, toPublicUser } from "@/lib/public-user";
-import { toRealtimeChannel } from "@/lib/realtime/channel";
+import { firstChannel, toRealtimeChannel } from "@/lib/realtime/channel";
 import { listReadableChannels } from "@/lib/channel-access";
+import { readVoiceConfig } from "@/lib/voice/config";
 import { channelsForUnread, membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
 
 interface ServerChatPageProps {
@@ -111,7 +112,8 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
 
   if (!channelId) {
     // The server's own address shows its first channel, at that channel's address.
-    if (channels[0]) redirect(pathTo(lang, "channel", { id: serverId, channelId: channels[0].id }));
+    const first = firstChannel(channels);
+    if (first) redirect(pathTo(lang, "channel", { id: serverId, channelId: first.id }));
   } else if (!channels.some((c) => c.id === channelId)) {
     // A channel id the server does not have, one that belongs to another server, or a private one this person does not read
     notFound();
@@ -207,6 +209,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
           initialUnread={initialUnread}
           otherMentions={otherMentions}
           initialTimeout={ownTimeout ? toTimeoutWire(ownTimeout) : null}
+          voiceAvailable={readVoiceConfig() !== null}
         />
 
         {/* Sidebar: Members */}

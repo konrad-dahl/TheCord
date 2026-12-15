@@ -190,7 +190,7 @@ describe("ChannelList", () => {
     await submit("form.channel-form");
 
     expect(fetchMock.mock.calls[0][0]).toBe("/api/servers/s1/channels");
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ name: "gear-talk" });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ name: "gear-talk", kind: "TEXT" });
     expect(onChange.mock.calls[0][0].map((c: RealtimeChannel) => c.name)).toEqual(["general", "critique", "assets", "gear-talk"]);
     expect(push).toHaveBeenCalledWith("/en/servers/s1/c4");
   });

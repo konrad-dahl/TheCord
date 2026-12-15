@@ -50,6 +50,11 @@ export function compareChannels(a: RealtimeChannel, b: RealtimeChannel): number 
   return a.id.localeCompare(b.id);
 }
 
+/** The channel a server opens on: its first text channel, or the first channel when it has no text one. */
+export function firstChannel<T extends { kind: ChannelKind }>(list: T[]): T | undefined {
+  return list.find((c) => c.kind === "TEXT") ?? list[0];
+}
+
 /** The list in display order. */
 export function sortChannels(list: RealtimeChannel[]): RealtimeChannel[] {
   return [...list].sort(compareChannels);

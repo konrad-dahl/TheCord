@@ -9,6 +9,8 @@ import ChannelAccessFields from "./ChannelAccessFields";
 import { useDebug } from "@/contexts/DebugContext";
 import { useI18n } from "@/i18n/I18nProvider";
 import { createChannelSchema, typedChannelName } from "@/lib/validations/channel";
+import { participantsIn, type VoiceState } from "@/lib/voice/state";
+import VoiceMember from "./VoiceMember";
 import { characterCount } from "@/lib/validations/plain-text";
 import { CHANNEL_TOPIC_MAX } from "@/lib/pictures";
 import { moveChannel, sortChannels } from "@/lib/realtime/channel";
@@ -32,6 +34,12 @@ interface ChannelListProps {
   onChange: (channels: RealtimeChannel[]) => void;
   /** What is unread in each channel: a channel with unread messages shows a dot, and its mentions a mustard count. */
   unread?: UnreadMap;
+  /** Who is in each voice channel and who is speaking: a voice channel lists its people under its name. */
+  voice?: VoiceState;
+  /** The person looking, marked "you" in a voice channel's list. */
+  currentUserId?: string;
+  /** Voice is set up on this installation: only then can the owner make a voice channel. */
+  voiceAvailable?: boolean;
 }
 
 /**
@@ -51,6 +59,9 @@ export default function ChannelList({
   roles = {},
   onChange,
   unread = {},
+  voice,
+  currentUserId,
+  voiceAvailable = false,
 }: ChannelListProps) {
   const router = useRouter();
   const { lang, t, err } = useI18n();
@@ -58,6 +69,7 @@ export default function ChannelList({
 
   const [adding, setAdding] = useState(false);
   const [addName, setAddName] = useState("");
+  const [addKind, setAddKind] = useState<"TEXT" | "VOICE">("TEXT");
   const [addPrivate, setAddPrivate] = useState(false);
   const [addPicked, setAddPicked] = useState<string[]>([]);
   // The form for who reads a channel: the channel it is open for, what it holds and whether the list has arrived
@@ -137,7 +149,7 @@ export default function ChannelList({
     event.preventDefault();
     setActionError(null);
 
-    const validation = createChannelSchema.safeParse({ name: addName });
+    const validation = createChannelSchema.safeParse({ name: addName, kind: addKind });
     if (!validation.success) {
       setActionError(err(validation.error.issues[0].message));
       return;
@@ -148,7 +160,7 @@ export default function ChannelList({
       const { channel } = await request<{ channel: RealtimeChannel }>(
         "POST",
         channelsPath,
-        { name: validation.data.name, ...(addPrivate && { isPrivate: true, userIds: guestsOf(addPicked) }) },
+        { name: validation.data.name, kind: validation.data.kind, ...(addPrivate && { isPrivate: true, userIds: guestsOf(addPicked) }) },
         t.channels.created,
         "Failed to create channel",
       );
@@ -157,6 +169,7 @@ export default function ChannelList({
       setAddName("");
       setAddPrivate(false);
       setAddPicked([]);
+      setAddKind("TEXT");
       router.push(pathTo(lang, "channel", { id: serverId, channelId: channel.id }));
     } catch (error) {
       setActionError(err(error instanceof Error ? error.message : "Failed to create channel"));
@@ -411,6 +424,18 @@ export default function ChannelList({
           <p className="channel-hint" id="new-channel-hint">
             {t.channels.nameHint}
           </p>
+          {voiceAvailable && (
+            <fieldset className="channel-kind">
+              <legend className="sr-only">{t.channels.kindLabel}</legend>
+              {(["TEXT", "VOICE"] as const).map((kind) => (
+                <label key={kind} className={`channel-kind-option${addKind === kind ? " is-selected" : ""}`}>
+                  <input type="radio" name="new-channel-kind" value={kind} checked={addKind === kind} onChange={() => setAddKind(kind)} />
+                  <Icon name={kind === "VOICE" ? "volume" : "message"} size={14} />
+                  <span>{kind === "VOICE" ? t.channels.kindVoice : t.channels.kindText}</span>
+                </label>
+              ))}
+            </fieldset>
+          )}
           <ChannelAccessFields
             idPrefix="new-channel"
             isPrivate={addPrivate}
@@ -421,6 +446,7 @@ export default function ChannelList({
             roles={roles}
             disabled={busy}
           />
+
           <div className="channel-form-actions">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAdding(false)}>
               {t.channels.cancel}
@@ -453,11 +479,13 @@ export default function ChannelList({
           const isOnly = channels.length === 1;
           const state = unread[channel.id];
           const isUnread = !!state && (state.unread || state.mentions > 0);
+          const isVoice = channel.kind === "VOICE";
+          const roster = isVoice && voice ? participantsIn(voice, channel.id) : [];
 
           return (
             <li
               key={channel.id}
-              className={`channel-item${isActive ? " is-active" : ""}${isMenuOpen ? " menu-open" : ""}${isUnread ? " is-unread" : ""}`}
+              className={`channel-item${isActive ? " is-active" : ""}${isMenuOpen ? " menu-open" : ""}${isUnread ? " is-unread" : ""}${isVoice ? " is-voice" : ""}`}
               onFocus={() => setStopId(channel.id)}
             >
               {isRenaming ? (
@@ -582,10 +610,17 @@ export default function ChannelList({
                     tabIndex={isStop ? 0 : -1}
                     data-channel-link
                   >
-                    <span className="channel-hash" aria-hidden="true">
-                      #
-                    </span>
+                    {isVoice ? (
+                      <span className="channel-hash channel-voice-icon" aria-hidden="true">
+                        <Icon name="volume" size={14} />
+                      </span>
+                    ) : (
+                      <span className="channel-hash" aria-hidden="true">
+                        #
+                      </span>
+                    )}
                     <span className="channel-name">{channel.name}</span>
+                    {isVoice && <span className="sr-only">, {t.channels.kindVoice}</span>}
                     {channel.isPrivate && (
                       <>
                         <span className="channel-lock" aria-hidden="true">
@@ -716,6 +751,21 @@ export default function ChannelList({
                     </div>
                   )}
                 </>
+              )}
+
+              {roster.length > 0 && voice && (
+                <ul className="voice-roster" aria-label={t.voice.roster(channel.name)}>
+                  {roster.map((person) => (
+                    <VoiceMember
+                      key={person.userId}
+                      person={person}
+                      user={members.find((m) => m.id === person.userId)}
+                      speaking={Boolean(voice.speaking[person.userId])}
+                      isSelf={person.userId === currentUserId}
+                      compact
+                    />
+                  ))}
+                </ul>
               )}
             </li>
           );

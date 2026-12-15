@@ -24,6 +24,7 @@ vi.mock("@/lib/rbac", () => ({
   canRenameChannel: async () => true,
   canReorderChannels: async () => true,
 }));
+vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
 vi.mock("@/lib/moderation-db", () => ({ timeoutRefusal: async () => null }));
 vi.mock("@/lib/mentions-server", () => ({
   keepMemberMentions: async (content: string) => ({ content, mentioned: [] }),

@@ -71,10 +71,11 @@ describe("the events about one person or the whole server", () => {
     expect(toWire(read)).toEqual({ type: "channel.read", channelId: "c1", lastReadAt: "2026-12-14T10:00:00.000Z" });
   });
 
-  it("is for everyone when a member is removed or goes online, which name no channel", () => {
+  it("is for everyone when a member is removed, goes online or the server is renamed, which name no channel", () => {
     const removed: RealtimeEvent = { type: "member.removed", userId: "lina", memberId: "member-1" };
     const presence: RealtimeEvent = { type: "presence.changed", userId: "lina", state: "online" };
-    for (const event of [removed, presence]) expect(isFor(event, "olga")).toBe(true);
+    const renamed: RealtimeEvent = { type: "server.updated", name: "Weekend crew" };
+    for (const event of [removed, presence, renamed]) expect(isFor(event, "olga")).toBe(true);
   });
 });
 

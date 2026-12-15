@@ -132,6 +132,7 @@ export function isFor(event: RealtimeEvent, userId: string): boolean {
       return event.userId === userId;
     case "member.removed":
     case "presence.changed":
+    case "server.updated":
       return true;
     default:
       // Every other event is about a channel. One with no audience at all (it should not exist) reaches nobody.
@@ -139,10 +140,15 @@ export function isFor(event: RealtimeEvent, userId: string): boolean {
   }
 }
 
+/** Whether the event is about a channel and so carries an audience. */
+function hasAudience(event: RealtimeEvent): event is ChannelEvent {
+  return "audience" in event;
+}
+
 /** The event as it goes to the client: without the id or the audience it was routed by. */
 export function toWire(event: RealtimeEvent): WireEvent {
   if (event.type === "channel.read") return { type: "channel.read", channelId: event.channelId, lastReadAt: event.lastReadAt };
-  if ("audience" in event) {
+  if (hasAudience(event)) {
     const { audience, ...rest } = event;
     void audience;
     return rest;

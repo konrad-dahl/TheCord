@@ -170,14 +170,15 @@ export const PATCH = withStorableParams(async function PATCH(request: NextReques
       result = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT "id" FROM "Server" WHERE "id" = ${serverId} FOR UPDATE`;
 
-        // The flag is read again under the lock: another change may have made this channel private since Step 4
-        const current = await tx.channel.findFirst({ where: { id: channelId, serverId }, select: { isPrivate: true } });
-        if (!current) throw new ChannelGoneError();
-
         const audienceBefore = wantsAccess ? await channelAudience(channelId, tx) : null;
-        if (wantsAccess && nextPrivate && !current.isPrivate) {
-          const publicLeft = await tx.channel.count({ where: { serverId, isPrivate: false, id: { not: channelId } } });
-          if (publicLeft === 0) throw new LastPublicChannelError();
+        if (wantsAccess && nextPrivate) {
+          // The flag is read again under the lock: another change may have made this channel private since Step 4
+          const current = await tx.channel.findFirst({ where: { id: channelId, serverId }, select: { isPrivate: true } });
+          if (!current) throw new ChannelGoneError();
+          if (!current.isPrivate) {
+            const publicLeft = await tx.channel.count({ where: { serverId, isPrivate: false, id: { not: channelId } } });
+            if (publicLeft === 0) throw new LastPublicChannelError();
+          }
         }
 
         for (const change of moved) {

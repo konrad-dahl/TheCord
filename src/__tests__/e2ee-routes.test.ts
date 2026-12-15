@@ -15,32 +15,65 @@ const routes = routeFiles(API).map((file) => ({ file, path: "/api/e2ee/" + relat
 const EXPECTED = [
   "DELETE /api/e2ee/blobs/[id]",
   "DELETE /api/e2ee/devices/[deviceId]",
+  "DELETE /api/e2ee/enrolments/[id]",
   "DELETE /api/e2ee/groups/[groupId]/pending-joins/[deviceId]",
+  "DELETE /api/e2ee/recovery/passkeys/[passkeyId]",
   "DELETE /api/e2ee/welcomes/[id]",
   "GET /api/e2ee/blobs/[id]",
   "GET /api/e2ee/devices",
   "GET /api/e2ee/devices/[deviceId]/key-packages",
+  "GET /api/e2ee/enrolments",
+  "GET /api/e2ee/enrolments/[id]",
   "GET /api/e2ee/groups",
   "GET /api/e2ee/groups/[groupId]",
   "GET /api/e2ee/groups/[groupId]/commits",
   "GET /api/e2ee/groups/[groupId]/messages",
   "GET /api/e2ee/groups/[groupId]/pending-joins",
+  "GET /api/e2ee/recovery",
   "GET /api/e2ee/users/[userId]/devices",
   "GET /api/e2ee/users/[userId]/key-log",
   "GET /api/e2ee/welcomes",
   "POST /api/e2ee/devices",
   "POST /api/e2ee/devices/[deviceId]/key-packages",
+  "POST /api/e2ee/enrolments",
+  "POST /api/e2ee/enrolments/[id]/approve",
   "POST /api/e2ee/groups",
   "POST /api/e2ee/groups/[groupId]/blobs",
   "POST /api/e2ee/groups/[groupId]/commits",
   "POST /api/e2ee/groups/[groupId]/messages",
   "POST /api/e2ee/groups/[groupId]/pending-joins",
   "POST /api/e2ee/key-log",
+  "POST /api/e2ee/recovery",
+  "POST /api/e2ee/recovery/blob",
   "POST /api/e2ee/users/[userId]/key-packages/claim",
+  "PUT /api/e2ee/recovery/passkeys/[passkeyId]",
 ];
 const handlers = routes.flatMap((r) => [...r.source.matchAll(/^export (?:const|async function) (GET|POST|PUT|PATCH|DELETE)\b/gm)].map((m) => ({ ...r, method: m[1] })));
 
 describe("the routes under /api/e2ee", () => {
+  it("ask for a proof of the second factor younger than ten minutes where a person is enrolled, a device is registered or the recovery is written or released", () => {
+    // the source of one handler: from its export to the next one
+    const own = (h: (typeof handlers)[number]) => h.source.split(new RegExp(`^export (?:const|async function) ${h.method}\\b`, "m"))[1].split(/^export /m)[0];
+    const stepUp = handlers.filter((h) => /await requireFreshProof\(/.test(own(h)));
+    expect(stepUp.map((h) => `${h.method} ${h.path}`).sort()).toEqual(
+      [
+        "DELETE /api/e2ee/recovery/passkeys/[passkeyId]",
+        "POST /api/e2ee/devices",
+        "POST /api/e2ee/enrolments",
+        "POST /api/e2ee/enrolments/[id]/approve",
+        "POST /api/e2ee/recovery",
+        "POST /api/e2ee/recovery/blob",
+        "PUT /api/e2ee/recovery/passkeys/[passkeyId]",
+      ].sort(),
+    );
+    // each asks after the flag and before it touches data or reads the body
+    for (const h of stepUp) {
+      const part = own(h);
+      expect(part.indexOf("await requireFreshProof("), `${h.method} ${h.path}`).toBeGreaterThan(part.indexOf("e2eeOff()"));
+      expect(part.indexOf("await requireFreshProof("), `${h.method} ${h.path}`).toBeLessThan(part.search(/prisma\.|readJson\(/));
+    }
+  });
+
   it("are the ones named, and no others", () => {
     expect(handlers.map((h) => `${h.method} ${h.path}`).sort()).toEqual([...EXPECTED].sort());
   });

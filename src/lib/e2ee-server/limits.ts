@@ -71,3 +71,27 @@ export const WRITE_RATE: RateRule = { max: 60, windowMs: 60_000 };
 
 /** The `prevHash` of a person's first key log entry: 32 zero bytes. */
 export const KEY_LOG_START = Buffer.alloc(32);
+
+// ---- identity recovery and enrolment (audit 2.2.7, 2.2.2) ----
+
+/** The secret-storage blob (the identity seed, sealed) and one passkey's wrap of the recovery key: a few hundred bytes each. */
+export const RECOVERY_BLOB_MAX_BYTES = 2 * 1024;
+export const RECOVERY_WRAP_MAX_BYTES = 1024;
+/** What a client shows to release them: 32 bytes derived from the recovery key or from a passkey's PRF output. */
+export const RECOVERY_PROOF_BYTES = 32;
+/** Wrong proofs the blob endpoint takes before it locks, and for how long (a proof is 256 bits: this is a guard against a stolen session, not against guessing). */
+export const RECOVERY_MAX_WRONG = 10;
+export const RECOVERY_LOCK_MS = 24 * 60 * 60_000;
+/** Requests to release the blob, wrong or right. */
+export const RECOVERY_RATE: RateRule = { max: 30, windowMs: 10 * 60_000 };
+/** Writes of the recovery set-up (the blob, a passkey's wrap). */
+export const RECOVERY_WRITE_RATE: RateRule = { max: 10, windowMs: 60 * 60_000 };
+
+/** An enrolment request (a device's id, key, an ephemeral key and a nonce) and the approver's answer (the seed and a certificate, sealed). */
+export const ENROLMENT_REQUEST_MAX_BYTES = 1024;
+export const ENROLMENT_ANSWER_MAX_BYTES = 2048;
+/** A request lives ten minutes: a short code is only as strong as the time anyone has to find another request with the same one. */
+export const ENROLMENT_TTL_MS = 10 * 60_000;
+/** Requests one person may have waiting. */
+export const MAX_PENDING_ENROLMENTS = 5;
+export const ENROLMENT_RATE: RateRule = { max: 20, windowMs: 10 * 60_000 };

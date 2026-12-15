@@ -4,6 +4,7 @@ import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { readJson } from "@/lib/read-body";
 import { guardMutation } from "@/lib/same-origin";
+import { requireFreshProof } from "@/lib/second-factor/gate";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { encodeBytes } from "@/lib/e2ee-server/bytes";
 import { registerDeviceSchema } from "@/lib/e2ee-server/schemas";
@@ -12,7 +13,7 @@ import { invalid, isUniqueViolation, limited, refuse, serverError, unauthorized 
 
 /**
  * GET /api/e2ee/devices
- * The caller's own devices, revoked ones included: { devices: [{ deviceId, certificate, createdAt, revokedAt }] }.
+ * The caller's own devices, revoked ones included, and the caller's own id (the certificates name it): { userId, devices: [{ deviceId, certificate, createdAt, revokedAt }] }.
  */
 export async function GET() {
   try {
@@ -24,6 +25,7 @@ export async function GET() {
 
     const rows = await prisma.e2eeDevice.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } });
     return NextResponse.json({
+      userId: user.id,
       devices: rows.map((d) => ({ deviceId: d.id, certificate: encodeBytes(d.certificate), createdAt: d.createdAt.toISOString(), revokedAt: d.revokedAt?.toISOString() ?? null })),
     });
   } catch (error) {
@@ -34,7 +36,9 @@ export async function GET() {
 /**
  * POST /api/e2ee/devices { deviceId, certificate }
  * Registers a browser's device. `deviceId` is the UUID the browser made and put in its certificate; `certificate` is the
- * MLS credential, kept as bytes and never read. A person holds at most MAX_LIVE_DEVICES devices that are not revoked.
+ * certificate the person's identity key signed for it, kept as bytes and never read here (the readers check it). A person holds at most
+ * MAX_LIVE_DEVICES devices that are not revoked. Registering a device is an enrolment, so it needs a proof of the second factor younger
+ * than ten minutes (403 `reverification_required`).
  */
 export const POST = guardMutation(async function POST(req: NextRequest) {
   try {
@@ -43,6 +47,8 @@ export const POST = guardMutation(async function POST(req: NextRequest) {
     if (!user) return unauthorized();
     const off = e2eeOff();
     if (off) return off;
+    const stale = await requireFreshProof(user, await headers());
+    if (stale) return stale;
     const slow = limited("register", user.id, REGISTER_RATE);
     if (slow) return slow;
 

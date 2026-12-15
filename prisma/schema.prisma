@@ -160,6 +160,9 @@ model User {
   e2eeDevices E2eeDevice[]
   e2eeBlobs   E2eeBlob[]
   e2eeKeyLog  E2eeKeyLogEntry[]
+  e2eeRecovery        E2eeRecovery?
+  e2eeRecoveryPasskeys E2eeRecoveryPasskey[]
+  e2eeEnrolments      E2eeEnrolment[]
 
   createdAt DateTime @default(now())
 
@@ -846,6 +849,9 @@ model Passkey {
   backedUp     Boolean  @default(false)
   prfEnabled   Boolean  @default(false)
 
+  // The recovery key wrapped under this passkey's PRF output, if the person set one up (E2eeRecoveryPasskey)
+  recoveryWraps E2eeRecoveryPasskey[]
+
   createdAt  DateTime  @default(now())
   lastUsedAt DateTime?
 
@@ -1032,6 +1038,56 @@ model E2eeKeyLogEntry {
 
   @@unique([userId, prevHash])
   @@index([userId, seq])
+}
+
+// The secret-storage blob of a person's identity: the identity seed sealed in the browser under the recovery key (AES-256-GCM), so
+// the server holds bytes it cannot open. `verifier` is SHA-256 of a value derived from the recovery key (the proof); the blob is
+// released only to a request that shows it, and only to a session with a proof of the second factor younger than ten minutes.
+// Every wrong proof adds to `failedAttempts`, counted before it is looked at; the tenth sets `lockedUntil` and the blob is
+// refused until then. `acknowledgedAt` is when the person confirmed they understood that losing every device and the key loses
+// the history: a blob is not stored without it. One row per person.
+model E2eeRecovery {
+  userId         String    @id
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  blob           Bytes
+  verifier       Bytes
+  acknowledgedAt DateTime
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now())
+}
+
+// The recovery key wrapped under one passkey's WebAuthn PRF output (TheCord's own credential, `Passkey`): the passkey unlocks the
+// same secret-storage blob without the key being typed. `verifier` is SHA-256 of the proof derived from that PRF output; a wrong
+// one counts toward the same lock as the recovery key's. Deleted with the passkey.
+model E2eeRecoveryPasskey {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  passkeyId String
+  passkey   Passkey  @relation(fields: [passkeyId], references: [id], onDelete: Cascade)
+  wrap      Bytes
+  verifier  Bytes
+  createdAt DateTime @default(now())
+
+  @@unique([userId, passkeyId])
+}
+
+// A new device asking a person's existing device to certify it. `request` is the bytes the new device made (its id, its signature
+// key, an ephemeral key, a nonce); `answer` is what the approving device sealed to that ephemeral key. The server reads neither.
+// A request lives ten minutes and is deleted when it is taken or expires.
+model E2eeEnrolment {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  request    Bytes
+  answer     Bytes?
+  approvedAt DateTime?
+  expiresAt  DateTime
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
 }
 
 // An address that asked, on the start page of the closed beta, to hear when TheCord opens. One row per address (lower case); a

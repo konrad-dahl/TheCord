@@ -36,6 +36,20 @@ function matches(row: Row, where: Row | undefined): boolean {
   });
 }
 
+/** A compound unique key in a where (`userId_passkeyId: { userId, passkeyId }`) is the fields it names. */
+function flatten(where: Row): Row {
+  return Object.fromEntries(Object.entries(where).flatMap(([key, value]) => (key.includes("_") && value !== null && typeof value === "object" && !(value instanceof Date) && !Buffer.isBuffer(value) ? Object.entries(value as Row) : [[key, value]])));
+}
+
+function apply(row: Row, data: Row) {
+  for (const [key, value] of Object.entries(data)) {
+    if (value !== null && typeof value === "object" && "increment" in value) {
+      const by = (value as { increment: number | bigint }).increment;
+      row[key] = typeof row[key] === "bigint" ? row[key] + BigInt(by) : row[key] + Number(by);
+    } else row[key] = value;
+  }
+}
+
 interface TableSpec {
   /** Sets of fields that must be unique together. */
   unique: string[][];
@@ -63,7 +77,23 @@ function table(spec: TableSpec) {
       return (await api.findMany({ where, orderBy, take: 1 }))[0] ?? null;
     },
     async findUnique({ where }: { where: Row }) {
-      return rows.find((r) => matches(r, where)) ? { ...rows.find((r) => matches(r, where))! } : null;
+      const found = rows.find((r) => matches(r, flatten(where)));
+      return found ? { ...found } : null;
+    },
+    /** One row, changed in place and returned as it is after (the real client answers with the row after the change). */
+    async update({ where, data }: { where: Row; data: Row }) {
+      const found = rows.find((r) => matches(r, flatten(where)));
+      if (!found) throw new Error("the fake database found no row to update");
+      apply(found, data);
+      return { ...found };
+    },
+    async upsert({ where, create, update }: { where: Row; create: Row; update: Row }) {
+      const found = rows.find((r) => matches(r, flatten(where)));
+      if (found) {
+        apply(found, update);
+        return { ...found };
+      }
+      return api.create({ data: create });
     },
     async findMany({ where, orderBy, take }: { where?: Row; orderBy?: Row; take?: number } = {}) {
       let found = rows.filter((r) => matches(r, where)).map((r) => ({ ...r }));
@@ -79,14 +109,7 @@ function table(spec: TableSpec) {
     },
     async updateMany({ where, data }: { where?: Row; data: Row }) {
       const found = rows.filter((r) => matches(r, where));
-      for (const row of found) {
-        for (const [key, value] of Object.entries(data)) {
-          if (value !== null && typeof value === "object" && "increment" in value) {
-            const by = (value as { increment: number | bigint }).increment;
-            row[key] = typeof row[key] === "bigint" ? row[key] + BigInt(by) : row[key] + Number(by);
-          } else row[key] = value;
-        }
-      }
+      for (const row of found) apply(row, data);
       return { count: found.length };
     },
     async deleteMany({ where }: { where?: Row } = {}) {
@@ -117,6 +140,10 @@ export function createFakeE2eeDb() {
     e2eeBlob: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
     e2eePendingJoin: table({ unique: [["id"], ["groupId", "deviceId"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
     e2eeKeyLogEntry: table({ unique: [["seq"], ["userId", "prevHash"]], defaults: () => ({ seq: BigInt(++seq), createdAt: now() }) }),
+    e2eeRecovery: table({ unique: [["userId"]], defaults: () => ({ failedAttempts: 0, lockedUntil: null, createdAt: now(), updatedAt: now() }) }),
+    e2eeRecoveryPasskey: table({ unique: [["id"], ["userId", "passkeyId"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
+    e2eeEnrolment: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), answer: null, approvedAt: null, createdAt: now() }) }),
+    passkey: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), prfEnabled: false }) }),
     member: table({ unique: [["id"], ["userId", "serverId"]], defaults: () => ({ id: randomUUID(), role: "GUEST" }) }),
   };
 
@@ -149,7 +176,7 @@ export function createFakeE2eeDb() {
   function dump(): string {
     const lines: string[] = [];
     for (const [name, t] of Object.entries(tables)) {
-      if (name === "member") continue; // the existing table of server memberships, which is not part of this store
+      if (name === "member" || name === "passkey") continue; // the existing table of server memberships, which is not part of this store
       for (const row of t.rows) {
         lines.push(Object.values(row).map((v) => (Buffer.isBuffer(v) ? v.toString("hex") : v instanceof Date ? v.toISOString() : String(v))).join("\t"));
       }

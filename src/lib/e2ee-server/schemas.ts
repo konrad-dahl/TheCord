@@ -3,6 +3,8 @@ import { bytesSchema } from "./bytes";
 import {
   CERTIFICATE_MAX_BYTES,
   COMMIT_MAX_BYTES,
+  ENROLMENT_ANSWER_MAX_BYTES,
+  ENROLMENT_REQUEST_MAX_BYTES,
   KEY_LOG_ENTRY_MAX_BYTES,
   KEY_PACKAGES_PER_UPLOAD,
   KEY_PACKAGE_MAX_BYTES,
@@ -10,6 +12,9 @@ import {
   MAX_REMOVES_PER_COMMIT,
   MESSAGE_MAX_BYTES,
   REF_MAX_BYTES,
+  RECOVERY_BLOB_MAX_BYTES,
+  RECOVERY_PROOF_BYTES,
+  RECOVERY_WRAP_MAX_BYTES,
   REF_MIN_BYTES,
   WELCOME_MAX_BYTES,
 } from "./limits";
@@ -74,3 +79,28 @@ export const keyLogSchema = z.strictObject({
   prevHash: bytesSchema(32, 32),
   entry: bytesSchema(KEY_LOG_ENTRY_MAX_BYTES),
 });
+
+// ---- identity recovery and enrolment ----
+
+export const recoverySchema = z.strictObject({
+  /** The secret-storage blob: the identity seed sealed in the browser under the recovery key. */
+  blob: bytesSchema(RECOVERY_BLOB_MAX_BYTES),
+  /** A value derived from the recovery key; the server keeps its SHA-256 and compares what it is shown later. */
+  proof: bytesSchema(RECOVERY_PROOF_BYTES, RECOVERY_PROOF_BYTES),
+  /** The person has read that losing every device and the key loses the history. Nothing is stored without it. */
+  acknowledged: z.literal(true, { error: "acknowledgement_required" }),
+});
+
+export const recoveryReleaseSchema = z.strictObject({
+  proof: bytesSchema(RECOVERY_PROOF_BYTES, RECOVERY_PROOF_BYTES),
+  /** Release by the proof of this passkey's PRF output instead of the recovery key's; the wrap comes with the blob. */
+  passkeyId: z.string().min(1).max(64).optional(),
+});
+
+export const recoveryPasskeySchema = z.strictObject({
+  wrap: bytesSchema(RECOVERY_WRAP_MAX_BYTES),
+  proof: bytesSchema(RECOVERY_PROOF_BYTES, RECOVERY_PROOF_BYTES),
+});
+
+export const enrolmentSchema = z.strictObject({ request: bytesSchema(ENROLMENT_REQUEST_MAX_BYTES) });
+export const enrolmentAnswerSchema = z.strictObject({ answer: bytesSchema(ENROLMENT_ANSWER_MAX_BYTES) });

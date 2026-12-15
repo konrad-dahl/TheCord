@@ -62,7 +62,14 @@ export type DirectEvent =
    */
   | { type: "mention.created"; mention: MentionWire }
   /** The person changed their notification settings for a server (on this device or another): their open pages ask again. */
-  | { type: "notifications.changed"; serverId: string };
+  | { type: "notifications.changed"; serverId: string }
+  /**
+   * A new device of this person asked an existing one to certify it (end-to-end encryption, E2EE_ENABLED): their other devices
+   * show the request. It carries the request's id and nothing else; the bytes are fetched from GET /api/e2ee/enrolments.
+   */
+  | { type: "e2ee.enrolment.requested"; id: string }
+  /** A device approved the request: the device that made it fetches the answer. */
+  | { type: "e2ee.enrolment.approved"; id: string };
 
 export type DirectHandler = (event: DirectEvent) => void;
 

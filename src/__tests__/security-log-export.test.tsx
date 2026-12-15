@@ -20,7 +20,10 @@ interface Row {
 const log = vi.hoisted(() => ({ rows: [] as Row[] }));
 
 vi.mock("@/lib/stored-limits", async () => (await import("./no-stored-limits")).noStoredLimits());
-vi.mock("@/lib/auth", () => ({ getAuthenticatedUser: vi.fn(async () => ({ id: "u-me", email: "me@example.test", name: "Me" })) }));
+vi.mock("@/lib/auth", () => {
+  const me = vi.fn(async () => ({ id: "u-me", email: "me@example.test", name: "Me" }));
+  return { getAuthenticatedUser: me, getVerifiedUser: async () => ({ user: await me(), refusal: null }) };
+});
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
 vi.mock("@/lib/prisma", () => {
   const empty = { findMany: vi.fn(async () => []) };

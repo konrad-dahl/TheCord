@@ -125,12 +125,10 @@ function cookieHeader(proof: Proof | string | null, sid = session.sid): string {
 const proofOf = (overrides: Partial<Proof> = {}): Proof => ({ userId: "u-1", sessionId: "sess_1", verifiedAt: NOW, renewedAt: NOW, ...overrides });
 
 function requestFor({ path, method }: Entry, cookie: string | null): NextRequest {
-  // The join route is a form's target: it reads form data and answers a body of another type with 400
-  const form = path === "/api/servers/join";
   return new NextRequest(urlFor(path), {
     method,
-    headers: { "content-type": form ? "application/x-www-form-urlencoded" : "application/json", ...(cookie ? { cookie } : {}) },
-    body: method === "GET" ? undefined : form ? "lang=en&code=abcdefgh" : "{}",
+    headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+    body: method === "GET" ? undefined : "{}",
   });
 }
 
@@ -442,6 +440,6 @@ describe("the pages", () => {
   it("keeps the join-by-invite route behind the check", () => {
     const source = readFileSync(join(__dirname, "../app/api/servers/join/route.ts"), "utf8");
     expect(source).toMatch(/getAcceptedUser\(/);
-    expect(source.indexOf("getAcceptedUser(")).toBeLessThan(source.indexOf("prisma.member.create"));
+    expect(source.indexOf("getAcceptedUser(")).toBeLessThan(source.indexOf("redeemInvite(user.id"));
   });
 });

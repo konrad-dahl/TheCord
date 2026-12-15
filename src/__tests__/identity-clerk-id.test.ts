@@ -17,6 +17,11 @@ interface Row {
   termsAcceptedAt: Date | null;
 }
 
+// The setup file puts the tests on the demo login; this suite is about the Clerk login and says so before anything is imported
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_AUTH_MODE = "clerk";
+});
+
 const world = vi.hoisted(() => ({
   rows: [] as Array<Record<string, unknown>>,
   events: [] as Array<Record<string, unknown>>,

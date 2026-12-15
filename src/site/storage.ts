@@ -63,6 +63,14 @@ export const storageAllowlist: StorageEntry[] = [
     inProduction: true,
   },
   {
+    key: "thecord-e2ee",
+    where: "indexedDB",
+    purpose:
+      "The end-to-end encryption package's database (src/lib/e2ee): the device's keys and groups, sealed with a key the browser holds and cannot show, so a conversation can be read again after a reload. Created only when the package is switched on (E2EE_ENABLED); with the switch off nothing opens it. Essential when on: the person asks for private conversations by using them. Switching it on needs a line in the privacy policy's Cookies section and this entry set to inProduction.",
+    essential: true,
+    inProduction: false,
+  },
+  {
     key: "demo_user",
     where: "cookie",
     purpose: "Picks the demo user in demo mode. Never set in production.",

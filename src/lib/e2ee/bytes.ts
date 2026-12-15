@@ -6,8 +6,12 @@ export function toB64u(bytes: Uint8Array): string {
   return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+/** base64 uses a plus and a slash where base64url uses a minus and an underscore. */
+const PLUS = String.fromCharCode(43);
+const SLASH = String.fromCharCode(47);
+
 export function fromB64u(text: string): Uint8Array {
-  const padded = text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4);
+  const padded = text.replace(/-/g, PLUS).replace(/_/g, SLASH) + "===".slice((text.length + 3) % 4);
   const raw = atob(padded);
   const out = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);

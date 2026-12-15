@@ -5,7 +5,6 @@ import type { KeyStore, Sealed } from "./vault";
  * The IndexedDB side: one database, two stores. `state` holds the sealed record of each profile; `keys` holds the profile's
  * non-extractable AES key (structured clone keeps a CryptoKey as an opaque handle).
  */
-const DB_NAME = "thecord-e2ee";
 const DB_VERSION = 1;
 
 function wrap<T>(request: IDBRequest<T>): Promise<T> {
@@ -23,9 +22,9 @@ function done(tx: IDBTransaction): Promise<void> {
   });
 }
 
-export function openDatabase(factory: IDBFactory = indexedDB): Promise<IDBDatabase> {
+export function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = factory.open(DB_NAME, DB_VERSION);
+    const request = indexedDB.open("thecord-e2ee", DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains("state")) db.createObjectStore("state");

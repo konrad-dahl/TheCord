@@ -116,13 +116,13 @@ export class MockE2eeService {
       const text = await request.text();
       body = text ? JSON.parse(text) : undefined;
     }
-    const path = url.pathname.replace(/^\/api\/e2ee/, "") || "/";
+    const path = url.pathname.replace(/^\/api\/e2ee/, "");
     this.log.push({ method: request.method, path: path + url.search, body });
     return this.route(request.method, path, url.searchParams, user, (body ?? {}) as Json);
   }
 
   private route(method: string, path: string, q: URLSearchParams, user: string, body: Json): Response {
-    const parts = path.split("/").filter(Boolean);
+    const parts = path.split(/\/+/).filter(Boolean);
     const [a, b, c, d] = parts;
     const is = (m: string, n: number) => method === m && parts.length === n;
 

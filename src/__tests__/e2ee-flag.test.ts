@@ -1,0 +1,170 @@
+// @vitest-environment node
+// The switch on every entry point of the browser half: with E2EE_ENABLED off (the page is told `enabled: false`) nothing starts,
+// nothing is opened and nothing is requested; with it on, the same calls work. Both states, at each way in.
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { E2eeClient } from "@/lib/e2ee/client";
+import { E2eeEngine } from "@/lib/e2ee/engine";
+import { E2eeDisabledError, e2eeEnabledValue, requireE2ee } from "@/lib/e2ee/flag";
+import { createHandler } from "@/lib/e2ee/handler";
+import { MockE2eeService } from "@/lib/e2ee/mock-service";
+import type { Reply, Request } from "@/lib/e2ee/rpc";
+import { asUser, bytes, newBrowser, openTab, str } from "./e2ee-browser-fakes";
+
+const LIB = path.resolve(__dirname, "../lib/e2ee");
+
+/** A Worker that is the real handler in this thread: the page's messages go in, the replies come back. */
+function fakeWorker(handle: (request: Request) => Promise<Reply>) {
+  const worker = {
+    onmessage: null as ((event: { data: Reply }) => void) | null,
+    postMessage(request: Request) {
+      void handle(request).then((reply) => worker.onmessage?.({ data: reply }));
+    },
+    terminate: vi.fn(),
+  };
+  return worker as unknown as Worker & { terminate: ReturnType<typeof vi.fn> };
+}
+
+describe("the switch's value", () => {
+  it("is on only for the text true, as on the server", () => {
+    expect(e2eeEnabledValue("true")).toBe(true);
+    for (const off of [undefined, "", "false", "1", "TRUE", "yes", " true"]) expect(e2eeEnabledValue(off)).toBe(false);
+  });
+  it("requireE2ee throws unless it is exactly true", () => {
+    expect(() => requireE2ee(true)).not.toThrow();
+    expect(() => requireE2ee(false)).toThrow(E2eeDisabledError);
+    expect(() => requireE2ee("true" as unknown as boolean)).toThrow(E2eeDisabledError);
+    expect(() => requireE2ee(undefined as unknown as boolean)).toThrow(E2eeDisabledError);
+  });
+});
+
+describe("the engine", () => {
+  it("is not made while the switch is off, and touches no database, lock or request", async () => {
+    const touched = vi.fn();
+    const spy = new Proxy({}, { get: () => touched });
+    expect(() =>
+      E2eeEngine.create({ enabled: false, profile: "p", Mls: touched as never, store: spy as never, vault: spy as never, locks: spy as never, api: spy as never }),
+    ).toThrow(E2eeDisabledError);
+    expect(touched).not.toHaveBeenCalled();
+  });
+
+  it("works while it is on", async () => {
+    const service = new MockE2eeService();
+    const tab = await openTab(newBrowser(), asUser(service, "alice"), { profile: "alice", enabled: true });
+    expect((await tab.open()).deviceId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe("the page's entry point", () => {
+  it("refuses before it makes a worker when the switch is off", async () => {
+    const createWorker = vi.fn();
+    await expect(E2eeClient.open({ enabled: false, profile: "alice", createWorker })).rejects.toBeInstanceOf(E2eeDisabledError);
+    expect(createWorker).not.toHaveBeenCalled();
+  });
+
+  it("opens, and carries a conversation through the worker's messages, when the switch is on", async () => {
+    const service = new MockE2eeService();
+    service.addMember("s1", "alice", "OWNER");
+    service.addMember("s1", "bob");
+    const make = (user: string) => {
+      const browser = newBrowser();
+      return fakeWorker(createHandler(async (options) => openTab(browser, asUser(service, user), { profile: options.profile, enabled: options.enabled })));
+    };
+    const a = await E2eeClient.open({ enabled: true, profile: "alice", createWorker: () => make("alice") });
+    const b = await E2eeClient.open({ enabled: true, profile: "bob", createWorker: () => make("bob") });
+    const { groupId } = await a.createGroup("s1");
+    expect((await a.addDevices(groupId, "bob")).added).toEqual([b.deviceId]);
+    await b.joinWelcomes();
+    await a.send(groupId, bytes("through the worker"));
+    const got = await b.receive(groupId);
+    expect(got.map((m) => str(m.plaintext))).toEqual(["through the worker"]);
+    await expect(a.addDevices("no-such-group", "bob")).rejects.toThrow(/not in that group/);
+    a.close();
+    b.close();
+  });
+});
+
+describe("the worker's handler", () => {
+  it("answers a start with the switch off by refusing, and builds nothing", async () => {
+    const start = vi.fn();
+    const handle = createHandler(start);
+    const reply = await handle({ id: 1, method: "start", args: [{ enabled: false, profile: "p" }] });
+    expect(reply).toMatchObject({ id: 1, ok: false, error: { name: "E2eeDisabledError" } });
+    expect(start).not.toHaveBeenCalled();
+    expect(await handle({ id: 2, method: "open", args: [] })).toMatchObject({ ok: false, error: { message: expect.stringContaining("not been started") } });
+  });
+
+  it("refuses a method it does not know", async () => {
+    const service = new MockE2eeService();
+    const handle = createHandler(async (options) => openTab(newBrowser(), asUser(service, "alice"), { profile: options.profile }));
+    expect((await handle({ id: 1, method: "start", args: [{ enabled: true, profile: "p" }] })).ok).toBe(true);
+    const reply = await handle({ id: 2, method: "export_state" as never, args: [] });
+    expect(reply).toMatchObject({ ok: false, error: { message: "Unknown method export_state" } });
+  });
+});
+
+describe("the mock service of the routes' contract", () => {
+  it("answers 404 to every route while it is off, after the person is known, and 401 to a visitor", async () => {
+    const off = new MockE2eeService({ enabled: false });
+    for (const [method, url] of [
+      ["GET", "/api/e2ee/devices"],
+      ["POST", "/api/e2ee/devices"],
+      ["GET", "/api/e2ee/groups?deviceId=x"],
+      ["GET", "/api/e2ee/welcomes?deviceId=x"],
+    ]) {
+      const response = await asUser(off, "alice")(url, { method, ...(method === "POST" ? { body: "{}" } : {}) });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: "Not found" });
+    }
+    expect((await off.fetch("/api/e2ee/devices")).status).toBe(401);
+    expect((await new MockE2eeService().fetch("/api/e2ee/devices")).status).toBe(401);
+  });
+});
+
+describe("every way in is behind the switch (the sources)", () => {
+  const read = (file: string) => readFileSync(path.join(LIB, file), "utf8");
+
+  it("makes an engine only through E2eeEngine.create, which checks the switch first", () => {
+    const sources = readdirSync(LIB).filter((f) => f.endsWith(".ts") && !f.endsWith(".d.ts"));
+    for (const file of sources) {
+      if (file === "engine.ts") continue;
+      expect(read(file), file).not.toMatch(/new E2eeEngine\(/);
+    }
+    const engine = read("engine.ts");
+    expect(engine).toMatch(/static create\(deps: EngineDeps\): E2eeEngine \{\s*requireE2ee\(deps\.enabled\);\s*return new E2eeEngine\(deps\);/);
+    expect(engine).toMatch(/private constructor\(/);
+  });
+
+  it("makes a worker only after the switch is checked, and starts the engine only after it", () => {
+    const client = read("client.ts");
+    expect(client.indexOf("requireE2ee(options.enabled)")).toBeGreaterThan(-1);
+    expect(client.indexOf("requireE2ee(options.enabled)")).toBeLessThan(client.indexOf("new Worker("));
+    expect(client.match(/new Worker\(/g)).toHaveLength(1);
+    const handler = read("handler.ts");
+    expect(handler.indexOf("requireE2ee(options.enabled)")).toBeLessThan(handler.indexOf("await start(options)"));
+  });
+
+  it("opens the database and takes the locks only inside the worker's start", () => {
+    for (const file of readdirSync(LIB).filter((f) => f.endsWith(".ts") && !f.endsWith(".d.ts") && f !== "worker.ts")) {
+      // A definition ("function openDatabase(") is not a call.
+      expect(read(file), file).not.toMatch(/(?<!function )\b(openDatabase|webLocks)\(/);
+    }
+    const worker = read("worker.ts");
+    expect(worker).toMatch(/createHandler\(async \(options\) => \{[\s\S]*openDatabase\(\)[\s\S]*webLocks\(\)/);
+  });
+});
+
+describe("nothing visible changes", () => {
+  it("is imported by no page, component or route: the app's bundle does not carry it", () => {
+    const src = path.resolve(__dirname, "..");
+    const walk = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) return entry.name === "__tests__" || full === LIB ? [] : walk(full);
+        return /\.(ts|tsx|mjs|js)$/.test(entry.name) ? [full] : [];
+      });
+    const importers = walk(src).filter((file) => /from\s+["'](@\/lib\/e2ee|(\.\.?\/)+(lib\/)?e2ee)(\/[^"']*)?["']/.test(readFileSync(file, "utf8")));
+    expect(importers).toEqual([]);
+  });
+});

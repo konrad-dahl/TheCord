@@ -49,11 +49,11 @@ export default async function MessagesPage({ lang, params }: { lang: Lang; param
     .findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "asc" }, // the order the person joined in, as on a server's page
-      select: { ...membershipForUnread, server: { select: { name: true, channels: { select: { id: true } } } } },
+      select: { ...membershipForUnread, server: { select: { name: true, iconId: true, channels: { select: { id: true } } } } },
     })
     .then(async (memberships) => {
       const unreadMap = await unreadByChannel(memberships);
-      return memberships.map((m) => ({ id: m.serverId, name: m.server.name, ...serverUnread(m.server.channels, unreadMap) }));
+      return memberships.map((m) => ({ id: m.serverId, name: m.server.name, iconId: m.server.iconId, ...serverUnread(m.server.channels, unreadMap) }));
     })
     .catch((error) => {
       console.error("The servers of the rail:", error);

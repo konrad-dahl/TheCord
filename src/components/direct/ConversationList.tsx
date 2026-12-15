@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Avatar from "@/components/Avatar";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { ConversationSummary } from "@/lib/direct";
 import { mentionsAsText } from "@/lib/mentions";
@@ -56,9 +57,7 @@ export default function ConversationList({
                   aria-current={isActive ? "page" : undefined}
                   data-conversation-link
                 >
-                  <span className="avatar avatar-sm bg-tertiary direct-avatar" aria-hidden="true">
-                    {name[0]?.toUpperCase()}
-                  </span>
+                  <Avatar className="avatar avatar-sm bg-tertiary direct-avatar" name={name} pictureId={conversation.other?.avatarId ?? null} />
                   <span className="direct-row-body">
                     <span className="direct-row-top">
                       <span className="direct-row-name">{name}</span>

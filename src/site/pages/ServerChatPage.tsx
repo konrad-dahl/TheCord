@@ -14,6 +14,7 @@ import { PresenceProvider } from "@/components/chat/PresenceContext";
 import Link from "next/link";
 import CopyInviteButton from "@/components/CopyInviteButton";
 import Icon from "@/components/Icon";
+import Avatar from "@/components/Avatar";
 import DebugToggle from "@/components/DebugToggle";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
@@ -120,7 +121,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
   const memberships = await prisma.member.findMany({
     where: { userId: user.id },
     orderBy: { createdAt: "asc" }, // the rail keeps the order the person joined in, so its tiles stay where they are
-    select: { ...membershipForUnread, server: { select: { name: true, channels: { select: { id: true } } } } },
+    select: { ...membershipForUnread, server: { select: { name: true, iconId: true, channels: { select: { id: true } } } } },
   });
   const unreadMap = await unreadByChannel(memberships);
   const initialUnread = Object.fromEntries(channels.map((c) => [c.id, unreadMap.get(c.id) ?? { unread: false, mentions: 0 }]));
@@ -129,7 +130,7 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
     .reduce((sum, m) => sum + serverUnread(m.server.channels, unreadMap).mentions, 0);
 
   // The person's servers for the phone's rail, each with what is unread in it
-  const railServers = memberships.map((m) => ({ id: m.serverId, name: m.server.name, ...serverUnread(m.server.channels, unreadMap) }));
+  const railServers = memberships.map((m) => ({ id: m.serverId, name: m.server.name, iconId: m.server.iconId, ...serverUnread(m.server.channels, unreadMap) }));
 
   // Only an owner or a moderator sees the invite link, the moderation log and who is timed out
   const showInvite = await canGenerateInvite(user.id, serverId);
@@ -150,7 +151,12 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
     <div className="server-info-header">
       <div className="server-info-text">
         <p className="eyebrow">{t.server.eyebrow}</p>
-        <h1 className="server-info-title">{server.name}</h1>
+        <div className="server-info-head">
+          <Avatar className="avatar avatar-md bg-tertiary server-info-icon" name={server.name} pictureId={server.iconId} />
+          <h1 className="server-info-title">{server.name}</h1>
+        </div>
+        {/* The description is plain text, placed as a text node */}
+        {server.description && <p className="server-info-description">{server.description}</p>}
         <p className="server-info-meta">
           <span className={`role-label role-${member.role.toLowerCase()}`}>{t.common.roles[member.role] ?? member.role}</span>
           {server.isRestricted && (
@@ -169,9 +175,9 @@ export default async function ServerChatPage({ lang, params }: ServerChatPagePro
           <Link
             href={pathTo(lang, "serverSettings", { id: serverId })}
             className="btn btn-secondary btn-sm"
-            title={t.serverSettings.linkTitle}
+            title={member.role === "OWNER" ? t.serverSettings.linkOwnerTitle : t.serverSettings.linkTitle}
           >
-            <Icon name="lock" /> {t.serverSettings.link}
+            <Icon name="lock" /> {member.role === "OWNER" ? t.serverSettings.linkOwner : t.serverSettings.link}
           </Link>
         )}
       </div>

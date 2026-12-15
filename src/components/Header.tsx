@@ -1,6 +1,7 @@
 import type { User } from "@prisma/client";
 import Link from "next/link";
 import HeaderNav from "@/components/HeaderNav";
+import HeaderProfile from "@/components/HeaderProfile";
 import DemoUserSwitcher from "@/components/auth/DemoUserSwitcher";
 import { DEMO_SIGNED_OUT, isDemoAuth } from "@/lib/auth-mode";
 import { AccountControl } from "@konrad-dahl/clerk-kit/next/account";
@@ -26,6 +27,7 @@ export default function Header({ lang, user }: { lang: Lang; user: User | null }
 
         <div className="header-auth">
           <LangSwitch />
+          {user && <HeaderProfile lang={lang} user={user} />}
           <AccountControl signInLabel={t.header.signIn} afterSignInUrl={pathTo(lang, "servers")} demo={demo} />
         </div>
       </div>

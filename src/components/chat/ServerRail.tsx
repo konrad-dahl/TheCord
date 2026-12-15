@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, type MouseEvent } from "react";
 import Link from "next/link";
 import Icon from "@/components/Icon";
+import Avatar from "@/components/Avatar";
 import { useDirect } from "@/components/direct/DirectProvider";
 import { usePanels } from "@/components/chat/Panels";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -13,6 +14,8 @@ import { pathTo } from "@/site/routes";
 export interface RailServer {
   id: string;
   name: string;
+  /** The server's icon, or null/absent for the first letter of its name. */
+  iconId?: string | null;
   unread: boolean;
   mentions: number;
 }
@@ -95,7 +98,7 @@ export default function ServerRail({
                 onClick={(event) => onTap(event, active)}
                 title={server.name}
               >
-                <span aria-hidden="true">{[...server.name][0]?.toUpperCase()}</span>
+                <Avatar className="rail-icon" name={server.name} pictureId={server.iconId ?? null} />
                 <span className="sr-only">
                   {server.name}
                   {!active && server.unread ? `. ${t.unread.server}` : ""}

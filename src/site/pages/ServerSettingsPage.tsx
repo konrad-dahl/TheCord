@@ -9,6 +9,7 @@ import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import Icon from "@/components/Icon";
 import LocalTime from "@/components/LocalTime";
 import UnbanButton from "@/components/server/UnbanButton";
+import ServerIdentityForm from "@/components/settings/ServerIdentityForm";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
@@ -78,6 +79,23 @@ export default async function ServerSettingsPage({ lang, params, searchParams }:
           <Icon name="arrow-left" /> {s.back}
         </Link>
       </header>
+
+      {member.role === "OWNER" && (
+        <section className="settings-section" aria-labelledby="identity-heading">
+          <h2 id="identity-heading" className="settings-heading">
+            {s.profileTitle}
+          </h2>
+          <div className="settings-body">
+            <p className="settings-lead">{s.profileLead}</p>
+            <ServerIdentityForm
+              serverId={serverId}
+              serverName={member.server.name}
+              iconId={member.server.iconId}
+              description={member.server.description}
+            />
+          </div>
+        </section>
+      )}
 
       <section className="settings-section" aria-labelledby="audit-heading">
         <h2 id="audit-heading" className="settings-heading">

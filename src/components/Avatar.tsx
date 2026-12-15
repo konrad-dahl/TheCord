@@ -1,0 +1,49 @@
+"use client";
+
+import { useState, type CSSProperties } from "react";
+import { pictureUrl } from "@/lib/pictures";
+
+interface AvatarProps {
+  /** The name of the person or the server: its first letter is what shows when there is no picture, or the picture does not load. */
+  name: string;
+  /** The id of the picture (a profile picture or a server icon), or null for none. */
+  pictureId?: string | null;
+  /** The person's role colour, as the border of the circle. */
+  style?: CSSProperties;
+  /** The classes the circle already carries where it is used (size, background, the place's own class). */
+  className?: string;
+}
+
+/**
+ * A person's profile picture or a server's icon, with the first letter of the name in a circle as the fallback: no picture
+ * is set, or the picture cannot be fetched (the person who set it was removed from the servers they share with the
+ * viewer, or the file is gone). The picture is fetched from /api/pictures/[id], which asks whether the viewer may read
+ * it. The image is decorative, since the name is always written beside it, so it has no alt text. It is only ever put in
+ * as the source of an img element, never as markup.
+ */
+export default function Avatar({ name, pictureId = null, style, className = "avatar avatar-sm bg-tertiary" }: AvatarProps) {
+  // The picture that failed to load, so a new one is tried again and the letter shows meanwhile
+  const [failedId, setFailedId] = useState<string | null>(null);
+  const showPicture = Boolean(pictureId) && failedId !== pictureId;
+  const letter = ([...name][0] ?? "?").toUpperCase();
+
+  return (
+    <span className={`${className}${showPicture ? " has-picture" : ""}`} style={style} aria-hidden="true">
+      {showPicture ? (
+        // eslint-disable-next-line @next/next/no-img-element -- an authenticated, private picture: next/image would fetch it without the session
+        <img
+          key={pictureId}
+          src={pictureUrl(pictureId!)}
+          alt=""
+          className="avatar-image"
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onError={() => setFailedId(pictureId)}
+        />
+      ) : (
+        letter
+      )}
+    </span>
+  );
+}

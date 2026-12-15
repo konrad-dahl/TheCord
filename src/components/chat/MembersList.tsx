@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { MemberRole } from "@prisma/client";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
+import Avatar from "@/components/Avatar";
 import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
 import { onlineFirst, stateOf } from "@/lib/realtime/presence-state";
@@ -282,12 +283,12 @@ export default function MembersList({
           onClick={hasActions ? toggleExpand : undefined}
         >
           <div className="member-avatar-wrap">
-            <div
+            <Avatar
               className="avatar avatar-sm bg-tertiary member-avatar"
               style={{ borderColor: roleColor }}
-            >
-              {member.user.name[0].toUpperCase()}
-            </div>
+              name={member.user.name}
+              pictureId={member.user.avatarId}
+            />
             <span
               className={`presence-dot presence-${presenceState}`}
               role="img"

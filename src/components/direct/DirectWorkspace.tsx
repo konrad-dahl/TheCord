@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ChatContainer, { type ClientMessage } from "@/components/chat/ChatContainer";
 import Icon from "@/components/Icon";
+import Avatar from "@/components/Avatar";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { ConversationSummary } from "@/lib/direct";
 import type { PublicUser } from "@/lib/public-user";
@@ -245,9 +246,12 @@ export default function DirectWorkspace({
               {unreadElsewhere && <span className="unread-dot chat-bar-dot" aria-hidden="true" />}
             </button>
             {active && (
-              <h2 className="chat-channel-title">
-                <span className="chat-channel-name">{t.direct.conversationWith(otherName)}</span>
-              </h2>
+              <>
+                <Avatar className="avatar avatar-xs bg-tertiary direct-bar-avatar" name={otherName} pictureId={active.other?.avatarId ?? null} />
+                <h2 className="chat-channel-title">
+                  <span className="chat-channel-name">{t.direct.conversationWith(otherName)}</span>
+                </h2>
+              </>
             )}
           </div>
           {active && chat ? (

@@ -89,6 +89,8 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
           name: m.server.name,
           ...(roleCanShareInvite(m.role) && { inviteCode: m.server.inviteCode }),
           isRestricted: m.server.isRestricted,
+          description: m.server.description,
+          iconId: m.server.iconId,
           memberCount: m.server._count.members,
           role: m.role,
           ...serverUnread(m.server.channels, byChannel),

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { createServerSchema } from "@/lib/validations/server";
 import CopyInviteButton from "@/components/CopyInviteButton";
 import Icon from "@/components/Icon";
+import Avatar from "@/components/Avatar";
 import JoinInvite from "@/components/JoinInvite";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useMentionTitle } from "@/components/useMentionTitle";
@@ -17,6 +18,10 @@ export interface ServerSummary {
   /** Present for an owner or a moderator; a guest's row has no code. */
   inviteCode?: string;
   isRestricted: boolean;
+  /** What the server says about itself, plain text of up to 240 characters; null for none. */
+  description?: string | null;
+  /** The id of the server's icon; null or absent for the first letter of its name. */
+  iconId?: string | null;
   memberCount: number;
   role: string;
   /** Some channel of the server has messages this person has not read. */
@@ -215,9 +220,12 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
               return (
                 <li key={server.id} className="server-row">
                   <div className="server-row-main">
-                    <span className={`server-mark server-mark-${server.role.toLowerCase()}`} aria-hidden="true">
-                      {server.name[0].toUpperCase()}
-                    </span>
+                    <Avatar
+                      className={`server-mark server-mark-${server.role.toLowerCase()}`}
+                      name={server.name}
+                      pictureId={server.iconId ?? null}
+                     
+                    />
                     <div className="server-row-text">
                       <h2 className="server-row-name">
                         <Link href={pathTo(lang, "server", { id: server.id })} className="server-row-link">
@@ -237,6 +245,7 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                           </>
                         )}
                       </h2>
+                      {server.description && <p className="server-row-description">{server.description}</p>}
                       <p className="server-row-meta">
                         <span className={`role-label role-${server.role.toLowerCase()}`}>
                           {t.common.roles[server.role] ?? server.role}

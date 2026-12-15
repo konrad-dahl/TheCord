@@ -3,6 +3,8 @@ import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import GdprActions from "@/components/settings/GdprActions";
+import PictureControl from "@/components/settings/PictureControl";
+import { displayName } from "@/lib/display-name";
 import NotificationSettings from "@/components/settings/NotificationSettings";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
@@ -78,6 +80,14 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
             </dd>
           </div>
         </dl>
+      </section>
+
+      <section className="settings-section" aria-labelledby="settings-profile">
+        <h2 id="settings-profile" className="settings-heading">{t.settings.profileTitle}</h2>
+        <div className="settings-body">
+          <p className="settings-lead">{t.settings.profileLead}</p>
+          <PictureControl name={displayName(userData)} pictureId={userData.avatarId} endpoint="/api/user/avatar" field="avatarId" />
+        </div>
       </section>
 
       <NotificationSettings servers={servers} />

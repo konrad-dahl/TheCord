@@ -5,6 +5,7 @@ import { MemberRole } from "@prisma/client";
 import type { ClientMessage } from "./ChatContainer";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
+import Avatar from "@/components/Avatar";
 import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
 import { applyRealtimeEvent, compareMessages, withoutMessage } from "@/lib/realtime/merge";
@@ -702,12 +703,12 @@ export default function MessageList({
               </div>
             )}
 
-            <div
+            <Avatar
               className="avatar avatar-sm bg-tertiary message-avatar"
               style={{ borderColor: roleColor }}
-            >
-              {isDeletedUser ? "?" : author.user.name[0].toUpperCase()}
-            </div>
+              name={isDeletedUser ? "?" : author.user.name}
+              pictureId={isDeletedUser ? null : author.user.avatarId}
+            />
             <div className="message-content">
               {quote ? (
                 <button

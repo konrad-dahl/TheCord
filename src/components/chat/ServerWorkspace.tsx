@@ -567,12 +567,21 @@ export default function ServerWorkspace({
               )}
             </button>
             {active && (
-              <h2 className="chat-channel-title">
-                <span className="channel-hash" aria-hidden="true">
-                  #
-                </span>
-                <span className="chat-channel-name">{active.name}</span>
-              </h2>
+              <div className="chat-channel-heading">
+                <h2 className="chat-channel-title">
+                  <span className="channel-hash" aria-hidden="true">
+                    #
+                  </span>
+                  <span className="chat-channel-name">{active.name}</span>
+                </h2>
+                {/* The topic is plain text: React puts it in as a text node, so markup in it is shown and never run */}
+                {active.topic && (
+                  <p className="chat-channel-topic" title={active.topic}>
+                    <span className="sr-only">{t.channels.topicLabel}: </span>
+                    {active.topic}
+                  </p>
+                )}
+              </div>
             )}
             <button type="button" className="btn btn-ghost btn-icon chat-bar-button chat-bar-members" aria-label={t.panels.openMembers} onClick={() => panels.show("members")}>
               <Icon name="users" size={22} />

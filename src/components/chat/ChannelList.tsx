@@ -7,6 +7,8 @@ import Icon from "@/components/Icon";
 import { useDebug } from "@/contexts/DebugContext";
 import { useI18n } from "@/i18n/I18nProvider";
 import { createChannelSchema, typedChannelName } from "@/lib/validations/channel";
+import { characterCount } from "@/lib/validations/plain-text";
+import { CHANNEL_TOPIC_MAX } from "@/lib/pictures";
 import { moveChannel, sortChannels } from "@/lib/realtime/channel";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
 import type { UnreadMap } from "@/lib/realtime/unread";
@@ -39,6 +41,8 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
   const [addName, setAddName] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameName, setRenameName] = useState("");
+  const [topicId, setTopicId] = useState<string | null>(null);
+  const [topicText, setTopicText] = useState("");
   const [menuId, setMenuId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -156,6 +160,32 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
       setRenamingId(null);
     } catch (error) {
       setActionError(err(error instanceof Error ? error.message : "Failed to rename channel"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTopic = async (event: React.FormEvent, channel: RealtimeChannel) => {
+    event.preventDefault();
+    setActionError(null);
+    if (characterCount(topicText) > CHANNEL_TOPIC_MAX) {
+      setActionError(err("Topic must be 120 characters or less"));
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const { channel: updated } = await request<{ channel: RealtimeChannel }>(
+        "PATCH",
+        `${channelsPath}/${channel.id}`,
+        { topic: topicText },
+        t.channels.topicSaved,
+        "Failed to save the topic",
+      );
+      onChange(channels.map((c) => (c.id === updated.id ? updated : c)));
+      setTopicId(null);
+    } catch (error) {
+      setActionError(err(error instanceof Error ? error.message : "Failed to save the topic"));
     } finally {
       setBusy(false);
     }
@@ -321,6 +351,7 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
         {channels.map((channel, index) => {
           const isActive = channel.id === activeId;
           const isRenaming = renamingId === channel.id;
+          const isEditingTopic = topicId === channel.id;
           const isMenuOpen = menuId === channel.id;
           const isStop = channel.id === tabStopId;
           const isFirst = index === 0;
@@ -367,6 +398,41 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
                     onFocus={(e) => e.currentTarget.select()}
                   />
                   <button type="submit" className="btn btn-sm" disabled={busy || !renameName.trim()}>
+                    {t.channels.save}
+                  </button>
+                </form>
+              ) : isEditingTopic ? (
+                <form
+                  className="channel-topic-form"
+                  onSubmit={(e) => handleTopic(e, channel)}
+                  onBlur={(e) => {
+                    // Clicking or tabbing away from the form gives the edit up.
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setTopicId(null);
+                  }}
+                >
+                  <input
+                    type="text"
+                    className="input-sm"
+                    data-channel-field
+                    aria-label={t.channels.topicInput(channel.name)}
+                    placeholder={t.channels.topicPlaceholder}
+                    value={topicText}
+                    onChange={(e) => setTopicText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        setTopicId(null);
+                        setActionError(null);
+                      }
+                    }}
+                    autoComplete="off"
+                    autoFocus
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
+                  <span className={`channel-topic-count${characterCount(topicText) > CHANNEL_TOPIC_MAX ? " is-over" : ""}`}>
+                    {t.channels.topicCount(characterCount(topicText), CHANNEL_TOPIC_MAX)}
+                  </span>
+                  <button type="submit" className="btn btn-sm" disabled={busy || characterCount(topicText) > CHANNEL_TOPIC_MAX}>
                     {t.channels.save}
                   </button>
                 </form>
@@ -448,6 +514,19 @@ export default function ChannelList({ serverId, channels, activeId, isOwner, onC
                             }}
                           >
                             {t.channels.rename}
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="channel-menu-item"
+                            onClick={() => {
+                              closeMenu();
+                              setActionError(null);
+                              setTopicId(channel.id);
+                              setTopicText(channel.topic ?? "");
+                            }}
+                          >
+                            {channel.topic ? t.channels.editTopic : t.channels.setTopic}
                           </button>
                           <button
                             type="button"

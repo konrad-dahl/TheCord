@@ -1,9 +1,40 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
-import { readJson } from "@/lib/read-body";
-import { fileReport } from "@/lib/reports";
+import { isStorableText, readJson } from "@/lib/read-body";
+import { fileReport, readQueue } from "@/lib/reports";
 import { createReportSchema } from "@/lib/validations/report";
+
+/**
+ * GET /api/reports?serverId=<id>&show=handled
+ * A queue of reports: a server's (`serverId`) or, with none, the site's own, which holds the reports of direct messages and of
+ * people met outside a server. Open reports first by default, oldest first; `show=handled` lists the handled ones, newest first.
+ * A server's queue is read by its owner and its moderators, the site's own by the site's owner (SITE_OWNER_EMAILS), and nobody
+ * else: anyone else gets 404, the same answer as for a server that does not exist, and no report is loaded for them. A report
+ * about the reader is left out whatever their role, so the reported person never reads one. Each report is the reporter's
+ * name, the reported person in the public shape, the reason, the line, the text kept with it and the times; no email address.
+ */
+export async function GET(req: NextRequest) {
+  try {
+    const headersList = await headers();
+    const { user, refusal } = await getAcceptedUser(headersList);
+    if (refusal) return refusal;
+    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+    const params = new URL(req.url).searchParams;
+    const serverId = params.get("serverId");
+    if (serverId !== null && (serverId === "" || serverId.length > 100 || !isStorableText(serverId))) {
+      return NextResponse.json({ error: "serverId must be an id" }, { status: 400 });
+    }
+
+    const reports = await readQueue(user, { serverId }, params.get("show") === "handled");
+    if (!reports) return NextResponse.json({ error: "Reports not found" }, { status: 404 });
+    return NextResponse.json({ reports });
+  } catch (error) {
+    console.error("GET /api/reports error:", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+}
 
 /**
  * POST /api/reports

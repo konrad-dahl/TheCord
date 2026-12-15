@@ -62,6 +62,11 @@ export function createFakeSafetyTables() {
         const row = reports.find((r) => r.id === where.id)!;
         return Object.assign(row, data);
       },
+      updateMany: async ({ where, data }: { where?: Row; data: Row }) => {
+        const hit = reports.filter((row) => matchRow(where, row));
+        for (const row of hit) Object.assign(row, data);
+        return { count: hit.length };
+      },
     },
   };
 

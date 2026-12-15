@@ -4,6 +4,7 @@ import { PUBLIC_USER_SELECT, toPublicUser, type PublicUser } from "@/lib/public-
 import { canReadChannel } from "@/lib/channel-access";
 import { cleanMessageText } from "@/lib/validations/plain-text";
 import { mayReadReport, REPORT_TEXT_MAX, REPORTS_PER_DAY, type ReportReader } from "@/lib/moderation";
+import { isSiteOwner } from "@/lib/site-owner";
 import type { CreateReportInput } from "@/lib/validations/report";
 
 /**
@@ -212,8 +213,21 @@ async function readerFor(userId: string, serverId: string | null, siteOwner: boo
 }
 
 /**
+ * The queue as an API reader gets it: a server's (`serverId`) or the site's own (null). Null when this person may not read
+ * that queue (the route answers 404, the same as for a server that does not exist), so no report is loaded for anyone the
+ * rule refuses. The queue of a server is its owner's and moderators'; the site's own is the site's owner's; and a report
+ * about the reader is never in the answer, in any role.
+ */
+export async function readQueue(viewer: { id: string; email: string }, scope: { serverId: string | null }, handled: boolean): Promise<ReportRow[] | null> {
+  const reader = await readerFor(viewer.id, scope.serverId, isSiteOwner(viewer));
+  if (!mayReadReport({ serverId: scope.serverId, targetUserId: null }, reader)) return null;
+  return loadQueue(scope, viewer.id, handled);
+}
+
+/**
  * Mark a report handled. Null when there is no such report or the person may not read it (the route answers 404 for both).
- * Handling twice keeps the first time and the first person.
+ * Handling twice keeps the first time and the first person, also when two readers press at once: the write only lands on a
+ * report that is still open.
  */
 export async function markHandled(reportId: string, userId: string, siteOwner: boolean, now: Date = new Date()) {
   const report = await prisma.report.findUnique({ where: { id: reportId }, select: { id: true, serverId: true, targetUserId: true, handledAt: true } });
@@ -221,6 +235,7 @@ export async function markHandled(reportId: string, userId: string, siteOwner: b
   const reader = await readerFor(userId, report.serverId, siteOwner);
   if (!mayReadReport(report, reader)) return null;
   if (report.handledAt) return { id: report.id, handledAt: report.handledAt.toISOString() };
-  const updated = await prisma.report.update({ where: { id: report.id }, data: { handledAt: now, handledById: userId }, select: { id: true, handledAt: true } });
-  return { id: updated.id, handledAt: (updated.handledAt ?? now).toISOString() };
+  await prisma.report.updateMany({ where: { id: report.id, handledAt: null }, data: { handledAt: now, handledById: userId } });
+  const stored = await prisma.report.findUnique({ where: { id: report.id }, select: { id: true, handledAt: true } });
+  return stored ? { id: stored.id, handledAt: (stored.handledAt ?? now).toISOString() } : null;
 }

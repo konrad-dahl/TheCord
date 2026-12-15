@@ -72,9 +72,9 @@ vi.mock("@/lib/auth", () => ({
   },
 }));
 
-import { POST as FILE } from "@/app/api/reports/route";
+import { GET as READ, POST as FILE } from "@/app/api/reports/route";
 import { PATCH as HANDLE } from "@/app/api/reports/[id]/route";
-import { loadQueue, openReportCount } from "@/lib/reports";
+import { loadQueue, markHandled, openReportCount } from "@/lib/reports";
 import { mayReadReport, REPORT_NOTE_MAX, REPORTS_PER_DAY } from "@/lib/moderation";
 import { isSiteOwner } from "@/lib/site-owner";
 
@@ -90,6 +90,11 @@ async function file(userId: string | null, body: unknown) {
 async function handle(userId: string, reportId: string) {
   session.userId = userId;
   const res = await HANDLE(new NextRequest(`${url}/${reportId}`, { method: "PATCH" }), ctx(reportId));
+  return { status: res.status, body: await res.json() };
+}
+async function read(userId: string | null, query = "") {
+  session.userId = userId;
+  const res = await READ(new NextRequest(`${url}${query}`));
   return { status: res.status, body: await res.json() };
 }
 const reportOf = (messageId: string, extra: Record<string, unknown> = {}) => ({ kind: "message", messageId, reason: "HARASSMENT", ...extra });
@@ -332,6 +337,106 @@ describe("who reads a report and who closes it", () => {
     row.targetMessageId = null; // ON DELETE SET NULL
     const [shown] = (await loadQueue({ serverId: "s1" }, "olga", false)).filter((r) => r.id === inServer);
     expect(shown).toMatchObject({ kind: "message", messageGone: true, text: "an unkind **message**" });
+  });
+});
+
+describe("reading a queue through GET /api/reports", () => {
+  async function fileThree() {
+    const inServer = (await file("gus", reportOf("m-bad"))).body.report.id as string;
+    const aboutMod = (await file("gus", reportOf("m-mo"))).body.report.id as string;
+    const direct = (await file("gus", { kind: "directMessage", messageId: "dm-bad", reason: "THREATS" })).body.report.id as string;
+    return { inServer, aboutMod, direct };
+  }
+  const ids = (body: { reports: { id: string }[] }) => body.reports.map((r) => r.id);
+
+  it("hands a server's queue to its owner and its moderators", async () => {
+    const { inServer, aboutMod } = await fileThree();
+    const owner = await read("olga", "?serverId=s1");
+    expect(owner.status).toBe(200);
+    expect(ids(owner.body).sort()).toEqual([inServer, aboutMod].sort());
+    // The moderator reads the same queue less the report about themselves
+    expect(ids((await read("mo", "?serverId=s1")).body)).toEqual([inServer]);
+  });
+
+  it("answers 404 to a guest, a stranger, another server's owner and the site's owner, and loads no report for them", async () => {
+    await fileThree();
+    const loaded = vi.spyOn(db.prisma.report, "findMany");
+    const answers = [];
+    for (const other of ["gus", "gina", "bad", "zed", "sam"]) answers.push(await read(other, "?serverId=s1"));
+    for (const answer of answers) expect(answer).toEqual({ status: 404, body: { error: "Reports not found" } });
+    expect(loaded).not.toHaveBeenCalled();
+    loaded.mockRestore();
+  });
+
+  it("answers a server that does not exist exactly as it answers a server the reader may not read", async () => {
+    await fileThree();
+    expect(await read("gus", "?serverId=nowhere")).toEqual(await read("gus", "?serverId=s1"));
+  });
+
+  it("hands the site's own queue, the direct messages, to the site's owner alone", async () => {
+    const { direct } = await fileThree();
+    const site = await read("sam");
+    expect(site.status).toBe(200);
+    expect(ids(site.body)).toEqual([direct]);
+    expect(site.body.reports[0]).toMatchObject({ text: "a private threat", kind: "message", reporter: "Gus" });
+    // Not the owner of the server the reporter is in, not a moderator, not the reporter, not the reported person
+    for (const other of ["olga", "mo", "gus", "bad", "gina", "zed"]) expect((await read(other)).status).toBe(404);
+    // Running the site opens no server's queue
+    expect((await read("sam", "?serverId=s1")).status).toBe(404);
+  });
+
+  it("never lists the reported person's own report, even to the site's owner or to a server's owner", async () => {
+    // Sam and Gus meet in a conversation outside any server, so a report of Sam goes to the site's own queue
+    db.conversations.push({ id: "conv-2", userOneId: "gus", userTwoId: "sam" });
+    expect((await file("gus", { kind: "user", userId: "sam", reason: "OTHER" })).status).toBe(201);
+    const about = db.reports.find((r) => r.targetUserId === "sam")!;
+    expect(about.serverId).toBeNull();
+    expect(ids((await read("sam")).body)).not.toContain(about.id);
+    expect((await handle("sam", about.id as string)).status).toBe(404);
+    // Another site owner reads it
+    vi.stubEnv("SITE_OWNER_EMAILS", `${SITE_OWNER},other@example.test`);
+    db.users.push({ id: "other", name: "Other", email: "other@example.test" });
+    expect(ids((await read("other")).body)).toContain(about.id);
+  });
+
+  it("lists the handled reports, newest first, with show=handled, and takes a handled report out of the open list", async () => {
+    const { inServer, aboutMod } = await fileThree();
+    await handle("olga", inServer);
+    await handle("olga", aboutMod);
+    const loaded = vi.spyOn(db.prisma.report, "findMany");
+    expect(await read("olga", "?serverId=s1")).toMatchObject({ status: 200, body: { reports: [] } });
+    const done = await read("olga", "?serverId=s1&show=handled");
+    expect(ids(done.body).sort()).toEqual([aboutMod, inServer].sort());
+    expect(done.body.reports[0].handledBy).toBe("Olga");
+    // The queries ask for the order: the open ones oldest first, the handled ones newest first (the in-memory database does not sort)
+    expect(loaded.mock.calls[0][0]).toMatchObject({ orderBy: [{ createdAt: "asc" }, { id: "asc" }], where: { handledAt: null } });
+    expect(loaded.mock.calls[1][0]).toMatchObject({ orderBy: [{ handledAt: "desc" }, { id: "desc" }], where: { handledAt: { not: null } } });
+    loaded.mockRestore();
+  });
+
+  it("puts no email address in the answer", async () => {
+    await fileThree();
+    expect(JSON.stringify((await read("olga", "?serverId=s1")).body)).not.toContain("example.test");
+    expect(JSON.stringify((await read("sam")).body)).not.toContain("example.test");
+  });
+
+  it("needs a signed-in person, and an id that can be stored", async () => {
+    expect((await read(null)).status).toBe(401);
+    expect((await read("olga", "?serverId=")).status).toBe(400);
+    expect((await read("olga", `?serverId=${"x".repeat(101)}`)).status).toBe(400);
+    expect((await read("olga", "?serverId=%00")).status).toBe(400);
+  });
+
+  it("closes a report once even when two readers press at once: the first time and person stay", async () => {
+    const { inServer } = await fileThree();
+    const first = new Date("2026-12-15T16:00:00Z");
+    const second = new Date("2026-12-15T16:00:05Z");
+    const [a, b] = await Promise.all([markHandled(inServer, "olga", false, first), markHandled(inServer, "mo", false, second)]);
+    const stored = db.reports.find((r) => r.id === inServer)!;
+    expect(stored.handledById).toBe("olga");
+    expect(stored.handledAt).toEqual(first);
+    expect(a!.handledAt).toBe(first.toISOString());
+    expect(b!.handledAt).toBe(first.toISOString());
   });
 });
 

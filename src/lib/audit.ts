@@ -1,4 +1,4 @@
-import type { ModerationAction } from "@prisma/client";
+import type { MemberRole, ModerationAction } from "@prisma/client";
 import { prisma } from "./prisma";
 import { PUBLIC_USER_SELECT, toPublicUser, type PublicUser } from "./public-user";
 
@@ -17,6 +17,8 @@ export interface AuditRow {
   target: PublicUser | null;
   reason: string | null;
   durationSeconds: number | null;
+  /** For ROLE_CHANGE: the role the person was given. */
+  role: MemberRole | null;
   /** An ISO time. */
   createdAt: string;
 }
@@ -54,6 +56,7 @@ export async function loadAuditPage(serverId: string, before?: string | null): P
       target: row.target ? toPublicUser(row.target) : null,
       reason: row.reason,
       durationSeconds: row.durationSeconds,
+      role: row.role,
       createdAt: row.createdAt.toISOString(),
     })),
     nextBefore: rows.length > AUDIT_PAGE_SIZE ? page[page.length - 1].id : null,

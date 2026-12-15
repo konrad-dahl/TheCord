@@ -100,6 +100,11 @@ export type RealtimeEvent =
    */
   | { type: "member.removed"; userId: string; memberId: string; accountDeleted?: boolean }
   /**
+   * A member's role changed (promoted or demoted). Every open client of the server asks the page again, so the member
+   * list and the person's own controls change at once; `role` is the new one.
+   */
+  | { type: "member.updated"; userId: string; memberId: string; role: MemberRole }
+  /**
    * One member read a channel up to lastReadAt. It is about one person: the stream (GET /api/servers/[id]/stream)
    * delivers it only to connections of the member whose userId it names, so a second device clears too and nobody
    * else learns what they have read. The userId decides the delivery and is left off the wire.
@@ -139,6 +144,7 @@ export function isFor(event: RealtimeEvent, userId: string): boolean {
     case "member.timedout":
       return event.userId === userId;
     case "member.removed":
+    case "member.updated":
     case "presence.changed":
     case "server.updated":
       return true;

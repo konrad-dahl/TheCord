@@ -13,7 +13,8 @@ import { canEditMessage } from "@/lib/rbac-message-edit";
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    member: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
+    member: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    auditEntry: { create: vi.fn() },
     message: { findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
     server: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
     channel: { findMany: vi.fn(async () => []), findFirst: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn() },
@@ -152,8 +153,11 @@ describe("members routes", () => {
 
   it("PATCH /members/[memberId] answers with the changed member's id and name", async () => {
     vi.mocked(isServerOwner).mockResolvedValue(true);
-    vi.mocked(prisma.member.findUnique).mockResolvedValue({ ...members[1], user: bo } as never);
-    vi.mocked(prisma.member.update).mockResolvedValue({ ...members[1], role: MemberRole.MODERATOR } as never);
+    vi.mocked(prisma.member.findUnique)
+      .mockResolvedValueOnce({ ...members[1], user: bo } as never)
+      .mockResolvedValueOnce({ ...members[1], role: MemberRole.MODERATOR, user: bo } as never);
+    vi.mocked(prisma.member.updateMany).mockResolvedValue({ count: 1 } as never);
+    vi.mocked(prisma.$transaction).mockImplementation((async (work: (tx: unknown) => unknown) => work(prisma)) as never);
     const res = await patchMember(request("PATCH", { role: "MODERATOR" }), params({ id: "s1", memberId: "m-bo" }));
     const body = await res.json();
     expect(res.status).toBe(200);

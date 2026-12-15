@@ -325,6 +325,11 @@ export default function ServerWorkspace({
         // Removed or banned: the stream is over, and the page asks again, so the person reads what happened and why
         if (event.userId === currentMember.user.id) router.refresh();
         return;
+      case "member.updated":
+        // The role sits in the member list and in the person's own controls, which the page builds: ask it again
+        setRoles((prev) => ({ ...prev, [event.userId]: event.role }));
+        router.refresh();
+        return;
       case "member.timedout":
         if (event.userId === currentMember.user.id) {
           setTimedOut(event.until ? { until: event.until, reason: event.reason ?? "" } : null);

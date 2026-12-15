@@ -17,7 +17,8 @@ import { roleCanModerate } from "@/lib/moderation";
 
 /**
  * PATCH /api/servers/[id]/members/[memberId]
- * Update member role (Owner only)
+ * Update member role (Owner only). A change writes one ROLE_CHANGE audit entry in the same transaction and publishes
+ * member.updated on the server stream.
  * Authorization: Server owner only
  */
 export const PATCH = withStorableParams(async function PATCH(
@@ -91,12 +92,36 @@ export const PATCH = withStorableParams(async function PATCH(
       );
     }
 
-    // Step 8: Update role
-    const updatedMember = await prisma.member.update({
+    // Step 8: Update the role and write the audit entry together. The update names what it expects (a member of this
+    // server who is not the owner), so a hand-over a moment before cannot be overwritten; a member gone since the check
+    // leaves no entry. A role the member already has changes nothing and writes nothing.
+    let changed = false;
+    try {
+      await prisma.$transaction(async (tx) => {
+        if (targetMember.role === role) return;
+        const updated = await tx.member.updateMany({
+          where: { id: memberId, serverId, role: { not: MemberRole.OWNER } },
+          data: { role },
+        });
+        if (updated.count === 0) throw new MemberGoneError();
+        await writeAudit(tx, { serverId, action: "ROLE_CHANGE", actorId: user.id, targetId: targetMember.userId, role });
+        changed = true;
+      });
+    } catch (error) {
+      if (error instanceof MemberGoneError) {
+        return NextResponse.json({ error: "Member not found" }, { status: 404 });
+      }
+      throw error;
+    }
+
+    const updatedMember = await prisma.member.findUnique({
       where: { id: memberId },
-      data: { role },
       include: { user: { select: PUBLIC_USER_SELECT } },
     });
+    if (!updatedMember) return NextResponse.json({ error: "Member not found" }, { status: 404 });
+
+    // Step 8a: Tell the server's open clients: the member list and the person's own controls change at once
+    if (changed) publish(serverId, { type: "member.updated", userId: targetMember.userId, memberId, role });
 
     // Step 8b: The owner and the moderators read every channel and a guest only the ones they are on, so a change between
     // the two changes what the person reads at once: the private channels they are not on come into their list or leave it

@@ -39,6 +39,14 @@ export default function MembersList({
   timeouts = {},
 }: MembersListProps) {
   const [membersList, setMembersList] = useState<Member[]>(members);
+  // The page asks again when a role changes (member.updated): the members it sends win over the ones held here. They are
+  // compared by value, since the page builds a new array on every render.
+  const sent = JSON.stringify(members);
+  const [sentSeen, setSentSeen] = useState(sent);
+  if (sentSeen !== sent) {
+    setSentSeen(sent);
+    setMembersList(members);
+  }
   const [updatingMemberId, setUpdatingMemberId] = useState<string | null>(null);
   const [kickingMemberId, setKickingMemberId] = useState<string | null>(null);
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);

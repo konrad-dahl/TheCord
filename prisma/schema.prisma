@@ -38,6 +38,7 @@ enum ModerationAction {
   MESSAGE_DELETE
   INVITE_REGENERATED
   TRANSFER
+  ROLE_CHANGE
 }
 
 model User {
@@ -510,6 +511,9 @@ model AuditEntry {
 
   // For TIMEOUT: how long it was set for, in seconds
   durationSeconds Int?
+
+  // For ROLE_CHANGE: the role the person was given
+  role MemberRole?
 
   createdAt DateTime @default(now())
 

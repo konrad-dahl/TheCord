@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { ModerationAction, Prisma } from "@prisma/client";
+import type { MemberRole, ModerationAction, Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { timeoutActive } from "./moderation";
 
@@ -51,6 +51,8 @@ export interface AuditInput {
   targetId: string | null;
   reason?: string | null;
   durationSeconds?: number;
+  /** For ROLE_CHANGE: the role the person was given. */
+  role?: MemberRole;
 }
 
 /**
@@ -66,6 +68,7 @@ export function writeAudit(db: Prisma.TransactionClient | typeof prisma, entry: 
       targetId: entry.targetId,
       reason: entry.reason ?? null,
       durationSeconds: entry.durationSeconds ?? null,
+      role: entry.role ?? null,
     },
   });
 }

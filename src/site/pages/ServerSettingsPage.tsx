@@ -156,6 +156,9 @@ export default async function ServerSettingsPage({ lang, params, searchParams }:
                     {entry.action === "TIMEOUT" && entry.durationSeconds !== null && (
                       <span className="audit-detail">{s.timedOutFor(t.moderation.duration(entry.durationSeconds))}</span>
                     )}
+                    {entry.action === "ROLE_CHANGE" && entry.role && (
+                      <span className="audit-detail">{s.roleGiven(t.common.roles[entry.role] ?? entry.role)}</span>
+                    )}
                   </p>
                   <dl className="audit-fields">
                     <div>

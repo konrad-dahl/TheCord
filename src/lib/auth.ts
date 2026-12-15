@@ -8,6 +8,10 @@ import { NextResponse } from "next/server";
 import { DEMO_SIGNED_OUT, isDemoAuth } from "./auth-mode";
 import { langOf, pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "./terms";
+import { MissingKeyError } from "./second-factor/crypto";
+import { impersonationRefusal, secondFactorGate, secondFactorRefusal, secondFactorUnavailable } from "./second-factor/gate";
+import { readSession, type SessionInfo } from "./second-factor/session";
+import { hasFactor } from "./second-factor/store";
 
 /**
  * Sign-in goes through the shared Clerk kit (contract: docs/CONTRACT.md in the kit, pattern:
@@ -103,11 +107,76 @@ export type AcceptedUser =
 export async function getAcceptedUser(headers: Headers, options: SessionOptions = {}): Promise<AcceptedUser> {
   const user = await getAuthenticatedUser(headers, options);
   if (!user) return { user: null, refusal: null };
+  const second = await secondFactorRefusalFor(user, headers, options);
+  if (second) return { user: null, refusal: second };
   if (!hasAcceptedTerms(user)) {
     return { user: null, refusal: NextResponse.json({ error: "terms_required" }, { status: 403 }) };
   }
   return { user, refusal: null };
 }
+
+/**
+ * The second-factor gate of every route (D-0417: TheCord asks everyone, and never trusts a session that has not shown a
+ * factor). Null when this Clerk session holds a proof; otherwise the 403 `{ error: "second_factor_required", step }`
+ * (`step` is "enrol" for a person with no factor yet and "verify" for one whose session has not shown it), or a 503 when
+ * the process has no application key to check a proof with. It comes before the terms gate: a person who has not
+ * enrolled cannot reach the terms screen either.
+ */
+async function secondFactorRefusalFor(user: User, headers: Headers, options: SessionOptions): Promise<NextResponse | null> {
+  try {
+    const { step, session } = await secondFactorGate(user, headers, options);
+    if (session?.impersonated) return impersonationRefusal();
+    return step === "ok" ? null : secondFactorRefusal(step);
+  } catch (error) {
+    if (error instanceof MissingKeyError) return secondFactorUnavailable();
+    throw error;
+  }
+}
+
+/**
+ * The same as getAcceptedUser without the terms gate, for the routes that stay open to a person who has not accepted
+ * (the data export and the account deletion): the session still has to hold a proof of the second factor.
+ */
+export async function getVerifiedUser(headers: Headers, options: SessionOptions = {}): Promise<AcceptedUser> {
+  const user = await getAuthenticatedUser(headers, options);
+  if (!user) return { user: null, refusal: null };
+  const second = await secondFactorRefusalFor(user, headers, options);
+  if (second) return { user: null, refusal: second };
+  return { user, refusal: null };
+}
+
+/** What the routes that set up and check the factor itself get: the person and the Clerk session they act in. */
+export type FactorUser =
+  | { user: User; session: SessionInfo; hasFactor: boolean; refusal: null }
+  | { user: null; session: null; hasFactor: false; refusal: NextResponse | null };
+
+/**
+ * For the routes under /api/user/second-factor, which have to work for a person who has no proof yet. The person must
+ * be signed in with Clerk, in a session that is not impersonated (nobody but the person themselves may set up or check
+ * their factor). A person who already has a factor must hold a proof to change anything about it, unless the route is
+ * the one that takes the proof (`unproven`). A person who has none is let through to set up the first one.
+ */
+export async function getFactorUser(headers: Headers, options: SessionOptions & { unproven?: boolean } = {}): Promise<FactorUser> {
+  const none = (refusal: NextResponse | null): FactorUser => ({ user: null, session: null, hasFactor: false, refusal });
+  const user = await getAuthenticatedUser(headers, options);
+  if (!user) return none(null);
+  try {
+    const session = await readSession(headers, { outsideProxy: options.outsideProxy, demo: isDemoLogin(), demoUserId: user.clerkId });
+    if (session.impersonated) return none(impersonationRefusal());
+    if (!session.sessionId) return none(NextResponse.json({ error: "second_factor_required", step: "verify" }, { status: 403 }));
+    const had = await hasFactor(user.id);
+    if (had && !options.unproven) {
+      const { step } = await secondFactorGate(user, headers, options);
+      if (step !== "ok") return none(secondFactorRefusal(step));
+    }
+    return { user, session, hasFactor: had, refusal: null };
+  } catch (error) {
+    if (error instanceof MissingKeyError) return none(secondFactorUnavailable());
+    throw error;
+  }
+}
+
+const isDemoLogin = (): boolean => process.env.NEXT_PUBLIC_AUTH_MODE === "demo";
 
 /**
  * Send a visitor who is not signed in to Clerk's sign-in, and bring them back to `returnBackUrl` afterwards.

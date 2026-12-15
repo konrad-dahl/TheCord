@@ -1,0 +1,25 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getFactorUser } from "@/lib/auth";
+import { beginTotp } from "@/lib/second-factor/store";
+import { otpauthUrl, spacedSecret } from "@/lib/second-factor/totp";
+import { qrSvg } from "@/lib/second-factor/qr";
+import { accountLabel, unauthorized, withKeyCheck } from "@/lib/second-factor/route-helpers";
+import { guardMutation } from "@/lib/same-origin";
+
+/**
+ * POST /api/user/second-factor/totp/setup
+ * Starts enrolling an authenticator app: makes a new secret, keeps it sealed and unconfirmed, and answers with what the
+ * person scans or types in: `{ secret, spacedSecret, otpauthUrl, qrSvg }`. Nothing is on until POST .../totp/confirm
+ * has seen a right code. Asking again before that replaces the secret. 409 `already_enabled` once it is on (turn it off first).
+ * A person with no factor yet may call it (it is how they enrol); one who has a factor needs a proof for this session.
+ */
+export const POST = guardMutation(withKeyCheck(async function POST(request: NextRequest) {
+  const { user, refusal } = await getFactorUser(request.headers);
+  if (refusal) return refusal;
+  if (!user) return unauthorized();
+
+  const begun = await beginTotp(user.id);
+  if (!begun) return NextResponse.json({ error: "already_enabled" }, { status: 409 });
+  const url = otpauthUrl(begun.secret, accountLabel(user));
+  return NextResponse.json({ secret: begun.secret, spacedSecret: spacedSecret(begun.secret), otpauthUrl: url, qrSvg: qrSvg(url) }, { headers: { "Cache-Control": "no-store" } });
+}));

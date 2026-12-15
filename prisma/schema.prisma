@@ -37,6 +37,7 @@ enum ModerationAction {
   TIMEOUT_LIFTED
   MESSAGE_DELETE
   INVITE_REGENERATED
+  TRANSFER
 }
 
 model User {

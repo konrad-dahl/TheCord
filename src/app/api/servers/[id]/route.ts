@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { getAcceptedUser, isServerMember } from "@/lib/auth";
 import { canEditServer, canDeleteServer, canGenerateInvite } from "@/lib/rbac";
@@ -14,7 +15,7 @@ import { removeStoredFiles } from "@/lib/uploads";
  * GET /api/servers/[id]
  * Returns server data if user is authenticated and a member
  */
-export async function GET(
+export const GET = withStorableParams(async function GET(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -73,14 +74,14 @@ export async function GET(
     })),
     createdAt: server.createdAt,
   });
-}
+});
 
 /**
  * PATCH /api/servers/[id]
  * Updates server settings (name, isRestricted, description: plain text of up to 240 characters, "" clears it)
  * Authorization: Owner only
  */
-export async function PATCH(
+export const PATCH = withStorableParams(async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -150,14 +151,14 @@ export async function PATCH(
     owner: toPublicUser(server.owner),
     createdAt: server.createdAt,
   });
-}
+});
 
 /**
  * DELETE /api/servers/[id]
  * Deletes a server and all associated data (members, messages, files, its icon, etc.)
  * Authorization: Owner only
  */
-export async function DELETE(
+export const DELETE = withStorableParams(async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string }> },
 ) {
@@ -206,4 +207,4 @@ export async function DELETE(
     { message: "Server deleted successfully" },
     { status: 200 },
   );
-}
+});

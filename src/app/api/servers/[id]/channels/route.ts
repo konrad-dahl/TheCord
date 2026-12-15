@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { headers } from "next/headers";
 import { Prisma } from "@prisma/client";
@@ -18,7 +19,7 @@ interface RouteContext {
  * GET /api/servers/[id]/channels
  * List the channels of a server in the order they are shown (requires membership)
  */
-export async function GET(req: NextRequest, context: RouteContext) {
+export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -52,7 +53,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
       { status: 500 }
     );
   }
-}
+});
 
 const MAX_POSITION_RETRIES = 10;
 
@@ -61,7 +62,7 @@ const MAX_POSITION_RETRIES = 10;
  * Create a channel at the end of the list
  * Authorization: Owner only
  */
-export async function POST(req: NextRequest, context: RouteContext) {
+export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -147,4 +148,4 @@ export async function POST(req: NextRequest, context: RouteContext) {
       { status: 500 }
     );
   }
-}
+});

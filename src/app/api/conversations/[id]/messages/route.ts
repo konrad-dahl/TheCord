@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { isStorableText, readJson } from "@/lib/read-body";
 import { parseLimit } from "@/lib/validations/page";
 import { headers } from "next/headers";
@@ -26,7 +27,7 @@ interface RouteContext {
  * The messages of a conversation, oldest first, with cursor pagination (`before=<messageId>`, `limit` up to 100).
  * Only the two participants may read; anyone else gets 404. Reading stays open after the two stop sharing a server.
  */
-export async function GET(req: NextRequest, context: RouteContext) {
+export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -72,7 +73,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
     console.error("GET /api/conversations/[id]/messages error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});
 
 /**
  * POST /api/conversations/[id]/messages
@@ -82,7 +83,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
  * uploaded earlier on it (at most 5; each has to be theirs, from this conversation and not yet sent), and the text may
  * then be empty.
  */
-export async function POST(req: NextRequest, context: RouteContext) {
+export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -165,4 +166,4 @@ export async function POST(req: NextRequest, context: RouteContext) {
     console.error("POST /api/conversations/[id]/messages error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

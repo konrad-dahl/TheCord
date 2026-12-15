@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { isStorableText, readJson } from "@/lib/read-body";
 import { parseLimit } from "@/lib/validations/page";
 import { headers } from "next/headers";
@@ -48,7 +49,7 @@ function newerThan(at: { sentAt: Date; sequence: number; id: string }): Prisma.M
  * `{ messages, hasOlder, hasNewer }`. A message that is not in this channel answers 404. This is how a search hit
  * opens in its place.
  */
-export async function GET(req: NextRequest, context: RouteContext) {
+export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -166,7 +167,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
       { status: 500 }
     );
   }
-}
+});
 
 /**
  * POST /api/servers/[id]/channels/[channelId]/messages
@@ -174,7 +175,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
  * `attachmentIds` puts files the sender uploaded earlier on it (at most 5; each has to be theirs, from this channel and
  * not yet sent), and the text may then be empty. The files are claimed in the same transaction that creates the message.
  */
-export async function POST(req: NextRequest, context: RouteContext) {
+export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -352,4 +353,4 @@ export async function POST(req: NextRequest, context: RouteContext) {
       { status: 500 }
     );
   }
-}
+});

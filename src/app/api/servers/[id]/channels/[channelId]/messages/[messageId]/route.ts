@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -18,7 +19,7 @@ import { removeMessageSchema } from "@/lib/validations/moderation";
  * Authorization: Only message author can edit. A member who is timed out cannot: an edit puts new text in front of
  * the server, which is posting (403 `timed_out`, with when it ends and why).
  */
-export async function PATCH(
+export const PATCH = withStorableParams(async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string; channelId: string; messageId: string }> }
 ) {
@@ -90,7 +91,7 @@ export async function PATCH(
       { status: 500 }
     );
   }
-}
+});
 
 /**
  * DELETE /api/servers/[id]/channels/[channelId]/messages/[messageId]
@@ -105,7 +106,7 @@ export async function PATCH(
  * the delete and its audit entry are written in one transaction. Deleting your own message needs no reason and
  * leaves no entry.
  */
-export async function DELETE(
+export const DELETE = withStorableParams(async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string; channelId: string; messageId: string }> }
 ) {
@@ -175,4 +176,4 @@ export async function DELETE(
       { status: 500 }
     );
   }
-}
+});

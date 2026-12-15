@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getServerMember } from "@/lib/rbac";
@@ -28,7 +29,7 @@ function emojiOf(segment: string): string | null {
  * that became read only can still remove what they put there. Answers 200 `{ removed }`; reaction.removed reaches every open
  * client when a row went.
  */
-export async function DELETE(req: NextRequest, context: RouteContext) {
+export const DELETE = withStorableParams(async function DELETE(req: NextRequest, context: RouteContext) {
   try {
     const { user, refusal } = await getAcceptedUser(req.headers);
     if (refusal) return refusal;
@@ -74,4 +75,4 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
     console.error("DELETE /api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions/[emoji] error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

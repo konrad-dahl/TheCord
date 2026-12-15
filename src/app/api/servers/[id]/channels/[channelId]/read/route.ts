@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
@@ -18,7 +19,7 @@ interface RouteContext {
  * never moves backward: reading an older message than the marker leaves it where it is. The new marker is published as
  * channel.read to the caller's own connections only, so their other devices clear too.
  */
-export async function POST(req: NextRequest, context: RouteContext) {
+export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -79,4 +80,4 @@ export async function POST(req: NextRequest, context: RouteContext) {
     console.error("POST /api/servers/[id]/channels/[channelId]/read error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

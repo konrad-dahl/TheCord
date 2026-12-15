@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { canEditServer } from "@/lib/rbac";
@@ -28,7 +29,7 @@ async function swapIcon(serverId: string, next: { id: string; contentType: strin
  * Authorization: Owner only. It replaces the old icon, whose file is removed once the row points at the new one.
  * Answers `{ iconId }`.
  */
-export async function PUT(request: NextRequest, context: RouteContext) {
+export const PUT = withStorableParams(async function PUT(request: NextRequest, context: RouteContext) {
   try {
     const { id: serverId } = await context.params;
     const { user, refusal } = await getAcceptedUser(request.headers);
@@ -62,13 +63,13 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     console.error("PUT /api/servers/[id]/icon error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});
 
 /**
  * DELETE /api/servers/[id]/icon
  * Take the icon away; the server is shown with the first letter of its name again. Authorization: Owner only.
  */
-export async function DELETE(request: NextRequest, context: RouteContext) {
+export const DELETE = withStorableParams(async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     const { id: serverId } = await context.params;
     const { user, refusal } = await getAcceptedUser(request.headers);
@@ -87,4 +88,4 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     console.error("DELETE /api/servers/[id]/icon error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

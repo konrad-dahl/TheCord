@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
@@ -17,7 +18,7 @@ interface RouteContext {
  * backward. The new marker is published as dm.read to the caller's own connections only, so their other devices clear
  * too and the other person learns nothing. Only a participant may read; anyone else gets 404.
  */
-export async function POST(req: NextRequest, context: RouteContext) {
+export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -72,4 +73,4 @@ export async function POST(req: NextRequest, context: RouteContext) {
     console.error("POST /api/conversations/[id]/read error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

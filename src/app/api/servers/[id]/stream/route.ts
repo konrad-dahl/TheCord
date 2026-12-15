@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { getServerMember } from "@/lib/rbac";
@@ -44,7 +45,7 @@ function frame(event: RealtimeEvent): string {
  * and the recent page of its channel (GET /api/servers/[id]/channels and .../channels/[channelId]/messages)
  * whenever it (re)connects, then applies these events on top.
  */
-export async function GET(req: NextRequest, context: RouteContext) {
+export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -166,4 +167,4 @@ export async function GET(req: NextRequest, context: RouteContext) {
       { status: 500 }
     );
   }
-}
+});

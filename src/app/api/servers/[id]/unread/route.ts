@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -15,7 +16,7 @@ interface RouteContext {
  * `{ unread, mentions }`, with an entry for every channel. A message is unread when it is newer than the caller's read
  * marker for the channel and someone else wrote it; `mentions` counts the unread ones that mention the caller.
  */
-export async function GET(req: NextRequest, context: RouteContext) {
+export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -49,4 +50,4 @@ export async function GET(req: NextRequest, context: RouteContext) {
     console.error("GET /api/servers/[id]/unread error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

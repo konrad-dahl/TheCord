@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -34,7 +35,7 @@ interface RouteContext {
  * for a message whose account is gone, and stays null whatever `from` says), the channel's id and name, and the
  * snippet as parts of plain text with the matched words marked (`{ text, match }`); no part holds markup.
  */
-export async function GET(req: NextRequest, context: RouteContext) {
+export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -93,4 +94,4 @@ export async function GET(req: NextRequest, context: RouteContext) {
     console.error("GET /api/servers/[id]/search error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

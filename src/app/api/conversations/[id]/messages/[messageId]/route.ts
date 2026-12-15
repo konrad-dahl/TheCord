@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -16,7 +17,7 @@ interface RouteContext {
  * Edit one's own message; it gets its editedAt time. A participant who is not the author gets 403, and a person who is
  * not a participant gets 404. The change is published to the two participants.
  */
-export async function PATCH(request: NextRequest, context: RouteContext) {
+export const PATCH = withStorableParams(async function PATCH(request: NextRequest, context: RouteContext) {
   try {
     const { id: conversationId, messageId } = await context.params;
 
@@ -62,14 +63,14 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     console.error("PATCH /api/conversations/[id]/messages/[messageId] error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});
 
 /**
  * DELETE /api/conversations/[id]/messages/[messageId]
  * Delete one's own message, with its files. A participant who is not the author gets 403, and a person who is not a
  * participant gets 404. The deletion is published to the two participants.
  */
-export async function DELETE(request: NextRequest, context: RouteContext) {
+export const DELETE = withStorableParams(async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     const { id: conversationId, messageId } = await context.params;
 
@@ -103,4 +104,4 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     console.error("DELETE /api/conversations/[id]/messages/[messageId] error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

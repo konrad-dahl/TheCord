@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -15,7 +16,7 @@ interface RouteContext {
  * caller may send now, which is whether the two still share a server. Only the two participants may read it; anyone
  * else gets 404, the same answer as for an id that does not exist.
  */
-export async function GET(_req: NextRequest, context: RouteContext) {
+export const GET = withStorableParams(async function GET(_req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -41,4 +42,4 @@ export async function GET(_req: NextRequest, context: RouteContext) {
     console.error("GET /api/conversations/[id] error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

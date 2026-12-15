@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getServerMember } from "@/lib/rbac";
@@ -14,7 +15,7 @@ import { readOptionalBody } from "@/lib/read-body";
  * Authorization: the ladder again, over the role the person had when they were banned (the ban keeps it): an Owner lifts
  * any ban, a Moderator the bans of guests. One audit entry.
  */
-export async function DELETE(
+export const DELETE = withStorableParams(async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string; userId: string }> }
 ) {
@@ -70,4 +71,4 @@ export async function DELETE(
     console.error("DELETE /api/servers/[id]/bans/[userId] error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

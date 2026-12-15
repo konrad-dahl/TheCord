@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { findConversationFor, otherParticipantId, sharesServer } from "@/lib/direct";
@@ -14,7 +15,7 @@ interface RouteContext {
  * `{ attachment }`. Only a participant may upload (anyone else gets 404), and, as for sending, the two people have to
  * share a server at this moment (403 otherwise).
  */
-export async function POST(req: NextRequest, context: RouteContext) {
+export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -40,4 +41,4 @@ export async function POST(req: NextRequest, context: RouteContext) {
     console.error("POST /api/conversations/[id]/attachments error:", error);
     return NextResponse.json({ error: "Failed to upload the file" }, { status: 500 });
   }
-}
+});

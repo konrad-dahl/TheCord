@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -24,7 +25,7 @@ interface RouteContext {
  * The answer is private and must be revalidated, and the validator is the id (a file never changes), so a browser asks
  * every time and is answered 304 without the bytes once the check has passed.
  */
-export async function GET(req: NextRequest, context: RouteContext) {
+export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -74,14 +75,14 @@ export async function GET(req: NextRequest, context: RouteContext) {
     console.error("GET /api/attachments/[id] error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});
 
 /**
  * DELETE /api/attachments/[id]
  * Take back a file that was uploaded and not sent: the composer's remove button. Only the person who uploaded it, and
  * only while it is on no message (a sent file goes with its message). Anything else answers 404.
  */
-export async function DELETE(req: NextRequest, context: RouteContext) {
+export const DELETE = withStorableParams(async function DELETE(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -109,4 +110,4 @@ export async function DELETE(req: NextRequest, context: RouteContext) {
     console.error("DELETE /api/attachments/[id] error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

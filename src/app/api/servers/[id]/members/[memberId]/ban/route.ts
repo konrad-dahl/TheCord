@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -15,7 +16,7 @@ import { publish } from "@/lib/realtime/bus";
  * written in one transaction. The person's open stream ends at once: the route publishes member.removed, which the stream
  * route answers by closing that person's connections.
  */
-export async function POST(
+export const POST = withStorableParams(async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string; memberId: string }> }
 ) {
@@ -80,4 +81,4 @@ export async function POST(
     console.error("POST /api/servers/[id]/members/[memberId]/ban error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

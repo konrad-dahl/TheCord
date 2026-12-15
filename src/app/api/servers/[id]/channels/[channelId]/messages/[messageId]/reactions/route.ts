@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { z } from "zod";
 import { getAcceptedUser } from "@/lib/auth";
@@ -25,7 +26,7 @@ const addReactionSchema = z.object({
  * emoji once: the same request again answers 200 and changes nothing. A new reaction answers 201 and reaches every open
  * client of the server as reaction.added.
  */
-export async function POST(req: NextRequest, context: RouteContext) {
+export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const { user, refusal } = await getAcceptedUser(req.headers);
     if (refusal) return refusal;
@@ -106,4 +107,4 @@ export async function POST(req: NextRequest, context: RouteContext) {
     console.error("POST /api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

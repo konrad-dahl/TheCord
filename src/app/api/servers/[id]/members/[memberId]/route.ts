@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -17,7 +18,7 @@ import { publish } from "@/lib/realtime/bus";
  * Update member role (Owner only)
  * Authorization: Server owner only
  */
-export async function PATCH(
+export const PATCH = withStorableParams(async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string; memberId: string }> }
 ) {
@@ -107,7 +108,7 @@ export async function PATCH(
       { status: 500 }
     );
   }
-}
+});
 
 /**
  * DELETE /api/servers/[id]/members/[memberId]
@@ -115,7 +116,7 @@ export async function PATCH(
  * Authorization: the ladder of canKickMember: Owner can kick anyone (except self), Moderator can kick guests.
  * A kick does not stop the person from joining again through the invite link; a ban (POST .../ban) does.
  */
-export async function DELETE(
+export const DELETE = withStorableParams(async function DELETE(
   request: NextRequest,
   context: { params: Promise<{ id: string; memberId: string }> }
 ) {
@@ -184,4 +185,4 @@ export async function DELETE(
       { status: 500 }
     );
   }
-}
+});

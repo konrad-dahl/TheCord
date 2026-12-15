@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { Prisma, type Channel } from "@prisma/client";
 import { ZodError } from "zod";
@@ -21,7 +22,7 @@ interface RouteContext {
  * channel.updated event.
  * Authorization: Owner only
  */
-export async function PATCH(request: NextRequest, context: RouteContext) {
+export const PATCH = withStorableParams(async function PATCH(request: NextRequest, context: RouteContext) {
   try {
     const { id: serverId, channelId } = await context.params;
 
@@ -154,14 +155,14 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       { status: 500 }
     );
   }
-}
+});
 
 /**
  * DELETE /api/servers/[id]/channels/[channelId]
  * Delete a channel, its messages and their files. A server always keeps at least one channel, so the last one is refused.
  * Authorization: Owner only
  */
-export async function DELETE(request: NextRequest, context: RouteContext) {
+export const DELETE = withStorableParams(async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     const { id: serverId, channelId } = await context.params;
 
@@ -246,4 +247,4 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       { status: 500 }
     );
   }
-}
+});

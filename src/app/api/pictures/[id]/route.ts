@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { getReadablePicture } from "@/lib/rbac";
@@ -22,7 +23,7 @@ interface RouteContext {
  * minutes: a list of fifty messages by the same person is fetched once, not fifty times. It is private, so no shared
  * cache keeps it.
  */
-export async function GET(req: NextRequest, context: RouteContext) {
+export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -69,4 +70,4 @@ export async function GET(req: NextRequest, context: RouteContext) {
     console.error("GET /api/pictures/[id] error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

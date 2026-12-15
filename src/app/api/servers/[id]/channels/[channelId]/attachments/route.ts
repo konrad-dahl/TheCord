@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { withStorableParams } from "@/lib/path-params";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -16,7 +17,7 @@ interface RouteContext {
  * `{ attachment }`, and its id goes in `attachmentIds` of the message that carries it. The rules for writing in the
  * channel are the rules for a message: a member who may post (a guest of a restricted server may not).
  */
-export async function POST(req: NextRequest, context: RouteContext) {
+export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
@@ -52,4 +53,4 @@ export async function POST(req: NextRequest, context: RouteContext) {
     console.error("POST /api/servers/[id]/channels/[channelId]/attachments error:", error);
     return NextResponse.json({ error: "Failed to upload the file" }, { status: 500 });
   }
-}
+});

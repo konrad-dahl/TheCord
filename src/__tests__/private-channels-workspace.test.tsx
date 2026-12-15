@@ -163,9 +163,9 @@ describe("ServerWorkspace and private channels", () => {
     expect(lockedNames()).toEqual(["inner-circle"]);
   });
 
-  it("gives a moderator the menu item that changes who reads a channel, and nothing else", async () => {
+  it("gives a moderator the menu item that changes who reads a channel beside their own notification setting, and nothing else", async () => {
     await render("c1", "mats");
-    expect(await menuItems("general")).toEqual(["Who can read it"]);
+    expect(await menuItems("general")).toEqual(["Notifications: All messages", "Who can read it"]);
   });
 
   it("gives the owner the item among the rest of the menu", async () => {
@@ -173,8 +173,8 @@ describe("ServerWorkspace and private channels", () => {
     expect(await menuItems("general")).toContain("Who can read it");
   });
 
-  it("gives a guest no menu at all", async () => {
+  it("gives a guest a menu of their own notification setting only", async () => {
     await render("c1", "lina");
-    expect(container.querySelectorAll("button[data-channel-menu-trigger]")).toHaveLength(0);
+    expect(await menuItems("general")).toEqual(["Notifications: All messages"]);
   });
 });

@@ -1,5 +1,6 @@
 // Browser notifications in the browser: the bridge that raises them from the user stream (when, for what, and what a
-// click does), and the settings section that asks for permission and turns a server off. Both languages.
+// click does), the old browser-only mute list moving to the account, and the settings section that asks for permission and
+// sets what each server counts (saved on the account). Both languages.
 import { act, Fragment, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -78,6 +79,7 @@ const dm = (id: string, over: Partial<DirectMessageWire> = {}): DirectMessageWir
   ...over,
 });
 const mention = (id: string, over: Partial<MentionWire> = {}): MentionWire => ({
+  reason: "mention",
   messageId: id,
   serverId: "srv-1",
   serverName: "Design crew",
@@ -121,8 +123,8 @@ afterEach(() => {
 });
 
 const servers = [
-  { id: "srv-1", name: "Design crew" },
-  { id: "srv-2", name: "Book club" },
+  { id: "srv-1", name: "Design crew", level: null },
+  { id: "srv-2", name: "Book club", level: "MENTIONS" as const },
 ];
 
 /** The bridge on the user stream, with the settings beside it when asked: what a signed-in page has. */
@@ -232,21 +234,60 @@ describe("a mention in a background tab", () => {
     expect(window.focus).toHaveBeenCalled();
   });
 
-  it("raises none for a server the person turned off, and one for a server they did not", async () => {
-    localStorage.setItem("muted-servers", JSON.stringify(["srv-1"]));
+  it("says it was a reply, or that the person hears every message of the channel, when that is why the server sent it", async () => {
     await show("en");
-    await deliver({ type: "mention.created", mention: mention("msg-7") });
-    expect(FakeNotification.instances).toEqual([]);
-
-    await act(async () => FakeEventSource.latest.emit({ type: "mention.created", mention: mention("msg-8", { serverId: "srv-2", serverName: "Book club" }) }));
-    expect(FakeNotification.instances).toHaveLength(1);
-    expect(FakeNotification.instances[0].title).toBe("Bob mentioned you in #critique (Book club)");
+    await deliver({ type: "mention.created", mention: mention("msg-8", { reason: "reply" }) });
+    await act(async () => FakeEventSource.latest.emit({ type: "mention.created", mention: mention("msg-9", { reason: "message" }) }));
+    expect(FakeNotification.instances.map((n) => n.title)).toEqual(["Bob replied to you in #critique (Design crew)", "Bob wrote in #critique (Design crew)"]);
   });
 
-  it("does not let a muted server silence direct messages", async () => {
-    localStorage.setItem("muted-servers", JSON.stringify(["srv-1"]));
+  it("raises what the server sends and nothing of its own: which channel is heard is decided on the account", async () => {
+    // A muted channel never reaches the stream, so the bridge has no mute list of its own to consult
     await show("en");
-    await deliver({ type: "dm.created", message: dm("dm-1") });
+    expect(localStorage.getItem("muted-servers")).toBeNull();
+    await deliver({ type: "mention.created", mention: mention("msg-7") });
+    expect(FakeNotification.instances).toHaveLength(1);
+  });
+});
+
+describe("the old browser-only mute list", () => {
+  const importCalls = () => vi.mocked(fetch).mock.calls.filter(([path]) => path === "/api/me/notification-import");
+
+  it("is sent to the account once and then removed from the browser", async () => {
+    localStorage.setItem("muted-servers", JSON.stringify(["srv-1", "srv-2"]));
+    await show("en");
+    expect(importCalls()).toHaveLength(1);
+    expect(JSON.parse(importCalls()[0][1]!.body as string)).toEqual({ mutedServers: ["srv-1", "srv-2"] });
+    expect(localStorage.getItem("muted-servers")).toBeNull();
+  });
+
+  it("stays in the browser when the account could not take it, to be sent again on the next page", async () => {
+    localStorage.setItem("muted-servers", JSON.stringify(["srv-1"]));
+    vi.mocked(fetch).mockImplementation((path) =>
+      path === "/api/me/notification-import" ? Promise.resolve(new Response("{}", { status: 500 })) : answer({ total: 0 }),
+    );
+    await show("en");
+    expect(importCalls()).toHaveLength(1);
+    expect(localStorage.getItem("muted-servers")).toBe(JSON.stringify(["srv-1"]));
+  });
+
+  it("is only cleared, with nothing sent, when it holds no server", async () => {
+    localStorage.setItem("muted-servers", "[]");
+    await show("en");
+    expect(importCalls()).toEqual([]);
+    expect(localStorage.getItem("muted-servers")).toBeNull();
+  });
+
+  it("asks nothing of the account when the browser holds no list", async () => {
+    await show("en");
+    expect(importCalls()).toEqual([]);
+  });
+
+  it("no longer silences a server in the bridge: the account decides, not the browser", async () => {
+    localStorage.setItem("muted-servers", JSON.stringify(["srv-1"]));
+    vi.mocked(fetch).mockImplementation(() => Promise.resolve(new Response("{}", { status: 500 })));
+    await show("en");
+    await deliver({ type: "mention.created", mention: mention("msg-7") });
     expect(FakeNotification.instances).toHaveLength(1);
   });
 });
@@ -306,65 +347,68 @@ describe("when no notification is raised", () => {
 
 describe("the notification settings", () => {
   const rows = () => [...container.querySelectorAll(".notification-servers li")];
-  const switchOf = (name: string) =>
-    [...container.querySelectorAll<HTMLButtonElement>("button[role='switch']")].find((b) => b.getAttribute("aria-label")!.includes(name))!;
+  const choice = (server: string, text: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>(`[role='radiogroup'][aria-label*='${server}'] [role='radio']`)].find((b) =>
+      b.textContent!.startsWith(text),
+    )!;
+  const on = (server: string) =>
+    [...container.querySelectorAll(`[role='radiogroup'][aria-label*='${server}'] [role='radio'][aria-checked='true']`)].map((b) => b.querySelector(".notify-choice-label")!.textContent);
   const status = () => container.querySelector("[role='status']")?.textContent;
-  const enableButton = () => [...container.querySelectorAll("button")].find((b) => b.getAttribute("role") !== "switch");
+  const enableButton = () => [...container.querySelectorAll("button")].find((b) => b.getAttribute("role") !== "radio");
+  const saved = (server: string) => vi.mocked(fetch).mock.calls.filter(([path, init]) => path === `/api/servers/${server}/notifications` && init?.method === "PUT");
+  /** The server answers a PUT with the settings it now holds. */
+  const serverAnswers = (settings: { server: string | null; channels: Record<string, string> }) =>
+    vi.mocked(fetch).mockImplementation((path, init) => (init?.method === "PUT" ? answer({ settings }) : answer({ total: 0 })));
 
-  it("lists the person's servers, each with a switch that is on, in English", async () => {
+  it("lists the person's servers, each with the three choices and the one that is set, in English", async () => {
     await show("en", true);
     expect(container.querySelector("h2")!.textContent).toBe("Notifications");
-    expect(rows().map((r) => r.textContent)).toEqual(["Design crew", "Book club"]);
-    expect(switchOf("Design crew").getAttribute("aria-label")).toBe("Notify me of mentions in Design crew");
-    expect(switchOf("Design crew").getAttribute("aria-checked")).toBe("true");
-    expect(switchOf("Book club").getAttribute("aria-checked")).toBe("true");
+    expect(rows().map((r) => r.querySelector(".notification-server-name")!.textContent)).toEqual(["Design crew", "Book club"]);
+    expect(on("Design crew")).toEqual(["All messages"]); // nothing chosen reads as all messages
+    expect(on("Book club")).toEqual(["Mentions only"]);
+    expect(container.querySelector("[role='radiogroup']")!.getAttribute("aria-label")).toBe("Notifications for Design crew");
+    expect([...rows()[0].querySelectorAll("[role='radio']")].map((b) => b.querySelector(".notify-choice-label")!.textContent)).toEqual([
+      "All messages",
+      "Mentions only",
+      "Muted",
+    ]);
   });
 
   it("is in Swedish on the Swedish page", async () => {
     await show("sv", true);
     expect(container.querySelector("h2")!.textContent).toBe("Aviseringar");
-    expect(switchOf("Book club").getAttribute("aria-label")).toBe("Avisera mig om omnämnanden i Book club");
+    expect(container.querySelector("[role='radiogroup']")!.getAttribute("aria-label")).toBe("Aviseringar för Design crew");
+    expect(on("Book club")).toEqual(["Bara omnämnanden"]);
+    expect([...rows()[0].querySelectorAll("[role='radio']")].map((b) => b.querySelector(".notify-choice-label")!.textContent)).toEqual([
+      "Alla meddelanden",
+      "Bara omnämnanden",
+      "Tystad",
+    ]);
     expect(status()).toBe("Aviseringar är på i den här webbläsaren.");
   });
 
-  it("turns one server off and on again, and keeps the choice in the browser", async () => {
+  it("saves a choice on the account, for the server and no channel, and shows what the server answers", async () => {
+    serverAnswers({ server: "MUTED", channels: {} });
     await show("en", true);
-    act(() => switchOf("Design crew").click());
-    expect(switchOf("Design crew").getAttribute("aria-checked")).toBe("false");
-    expect(switchOf("Design crew").className).not.toContain("active");
-    expect(switchOf("Book club").getAttribute("aria-checked")).toBe("true");
-    expect(JSON.parse(localStorage.getItem("muted-servers")!)).toEqual(["srv-1"]);
+    await act(async () => choice("Design crew", "Muted").click());
 
-    act(() => switchOf("Design crew").click());
-    expect(switchOf("Design crew").getAttribute("aria-checked")).toBe("true");
-    expect(JSON.parse(localStorage.getItem("muted-servers")!)).toEqual([]);
+    const [[, init]] = saved("srv-1");
+    expect(JSON.parse(init!.body as string)).toEqual({ channelId: null, level: "MUTED" });
+    expect(on("Design crew")).toEqual(["Muted"]);
+    expect(on("Book club")).toEqual(["Mentions only"]);
+    // Nothing of it is kept in the browser: the account is the one place
+    expect(localStorage.getItem("muted-servers")).toBeNull();
+    expect(localStorage.length).toBe(0);
   });
 
-  it("shows a server as off when the browser already holds that choice", async () => {
-    localStorage.setItem("muted-servers", JSON.stringify(["srv-2"]));
+  it("leaves the choice where it was and says so when the account refuses it", async () => {
+    vi.mocked(fetch).mockImplementation((path, init) =>
+      init?.method === "PUT" ? Promise.resolve(new Response(JSON.stringify({ error: "x" }), { status: 500 })) : answer({ total: 0 }),
+    );
     await show("en", true);
-    expect(switchOf("Book club").getAttribute("aria-checked")).toBe("false");
-    expect(switchOf("Design crew").getAttribute("aria-checked")).toBe("true");
-  });
-
-  it("follows a change made in another tab", async () => {
-    await show("en", true);
-    await act(async () => {
-      localStorage.setItem("muted-servers", JSON.stringify(["srv-1"]));
-      window.dispatchEvent(new StorageEvent("storage", { key: "muted-servers" }));
-    });
-    expect(switchOf("Design crew").getAttribute("aria-checked")).toBe("false");
-  });
-
-  it("turns a server off for the bridge at once: its next mention shows nothing", async () => {
-    await show("en", true);
-    act(() => switchOf("Design crew").click());
-    await deliver({ type: "mention.created", mention: mention("msg-7") });
-    expect(FakeNotification.instances).toEqual([]);
-
-    act(() => switchOf("Design crew").click());
-    await act(async () => FakeEventSource.latest.emit({ type: "mention.created", mention: mention("msg-8") }));
-    expect(FakeNotification.instances).toHaveLength(1);
+    await act(async () => choice("Design crew", "Muted").click());
+    expect(on("Design crew")).toEqual(["All messages"]);
+    expect(container.querySelector("[role='alert']")!.textContent).toBe("Could not save the setting. Try again.");
   });
 
   it("holds a server name of a hundred characters with no space in it", async () => {
@@ -378,8 +422,8 @@ describe("the notification settings", () => {
         ),
       ),
     );
-    expect(rows()[0].textContent).toBe(long);
-    expect(switchOf(long)).toBeDefined();
+    expect(rows()[0].querySelector(".notification-server-name")!.textContent).toBe(long);
+    expect(choice(long, "Muted")).toBeDefined();
   });
 
   it("says so when the person is in no server", async () => {
@@ -421,8 +465,8 @@ describe("the notification settings", () => {
       await show("en", true);
       expect(status()).toBe("This browser does not support notifications.");
       expect(enableButton()).toBeUndefined();
-      act(() => switchOf("Book club").click());
-      expect(switchOf("Book club").getAttribute("aria-checked")).toBe("false");
+      // The per-server choices do not depend on the browser's notifications
+      expect(choice("Book club", "Muted")).toBeDefined();
     });
 
     it("has a button in Swedish", async () => {

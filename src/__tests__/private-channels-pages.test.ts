@@ -25,6 +25,7 @@ const { db, session } = await vi.hoisted(async () => {
           ...m,
           user: userOf(m.userId),
           reads: [],
+          notifications: [],
           server: {
             ...server,
             inviteCode: server.id,

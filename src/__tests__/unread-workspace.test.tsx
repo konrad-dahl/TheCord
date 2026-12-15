@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
+import type { ServerSettings } from "@/lib/notification-levels";
 import type { RealtimeChannel, RealtimeMessage, WireEvent } from "@/lib/realtime/bus";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -75,7 +76,7 @@ describe("unread in the workspace", () => {
   let serverUnread: Record<string, { unread: boolean; mentions: number }>;
   let visibility: "visible" | "hidden";
 
-  const render = (otherMentions = 0, initialUnread = {}) =>
+  const render = (otherMentions = 0, initialUnread = {}, initialNotifications?: ServerSettings) =>
     act(async () =>
       root.render(
         <I18nProvider lang="en">
@@ -89,6 +90,7 @@ describe("unread in the workspace", () => {
               isRestricted={false}
               initialMembers={[me.user, bob.user]}
               initialUnread={initialUnread}
+              initialNotifications={initialNotifications}
               otherMentions={otherMentions}
             />
           </DebugProvider>
@@ -245,5 +247,54 @@ describe("unread in the workspace", () => {
     await render(2, { c2: { unread: true, mentions: 1 } });
     await act(async () => void FakeEventSource.latest.onopen?.());
     expect(document.title).toBe("(3) TheCord");
+  });
+
+  describe("under the person's notification settings", () => {
+    /** The workspace again, as the page makes it for a person whose account holds these settings. */
+    async function renderWith(settings: ServerSettings) {
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      FakeEventSource.instances = [];
+      await render(0, {}, settings);
+      await act(async () => void (FakeEventSource.latest.readyState = 1));
+      await act(async () => void FakeEventSource.latest.onopen?.());
+    }
+    const replyTo = (author: typeof me): RealtimeMessage => ({
+      ...message("m-reply", "c2", "an answer"),
+      replyToId: "mine",
+      replyTo: { id: "mine", excerpt: "my question", author: { ...author.user, avatarId: null } },
+    });
+
+    it("marks nothing in a muted channel, not even for a mention of the viewer", async () => {
+      await renderWith({ server: null, channels: { c2: "MUTED" } });
+      await emit({ type: "message.created", message: message("m2", "c2", "plain") });
+      await emit({ type: "message.created", message: message("m3", "c2", "hi <@u-me>") });
+      expect(dot("critique")).toBeNull();
+      expect(badge("critique")).toBeNull();
+      expect(item("critique").className).not.toContain("is-unread");
+      expect(document.title).toBe("TheCord");
+    });
+
+    it("marks a mentions-only channel only for a mention of the viewer or a reply to them", async () => {
+      await renderWith({ server: null, channels: { c2: "MENTIONS" } });
+      await emit({ type: "message.created", message: message("m2", "c2", "plain") });
+      expect(dot("critique")).toBeNull();
+
+      await emit({ type: "message.created", message: replyTo(me) });
+      expect(dot("critique")).not.toBeNull();
+      expect(badge("critique")).toBeNull();
+
+      await emit({ type: "message.created", message: message("m3", "c2", "<@u-me> look") });
+      expect(badge("critique")).toBe("1");
+    });
+
+    it("lets a muted server mute the channels that follow it, and a channel's own level win over it", async () => {
+      await renderWith({ server: "MUTED", channels: { c2: "ALL" } });
+      await emit({ type: "message.created", message: message("m2", "c1", "plain in the muted one") });
+      await emit({ type: "message.created", message: message("m3", "c2", "plain in the one with its own level") });
+      expect(dot("general")).toBeNull();
+      expect(dot("critique")).not.toBeNull();
+    });
+
   });
 });

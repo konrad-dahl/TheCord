@@ -108,10 +108,12 @@ describe("ChannelList", () => {
     expect(container.querySelectorAll("button[data-channel-menu-trigger]")).toHaveLength(3);
   });
 
-  it("gives a Moderator or a Guest no controls at all", async () => {
+  it("gives a Moderator or a Guest no channel controls, only their own notification setting in the menu", async () => {
     await mount({ isOwner: false });
     expect(button("Add a channel")).toBeNull();
-    expect(container.querySelectorAll("button[data-channel-menu-trigger]")).toHaveLength(0);
+    expect(container.querySelectorAll("button[data-channel-menu-trigger]")).toHaveLength(3);
+    await click(button("Options for #general"));
+    expect([...container.querySelectorAll("[role=menuitem]")].map((b) => b.textContent)).toEqual(["Notifications: All messages"]);
   });
 
   it("opens a menu with rename, move up, move down and delete, and keeps the first channel from moving up", async () => {
@@ -119,8 +121,8 @@ describe("ChannelList", () => {
     await click(button("Options for #general"));
 
     const items = [...container.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
-    expect(items.map((b) => b.textContent)).toEqual(["Rename", "Set topic", "Move up", "Move down", "Who can read it", "Delete"]);
-    expect(items.map((b) => b.disabled)).toEqual([false, false, true, false, false, false]);
+    expect(items.map((b) => b.textContent)).toEqual(["Notifications: All messages", "Rename", "Set topic", "Move up", "Move down", "Who can read it", "Delete"]);
+    expect(items.map((b) => b.disabled)).toEqual([false, false, false, true, false, false, false]);
   });
 
   it("cannot delete the only channel of a server", async () => {

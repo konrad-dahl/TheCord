@@ -1,5 +1,5 @@
 // What a notification says and when it is raised: the plain line made of a message, the two kinds of notification in both
-// languages, the rule for raising one, and the list of muted servers as the browser keeps it.
+// languages, the rule for raising one, and the old browser-only list of muted servers (now only read, to move it to the account).
 import { describe, expect, it } from "vitest";
 import { dictionary } from "@/i18n/dictionary";
 import {
@@ -9,7 +9,6 @@ import {
   notificationText,
   parseMutedServers,
   shouldNotify,
-  withServerMuted,
 } from "@/lib/notifications";
 import type { DirectMessageWire, MentionWire } from "@/lib/realtime/direct";
 
@@ -73,6 +72,7 @@ const dm: DirectMessageWire = {
 };
 
 const mention: MentionWire = {
+  reason: "mention",
   messageId: "msg-7",
   serverId: "srv-1",
   serverName: "Design crew",
@@ -126,6 +126,13 @@ describe("mentionNotification", () => {
     });
   });
 
+  it("says it was a reply, or just a message, when that is why the person hears it, in both languages", () => {
+    expect(mentionNotification({ ...mention, reason: "reply" }, dictionary.en, "en").title).toBe("Bob replied to you in #critique (Design crew)");
+    expect(mentionNotification({ ...mention, reason: "message" }, dictionary.en, "en").title).toBe("Bob wrote in #critique (Design crew)");
+    expect(mentionNotification({ ...mention, reason: "reply" }, dictionary.sv, "sv").title).toBe("Bob svarade dig i #critique (Design crew)");
+    expect(mentionNotification({ ...mention, reason: "message" }, dictionary.sv, "sv").title).toBe("Bob skrev i #critique (Design crew)");
+  });
+
   it("gives a mention and a direct message different tags, so neither replaces the other", () => {
     expect(mentionNotification({ ...mention, messageId: "same" }, dictionary.en, "en").tag).not.toBe(
       directNotification({ ...dm, id: "same" }, dictionary.en, "en").tag,
@@ -149,27 +156,18 @@ describe("shouldNotify", () => {
   });
 });
 
-describe("the muted servers", () => {
+describe("the old browser-only list of muted servers", () => {
   it("reads the array the browser stored", () => {
-    expect([...parseMutedServers('["a","b"]')]).toEqual(["a", "b"]);
+    expect(parseMutedServers('["a","b"]')).toEqual(["a", "b"]);
   });
 
-  it("reads nothing, damaged text and other shapes as no server turned off", () => {
+  it("reads nothing, damaged text and other shapes as no server", () => {
     for (const raw of [null, "", "not json", "{}", '"a"', "42", "null"]) {
-      expect(parseMutedServers(raw).size, String(raw)).toBe(0);
+      expect(parseMutedServers(raw), String(raw)).toEqual([]);
     }
   });
 
-  it("keeps only the ids that are text", () => {
-    expect([...parseMutedServers('["a", 3, null, {"x":1}, "b"]')]).toEqual(["a", "b"]);
-  });
-
-  it("turns a server off and on again without touching the others or the set it was given", () => {
-    const start = new Set(["a"]);
-    const off = withServerMuted(start, "b", true);
-    expect([...off].sort()).toEqual(["a", "b"]);
-    expect([...withServerMuted(off, "a", false)]).toEqual(["b"]);
-    expect([...start]).toEqual(["a"]);
-    expect([...withServerMuted(off, "b", true)].sort()).toEqual(["a", "b"]);
+  it("keeps only the ids that are text, once each", () => {
+    expect(parseMutedServers('["a", 3, null, {"x":1}, "b", "a"]')).toEqual(["a", "b"]);
   });
 });

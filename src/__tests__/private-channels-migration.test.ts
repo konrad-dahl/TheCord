@@ -17,7 +17,8 @@ const statements = sql
   .join("\n");
 
 describe("the migration is additive", () => {
-  it("comes after every migration that was there before it", () => {
+  it("comes after every migration that was there before it, and the notification settings come later", () => {
+    expect(names.indexOf(name)).toBeLessThan(names.indexOf("20261215231000_add_notification_settings"));
     expect(names.indexOf("20261215190000_member_unique_per_server")).toBeLessThan(names.indexOf(name));
   });
 

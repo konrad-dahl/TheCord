@@ -105,6 +105,7 @@ describe("a message that mentions someone", () => {
     expect(notice).toEqual({
       type: "mention.created",
       mention: {
+        reason: "mention",
         messageId: sent.body.id,
         serverId: "s1",
         serverName: "Design crew",
@@ -142,7 +143,7 @@ describe("a message that mentions someone", () => {
     await flush();
     expect(alice().mentions).toEqual([]);
     expect(db.prisma.user.findMany).not.toHaveBeenCalled();
-    // Only the route's own check of the channel
+    // Only the route's own check of the channel; the one lookup of who chose to hear everything finds nobody
     expect(db.prisma.channel.findFirst).toHaveBeenCalledTimes(1);
   });
 

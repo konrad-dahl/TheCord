@@ -113,17 +113,18 @@ describe("private channels in the channel column", () => {
   });
 
   describe("who sees controls", () => {
-    it("gives a guest none", async () => {
+    it("gives a guest only their notification setting in the menu, and no way to change who reads", async () => {
       await mount({ isOwner: false });
       expect(button("Add a channel")).toBeNull();
-      expect(container.querySelectorAll("button[data-channel-menu-trigger]")).toHaveLength(0);
+      await click(button("Options for #general"));
+      expect([...container.querySelectorAll("[role=menuitem]")].map((b) => b.textContent)).toEqual(["Notifications: All messages"]);
     });
 
-    it("gives a moderator a menu of one item on each channel, and no +", async () => {
+    it("gives a moderator the access item beside their notification setting on each channel, and no +", async () => {
       await mount({ isOwner: false, canManageAccess: true });
       expect(button("Add a channel")).toBeNull();
       await click(button("Options for #general"));
-      expect([...container.querySelectorAll("[role=menuitem]")].map((b) => b.textContent)).toEqual(["Who can read it"]);
+      expect([...container.querySelectorAll("[role=menuitem]")].map((b) => b.textContent)).toEqual(["Notifications: All messages", "Who can read it"]);
     });
 
     it("gives the owner the item among the rest, in Swedish too", async () => {

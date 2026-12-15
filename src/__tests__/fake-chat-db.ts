@@ -6,12 +6,24 @@ import { createFakeModeration } from "./fake-moderation-db";
 
 type Row = Record<string, unknown>;
 
+/** How a where on `replyTo` finds the message a reply answers: set by the database being built, since a row alone cannot say. */
+let findReplyTarget: (id: string) => { member: { userId: string } | null } | null = () => null;
+
 /** Whether a message row satisfies a where object of the shapes the app uses. */
 export function matches(where: unknown, row: Row): boolean {
   if (!where || typeof where !== "object") return true;
   return Object.entries(where as Row).every(([key, condition]) => {
     if (key === "AND") return (condition as unknown[]).every((c) => matches(c, row));
     if (key === "OR") return (condition as unknown[]).some((c) => matches(c, row));
+    if (key === "replyTo") {
+      // Messages whose original was written by this person: { replyTo: { member: { userId } } }
+      const wanted = (condition as { member: { userId: string } }).member.userId;
+      const original = row.replyToId ? findReplyTarget(row.replyToId as string) : null;
+      return original?.member?.userId === wanted;
+    }
+    if (key === "member" && row[key] !== null && typeof row[key] === "object" && typeof condition === "object") {
+      return matches(condition, row[key] as Row);
+    }
     if (key === "mentions") {
       const wanted = (condition as { some: { userId: string } }).some.userId;
       return (row.mentions as { userId: string }[]).some((m) => m.userId === wanted);
@@ -45,6 +57,7 @@ export function createFakeChatDb() {
   const channelMembers: { channelId: string; memberId: string }[] = [];
   const messages: Row[] = [];
   const serverNames = new Map<string, string>();
+  const settings: { id: string; memberId: string; channelId: string | null; level: string }[] = [];
   const reads: { id: string; memberId: string; channelId: string; lastReadAt: Date; updatedAt: Date }[] = [];
   let clock = Date.UTC(2026, 11, 14, 9, 0, 0);
   let nextId = 1;
@@ -54,6 +67,11 @@ export function createFakeChatDb() {
   const memberWithUser = (m: (typeof members)[number]) => ({ ...m, user: users.find((u) => u.id === m.userId)! });
 
   const moderation = createFakeModeration();
+  findReplyTarget = (id) => {
+    const original = messages.find((m) => m.id === id);
+    const member = original ? members.find((m) => m.id === original.memberId) : undefined;
+    return original ? { member: member ? { userId: member.userId } : null } : null;
+  };
 
   const prisma = {
     ...moderation.models,
@@ -66,6 +84,7 @@ export function createFakeChatDb() {
         return {
           ...member,
           reads: reads.filter((r) => r.memberId === member.id).map((r) => ({ channelId: r.channelId, lastReadAt: r.lastReadAt })),
+          notifications: settings.filter((row) => row.memberId === member.id).map((row) => ({ channelId: row.channelId, level: row.level })),
           // The channels come with whether they are private and whether this person is listed, as the select asks
           server: {
             channels: channels
@@ -125,6 +144,38 @@ export function createFakeChatDb() {
         return [...counts].map(([channelId, count]) => ({ channelId, _count: { _all: count } }));
       }),
     },
+    notificationSetting: {
+      findMany: vi.fn(async ({ where }: { where: Row }) =>
+        settings
+          .map((row) => {
+            const member = members.find((m) => m.id === row.memberId);
+            return { ...row, member: { userId: member?.userId, serverId: member?.serverId } };
+          })
+          .filter((row) => matches(where, row as Row)),
+      ),
+      findFirst: vi.fn(async ({ where }: { where: Row }) => settings.find((row) => matches(where, row as Row)) ?? null),
+      create: vi.fn(async ({ data }: { data: { memberId: string; channelId: string | null; level: string } }) => {
+        const row = { id: `setting-${nextId++}`, ...data };
+        settings.push(row);
+        return row;
+      }),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: { level: string } }) => {
+        const row = settings.find((r) => r.id === where.id)!;
+        row.level = data.level;
+        return row;
+      }),
+      deleteMany: vi.fn(async ({ where }: { where: Row }) => {
+        const doomed = settings.filter((row) => matches(where, row as Row));
+        for (const row of doomed) settings.splice(settings.indexOf(row), 1);
+        return { count: doomed.length };
+      }),
+      createMany: vi.fn(async ({ data }: { data: { memberId: string; channelId: string | null; level: string }[] }) => {
+        for (const row of data) {
+          if (!settings.some((s) => s.memberId === row.memberId && s.channelId === row.channelId)) settings.push({ id: `setting-${nextId++}`, ...row });
+        }
+        return { count: data.length };
+      }),
+    },
     channelRead: {
       upsert: vi.fn(async ({ create }: { create: { memberId: string; channelId: string; lastReadAt: Date } }) => {
         if (!reads.some((r) => r.memberId === create.memberId && r.channelId === create.channelId)) {
@@ -145,7 +196,18 @@ export function createFakeChatDb() {
   function withAuthor(message: Row) {
     const member = members.find((m) => m.id === message.memberId);
     const author = users.find((u) => u.id === message.authorUserId);
-    return { ...message, member: member ? memberWithUser(member) : null, author: author ?? null };
+    // A reply carries the message it answers, with its author, as the route's include asks
+    const original = message.replyToId ? messages.find((m) => m.id === message.replyToId) : undefined;
+    const originalMember = original ? members.find((m) => m.id === original.memberId) : undefined;
+    const originalAuthor = original ? users.find((u) => u.id === original.authorUserId) : undefined;
+    return {
+      ...message,
+      member: member ? memberWithUser(member) : null,
+      author: author ?? null,
+      replyTo: original
+        ? { id: original.id, content: original.content, author: originalAuthor ?? null, member: originalMember ? memberWithUser(originalMember) : null }
+        : null,
+    };
   }
 
   return {
@@ -157,6 +219,7 @@ export function createFakeChatDb() {
     channelMembers,
     messages,
     reads,
+    settings,
     addUser(id: string, name: string) {
       users.push({ id, name, email: `${id}@example.test` });
     },
@@ -178,7 +241,7 @@ export function createFakeChatDb() {
       return member;
     },
     /** Put a message into the table as the database would: created now, by a member or by nobody. */
-    post(channelId: string, memberId: string | null, content: string, mentionedUserIds: string[] = []) {
+    post(channelId: string, memberId: string | null, content: string, mentionedUserIds: string[] = [], replyToId: string | null = null) {
       const channel = channels.find((c) => c.id === channelId)!;
       const message = {
         id: `msg-${nextId++}`,
@@ -191,10 +254,15 @@ export function createFakeChatDb() {
         serverId: channel.serverId,
         channelId,
         mentions: mentionedUserIds.map((userId) => ({ userId })),
+        replyToId,
         createdAt: tick(),
       };
       messages.push(message);
       return message as typeof message & { createdAt: Date };
+    },
+    /** A person's notification setting: for a channel, or for the server's default with a null channel. */
+    setLevel(memberId: string, channelId: string | null, level: string) {
+      settings.push({ id: `setting-${nextId++}`, memberId, channelId, level });
     },
     tick,
   };

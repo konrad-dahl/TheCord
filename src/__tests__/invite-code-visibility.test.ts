@@ -169,6 +169,7 @@ describe("the server list page", () => {
   const membership = (role: MemberRole) => ({
     ...memberRow("m-me", role, me),
     reads: [],
+    notifications: [],
     server: { ...server, _count: { members: 2 }, channels: [{ id: "c1", isPrivate: false, members: [] }] },
   });
 

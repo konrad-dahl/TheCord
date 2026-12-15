@@ -27,6 +27,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import { prisma } from "@/lib/prisma";
+import { subscribe, type RealtimeEvent } from "@/lib/realtime/bus";
 import { getAuthenticatedUser, isServerMember } from "@/lib/auth";
 import { canEditServer, canRenameChannel, canReorderChannels } from "@/lib/rbac";
 import { GET as GET_SERVER, PATCH as PATCH_SERVER } from "@/app/api/servers/[id]/route";
@@ -61,6 +62,32 @@ beforeEach(() => {
   vi.mocked(canReorderChannels).mockResolvedValue(true);
   vi.mocked(prisma.$transaction).mockImplementation((async (work: unknown) =>
     typeof work === "function" ? (work as (tx: unknown) => Promise<unknown>)(prisma) : Promise.all(work as Promise<unknown>[])) as never);
+});
+
+describe("renaming a server", () => {
+  const patch = (body: unknown) => PATCH_SERVER(request("PATCH", body), ctx({ id: "s1" }));
+
+  beforeEach(() => {
+    vi.mocked(prisma.server.update).mockImplementation((async ({ data }: { data: Record<string, unknown> }) => serverRow(data)) as never);
+  });
+
+  it("tells every open client of the server the new, cleaned name", async () => {
+    const seen: RealtimeEvent[] = [];
+    const stop = subscribe("s1", (event) => seen.push(event));
+    expect((await patch({ name: "  Weekend\u0001  crew " })).status).toBe(200);
+    stop();
+    expect(seen).toEqual([{ type: "server.updated", name: "Weekend crew" }]);
+  });
+
+  it("tells no one when only the description changed, or when the owner is refused", async () => {
+    const seen: RealtimeEvent[] = [];
+    const stop = subscribe("s1", (event) => seen.push(event));
+    await patch({ description: "Hi" });
+    vi.mocked(canEditServer).mockResolvedValue(false);
+    expect((await patch({ name: "Taken over" })).status).toBe(403);
+    stop();
+    expect(seen).toEqual([]);
+  });
 });
 
 describe("the description of a server", () => {

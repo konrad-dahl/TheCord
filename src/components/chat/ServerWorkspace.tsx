@@ -270,6 +270,10 @@ export default function ServerWorkspace({
       case "channel.deleted":
         updateChannels(applyChannelEvent(channelsRef.current, event));
         return;
+      case "server.updated":
+        // The name sits in the page's header: ask the page again
+        router.refresh();
+        return;
       case "member.removed":
         setMembers((prev) => prev.filter((m) => m.id !== event.userId));
         setMessages((prev) => applyRealtimeEvent(prev, event));

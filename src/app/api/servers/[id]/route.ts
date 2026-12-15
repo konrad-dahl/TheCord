@@ -135,6 +135,9 @@ export async function PATCH(
     },
   });
 
+  // The write has committed: a new name reaches every open client of the server
+  if (validatedData.name !== undefined) publish(serverId, { type: "server.updated", name: server.name });
+
   // Step 5: Return updated server, with the invite code for whoever may share it
   const showInvite = await canGenerateInvite(user.id, serverId);
   return NextResponse.json({

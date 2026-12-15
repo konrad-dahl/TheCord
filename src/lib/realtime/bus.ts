@@ -73,6 +73,8 @@ export type RealtimeEvent =
   | { type: "channel.updated"; channel: RealtimeChannel }
   /** A channel and its messages are gone. */
   | { type: "channel.deleted"; channel: RealtimeChannel }
+  /** The server's name changed. Every open client asks the page again, so the new name shows in the header and the lists. */
+  | { type: "server.updated"; name: string }
   /** A membership ended (kick, ban, deleted account, deleted server). The messages of that member lose their author. */
   | { type: "member.removed"; userId: string; memberId: string }
   /**

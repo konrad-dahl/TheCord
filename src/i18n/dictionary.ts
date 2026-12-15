@@ -99,7 +99,7 @@ const privacyEn: LegalDoc = {
         [
           "We delete you at Clerk. If that fails the deletion stops and nothing has been removed here, so you can try again.",
           "We delete your account, your memberships, your read markers, your reactions, the bans and time-outs you are under and the links that record who a message mentions, and every file you uploaded, from the database and from the server's disk.",
-          "Servers you own are deleted with all their members, messages, files and their icon, other people's included. Your profile picture is deleted with your account.",
+          "Servers you own are deleted with all their members, messages and files and their icon, other people's included. Your profile picture is deleted with your account.",
           "Your messages in other servers stay with their text but without any link to you, and show as Deleted user; the files you attached to them are deleted with the account. After that nobody can delete them one by one; they go when the server is deleted. If you want any of them gone, delete it first.",
           "The entries in a server's moderation log that name you stay there with no link to you, as Deleted user. They hold the action and the reason and no message text.",
           "Your direct messages stay in the other person's conversation in the same way, as Deleted user, without the files you attached. Your side of each conversation and your read markers are deleted, and a conversation whose two people are both gone is deleted with its messages.",
@@ -479,7 +479,7 @@ const privacySv: LegalDoc = {
         [
           "Vi raderar dig hos Clerk. Misslyckas det stoppas raderingen och inget har tagits bort hos oss, så du kan försöka igen.",
           "Vi raderar ditt konto, dina medlemskap, dina läsmarkörer, dina reaktioner, de bannlysningar och tystningar du står under och kopplingarna som visar vem ett meddelande nämner, och varje fil du har laddat upp, ur databasen och från serverns disk.",
-          "Servrar du äger raderas med alla sina medlemmar, meddelanden, filer och sin ikon, även andras. Din profilbild raderas med kontot.",
+          "Servrar du äger raderas med alla sina medlemmar, meddelanden och filer och sin ikon, även andras. Din profilbild raderas med kontot.",
           "Dina meddelanden i andra servrar blir kvar med sin text men utan koppling till dig, och visas som Raderad användare; filerna du bifogade till dem raderas med kontot. Därefter kan ingen radera dem ett och ett; de försvinner när servern raderas. Vill du bli av med något av dem, radera det först.",
           "Posterna i en servers moderationslogg som nämner dig ligger kvar där utan koppling till dig, som Raderad användare. De innehåller åtgärden och orsaken och ingen text från något meddelande.",
           "Dina direktmeddelanden ligger kvar i den andra personens konversation på samma sätt, som Raderad användare, utan filerna du bifogade. Din sida av varje konversation och dina läsmarkörer raderas, och en konversation där båda personerna är borta raderas med sina meddelanden.",

@@ -1,0 +1,141 @@
+import { NextRequest, NextResponse } from "next/server";
+import { headers } from "next/headers";
+import { getAcceptedUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { withStorableParams } from "@/lib/path-params";
+import { readJson } from "@/lib/read-body";
+import { guardMutation } from "@/lib/same-origin";
+import { e2eeOff } from "@/lib/e2ee-server/flag";
+import { encodeBytes } from "@/lib/e2ee-server/bytes";
+import { commitSchema } from "@/lib/e2ee-server/schemas";
+import { COMMIT_PAGE_MAX, COMMIT_RATE, MAX_GROUP_DEVICES, MAX_WELCOMES_PER_DEVICE } from "@/lib/e2ee-server/limits";
+import { groupFor, invalid, limited, liveDevice, notFound, num, queryInt, Refused, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
+
+interface RouteContext {
+  params: Promise<{ groupId: string }>;
+}
+
+const stale = (epoch: bigint | number) => NextResponse.json({ error: "The group has moved on", epoch: num(epoch) }, { status: 409 });
+
+/**
+ * GET /api/e2ee/groups/[groupId]/commits?after=<epoch>&limit=<n>
+ * The commits made in epoch `after` and later (default 0), in order, for a person with a device in the group:
+ * { epoch, commits: [{ epoch, commit, createdAt }], hasMore }. `epoch` is the group's epoch now.
+ */
+export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
+  try {
+    const { user, refusal } = await getAcceptedUser(await headers());
+    if (refusal) return refusal;
+    if (!user) return unauthorized();
+    const off = e2eeOff();
+    if (off) return off;
+
+    const { groupId } = await context.params;
+    const url = new URL(req.url);
+    const after = queryInt(url, "after", 0, Number.MAX_SAFE_INTEGER);
+    const limit = queryInt(url, "limit", COMMIT_PAGE_MAX, COMMIT_PAGE_MAX);
+    if (after === null || limit === null || limit < 1) return refuse("Invalid query", 400);
+    const group = await groupFor(user.id, groupId);
+    if (!group) return notFound("Group not found");
+
+    const rows = await prisma.e2eeCommit.findMany({ where: { groupId, epoch: { gte: BigInt(after) } }, orderBy: { epoch: "asc" }, take: limit + 1 });
+    return NextResponse.json({
+      epoch: num(group.epoch),
+      commits: rows.slice(0, limit).map((r) => ({ epoch: num(r.epoch), commit: encodeBytes(r.commit), createdAt: r.createdAt.toISOString() })),
+      hasMore: rows.length > limit,
+    });
+  } catch (error) {
+    return serverError("GET /api/e2ee/groups/[groupId]/commits", error);
+  }
+});
+
+/**
+ * POST /api/e2ee/groups/[groupId]/commits { deviceId, epoch, commit, adds: [{ deviceId, welcome }], removes: [deviceId] }
+ * Stores a commit made in `epoch` and moves the group to epoch + 1, only if the group is still in `epoch`: the update is
+ * `WHERE epoch = <epoch>`, so of two commits made in one epoch exactly one is stored and the other gets 409 { epoch } and
+ * must fetch what happened and make its commit again. In the same transaction the devices in `adds` join the group's list
+ * (each gets its welcome, and a pending join of its is closed) and the devices in `removes` leave it, with their waiting
+ * welcomes. A device may be added only if its person is a member of the group's server (a group with no server takes only
+ * the caller's own devices), and removed only by its own person or by an owner or a moderator of the server.
+ * Answers 201 { epoch: <the new epoch> }.
+ */
+export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
+  try {
+    const { user, refusal } = await getAcceptedUser(await headers());
+    if (refusal) return refusal;
+    if (!user) return unauthorized();
+    const off = e2eeOff();
+    if (off) return off;
+    const slow = limited("commit", user.id, COMMIT_RATE);
+    if (slow) return slow;
+
+    const { groupId } = await context.params;
+    const read = await readJson(req);
+    if (!read.ok) return read.response;
+    const parsed = commitSchema.safeParse(read.data);
+    if (!parsed.success) return invalid(parsed.error);
+    const { deviceId, epoch, commit, adds, removes } = parsed.data;
+
+    const group = await groupFor(user.id, groupId);
+    if (!group) return notFound("Group not found");
+    if (!(await liveDevice(user.id, deviceId)) || !(await prisma.e2eeGroupMember.findFirst({ where: { groupId, deviceId } }))) {
+      return refuse("That device is not in the group", 403);
+    }
+    const addIds = adds.map((a) => a.deviceId);
+    if (new Set(addIds).size !== addIds.length || new Set(removes).size !== removes.length || addIds.some((id) => removes.includes(id))) {
+      return refuse("A device is named twice", 400);
+    }
+    if (BigInt(epoch) !== group.epoch) return stale(group.epoch);
+
+    // Who may be added and who may be removed, decided before the epoch is taken
+    const incoming = addIds.length ? await prisma.e2eeDevice.findMany({ where: { id: { in: addIds }, revokedAt: null } }) : [];
+    if (incoming.length !== addIds.length) return refuse("A device to add does not exist or is revoked", 400);
+    for (const device of incoming) {
+      const allowed = group.serverId ? await prisma.member.findFirst({ where: { userId: device.userId, serverId: group.serverId }, select: { id: true } }) : device.userId === user.id ? {} : null;
+      if (!allowed) return refuse("A device to add belongs to someone who may not join this group", 403);
+    }
+    if (removes.length > 0) {
+      const leaving = await prisma.e2eeGroupMember.findMany({ where: { groupId, deviceId: { in: removes } } });
+      if (leaving.length !== removes.length) return refuse("A device to remove is not in the group", 400);
+      if (leaving.some((row) => row.userId !== user.id)) {
+        const role = group.serverId ? await prisma.member.findFirst({ where: { userId: user.id, serverId: group.serverId }, select: { role: true } }) : null;
+        if (!role || role.role === "GUEST") return refuse("Only the owner or a moderator of the server removes someone else's device", 403);
+      }
+    }
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        // The compare-and-swap: the epoch moves only if it is still the one the sender saw. The row is locked from here on.
+        const moved = await tx.e2eeGroup.updateMany({ where: { id: groupId, epoch: BigInt(epoch) }, data: { epoch: { increment: 1 } } });
+        if (moved.count !== 1) throw new Refused(stale((await tx.e2eeGroup.findUnique({ where: { id: groupId } }))?.epoch ?? epoch));
+        const next = BigInt(epoch) + BigInt(1);
+
+        await tx.e2eeCommit.create({ data: { groupId, epoch: BigInt(epoch), commit } });
+        if (removes.length > 0) {
+          await tx.e2eeGroupMember.deleteMany({ where: { groupId, deviceId: { in: removes } } });
+          await tx.e2eeWelcome.deleteMany({ where: { groupId, deviceId: { in: removes } } });
+        }
+        if (incoming.length > 0) {
+          const already = await tx.e2eeGroupMember.count({ where: { groupId, deviceId: { in: addIds } } });
+          if (already > 0) throw new Refused(refuse("A device to add is already in the group", 409));
+          const size = await tx.e2eeGroupMember.count({ where: { groupId } });
+          if (size + incoming.length > MAX_GROUP_DEVICES) throw new Refused(refuse(`A group holds at most ${MAX_GROUP_DEVICES} devices`, 409));
+          for (const device of incoming) {
+            const waiting = await tx.e2eeWelcome.count({ where: { deviceId: device.id } });
+            if (waiting >= MAX_WELCOMES_PER_DEVICE) throw new Refused(refuse("A device to add has too many welcomes waiting", 409));
+            const welcome = adds.find((a) => a.deviceId === device.id)!.welcome;
+            await tx.e2eeGroupMember.create({ data: { groupId, deviceId: device.id, userId: device.userId, addedEpoch: next } });
+            await tx.e2eeWelcome.create({ data: { groupId, deviceId: device.id, epoch: next, welcome } });
+          }
+          await tx.e2eePendingJoin.deleteMany({ where: { groupId, deviceId: { in: addIds } } });
+        }
+      });
+    } catch (error) {
+      if (error instanceof Refused) return error.response;
+      throw error;
+    }
+    return NextResponse.json({ epoch: epoch + 1 }, { status: 201 });
+  } catch (error) {
+    return serverError("POST /api/e2ee/groups/[groupId]/commits", error);
+  }
+}));

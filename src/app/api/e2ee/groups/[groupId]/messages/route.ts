@@ -1,0 +1,107 @@
+import { NextRequest, NextResponse } from "next/server";
+import { headers } from "next/headers";
+import { getAcceptedUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { withStorableParams } from "@/lib/path-params";
+import { readJson } from "@/lib/read-body";
+import { guardMutation } from "@/lib/same-origin";
+import { MESSAGE_RATE } from "@/lib/limits";
+import { e2eeOff } from "@/lib/e2ee-server/flag";
+import { encodeBytes } from "@/lib/e2ee-server/bytes";
+import { sendMessageSchema } from "@/lib/e2ee-server/schemas";
+import { MESSAGE_PAGE_DEFAULT, MESSAGE_PAGE_MAX } from "@/lib/e2ee-server/limits";
+import { groupFor, invalid, isUniqueViolation, limited, liveDevice, notFound, num, queryInt, Refused, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
+
+interface RouteContext {
+  params: Promise<{ groupId: string }>;
+}
+
+/**
+ * GET /api/e2ee/groups/[groupId]/messages?after=<seq>&limit=<n>
+ * The stored messages after number `after` (default 0), oldest first, for a person with a device in the group:
+ * { messages: [{ id, seq, epoch, ciphertext, createdAt }], hasMore }. The server cannot read `ciphertext` and keeps no
+ * sender, no kind and no text with it.
+ */
+export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
+  try {
+    const { user, refusal } = await getAcceptedUser(await headers());
+    if (refusal) return refusal;
+    if (!user) return unauthorized();
+    const off = e2eeOff();
+    if (off) return off;
+
+    const { groupId } = await context.params;
+    const url = new URL(req.url);
+    const after = queryInt(url, "after", 0, Number.MAX_SAFE_INTEGER);
+    const limit = queryInt(url, "limit", MESSAGE_PAGE_DEFAULT, MESSAGE_PAGE_MAX);
+    if (after === null || limit === null || limit < 1) return refuse("Invalid query", 400);
+    if (!(await groupFor(user.id, groupId))) return notFound("Group not found");
+
+    const rows = await prisma.e2eeMessage.findMany({ where: { groupId, seq: { gt: BigInt(after) } }, orderBy: { seq: "asc" }, take: limit + 1 });
+    return NextResponse.json({
+      messages: rows.slice(0, limit).map((r) => ({ id: r.id, seq: num(r.seq), epoch: num(r.epoch), ciphertext: encodeBytes(r.ciphertext), createdAt: r.createdAt.toISOString() })),
+      hasMore: rows.length > limit,
+    });
+  } catch (error) {
+    return serverError("GET /api/e2ee/groups/[groupId]/messages", error);
+  }
+});
+
+/**
+ * POST /api/e2ee/groups/[groupId]/messages { deviceId, epoch, clientId, ciphertext }
+ * Stores one encrypted message and gives it the next number in the group. `epoch` is the epoch it was encrypted in: when the
+ * group has moved on, 409 { epoch } and the sender encrypts again in the new one. `clientId` makes sending idempotent: the
+ * same id again answers 200 with the stored message and stores nothing. Answers 201 { id, seq, epoch }.
+ */
+export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
+  try {
+    const { user, refusal } = await getAcceptedUser(await headers());
+    if (refusal) return refusal;
+    if (!user) return unauthorized();
+    const off = e2eeOff();
+    if (off) return off;
+    const slow = limited("message", user.id, MESSAGE_RATE);
+    if (slow) return slow;
+
+    const { groupId } = await context.params;
+    const read = await readJson(req);
+    if (!read.ok) return read.response;
+    const parsed = sendMessageSchema.safeParse(read.data);
+    if (!parsed.success) return invalid(parsed.error);
+    const { deviceId, epoch, clientId, ciphertext } = parsed.data;
+
+    if (!(await groupFor(user.id, groupId))) return notFound("Group not found");
+    if (!(await liveDevice(user.id, deviceId)) || !(await prisma.e2eeGroupMember.findFirst({ where: { groupId, deviceId } }))) {
+      return refuse("That device is not in the group", 403);
+    }
+    const answerWithStored = async () => {
+      const stored = await prisma.e2eeMessage.findFirst({ where: { groupId, clientId } });
+      return stored ? NextResponse.json({ id: stored.id, seq: num(stored.seq), epoch: num(stored.epoch) }) : null;
+    };
+    const again = await answerWithStored();
+    if (again) return again;
+
+    try {
+      const stored = await prisma.$transaction(async (tx) => {
+        // The number is taken only while the group is in the sender's epoch; the update locks the row, so numbers are never given twice
+        const taken = await tx.e2eeGroup.updateMany({ where: { id: groupId, epoch: BigInt(epoch) }, data: { nextSeq: { increment: 1 } } });
+        if (taken.count !== 1) {
+          const now = await tx.e2eeGroup.findUnique({ where: { id: groupId } });
+          throw new Refused(NextResponse.json({ error: "The group has moved on", epoch: num(now?.epoch ?? epoch) }, { status: 409 }));
+        }
+        const group = await tx.e2eeGroup.findUnique({ where: { id: groupId } });
+        return tx.e2eeMessage.create({ data: { groupId, seq: group!.nextSeq, epoch: BigInt(epoch), clientId, ciphertext } });
+      });
+      return NextResponse.json({ id: stored.id, seq: num(stored.seq), epoch: num(stored.epoch) }, { status: 201 });
+    } catch (error) {
+      if (error instanceof Refused) return error.response;
+      if (isUniqueViolation(error)) {
+        const raced = await answerWithStored();
+        if (raced) return raced;
+      }
+      throw error;
+    }
+  } catch (error) {
+    return serverError("POST /api/e2ee/groups/[groupId]/messages", error);
+  }
+}));

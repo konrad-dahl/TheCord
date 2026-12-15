@@ -1,0 +1,66 @@
+import { NextRequest, NextResponse } from "next/server";
+import { headers } from "next/headers";
+import { getAcceptedUser } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
+import { readJson } from "@/lib/read-body";
+import { guardMutation } from "@/lib/same-origin";
+import { e2eeOff } from "@/lib/e2ee-server/flag";
+import { encodeBytes } from "@/lib/e2ee-server/bytes";
+import { registerDeviceSchema } from "@/lib/e2ee-server/schemas";
+import { MAX_LIVE_DEVICES, REGISTER_RATE } from "@/lib/e2ee-server/limits";
+import { invalid, isUniqueViolation, limited, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
+
+/**
+ * GET /api/e2ee/devices
+ * The caller's own devices, revoked ones included: { devices: [{ deviceId, certificate, createdAt, revokedAt }] }.
+ */
+export async function GET() {
+  try {
+    const { user, refusal } = await getAcceptedUser(await headers());
+    if (refusal) return refusal;
+    if (!user) return unauthorized();
+    const off = e2eeOff();
+    if (off) return off;
+
+    const rows = await prisma.e2eeDevice.findMany({ where: { userId: user.id }, orderBy: { createdAt: "asc" } });
+    return NextResponse.json({
+      devices: rows.map((d) => ({ deviceId: d.id, certificate: encodeBytes(d.certificate), createdAt: d.createdAt.toISOString(), revokedAt: d.revokedAt?.toISOString() ?? null })),
+    });
+  } catch (error) {
+    return serverError("GET /api/e2ee/devices", error);
+  }
+}
+
+/**
+ * POST /api/e2ee/devices { deviceId, certificate }
+ * Registers a browser's device. `deviceId` is the UUID the browser made and put in its certificate; `certificate` is the
+ * MLS credential, kept as bytes and never read. A person holds at most MAX_LIVE_DEVICES devices that are not revoked.
+ */
+export const POST = guardMutation(async function POST(req: NextRequest) {
+  try {
+    const { user, refusal } = await getAcceptedUser(await headers());
+    if (refusal) return refusal;
+    if (!user) return unauthorized();
+    const off = e2eeOff();
+    if (off) return off;
+    const slow = limited("register", user.id, REGISTER_RATE);
+    if (slow) return slow;
+
+    const read = await readJson(req);
+    if (!read.ok) return read.response;
+    const parsed = registerDeviceSchema.safeParse(read.data);
+    if (!parsed.success) return invalid(parsed.error);
+
+    const live = await prisma.e2eeDevice.count({ where: { userId: user.id, revokedAt: null } });
+    if (live >= MAX_LIVE_DEVICES) return refuse(`A person can have at most ${MAX_LIVE_DEVICES} devices`, 409);
+    try {
+      const device = await prisma.e2eeDevice.create({ data: { id: parsed.data.deviceId, userId: user.id, certificate: parsed.data.certificate } });
+      return NextResponse.json({ deviceId: device.id, createdAt: device.createdAt.toISOString() }, { status: 201 });
+    } catch (error) {
+      if (isUniqueViolation(error)) return refuse("That device id is taken", 409);
+      throw error;
+    }
+  } catch (error) {
+    return serverError("POST /api/e2ee/devices", error);
+  }
+});

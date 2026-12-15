@@ -1,0 +1,76 @@
+import { z } from "zod";
+import { bytesSchema } from "./bytes";
+import {
+  CERTIFICATE_MAX_BYTES,
+  COMMIT_MAX_BYTES,
+  KEY_LOG_ENTRY_MAX_BYTES,
+  KEY_PACKAGES_PER_UPLOAD,
+  KEY_PACKAGE_MAX_BYTES,
+  MAX_ADDS_PER_COMMIT,
+  MAX_REMOVES_PER_COMMIT,
+  MESSAGE_MAX_BYTES,
+  REF_MAX_BYTES,
+  REF_MIN_BYTES,
+  WELCOME_MAX_BYTES,
+} from "./limits";
+
+/** An id the browser makes for a device or a message: a UUID in its lower case form. */
+export const uuidSchema = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, "Not a valid id");
+
+/** An epoch or a sequence number: a whole number the browser can hold exactly. */
+const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+
+export const registerDeviceSchema = z.strictObject({
+  deviceId: uuidSchema,
+  certificate: bytesSchema(CERTIFICATE_MAX_BYTES),
+});
+
+export const uploadKeyPackagesSchema = z.strictObject({
+  keyPackages: z
+    .array(
+      z.strictObject({
+        ref: bytesSchema(REF_MAX_BYTES, REF_MIN_BYTES),
+        keyPackage: bytesSchema(KEY_PACKAGE_MAX_BYTES),
+        lastResort: z.boolean().optional(),
+        expiresAt: z.iso.datetime(),
+      }),
+    )
+    .min(1)
+    .max(KEY_PACKAGES_PER_UPLOAD),
+});
+
+export const claimKeyPackagesSchema = z.strictObject({
+  /** Only these devices of the person, when given; otherwise every live one. */
+  deviceIds: z.array(uuidSchema).min(1).max(20).optional(),
+});
+
+export const createGroupSchema = z.strictObject({
+  deviceId: uuidSchema,
+  serverId: z.string().min(1).max(64).nullable().optional(),
+});
+
+export const commitSchema = z.strictObject({
+  /** The device that makes the commit. */
+  deviceId: uuidSchema,
+  /** The epoch the sender saw the group in: the commit applies only if the group is still in it. */
+  epoch: count,
+  commit: bytesSchema(COMMIT_MAX_BYTES),
+  adds: z.array(z.strictObject({ deviceId: uuidSchema, welcome: bytesSchema(WELCOME_MAX_BYTES) })).max(MAX_ADDS_PER_COMMIT).default([]),
+  removes: z.array(uuidSchema).max(MAX_REMOVES_PER_COMMIT).default([]),
+});
+
+export const sendMessageSchema = z.strictObject({
+  deviceId: uuidSchema,
+  /** The epoch the message was encrypted in: refused when the group has moved on. */
+  epoch: count,
+  clientId: uuidSchema,
+  ciphertext: bytesSchema(MESSAGE_MAX_BYTES),
+});
+
+export const pendingJoinSchema = z.strictObject({ deviceId: uuidSchema });
+
+export const keyLogSchema = z.strictObject({
+  /** The hash of the last entry the sender saw (32 bytes), or 32 zero bytes for the first. */
+  prevHash: bytesSchema(32, 32),
+  entry: bytesSchema(KEY_LOG_ENTRY_MAX_BYTES),
+});

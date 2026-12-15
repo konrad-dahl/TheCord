@@ -1,7 +1,12 @@
+import { NextResponse } from 'next/server';
 import { createClerkProxy } from '@konrad-dahl/clerk-kit/next';
+import { withPath } from '@/site/request-path';
 
 // Clerk's proxy, or a pass-through in demo mode (the kit decides). It needs no store, so this file never imports the database.
-export default createClerkProxy().middleware;
+// Every request also carries its pathname in a header, which the 404 page reads to pick the language of the address.
+export default createClerkProxy().withMiddleware((request) =>
+  NextResponse.next({ request: { headers: withPath(request.headers, request.nextUrl.pathname) } }),
+);
 
 export const config = {
   matcher: [

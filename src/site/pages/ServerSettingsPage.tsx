@@ -10,6 +10,8 @@ import Icon from "@/components/Icon";
 import LocalTime from "@/components/LocalTime";
 import UnbanButton from "@/components/server/UnbanButton";
 import ServerIdentityForm from "@/components/settings/ServerIdentityForm";
+import ServerRenameForm from "@/components/settings/ServerRenameForm";
+import ServerDangerZone from "@/components/settings/ServerDangerZone";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
@@ -93,6 +95,18 @@ export default async function ServerSettingsPage({ lang, params, searchParams }:
               iconId={member.server.iconId}
               description={member.server.description}
             />
+          </div>
+        </section>
+      )}
+
+      {member.role === "OWNER" && (
+        <section className="settings-section" aria-labelledby="name-heading">
+          <h2 id="name-heading" className="settings-heading">
+            {s.nameTitle}
+          </h2>
+          <div className="settings-body">
+            <p className="settings-lead">{s.nameLead}</p>
+            <ServerRenameForm serverId={serverId} serverName={member.server.name} />
           </div>
         </section>
       )}
@@ -189,6 +203,17 @@ export default async function ServerSettingsPage({ lang, params, searchParams }:
           )}
         </div>
       </section>
+
+      {member.role === "OWNER" && (
+        <section className="settings-section" aria-labelledby="danger-heading">
+          <h2 id="danger-heading" className="settings-heading">
+            {s.dangerTitle}
+          </h2>
+          <div className="settings-body">
+            <ServerDangerZone serverId={serverId} serverName={member.server.name} />
+          </div>
+        </section>
+      )}
     </div>
   );
 }

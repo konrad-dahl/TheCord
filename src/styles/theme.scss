@@ -6036,6 +6036,34 @@ a.attachment-file {
 }
 
 
+
+.server-rename {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  width: 100%;
+  max-width: 36rem;
+  min-width: 0;
+}
+
+.server-danger {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  width: 100%;
+  min-width: 0;
+
+  .settings-lead {
+    margin: 0;
+  }
+
+  .server-name-input {
+    max-width: 24rem;
+  }
+}
+
 // ----------------------------------------------------------------------------
 // Tap targets on a phone: every small control is at least 44 px in both directions (the size the chat bar's buttons and
 // the drawer's rows already have), so a thumb does not hit the neighbour. The box itself is 44 px, not a padded
@@ -6209,11 +6237,15 @@ a.attachment-file {
 
   // The fields and buttons of the forms keep the 44 px targets of the rest of the phone's controls
   .picture-control .btn,
-  .server-identity .btn {
+  .server-identity .btn,
+  .server-rename .btn,
+  .server-danger .btn {
     min-height: 44px;
   }
 
-  .server-description-input {
+  .server-description-input,
+  .server-name-input {
+    min-height: 44px;
     font-size: 16px; // under 16 px the browser zooms the page when the field takes the focus
   }
 }

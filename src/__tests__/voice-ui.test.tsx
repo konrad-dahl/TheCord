@@ -1,0 +1,650 @@
+// The voice interface in the browser, on a fake media connection: joining and leaving, the microphone that follows the
+// person's own choices and the moderators', the speaking signal, what happens when the connection drops or the server
+// moves or removes the person, the room's list with the buttons an owner and a moderator get, and the channel list's
+// voice channels. No media server and no microphone are involved: the transport is a stand-in that records what it is told.
+import { act, useCallback, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MemberRole } from "@prisma/client";
+import ChannelList from "@/components/chat/ChannelList";
+import VoiceDock from "@/components/chat/VoiceDock";
+import VoicePanel from "@/components/chat/VoicePanel";
+import { useVoice, type VoiceConnection } from "@/components/chat/useVoice";
+import { DebugProvider } from "@/contexts/DebugContext";
+import { I18nProvider } from "@/i18n/I18nProvider";
+import { dictionary, type Lang } from "@/i18n/dictionary";
+import type { PublicUser } from "@/lib/public-user";
+import type { RealtimeChannel, RealtimeVoiceParticipant, WireEvent } from "@/lib/realtime/bus";
+import { applyVoiceEvent, voiceFromList, type VoiceState } from "@/lib/voice/state";
+import type { VoiceTransport, VoiceTransportFactory, VoiceTransportHandlers } from "@/lib/voice/transport";
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+
+const channel = (id: string, name: string, kind: "TEXT" | "VOICE", position: number): RealtimeChannel => ({
+  id,
+  name,
+  position,
+  topic: null,
+  kind,
+  serverId: "s1",
+  createdAt: "2026-12-15T09:00:00.000Z",
+});
+const channels = [channel("text", "general", "TEXT", 0), channel("lounge", "lounge", "VOICE", 1), channel("booth", "booth", "VOICE", 2)];
+
+const user = (id: string, name: string): PublicUser => ({ id, name, avatarId: null });
+const members = [user("me", "Mona"), user("bob", "Bob"), user("carla", "Carla"), user("alice", "Alice")];
+
+const person = (userId: string, channelId: string, role: MemberRole = "GUEST", extra: Partial<RealtimeVoiceParticipant> = {}): RealtimeVoiceParticipant => ({
+  userId,
+  channelId,
+  memberId: `member-${userId}`,
+  role,
+  muted: false,
+  deafened: false,
+  serverMuted: false,
+  joinedAt: "2026-12-15T09:00:00.000Z",
+  ...extra,
+});
+
+/** A media connection that does nothing and remembers what it was asked. */
+function fakeMedia() {
+  const made: { handlers: VoiceTransportHandlers; connect: ReturnType<typeof vi.fn>; setMicrophone: ReturnType<typeof vi.fn>; setDeafened: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] = [];
+  const factory: VoiceTransportFactory = (handlers) => {
+    const transport = {
+      handlers,
+      connect: vi.fn(async () => {}),
+      setMicrophone: vi.fn(async () => {}),
+      setDeafened: vi.fn(),
+      disconnect: vi.fn(async () => {}),
+    };
+    made.push(transport);
+    return transport satisfies VoiceTransport;
+  };
+  return { factory, made, last: () => made[made.length - 1] };
+}
+
+interface Seen {
+  connection: VoiceConnection;
+  voice: VoiceState;
+  dispatch: (event: WireEvent) => void;
+}
+
+describe("voice in the browser", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  let seen: Seen;
+  let media: ReturnType<typeof fakeMedia>;
+  let requests: { method: string; path: string; body: Record<string, unknown> | null }[];
+  // What the server answers to a join
+  let joinAnswer: { status: number; body: Record<string, unknown> };
+  let moderationStatus = 200;
+
+  function Harness({ factory, initial, role, withDock }: { factory: VoiceTransportFactory | null; initial: RealtimeVoiceParticipant[]; role: MemberRole; withDock?: boolean }) {
+    const [voice, setVoice] = useState(() => voiceFromList(initial));
+    const dispatch = useCallback((event: WireEvent) => setVoice((prev) => applyVoiceEvent(prev, event)), []);
+    const connection = useVoice({ serverId: "s1", userId: "me", self: voice.participants.me, createTransport: factory, dispatch });
+    seen = { connection, voice, dispatch };
+    const room = connection.channelId ? channels.find((c) => c.id === connection.channelId) : undefined;
+    return (
+      <>
+        <VoicePanel serverId="s1" channel={channels[1]} channels={channels} voice={voice} members={members} currentUserId="me" currentRole={role} connection={connection} />
+        {withDock && room && <VoiceDock serverId="s1" channel={room} self={voice.participants.me} connection={connection} />}
+      </>
+    );
+  }
+
+  async function mount(options: { factory?: VoiceTransportFactory | null; initial?: RealtimeVoiceParticipant[]; role?: MemberRole; lang?: Lang; withDock?: boolean } = {}) {
+    await act(async () =>
+      root.render(
+        <I18nProvider lang={options.lang ?? "en"}>
+          <Harness factory={options.factory === undefined ? media.factory : options.factory} initial={options.initial ?? []} role={options.role ?? "GUEST"} withDock={options.withDock} />
+        </I18nProvider>,
+      ),
+    );
+  }
+
+  const text = () => container.textContent ?? "";
+  const buttonByText = (label: string) => [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label);
+  const buttonByLabel = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  const click = (el: Element | null | undefined) => act(async () => void (el as HTMLElement).click());
+  const join = async () => click(buttonByText("Join voice"));
+  const sent = (method: string) => requests.filter((r) => r.method === method);
+
+  beforeEach(() => {
+    media = fakeMedia();
+    requests = [];
+    moderationStatus = 200;
+    joinAnswer = {
+      status: 200,
+      body: { url: "wss://voice.example.test", token: "tok-1", canSpeak: true, participant: person("me", "lounge") },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string, init: { method?: string; body?: string } = {}) => {
+        const method = init.method ?? "GET";
+        const body = init.body ? JSON.parse(init.body) : null;
+        requests.push({ method, path, body });
+        const ok = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => data });
+        if (method === "POST") return ok(joinAnswer.body, joinAnswer.status);
+        if (method === "PATCH" && path.includes("/members/")) return ok({ success: true }, moderationStatus);
+        if (method === "PATCH") {
+          // The server's side of muting and deafening: it answers with the person as it now stands
+          const room = path.match(/channels\/([^/]+)\/voice/)![1];
+          const current = seen.voice.participants.me ?? person("me", room);
+          return ok({ participant: { ...current, ...(body.muted !== undefined ? { muted: body.muted } : {}), ...(body.deafened !== undefined ? { deafened: body.deafened } : {}) } });
+        }
+        return ok({ success: true });
+      }),
+    );
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  describe("joining", () => {
+    it("asks the server for a token, connects with it and shows the buttons of a person in the room", async () => {
+      await mount();
+      expect(buttonByText("Join voice")).toBeTruthy();
+      await join();
+
+      expect(sent("POST")).toEqual([{ method: "POST", path: "/api/servers/s1/channels/lounge/voice", body: null }]);
+      expect(media.last().connect).toHaveBeenCalledWith("wss://voice.example.test", "tok-1");
+      expect(seen.connection).toMatchObject({ channelId: "lounge", status: "connected", canSpeak: true });
+      expect(buttonByText("Mute")).toBeTruthy();
+      expect(buttonByText("Deafen")).toBeTruthy();
+      expect(buttonByText("Leave voice")).toBeTruthy();
+      expect(buttonByText("Join voice")).toBeUndefined();
+      // The person is in the list at once, with "you" beside the name
+      expect(container.querySelector(".voice-room")!.textContent).toContain("Mona (you)");
+    });
+
+    it("opens the microphone for a person who may speak", async () => {
+      await mount();
+      await join();
+      expect(media.last().setMicrophone).toHaveBeenLastCalledWith(true);
+      expect(media.last().setDeafened).toHaveBeenLastCalledWith(false);
+    });
+
+    it("keeps the microphone shut for someone who may only listen, and says so", async () => {
+      joinAnswer.body = { ...joinAnswer.body, canSpeak: false };
+      await mount();
+      await join();
+      expect(media.last().setMicrophone).toHaveBeenLastCalledWith(false);
+      expect(text()).toContain("You can listen here but not speak in this server.");
+      expect(buttonByText("Mute")!.disabled).toBe(true);
+    });
+
+    it("says that calls are not enabled when the build has no media connection, and asks the server for nothing", async () => {
+      await mount({ factory: null });
+      await join();
+      expect(requests).toEqual([]);
+      expect(text()).toContain(dictionary.en.voice.noMedia);
+      expect(seen.connection.channelId).toBeNull();
+    });
+
+    it("says when voice is not set up (503)", async () => {
+      joinAnswer = { status: 503, body: { error: "Voice is not available" } };
+      await mount();
+      await join();
+      expect(text()).toContain(dictionary.en.voice.unavailable);
+      expect(media.made).toHaveLength(0);
+      expect(buttonByText("Join voice")).toBeTruthy();
+    });
+
+    it("says when the person is timed out, with when it ends and why", async () => {
+      joinAnswer = { status: 403, body: { error: "timed_out", until: "2026-12-16T10:00:00.000Z", reason: "Shouting" } };
+      await mount();
+      await join();
+      expect(text()).toContain("you cannot join voice. Reason: Shouting");
+      expect(media.made).toHaveLength(0);
+    });
+
+    it("takes the person out again when the media server cannot be reached", async () => {
+      media = fakeMedia();
+      const failing: VoiceTransportFactory = (handlers) => {
+        const transport = media.factory(handlers);
+        (transport.connect as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("no route"));
+        return transport;
+      };
+      await mount({ factory: failing });
+      await join();
+      expect(sent("DELETE")).toEqual([{ method: "DELETE", path: "/api/servers/s1/channels/lounge/voice", body: null }]);
+      expect(text()).toContain(dictionary.en.voice.connect);
+      expect(seen.voice.participants.me).toBeUndefined();
+      expect(seen.connection.status).toBe("idle");
+    });
+  });
+
+  describe("muting and deafening", () => {
+    beforeEach(async () => {
+      await mount();
+      await join();
+    });
+
+    it("mutes: the server is told, the microphone closes, and the button offers to unmute", async () => {
+      await click(buttonByText("Mute"));
+      expect(sent("PATCH")).toEqual([{ method: "PATCH", path: "/api/servers/s1/channels/lounge/voice", body: { muted: true } }]);
+      expect(media.last().setMicrophone).toHaveBeenLastCalledWith(false);
+      expect(buttonByText("Unmute")).toBeTruthy();
+      expect(container.querySelector(".voice-room .voice-mark")).toBeTruthy();
+
+      await click(buttonByText("Unmute"));
+      expect(sent("PATCH").at(-1)!.body).toEqual({ muted: false });
+      expect(media.last().setMicrophone).toHaveBeenLastCalledWith(true);
+    });
+
+    it("deafens: the sound goes off and the microphone with it, and it comes back with undeafen", async () => {
+      await click(buttonByText("Deafen"));
+      expect(sent("PATCH")[0].body).toEqual({ deafened: true });
+      expect(media.last().setDeafened).toHaveBeenLastCalledWith(true);
+      expect(media.last().setMicrophone).toHaveBeenLastCalledWith(false);
+
+      await click(buttonByText("Undeafen"));
+      expect(media.last().setDeafened).toHaveBeenLastCalledWith(false);
+      expect(media.last().setMicrophone).toHaveBeenLastCalledWith(true);
+    });
+
+    it("keeps the microphone shut after undeafening when the person had muted themselves", async () => {
+      await click(buttonByText("Mute"));
+      await click(buttonByText("Deafen"));
+      await click(buttonByText("Undeafen"));
+      expect(media.last().setMicrophone).toHaveBeenLastCalledWith(false);
+    });
+
+    it("closes the microphone when a moderator mutes the person, and the person cannot open it", async () => {
+      await act(async () => seen.dispatch({ type: "voice.updated", participant: person("me", "lounge", "GUEST", { serverMuted: true }) }));
+      expect(media.last().setMicrophone).toHaveBeenLastCalledWith(false);
+      expect(buttonByText("Mute")!.disabled).toBe(true);
+      expect(text()).toContain("A moderator muted you.");
+
+      await act(async () => seen.dispatch({ type: "voice.updated", participant: person("me", "lounge") }));
+      expect(media.last().setMicrophone).toHaveBeenLastCalledWith(true);
+      expect(text()).not.toContain("A moderator muted you.");
+    });
+  });
+
+  describe("speaking", () => {
+    it("tells the server when the person starts and stops speaking", async () => {
+      await mount();
+      await join();
+      await act(async () => media.last().handlers.onSpeaking(true));
+      await act(async () => media.last().handlers.onSpeaking(false));
+      expect(sent("PATCH").map((r) => r.body)).toEqual([{ speaking: true }, { speaking: false }]);
+    });
+
+    it("rings the picture of whoever the stream says is speaking, and writes it for a screen reader", async () => {
+      await mount({ initial: [person("bob", "lounge")] });
+      expect(container.querySelector(".voice-member.is-speaking")).toBeNull();
+      await act(async () => seen.dispatch({ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: true }));
+      const row = container.querySelector(".voice-member.is-speaking")!;
+      expect(row.textContent).toContain("Bob");
+      expect(row.querySelector(".sr-only")!.textContent).toBe("speaking");
+      await act(async () => seen.dispatch({ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: false }));
+      expect(container.querySelector(".voice-member.is-speaking")).toBeNull();
+    });
+  });
+
+  describe("leaving", () => {
+    it("tells the server, lets go of the media and goes back to the join button", async () => {
+      await mount();
+      await join();
+      const connection = media.last();
+      await click(buttonByText("Leave voice"));
+
+      expect(sent("DELETE")).toEqual([{ method: "DELETE", path: "/api/servers/s1/channels/lounge/voice", body: null }]);
+      expect(connection.disconnect).toHaveBeenCalled();
+      expect(seen.connection).toMatchObject({ channelId: null, status: "idle" });
+      expect(seen.voice.participants.me).toBeUndefined();
+      expect(buttonByText("Join voice")).toBeTruthy();
+    });
+
+    it("leaves when the page goes away, with a request that may finish after it", async () => {
+      await mount();
+      await join();
+      await act(async () => void window.dispatchEvent(new Event("pagehide")));
+      expect(sent("DELETE")).toHaveLength(1);
+    });
+
+    it("leaves when the workspace is closed", async () => {
+      await mount();
+      await join();
+      const connection = media.last();
+      await act(async () => root.render(<div />));
+      expect(sent("DELETE")).toHaveLength(1);
+      expect(connection.disconnect).toHaveBeenCalled();
+    });
+  });
+
+  describe("what the server does to the person", () => {
+    it("connects to the new room when a moderator moves them, and lets go of the old one", async () => {
+      await mount();
+      await join();
+      const first = media.last();
+      joinAnswer.body = { ...joinAnswer.body, token: "tok-2", participant: person("me", "booth") };
+      await act(async () => seen.connection.onServerEvent({ type: "voice.moved", userId: "me", channelId: "booth" }));
+
+      expect(sent("POST").map((r) => r.path)).toEqual(["/api/servers/s1/channels/lounge/voice", "/api/servers/s1/channels/booth/voice"]);
+      expect(first.disconnect).toHaveBeenCalled();
+      expect(media.last()).not.toBe(first);
+      expect(media.last().connect).toHaveBeenCalledWith("wss://voice.example.test", "tok-2");
+      expect(seen.connection).toMatchObject({ channelId: "booth", status: "connected" });
+    });
+
+    it("ignores a move that is about someone else", async () => {
+      await mount();
+      await join();
+      await act(async () => seen.connection.onServerEvent({ type: "voice.moved", userId: "bob", channelId: "booth" }));
+      expect(sent("POST")).toHaveLength(1);
+    });
+
+    it("lets go of the media when the server says the person is no longer in the room (kicked, timed out)", async () => {
+      await mount();
+      await join();
+      const connection = media.last();
+      await act(async () => seen.connection.onServerEvent({ type: "voice.left", userId: "me", channelId: "lounge" }));
+      expect(connection.disconnect).toHaveBeenCalled();
+      expect(seen.connection).toMatchObject({ channelId: null, status: "idle" });
+      // The server already knows: nothing is sent back
+      expect(sent("DELETE")).toHaveLength(0);
+    });
+
+    it("does not leave for someone else's leaving, or for another room's", async () => {
+      await mount();
+      await join();
+      await act(async () => seen.connection.onServerEvent({ type: "voice.left", userId: "bob", channelId: "lounge" }));
+      await act(async () => seen.connection.onServerEvent({ type: "voice.left", userId: "me", channelId: "booth" }));
+      expect(seen.connection.status).toBe("connected");
+    });
+
+    it("lets go when the room's channel is deleted", async () => {
+      await mount();
+      await join();
+      await act(async () => seen.connection.onServerEvent({ type: "channel.deleted", channel: channels[1] }));
+      expect(seen.connection.channelId).toBeNull();
+    });
+
+    it("lets go when the same person joined from another window, and does not try again", async () => {
+      vi.useFakeTimers();
+      await mount();
+      await join();
+      await act(async () => media.last().handlers.onDisconnected("replaced"));
+      expect(text()).toContain(dictionary.en.voice.replaced);
+      expect(seen.connection.channelId).toBeNull();
+      await act(async () => void vi.advanceTimersByTime(120_000));
+      expect(sent("POST")).toHaveLength(1);
+    });
+  });
+
+  describe("a connection that drops", () => {
+    it("is joined again with a new token, after a wait", async () => {
+      vi.useFakeTimers();
+      await mount();
+      await join();
+      const first = media.last();
+      joinAnswer.body = { ...joinAnswer.body, token: "tok-2" };
+
+      await act(async () => first.handlers.onDisconnected("dropped"));
+      expect(seen.connection.status).toBe("reconnecting");
+      expect(sent("POST")).toHaveLength(1);
+
+      await act(async () => void vi.advanceTimersByTime(2_100));
+      expect(sent("POST")).toHaveLength(2);
+      expect(media.last().connect).toHaveBeenCalledWith("wss://voice.example.test", "tok-2");
+      expect(seen.connection.status).toBe("connected");
+    });
+
+    it("gives up after a few tries and says the connection was lost", async () => {
+      vi.useFakeTimers();
+      const failing: VoiceTransportFactory = (handlers) => {
+        const transport = media.factory(handlers);
+        if (media.made.length > 1) (transport.connect as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("down"));
+        return transport;
+      };
+      await mount({ factory: failing });
+      await join();
+      await act(async () => media.last().handlers.onDisconnected("dropped"));
+      // Each try waits for the one before it to fail, so the clock moves in steps that let the answers arrive
+      for (let step = 0; step < 12; step++) await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
+
+      expect(text()).toContain(dictionary.en.voice.lost);
+      expect(seen.connection.channelId).toBeNull();
+      expect(sent("POST").length).toBeGreaterThan(2);
+      expect(sent("POST").length).toBeLessThanOrEqual(7);
+    });
+
+    it("does not try again once the person has left", async () => {
+      vi.useFakeTimers();
+      await mount();
+      await join();
+      await act(async () => media.last().handlers.onDisconnected("dropped"));
+      await click(buttonByText("Leave voice"));
+      await act(async () => void vi.advanceTimersByTime(300_000));
+      expect(sent("POST")).toHaveLength(1);
+    });
+
+    it("ignores the end of a connection the person has already replaced", async () => {
+      await mount();
+      await join();
+      const first = media.last();
+      joinAnswer.body = { ...joinAnswer.body, participant: person("me", "booth") };
+      await act(async () => seen.connection.onServerEvent({ type: "voice.moved", userId: "me", channelId: "booth" }));
+      await act(async () => first.handlers.onDisconnected("removed"));
+      expect(seen.connection).toMatchObject({ channelId: "booth", status: "connected" });
+    });
+  });
+
+  describe("the room's list", () => {
+    const everyone = [person("alice", "lounge", "OWNER"), person("carla", "lounge", "MODERATOR"), person("bob", "lounge"), person("me", "lounge", "GUEST")];
+
+    const actionsOn = (name: string) => [...container.querySelectorAll(".voice-member")].find((row) => row.querySelector(".voice-member-name")!.textContent!.startsWith(name))!.querySelectorAll(".voice-action, .voice-move");
+
+    it("lists who is in the room, with a mark for each person who cannot be heard", async () => {
+      await mount({
+        initial: [person("bob", "lounge", "GUEST", { muted: true }), person("carla", "lounge", "MODERATOR", { deafened: true }), person("alice", "lounge", "OWNER", { serverMuted: true }), person("me", "booth")],
+      });
+      const rows = [...container.querySelectorAll(".voice-member")];
+      expect(rows).toHaveLength(3);
+      const marks = (name: string) => [...rows.find((r) => r.textContent!.includes(name))!.querySelectorAll(".voice-mark .sr-only")].map((m) => m.textContent);
+      expect(marks("Alice")).toEqual(["muted by a moderator"]);
+      expect(marks("Carla")).toEqual(["deafened"]);
+      expect(container.textContent).toContain("3");
+    });
+
+    it("says so when no one is in the room", async () => {
+      await mount();
+      expect(text()).toContain("No one is here yet.");
+    });
+
+    it("gives an owner mute and move on a moderator and a guest, and nothing on themselves", async () => {
+      await mount({ initial: everyone, role: "OWNER" });
+      expect(actionsOn("Carla")).toHaveLength(2);
+      expect(actionsOn("Bob")).toHaveLength(2);
+      expect(actionsOn("Mona")).toHaveLength(0);
+      expect(actionsOn("Alice")).toHaveLength(0);
+    });
+
+    it("gives a moderator mute and move on a guest only", async () => {
+      await mount({ initial: everyone, role: "MODERATOR" });
+      expect(actionsOn("Bob")).toHaveLength(2);
+      expect(actionsOn("Carla")).toHaveLength(0);
+      expect(actionsOn("Alice")).toHaveLength(0);
+    });
+
+    it("gives a guest no buttons on anyone", async () => {
+      await mount({ initial: everyone, role: "GUEST" });
+      expect(container.querySelectorAll(".voice-action, .voice-move")).toHaveLength(0);
+    });
+
+    it("mutes a member through the moderation route, addressed by their membership", async () => {
+      await mount({ initial: everyone, role: "OWNER" });
+      await click(buttonByLabel("Mute Bob"));
+      expect(sent("PATCH")).toEqual([{ method: "PATCH", path: "/api/servers/s1/members/member-bob/voice", body: { muted: true } }]);
+    });
+
+    it("offers to unmute a member a moderator muted", async () => {
+      await mount({ initial: [person("bob", "lounge", "GUEST", { serverMuted: true })], role: "MODERATOR" });
+      await click(buttonByLabel("Unmute Bob"));
+      expect(sent("PATCH")[0].body).toEqual({ muted: false });
+    });
+
+    it("moves a member to the other voice channel and offers no channel but the others", async () => {
+      await mount({ initial: everyone, role: "MODERATOR" });
+      const select = actionsOn("Bob")[1] as HTMLSelectElement;
+      expect([...select.options].map((o) => o.textContent)).toEqual(["Move to...", "booth"]);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, "booth");
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(sent("PATCH")).toEqual([{ method: "PATCH", path: "/api/servers/s1/members/member-bob/voice", body: { moveTo: "booth" } }]);
+    });
+
+    it("shows the server's refusal in its own words", async () => {
+      await mount({ initial: everyone, role: "OWNER" });
+      moderationStatus = 403;
+      vi.mocked(fetch).mockImplementationOnce(async () => ({ ok: false, status: 403, json: async () => ({ error: "Forbidden: You do not have permission to mute or move this member" }) }) as Response);
+      await click(buttonByLabel("Mute Bob"));
+      expect(container.querySelector("[role=alert]")!.textContent).toBe("Forbidden: You do not have permission to mute or move this member");
+    });
+
+    it("keeps a long name inside its row, with the whole name as its title, and names someone who left as a deleted user", async () => {
+      const long = "Aleksandra Wiśniewska-Kowalczyk-Montgomery the Third of Northwind Industries";
+      members.push(user("long", long));
+      await mount({ initial: [person("long", "lounge"), person("gone", "lounge")] });
+      members.pop();
+      const names = [...container.querySelectorAll<HTMLElement>(".voice-member-name")];
+      expect(names.find((n) => n.title === long)).toBeTruthy();
+      expect(names.map((n) => n.textContent)).toContain(dictionary.en.chat.deletedUser);
+    });
+
+    it("says every word in Swedish too", async () => {
+      await mount({ lang: "sv", initial: [person("bob", "lounge", "GUEST", { muted: true })] });
+      expect(text()).toContain("Personer i lounge");
+      expect(container.querySelector(".voice-mark .sr-only")!.textContent).toBe("tyst");
+      expect(buttonByText("Gå med i rösten")).toBeTruthy();
+    });
+  });
+
+  describe("the dock", () => {
+    it("shows the room the person is in with the same buttons, and leaving from it works", async () => {
+      await mount({ withDock: true });
+      expect(container.querySelector(".voice-dock")).toBeNull();
+      await join();
+      const dock = container.querySelector(".voice-dock")!;
+      expect(dock.textContent).toContain("lounge");
+      await click(dock.querySelector<HTMLButtonElement>('button[aria-label="Mute"]'));
+      expect(sent("PATCH")[0].body).toEqual({ muted: true });
+      await click(dock.querySelector<HTMLButtonElement>('button[aria-label="Leave voice"]'));
+      expect(container.querySelector(".voice-dock")).toBeNull();
+    });
+  });
+});
+
+describe("the channel list with voice channels", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  const voice = voiceFromList([person("bob", "lounge"), person("carla", "lounge", "MODERATOR", { muted: true }), person("me", "lounge")]);
+  const speaking = applyVoiceEvent(voice, { type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: true });
+
+  async function mount(props: { voiceAvailable?: boolean; state?: VoiceState; isOwner?: boolean } = {}) {
+    await act(async () =>
+      root.render(
+        <I18nProvider lang="en">
+          <DebugProvider>
+            <ChannelList
+              serverId="s1"
+              channels={channels}
+              activeId="text"
+              isOwner={props.isOwner ?? true}
+              onChange={vi.fn()}
+              voice={props.state ?? voice}
+              members={members}
+              currentUserId="me"
+              voiceAvailable={props.voiceAvailable ?? true}
+            />
+          </DebugProvider>
+        </I18nProvider>,
+      ),
+    );
+  }
+
+  beforeEach(() => {
+    fetchMock = vi.fn(async () => ({ ok: true, status: 201, json: async () => ({ channel: channel("c9", "chat-room", "VOICE", 3) }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  });
+
+  const item = (name: string) => [...container.querySelectorAll("li.channel-item")].find((li) => li.querySelector(".channel-name")?.textContent === name)!;
+
+  it("marks a voice channel with a speaker and a written kind, and a text channel with a #", async () => {
+    await mount();
+    expect(item("lounge").classList.contains("is-voice")).toBe(true);
+    expect(item("lounge").querySelector(".channel-voice-icon svg")).toBeTruthy();
+    expect(item("lounge").querySelector(".channel-link .sr-only")!.textContent).toBe(", Voice");
+    expect(item("general").querySelector(".channel-hash")!.textContent).toBe("#");
+    expect(item("general").classList.contains("is-voice")).toBe(false);
+  });
+
+  it("lists the people in a voice channel under it, in the order they came in, and nobody under an empty one or a text channel", async () => {
+    await mount();
+    const names = [...item("lounge").querySelectorAll(".voice-member-name")].map((n) => n.textContent);
+    expect(names).toEqual(["Bob", "Carla", "Mona (you)"]);
+    expect(item("booth").querySelector(".voice-roster")).toBeNull();
+    expect(item("general").querySelector(".voice-roster")).toBeNull();
+  });
+
+  it("rings the person who is speaking and marks the one who is muted", async () => {
+    await mount({ state: speaking });
+    const rows = [...item("lounge").querySelectorAll(".voice-member")];
+    expect(rows[0].classList.contains("is-speaking")).toBe(true);
+    expect(rows[1].classList.contains("is-speaking")).toBe(false);
+    expect(rows[1].querySelector(".voice-mark .sr-only")!.textContent).toBe("muted");
+  });
+
+  it("still opens a voice channel like any other: it is a link to its own address", async () => {
+    await mount();
+    expect(item("lounge").querySelector<HTMLAnchorElement>("a[data-channel-link]")!.getAttribute("href")).toMatch(/servers\/s1\/lounge$/);
+  });
+
+  it("offers the owner the kind of a new channel only when voice is set up", async () => {
+    await mount({ voiceAvailable: false });
+    await act(async () => void container.querySelector<HTMLButtonElement>('button[aria-label="Add a channel"]')!.click());
+    expect(container.querySelector(".channel-kind")).toBeNull();
+  });
+
+  it("makes a voice channel when the owner picks Voice", async () => {
+    await mount();
+    await act(async () => void container.querySelector<HTMLButtonElement>('button[aria-label="Add a channel"]')!.click());
+    const options = [...container.querySelectorAll<HTMLInputElement>('.channel-kind input[type="radio"]')];
+    expect(options.map((o) => o.value)).toEqual(["TEXT", "VOICE"]);
+    expect(options[0].checked).toBe(true);
+
+    await act(async () => void options[1].click());
+    const field = container.querySelector<HTMLInputElement>("#new-channel-name")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "Chat Room");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => void container.querySelector("form.channel-form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ name: "chat-room", kind: "VOICE" });
+  });
+});

@@ -1,0 +1,331 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { RealtimeVoiceParticipant, WireEvent } from "@/lib/realtime/bus";
+import { micOpen } from "@/lib/voice/state";
+import type { VoiceDrop, VoiceTransport, VoiceTransportFactory } from "@/lib/voice/transport";
+
+/** What a person is told when they are not in the room they asked for. */
+export type VoiceProblem =
+  | { kind: "unavailable" }
+  | { kind: "noMedia" }
+  | { kind: "timedOut"; until: string; reason: string }
+  | { kind: "failed"; message: string }
+  | { kind: "connect" }
+  | { kind: "replaced" }
+  | { kind: "lost" };
+
+export type VoiceStatus = "idle" | "joining" | "connected" | "reconnecting";
+
+export interface VoiceConnection {
+  /** The room the person is in or is joining; null when they are in none. */
+  channelId: string | null;
+  status: VoiceStatus;
+  /** Whether the room lets them speak (a guest of a restricted server and a muted member only listen). */
+  canSpeak: boolean;
+  problem: VoiceProblem | null;
+  join: (channelId: string) => void;
+  leave: () => void;
+  setMuted: (muted: boolean) => void;
+  setDeafened: (deafened: boolean) => void;
+  /** Feed it the stream's voice events about this person, so a move, a removal or a deleted room is followed. */
+  onServerEvent: (event: WireEvent) => void;
+}
+
+interface Options {
+  serverId: string;
+  userId: string;
+  /** The person's own entry in the voice picture, or undefined when they are in no room. */
+  self: RealtimeVoiceParticipant | undefined;
+  /** The factory for the media connection; null when the build has none. */
+  createTransport: VoiceTransportFactory | null;
+  /** Put an event into the workspace's picture of voice (the answer of a request is applied at once, the stream's copy is the same). */
+  dispatch: (event: WireEvent) => void;
+}
+
+/** After a connection drops for good, a new try after this long, doubling to the cap, for this many tries. */
+const RETRY_MIN_MS = 2_000;
+const RETRY_MAX_MS = 20_000;
+const RETRY_LIMIT = 5;
+
+const roomPath = (serverId: string, channelId: string) => `/api/servers/${serverId}/channels/${channelId}/voice`;
+
+/**
+ * The person's one voice connection in this server's workspace. It lives above the channel the person is looking at, so
+ * they can read another channel while they talk. The server holds the truth about who is in a room (the stream carries
+ * it); this holds the media connection and keeps it in step: joining asks the server for a token and connects with it,
+ * the microphone follows the person's own choices and the moderators' (open only when nothing has closed it), and the
+ * person's own speaking goes to the server, which tells everyone else.
+ *
+ * Leaving is told to the server on purpose, and also when the page goes away (the browser's pagehide), when it cannot
+ * wait for the answer. A connection that drops for good is joined again with a new token, a few times, so a person
+ * who was removed in the meantime is refused by the server and not let back in by an old token.
+ */
+export function useVoice({ serverId, userId, self, createTransport, dispatch }: Options): VoiceConnection {
+  const [channelId, setChannelId] = useState<string | null>(null);
+  const [status, setStatus] = useState<VoiceStatus>("idle");
+  const [canSpeak, setCanSpeak] = useState(false);
+  const [problem, setProblem] = useState<VoiceProblem | null>(null);
+
+  const transport = useRef<VoiceTransport | null>(null);
+  // Each join (and each leave) starts a new attempt; an answer that arrives for an older one is dropped
+  const attempt = useRef(0);
+  const room = useRef<string | null>(null);
+  const retry = useRef<{ timer: ReturnType<typeof setTimeout> | null; tries: number }>({ timer: null, tries: 0 });
+  const latest = useRef({ dispatch, createTransport, serverId });
+  useEffect(() => {
+    latest.current = { dispatch, createTransport, serverId };
+  });
+
+  const stopRetry = useCallback(() => {
+    if (retry.current.timer) clearTimeout(retry.current.timer);
+    retry.current = { timer: null, tries: 0 };
+  }, []);
+
+  const dropTransport = useCallback(async () => {
+    const current = transport.current;
+    transport.current = null;
+    if (current) await current.disconnect().catch(() => {});
+  }, []);
+
+  const patch = useCallback(async (channel: string, body: Record<string, boolean>) => {
+    const res = await fetch(roomPath(latest.current.serverId, channel), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(body),
+    });
+    return res.ok ? ((await res.json()) as { participant: RealtimeVoiceParticipant }).participant : null;
+  }, []);
+
+  // join and retryLater call each other (a try after a drop is a join): the ref is how the earlier one reaches the later
+  const joinRef = useRef<(target: string, tries?: number) => Promise<void>>(async () => {});
+
+  const retryLater = useCallback(
+    (target: string, tries: number) => {
+      if (tries >= RETRY_LIMIT) {
+        room.current = null;
+        setChannelId(null);
+        setStatus("idle");
+        setProblem({ kind: "lost" });
+        stopRetry();
+        return;
+      }
+      setStatus("reconnecting");
+      // A try again after a connection that failed: the wait grows with every try, and a leave cancels it
+      const wait = Math.min(RETRY_MIN_MS * 2 ** tries, RETRY_MAX_MS);
+      if (retry.current.timer) clearTimeout(retry.current.timer);
+      retry.current = {
+        tries: tries + 1,
+        timer: setTimeout(() => {
+          if (room.current === target) void joinRef.current(target, tries + 1);
+        }, wait),
+      };
+    },
+    [stopRetry],
+  );
+
+  const join = useCallback(
+    async (target: string, tries = 0) => {
+      const make = latest.current.createTransport;
+      const mine = ++attempt.current;
+      room.current = target;
+      setChannelId(target);
+      setProblem(null);
+      if (!make) {
+        room.current = null;
+        setChannelId(null);
+        setStatus("idle");
+        setProblem({ kind: "noMedia" });
+        return;
+      }
+
+      setStatus(tries > 0 ? "reconnecting" : "joining");
+      await dropTransport();
+
+      const fail = (next: VoiceProblem) => {
+        if (attempt.current !== mine) return;
+        // A try after a drop that fails for a reason of the network is tried again, a few times
+        if (tries > 0 && (next.kind === "failed" || next.kind === "connect")) {
+          retryLater(target, tries);
+          return;
+        }
+        room.current = null;
+        setChannelId(null);
+        setStatus("idle");
+        setCanSpeak(false);
+        setProblem(next);
+      };
+
+      let answer: { url: string; token: string; canSpeak: boolean; participant: RealtimeVoiceParticipant };
+      try {
+        const res = await fetch(roomPath(latest.current.serverId, target), { method: "POST", credentials: "include" });
+        if (attempt.current !== mine) return;
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          if (res.status === 503) return fail({ kind: "unavailable" });
+          if (res.status === 403 && data.error === "timed_out") return fail({ kind: "timedOut", until: data.until, reason: data.reason });
+          return fail({ kind: "failed", message: typeof data.error === "string" ? data.error : "Failed to join the voice channel" });
+        }
+        answer = await res.json();
+      } catch {
+        return fail({ kind: "failed", message: "Failed to join the voice channel" });
+      }
+      if (attempt.current !== mine) return;
+
+      latest.current.dispatch({ type: "voice.joined", participant: answer.participant });
+      const next = latest.current.createTransport!({
+        onSpeaking: (speaking) => {
+          if (transport.current === next && room.current) void patch(room.current, { speaking }).catch(() => {});
+        },
+        onDisconnected: (reason: VoiceDrop) => {
+          if (transport.current !== next) return;
+          transport.current = null;
+          if (reason === "replaced") {
+            // Another window took the place. Its join already moved the row; this one only lets go.
+            room.current = null;
+            setChannelId(null);
+            setStatus("idle");
+            setProblem({ kind: "replaced" });
+          } else if (reason === "removed") {
+            // The server took the person out of this room: it says why (a move, a kick, a closed room) on the stream
+            setStatus("joining");
+          } else {
+            retryLater(target, retry.current.tries);
+          }
+        },
+      });
+      transport.current = next;
+
+      try {
+        await next.connect(answer.url, answer.token);
+      } catch {
+        if (attempt.current !== mine) return;
+        transport.current = null;
+        await next.disconnect().catch(() => {});
+        void fetch(roomPath(latest.current.serverId, target), { method: "DELETE", credentials: "include" }).catch(() => {});
+        latest.current.dispatch({ type: "voice.left", channelId: target, userId });
+        return fail({ kind: "connect" });
+      }
+      if (attempt.current !== mine) {
+        await next.disconnect().catch(() => {});
+        return;
+      }
+      stopRetry();
+      setCanSpeak(answer.canSpeak);
+      setStatus("connected");
+    },
+    [dropTransport, patch, retryLater, stopRetry, userId],
+  );
+
+  useEffect(() => {
+    joinRef.current = join;
+  });
+
+  const leave = useCallback(() => {
+    const target = room.current;
+    attempt.current += 1;
+    room.current = null;
+    stopRetry();
+    setChannelId(null);
+    setStatus("idle");
+    setCanSpeak(false);
+    setProblem(null);
+    void dropTransport();
+    if (!target) return;
+    latest.current.dispatch({ type: "voice.left", channelId: target, userId });
+    void fetch(roomPath(latest.current.serverId, target), { method: "DELETE", credentials: "include", keepalive: true }).catch(() => {});
+  }, [dropTransport, stopRetry, userId]);
+
+  const setMuted = useCallback(
+    (muted: boolean) => {
+      const target = room.current;
+      if (!target) return;
+      void patch(target, { muted })
+        .then((participant) => participant && latest.current.dispatch({ type: "voice.updated", participant }))
+        .catch(() => {});
+    },
+    [patch],
+  );
+
+  const setDeafened = useCallback(
+    (deafened: boolean) => {
+      const target = room.current;
+      if (!target) return;
+      void patch(target, { deafened })
+        .then((participant) => participant && latest.current.dispatch({ type: "voice.updated", participant }))
+        .catch(() => {});
+    },
+    [patch],
+  );
+
+  const onServerEvent = useCallback(
+    (event: WireEvent) => {
+      const target = room.current;
+      if (!target) return;
+      if (event.type === "voice.moved" && event.userId === userId) {
+        void joinRef.current(event.channelId);
+      } else if (event.type === "voice.left" && event.userId === userId && event.channelId === target) {
+        // The server took the person out (kicked, timed out, the connection was reported ended): let go of the media too
+        attempt.current += 1;
+        room.current = null;
+        stopRetry();
+        setChannelId(null);
+        setStatus("idle");
+        setCanSpeak(false);
+        void dropTransport();
+      } else if (event.type === "channel.deleted" && event.channel.id === target) {
+        attempt.current += 1;
+        room.current = null;
+        stopRetry();
+        setChannelId(null);
+        setStatus("idle");
+        setCanSpeak(false);
+        void dropTransport();
+      }
+    },
+    [dropTransport, stopRetry, userId],
+  );
+
+  // The microphone is open only when the room lets the person speak and nothing has closed it; the sound is off while deafened
+  const wantMic = status === "connected" && canSpeak && Boolean(self) && micOpen(self!);
+  const wantDeaf = status === "connected" && Boolean(self?.deafened);
+  useEffect(() => {
+    const current = transport.current;
+    if (!current || status !== "connected") return;
+    current.setDeafened(wantDeaf);
+    current.setMicrophone(wantMic).catch(() => {
+      // The browser refused the microphone (no permission, none attached): the person is in the room as a listener
+    });
+  }, [wantMic, wantDeaf, status]);
+
+  // A page that goes away leaves the room: the browser lets a request with keepalive finish after the page is gone
+  useEffect(() => {
+    const onPageHide = () => {
+      const target = room.current;
+      if (target) void fetch(roomPath(latest.current.serverId, target), { method: "DELETE", credentials: "include", keepalive: true }).catch(() => {});
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      // The workspace is gone (another server, another page): leave the room and let go of the media
+      onPageHide();
+      attempt.current += 1;
+      room.current = null;
+      stopRetry();
+      void dropTransport();
+    };
+  }, [dropTransport, stopRetry]);
+
+  return {
+    channelId,
+    status,
+    canSpeak,
+    problem,
+    join: (target) => void join(target),
+    leave,
+    setMuted,
+    setDeafened,
+    onServerEvent,
+  };
+}

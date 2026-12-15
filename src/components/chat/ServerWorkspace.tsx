@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { MemberRole } from "@prisma/client";
 import ChannelList from "./ChannelList";
@@ -19,8 +19,13 @@ import { useMentionTitle } from "@/components/useMentionTitle";
 import { ServerNotificationsProvider, useServerNotificationState } from "@/components/notifications/ServerNotifications";
 import type { ServerSettings } from "@/lib/notification-levels";
 import { Panel, usePanels } from "./Panels";
-import { applyChannelEvent, sortChannels } from "@/lib/realtime/channel";
+import { applyChannelEvent, firstChannel, sortChannels } from "@/lib/realtime/channel";
 import { applyVoiceEvent, emptyVoice, voiceFromList, type VoiceState } from "@/lib/voice/state";
+import { createVoiceTransport } from "@/lib/voice/transport";
+import { useVoice } from "./useVoice";
+import VoicePanel from "./VoicePanel";
+import VoiceDock from "./VoiceDock";
+import Link from "next/link";
 import { applyRealtimeEvent, mergeSnapshot } from "@/lib/realtime/merge";
 import { pathTo } from "@/site/routes";
 import { messageAuthor } from "@/lib/message-author";
@@ -56,6 +61,8 @@ interface ServerWorkspaceProps {
   initialTimeout?: { until: string; reason: string } | null;
   /** The message a link (?m=<id>) names: the channel opens at it and marks it. Only the first value counts; see the effect below. */
   initialMessageId?: string | null;
+  /** Voice is set up on this installation: the owner can make voice channels, and a person can join them. */
+  voiceAvailable?: boolean;
 }
 
 /** What a (re)connect fetches: the server's channels, its members, what is unread and the recent messages of the channel on show. */
@@ -76,7 +83,7 @@ interface Page {
   channelId: string | null;
   readAt: string | null;
   /** Null when voice could not be fetched: the picture the workspace has stays. */
-  voice: { available: boolean; state: VoiceState } | null;
+  voice: VoiceState | null;
 }
 
 /** The notification settings of a person who never chose any: every channel follows all messages. */
@@ -114,6 +121,7 @@ export default function ServerWorkspace({
   otherMentions,
   initialTimeout = null,
   initialMessageId = null,
+  voiceAvailable = false,
 }: ServerWorkspaceProps) {
   const router = useRouter();
   const { lang, t } = useI18n();
@@ -211,9 +219,10 @@ export default function ServerWorkspace({
     setChannels(next);
 
     if (channelId && !next.some((c) => c.id === channelId)) {
-      router.replace(next[0] ? channelPath(next[0].id) : pathTo(lang, "server", { id: serverId }));
+      const first = firstChannel(next);
+      router.replace(first ? channelPath(first.id) : pathTo(lang, "server", { id: serverId }));
     } else if (!channelId && next[0]) {
-      router.replace(channelPath(next[0].id));
+      router.replace(channelPath(firstChannel(next)!.id));
     }
   };
 
@@ -226,7 +235,9 @@ export default function ServerWorkspace({
 
     // A search hit is open: the window around it. A hit that was deleted since answers 404, and the newest page is shown.
     if (aroundRef.current && aroundRef.current.channelId !== channelId) aroundRef.current = null;
-    const messagesPath = channelId ? `/api/servers/${serverId}/channels/${channelId}/messages` : null;
+    // A voice channel holds no messages: there is nothing to fetch for it
+    const showsVoice = channelsRef.current.find((c) => c.id === channelId)?.kind === "VOICE";
+    const messagesPath = channelId && !showsVoice ? `/api/servers/${serverId}/channels/${channelId}/messages` : null;
     const fetchMessages = async () => {
       if (!messagesPath) return { res: null, windowed: false };
       if (aroundRef.current) {
@@ -266,7 +277,7 @@ export default function ServerWorkspace({
         : null,
       // Only the answer's own shape is taken: a map of channel ids
       unread: unreadData?.channels && typeof unreadData.channels === "object" && !Array.isArray(unreadData.channels) ? unreadData.channels : null,
-      voice: Array.isArray(voiceData?.participants) ? { available: Boolean(voiceData.available), state: voiceFromList(voiceData.participants) } : null,
+      voice: Array.isArray(voiceData?.participants) ? voiceFromList(voiceData.participants) : null,
     };
   };
 
@@ -303,8 +314,20 @@ export default function ServerWorkspace({
       setOpenedAt((prev) => (prev?.channelId === pageChannel ? prev : { channelId: pageChannel, readAt: page.readAt as string }));
     }
     // The list is the truth about who is in a room; whoever was marked as speaking and is still in it stays marked
-    if (page.voice) setVoice((prev) => voiceFromList(Object.values(page.voice!.state.participants), prev));
+    if (page.voice) setVoice((prev) => voiceFromList(Object.values(page.voice!.participants), prev));
   };
+
+  // The person's own voice connection lives here, above the channel on show, so they can read another channel while they talk
+  const voiceUserId = currentMember.user.id;
+  const dispatchVoice = useCallback((event: WireEvent) => setVoice((prev) => applyVoiceEvent(prev, event)), []);
+  const voiceConnection = useVoice({
+    serverId,
+    userId: voiceUserId,
+    self: voice.participants[voiceUserId],
+    createTransport: createVoiceTransport,
+    dispatch: dispatchVoice,
+  });
+  const { onServerEvent: onVoiceServerEvent } = voiceConnection;
 
   const applyEvent = (event: WireEvent) => {
     // What is unread follows the same events as the lists do
@@ -334,12 +357,14 @@ export default function ServerWorkspace({
         return;
       case "voice.joined":
       case "voice.updated":
-      case "voice.left":
       case "voice.speaking":
         setVoice((prev) => applyVoiceEvent(prev, event));
         return;
+      case "voice.left":
       case "voice.moved":
-        // The person's own client connects to the room they were moved to (see the voice connection)
+        // A move is for this person alone: their connection goes to the room they were moved to. A "left" that is theirs ends it.
+        setVoice((prev) => applyVoiceEvent(prev, event));
+        onVoiceServerEvent(event);
         return;
       case "channel.read":
         // Read on another device (or this one): the answer says what is still unread behind it
@@ -352,6 +377,7 @@ export default function ServerWorkspace({
       case "channel.deleted":
         updateChannels(applyChannelEvent(channelsRef.current, event));
         setVoice((prev) => applyVoiceEvent(prev, event));
+        onVoiceServerEvent(event);
         return;
       case "server.updated":
         // The name sits in the page's header: ask the page again
@@ -616,6 +642,8 @@ export default function ServerWorkspace({
   };
 
   const active = channels.find((c) => c.id === channelId);
+  // The voice channel the person is in (or is joining), whatever channel they are looking at
+  const voiceRoom = voiceConnection.channelId ? (channels.find((c) => c.id === voiceConnection.channelId) ?? null) : null;
   // Whatever order things arrive in, the chat is handed only the messages that carry its channel's id.
   const shownMessages = useMemo(() => messages.filter((m) => m.channelId === channelId), [messages, channelId]);
   const isOwner = currentMember.role === "OWNER";
@@ -664,7 +692,12 @@ export default function ServerWorkspace({
             roles={roles}
             onChange={updateChannels}
             unread={unread}
+            voice={voice}
+            members={members}
+            currentUserId={currentMember.user.id}
+            voiceAvailable={voiceAvailable}
           />
+          {voiceRoom && <VoiceDock serverId={serverId} channel={voiceRoom} self={voice.participants[currentMember.user.id]} connection={voiceConnection} />}
         </div>
       </Panel>
 
@@ -699,10 +732,17 @@ export default function ServerWorkspace({
             {active && (
               <div className="chat-channel-heading">
                 <h2 className="chat-channel-title">
-                  <span className="channel-hash" aria-hidden="true">
-                    #
-                  </span>
+                  {active.kind === "VOICE" ? (
+                    <span className="channel-hash channel-voice-icon" aria-hidden="true">
+                      <Icon name="volume" size={16} />
+                    </span>
+                  ) : (
+                    <span className="channel-hash" aria-hidden="true">
+                      #
+                    </span>
+                  )}
                   <span className="chat-channel-name">{active.name}</span>
+                  {active.kind === "VOICE" && <span className="sr-only">, {t.channels.kindVoice}</span>}
                   {active.isPrivate && (
                     <span className="chat-channel-lock" title={t.channels.private}>
                       <Icon name="lock" size={14} />
@@ -735,11 +775,34 @@ export default function ServerWorkspace({
                 }}
               />
             )}
+            {/* On a phone the channel column is out of view: this is the way back to the room the person is in */}
+            {voiceRoom && voiceRoom.id !== active?.id && (
+              <Link
+                href={channelPath(voiceRoom.id)}
+                prefetch={false}
+                className="btn btn-ghost btn-icon chat-bar-button chat-bar-voice"
+                aria-label={t.voice.inVoice(voiceRoom.name)}
+                title={t.voice.inVoice(voiceRoom.name)}
+              >
+                <Icon name="volume" size={22} />
+              </Link>
+            )}
             <button type="button" className="btn btn-ghost btn-icon chat-bar-button chat-bar-members" aria-label={t.panels.openMembers} onClick={() => panels.show("members")}>
               <Icon name="users" size={22} />
             </button>
           </div>
-          {active ? (
+          {active?.kind === "VOICE" ? (
+            <VoicePanel
+              serverId={serverId}
+              channel={active}
+              channels={channels}
+              voice={voice}
+              members={members}
+              currentUserId={currentMember.user.id}
+              currentRole={currentMember.role}
+              connection={voiceConnection}
+            />
+          ) : active ? (
             <>
               {hasNewer && (
                 <div className="chat-around-bar" role="status">

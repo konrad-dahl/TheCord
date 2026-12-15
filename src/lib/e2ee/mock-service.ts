@@ -4,8 +4,10 @@
  * (e2e/e2ee-browsers.mjs), which cannot have a database. It is not a second implementation of the server: the tests that run
  * the engine against the real routes (src/__tests__/e2ee-engine-routes.test.ts) hold it to the same behaviour.
  *
- * Not mocked: the blobs and the key log (the engine does not use them). Who is calling is the `x-mock-user` header, or the
- * `mock-user` cookie of a browser; the people of a server are set with `addMember`.
+ * Not mocked: the blobs. The key log, the recovery blob and the enrolment requests are (their rules are the routes': the chain, the
+ * acknowledgement, the lock after ten wrong proofs, one answer to a request); the second factor's ten-minute rule is not, since
+ * the mock has no session. Who is calling is the `x-mock-user` header, or the `mock-user` cookie of a browser; the people of a
+ * server are set with `addMember`.
  */
 type Json = Record<string, unknown>;
 
@@ -43,6 +45,30 @@ interface Welcome {
   createdAt: string;
 }
 
+interface LogRow {
+  seq: number;
+  userId: string;
+  prevHash: string;
+  entry: string;
+  hash: string;
+}
+interface RecoveryRow {
+  blob: string;
+  verifier: string;
+  acknowledgedAt: string;
+  failedAttempts: number;
+  lockedUntil: number | null;
+  wraps: Map<string, { wrap: string; verifier: string }>;
+}
+interface EnrolmentRow {
+  id: string;
+  userId: string;
+  request: string;
+  answer: string | null;
+  createdAt: string;
+  expiresAt: number;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const json = (data: Json, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 const fail = (status: number, error: string, extra: Json = {}) => json({ error, ...extra }, status);
@@ -53,6 +79,9 @@ export class MockE2eeService {
   private keyPackages: KeyPackage[] = [];
   private groups = new Map<string, Group>();
   private welcomes: Welcome[] = [];
+  private keyLog: LogRow[] = [];
+  private recoveries = new Map<string, RecoveryRow>();
+  private enrolments: EnrolmentRow[] = [];
   private servers = new Map<string, Map<string, "OWNER" | "MODERATOR" | "GUEST">>();
   private counter = 0;
   /** Every request seen, for tests that check what travelled. */
@@ -68,7 +97,15 @@ export class MockE2eeService {
 
   /** What the server has stored, as text, for a test that looks for plaintext in it. */
   dump(): string {
-    return JSON.stringify({ devices: [...this.devices.values()], keyPackages: this.keyPackages, groups: [...this.groups.values()], welcomes: this.welcomes });
+    return JSON.stringify({
+      devices: [...this.devices.values()],
+      keyPackages: this.keyPackages,
+      groups: [...this.groups.values()],
+      welcomes: this.welcomes,
+      keyLog: this.keyLog,
+      recoveries: [...this.recoveries.values()].map((r) => ({ ...r, wraps: [...r.wraps.values()] })),
+      enrolments: this.enrolments,
+    });
   }
 
   private id() {
@@ -101,6 +138,15 @@ export class MockE2eeService {
     return this.handle(request);
   };
 
+  /** Replaces what the server holds of a person's key log (a test of a server that lies about it). */
+  rewriteKeyLog(userId: string, rows: { seq: number; prevHash: string; entry: string; hash: string }[]) {
+    this.keyLog = [...this.keyLog.filter((r) => r.userId !== userId), ...rows.map((r) => ({ ...r, userId }))].sort((x, y) => x.seq - y.seq);
+  }
+  /** What the server holds of a person's key log. */
+  keyLogOf(userId: string) {
+    return this.keyLog.filter((r) => r.userId === userId).map(({ seq, prevHash, entry, hash }) => ({ seq, prevHash, entry, hash }));
+  }
+
   async handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const user = request.headers.get("x-mock-user") ?? /(?:^|;\s*)mock-user=([^;]+)/.exec(request.headers.get("cookie") ?? "")?.[1] ?? null;
@@ -112,7 +158,7 @@ export class MockE2eeService {
       if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") return fail(403, "Forbidden");
     }
     let body: unknown;
-    if (request.method === "POST") {
+    if (request.method === "POST" || request.method === "PUT") {
       const text = await request.text();
       body = text ? JSON.parse(text) : undefined;
     }
@@ -121,14 +167,18 @@ export class MockE2eeService {
     return this.route(request.method, path, url.searchParams, user, (body ?? {}) as Json);
   }
 
-  private route(method: string, path: string, q: URLSearchParams, user: string, body: Json): Response {
+  private async route(method: string, path: string, q: URLSearchParams, user: string, body: Json): Promise<Response> {
     const parts = path.split(/\/+/).filter(Boolean);
     const [a, b, c, d] = parts;
     const is = (m: string, n: number) => method === m && parts.length === n;
 
+    if (a === "key-log" && is("POST", 1)) return this.appendKeyLog(user, body);
+    if (a === "recovery") return this.recovery(method, parts, user, body);
+    if (a === "enrolments") return this.enrolmentRoutes(method, parts, user, body);
+
     if (a === "devices") {
       if (is("GET", 1)) {
-        return json({ devices: [...this.devices.values()].filter((x) => x.userId === user).map((x) => ({ deviceId: x.id, certificate: x.certificate, createdAt: x.createdAt, revokedAt: x.revokedAt })) });
+        return json({ userId: user, devices: [...this.devices.values()].filter((x) => x.userId === user).map((x) => ({ deviceId: x.id, certificate: x.certificate, createdAt: x.createdAt, revokedAt: x.revokedAt })) });
       }
       if (is("POST", 1)) {
         const deviceId = String(body.deviceId ?? "");
@@ -172,6 +222,13 @@ export class MockE2eeService {
     if (a === "users" && parts.length >= 3) {
       if (!this.shares(user, b)) return notFound("Person not found");
       const theirs = [...this.devices.values()].filter((x) => x.userId === b && !x.revokedAt);
+      if (is("GET", 3) && c === "key-log") {
+        const after = Number(q.get("after") ?? 0);
+        const limit = Math.min(Number(q.get("limit") ?? 200), 200);
+        if (!Number.isInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1) return fail(400, "Invalid query");
+        const rows = this.keyLog.filter((r) => r.userId === b && r.seq > after);
+        return json({ entries: rows.slice(0, limit).map(({ seq, prevHash, entry, hash }) => ({ seq, prevHash, entry, hash })), hasMore: rows.length > limit });
+      }
       if (is("GET", 3) && c === "devices") return json({ devices: theirs.map((x) => ({ deviceId: x.id, certificate: x.certificate })) });
       if (method === "POST" && c === "key-packages" && d === "claim") {
         const only = body.deviceIds as string[] | undefined;
@@ -229,6 +286,86 @@ export class MockE2eeService {
         this.welcomes = this.welcomes.filter((x) => x !== w);
         return json({ deleted: true });
       }
+    }
+    return notFound();
+  }
+
+  private async appendKeyLog(user: string, body: Json): Promise<Response> {
+    const zero = Buffer.alloc(32).toString("base64url");
+    const prevHash = String(body.prevHash ?? "");
+    const entry = String(body.entry ?? "");
+    if (!entry || prevHash.length !== 43) return fail(400, "Invalid input");
+    const mine = this.keyLog.filter((r) => r.userId === user);
+    const head = mine[mine.length - 1]?.hash ?? zero;
+    if (prevHash !== head) return fail(409, "The key log has moved on", { head });
+    const hash = Buffer.from(await crypto.subtle.digest("SHA-256", Buffer.concat([Buffer.from(prevHash, "base64url"), Buffer.from(entry, "base64url")]))).toString("base64url");
+    const seq = (this.keyLog[this.keyLog.length - 1]?.seq ?? 0) + 1;
+    this.keyLog.push({ seq, userId: user, prevHash, entry, hash });
+    return json({ seq, hash }, 201);
+  }
+
+  private async recovery(method: string, parts: string[], user: string, body: Json): Promise<Response> {
+    const hashOf = async (proof: unknown) => Buffer.from(await crypto.subtle.digest("SHA-256", Buffer.from(String(proof), "base64url"))).toString("hex");
+    const row = this.recoveries.get(user);
+    if (parts.length === 1 && method === "GET") {
+      return json({ enrolled: !!row, acknowledgedAt: row?.acknowledgedAt ?? null, lockedUntil: row?.lockedUntil && row.lockedUntil > Date.now() ? new Date(row.lockedUntil).toISOString() : null, passkeys: row ? [...row.wraps.keys()].map((id) => ({ passkeyId: id, credentialId: id })) : [] });
+    }
+    if (parts.length === 1 && method === "POST") {
+      if (body.acknowledged !== true) return fail(400, "acknowledgement_required");
+      if (typeof body.blob !== "string" || !body.blob || typeof body.proof !== "string" || Buffer.from(body.proof, "base64url").length !== 32) return fail(400, "Invalid input");
+      this.recoveries.set(user, { blob: body.blob, verifier: await hashOf(body.proof), acknowledgedAt: new Date().toISOString(), failedAttempts: 0, lockedUntil: null, wraps: new Map() });
+      return json({ enrolled: true }, 201);
+    }
+    if (parts[1] === "blob" && parts.length === 2 && method === "POST") {
+      if (!row) return notFound("There is no recovery set up");
+      if (row.lockedUntil && row.lockedUntil > Date.now()) return fail(429, "locked", { retryAt: new Date(row.lockedUntil).toISOString() });
+      row.failedAttempts += 1;
+      const shown = await hashOf(body.proof);
+      const passkeyId = body.passkeyId as string | undefined;
+      const wrap = passkeyId ? row.wraps.get(passkeyId) : undefined;
+      if (shown !== (passkeyId ? wrap?.verifier : row.verifier)) {
+        if (row.failedAttempts >= 10) {
+          row.lockedUntil = Date.now() + 24 * 3_600_000;
+          row.failedAttempts = 0;
+          return fail(429, "locked", { retryAt: new Date(row.lockedUntil).toISOString() });
+        }
+        return fail(403, "invalid_proof");
+      }
+      row.failedAttempts = 0;
+      return json({ blob: row.blob, ...(wrap ? { wrap: wrap.wrap } : {}), acknowledgedAt: row.acknowledgedAt });
+    }
+    if (parts[1] === "passkeys" && parts.length === 3 && method === "PUT") {
+      if (!row) return fail(409, "no_recovery");
+      row.wraps.set(parts[2], { wrap: String(body.wrap), verifier: await hashOf(body.proof) });
+      return json({ passkeyId: parts[2] }, 201);
+    }
+    return notFound();
+  }
+
+  private enrolmentRoutes(method: string, parts: string[], user: string, body: Json): Response {
+    const now = Date.now();
+    if (parts.length === 1 && method === "GET") {
+      return json({ enrolments: this.enrolments.filter((e) => e.userId === user && !e.answer && e.expiresAt > now).map((e) => ({ id: e.id, request: e.request, createdAt: e.createdAt, expiresAt: new Date(e.expiresAt).toISOString() })) });
+    }
+    if (parts.length === 1 && method === "POST") {
+      if (typeof body.request !== "string" || !body.request) return fail(400, "Invalid input");
+      if (this.enrolments.filter((e) => e.userId === user && !e.answer && e.expiresAt > now).length >= 5) return fail(409, "Too many devices are waiting to be added");
+      const row = { id: this.id(), userId: user, request: body.request, answer: null, createdAt: new Date().toISOString(), expiresAt: now + 10 * 60_000 };
+      this.enrolments.push(row);
+      return json({ id: row.id, expiresAt: new Date(row.expiresAt).toISOString() }, 201);
+    }
+    const row = this.enrolments.find((e) => e.id === parts[1] && e.userId === user && e.expiresAt > now);
+    if (parts.length === 2 && method === "GET") return row ? json(row.answer ? { approved: true, answer: row.answer } : { approved: false }) : notFound("Enrolment not found");
+    if (parts.length === 2 && method === "DELETE") {
+      if (!row) return notFound("Enrolment not found");
+      this.enrolments = this.enrolments.filter((e) => e !== row);
+      return json({ removed: true });
+    }
+    if (parts.length === 3 && parts[2] === "approve" && method === "POST") {
+      if (!row || row.answer) return notFound("Enrolment not found");
+      if (typeof body.answer !== "string" || !body.answer) return fail(400, "Invalid input");
+      row.answer = body.answer;
+      return json({ approved: true });
     }
     return notFound();
   }

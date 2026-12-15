@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { MockE2eeService } from "@/lib/e2ee/mock-service";
 import { StaleStateError } from "@/lib/e2ee/store";
 import { Vault } from "@/lib/e2ee/vault";
-import { asUser, bytes, newBrowser, openTab, str, type Browser } from "./e2ee-browser-fakes";
+import { asUser, bytes, newBrowser, openTab, provision, str, type Browser } from "./e2ee-browser-fakes";
 
 let service: MockE2eeService;
 let aliceBrowser: Browser;
@@ -27,8 +27,8 @@ const bob = () => openTab(bobBrowser, asUser(service, "bob"), { profile: "bob" }
 async function twoInAGroup() {
   const a = await alice();
   const b = await bob();
-  const { deviceId: aliceDevice } = await a.open();
-  const { deviceId: bobDevice } = await b.open();
+  const { deviceId: aliceDevice } = await provision(a);
+  const { deviceId: bobDevice } = await provision(b);
   const { groupId } = await a.createGroup("s1");
   await a.addDevices(groupId, "bob");
   await b.joinWelcomesNow();
@@ -38,9 +38,9 @@ async function twoInAGroup() {
 describe("the device", () => {
   it("makes its identity once, registers it and publishes key packages", async () => {
     const a = await alice();
-    const first = await a.open();
+    const first = await provision(a);
     expect(first.deviceId).toMatch(/^[0-9a-f-]{36}$/);
-    const again = await (await alice()).open();
+    const again = await provision(await alice());
     expect(again.deviceId).toBe(first.deviceId);
     const posts = service.log.filter((l) => l.method === "POST" && l.path === "/devices");
     expect(posts).toHaveLength(1);
@@ -136,7 +136,7 @@ describe("three people and a lost race", () => {
   it("lets two members commit at the same moment: one wins, the other makes its commit again", async () => {
     const { a, b, groupId } = await twoInAGroup();
     const c = await openTab(newBrowser(), asUser(service, "carol"), { profile: "carol" });
-    await c.open();
+    await provision(c);
     // Alice and Bob each add Carol's device at once; the group takes one commit per epoch.
     const results = await Promise.allSettled([a.addDevices(groupId, "carol"), b.addDevices(groupId, "carol")]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
@@ -192,7 +192,7 @@ describe("reload and a second tab", () => {
     await a.send(groupId, bytes("before reload"));
     // The page is gone: nothing in memory. A new one opens the same profile.
     const reloaded = await alice();
-    expect((await reloaded.open()).deviceId).toBe(aliceDevice);
+    expect((await provision(reloaded)).deviceId).toBe(aliceDevice);
     expect((await reloaded.groups())[0]).toMatchObject({ groupId, epoch: 1 });
     await reloaded.send(groupId, bytes("after reload"));
     expect((await b.receive(groupId)).map((m) => str(m.plaintext))).toEqual(["before reload", "after reload"]);
@@ -222,11 +222,11 @@ describe("reload and a second tab", () => {
 describe("a device that is not the person's own", () => {
   it("does not take a key package the server swapped for another device's", async () => {
     const a = await alice();
-    await a.open();
+    await provision(a);
     const b = await bob();
-    await b.open();
+    await provision(b);
     const c = await openTab(newBrowser(), asUser(service, "carol"), { profile: "carol" });
-    await c.open();
+    await provision(c);
     const { groupId } = await a.createGroup("s1");
     // The server answers Bob's claim with a key package of Carol's device.
     const real = service.fetch;

@@ -63,6 +63,19 @@ export interface WaitingWelcome {
   createdAt: string;
 }
 
+export interface StoredLogRow {
+  seq: number;
+  prevHash: string;
+  entry: string;
+  hash: string;
+}
+export interface PendingEnrolment {
+  id: string;
+  request: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
 export class E2eeApi {
   constructor(
     private fetchFn: Fetch,
@@ -88,7 +101,14 @@ export class E2eeApi {
     await this.call("POST", "/devices", { deviceId, certificate });
   }
   async ownDevices(): Promise<{ deviceId: string; revokedAt: string | null }[]> {
-    return (await this.call<{ devices: { deviceId: string; revokedAt: string | null }[] }>("GET", "/devices")).data.devices;
+    return (await this.account()).devices;
+  }
+  /** The caller's own id (what their certificates name) and their devices, revoked ones included. */
+  async account(): Promise<{ userId: string; devices: { deviceId: string; certificate: string; revokedAt: string | null }[] }> {
+    return (await this.call<{ userId: string; devices: { deviceId: string; certificate: string; revokedAt: string | null }[] }>("GET", "/devices")).data;
+  }
+  async revokeDevice(deviceId: string): Promise<void> {
+    await this.call("DELETE", `/devices/${deviceId}`);
   }
   async keyPackageCount(deviceId: string): Promise<{ available: number; lastResort: boolean }> {
     return (await this.call<{ available: number; lastResort: boolean }>("GET", `/devices/${deviceId}/key-packages`)).data;
@@ -101,6 +121,46 @@ export class E2eeApi {
   }
   async claim(userId: string, deviceIds?: string[]): Promise<{ devices: ClaimedDevice[]; missing: string[] }> {
     return (await this.call<{ devices: ClaimedDevice[]; missing: string[] }>("POST", `/users/${userId}/key-packages/claim`, deviceIds ? { deviceIds } : {})).data;
+  }
+
+  /** A page of a person's key log after `after` (a number on the server, 0 for the start). */
+  async keyLog(userId: string, after: number): Promise<{ entries: StoredLogRow[]; hasMore: boolean }> {
+    return (await this.call<{ entries: StoredLogRow[]; hasMore: boolean }>("GET", `/users/${userId}/key-log?after=${after}`)).data;
+  }
+  /** `{ ok: true }` when stored; `{ ok: false, head }` when the log had moved on (409). */
+  async appendKeyLog(prevHash: string, entry: string): Promise<{ ok: true; seq: number; hash: string } | { ok: false; head: string }> {
+    const { status, data } = await this.call<{ seq: number; hash: string; head: string }>("POST", "/key-log", { prevHash, entry }, [409]);
+    return status === 409 ? { ok: false, head: data.head } : { ok: true, seq: data.seq, hash: data.hash };
+  }
+
+  async recoveryStatus(): Promise<{ enrolled: boolean; acknowledgedAt: string | null; lockedUntil: string | null; passkeys: { passkeyId: string; credentialId: string }[] }> {
+    return (await this.call<{ enrolled: boolean; acknowledgedAt: string | null; lockedUntil: string | null; passkeys: { passkeyId: string; credentialId: string }[] }>("GET", "/recovery")).data;
+  }
+  /** Stores the secret-storage blob. `acknowledged` is always sent as true by the engine, which refuses to call this before the person confirmed. */
+  async storeRecovery(blob: string, proof: string): Promise<void> {
+    await this.call("POST", "/recovery", { blob, proof, acknowledged: true });
+  }
+  async releaseRecovery(proof: string, passkeyId?: string): Promise<{ blob: string; wrap?: string }> {
+    return (await this.call<{ blob: string; wrap?: string }>("POST", "/recovery/blob", passkeyId ? { proof, passkeyId } : { proof })).data;
+  }
+  async putPasskeyWrap(passkeyId: string, wrap: string, proof: string): Promise<void> {
+    await this.call("PUT", `/recovery/passkeys/${encodeURIComponent(passkeyId)}`, { wrap, proof });
+  }
+
+  async requestEnrolment(request: string): Promise<{ id: string; expiresAt: string }> {
+    return (await this.call<{ id: string; expiresAt: string }>("POST", "/enrolments", { request })).data;
+  }
+  async pendingEnrolments(): Promise<PendingEnrolment[]> {
+    return (await this.call<{ enrolments: PendingEnrolment[] }>("GET", "/enrolments")).data.enrolments;
+  }
+  async enrolment(id: string): Promise<{ approved: boolean; answer?: string }> {
+    return (await this.call<{ approved: boolean; answer?: string }>("GET", `/enrolments/${id}`)).data;
+  }
+  async approveEnrolment(id: string, answer: string): Promise<void> {
+    await this.call("POST", `/enrolments/${id}/approve`, { answer });
+  }
+  async deleteEnrolment(id: string): Promise<void> {
+    await this.call("DELETE", `/enrolments/${id}`);
   }
 
   async groups(deviceId: string): Promise<{ groupId: string; serverId: string | null; epoch: number }[]> {

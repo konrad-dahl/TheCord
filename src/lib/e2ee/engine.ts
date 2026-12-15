@@ -1,5 +1,32 @@
 import { ApiError, type CommitBody, type E2eeApi, type StoredCommit } from "./api";
 import { equalBytes, fromB64u, putFrames, readFrames, text, toB64u, utf8 } from "./bytes";
+import { decodeRequest, encodeRequest, EnrolmentError, newEphemeral, normalizeCode, openAnswer, REQUEST_NONCE_BYTES, requestCode, sealAnswer } from "./enrol";
+import {
+  DeviceNotCertifiedError,
+  IdentityReplacedError,
+  KeyChangedError,
+  RecoveryAcknowledgementRequired,
+  RestoreMismatchError,
+  SetupRequiredError,
+  UnverifiedDeviceError,
+} from "./errors";
+import {
+  foldKeyLog,
+  identityFromSeed,
+  IdentityError,
+  issueCertificate,
+  LOG_KIND,
+  LOG_START,
+  safetyNumber,
+  safetyQrPayload,
+  signLogEntry,
+  verifyCertificate,
+  type DeviceCertificate,
+  type Identity,
+  type ListedDevice,
+  type PersonKeys,
+} from "./identity";
+import { newRecoveryKey, openSecretStorage, parseRecoveryKey, passkeyProof, formatRecoveryKey, recoveryProof, sealSecretStorage, unwrapWithPasskey, wrapForPasskey } from "./recovery";
 import { E2eeDisabledError, requireE2ee } from "./flag";
 import { lockName, type LockMode, type LockProvider } from "./locks";
 import type { StateStore } from "./store";
@@ -7,6 +34,17 @@ import type { Vault } from "./vault";
 import type { Mls } from "./wasm/pkg/mls";
 
 export { E2eeDisabledError };
+export * from "./errors";
+
+/**
+ * Where a device stands after `open()`:
+ *  - "setup": the person has no identity yet. `beginSetup()` makes one and shows the recovery key; `completeSetup()` finishes once it is acknowledged;
+ *  - "enrol": the person has an identity on other devices (or none left): ask a device they hold with `requestEnrolment()`, or restore with the recovery key or a passkey;
+ *  - "pending": a request is waiting for another device to answer it (`completeEnrolment()` takes the answer);
+ *  - "removed": the person's signed device list no longer names this device;
+ *  - "ready": certified, registered and keeping its key packages up.
+ */
+export type DeviceState = "ready" | "setup" | "enrol" | "pending" | "removed";
 
 /** The wasm module's class: given a state it restores it, given nothing it starts empty. */
 export type MlsClass = new (state?: Uint8Array | null) => Mls;
@@ -30,6 +68,8 @@ interface GroupMeta {
   joinedEpoch: number;
   /** Set when a commit took this device out of the group. */
   removed: boolean;
+  /** Devices in the group that no signed device list stood behind when last checked. */
+  unverified?: string[];
   /** A commit this device staged and sent, whose outcome it has not seen yet. */
   pending?: CommitBody;
 }
@@ -48,9 +88,39 @@ interface OutboxItem {
   epoch?: number;
   ciphertext?: string;
 }
+/** What this device first saw of a person's identity key, and whether the person compared safety numbers for it. */
+interface Pin {
+  identityKey: string;
+  verified: boolean;
+  firstSeen: number;
+}
+interface SetupMeta {
+  /** The identity seed and the recovery key made for this set-up, base64url; they are in the sealed state only until it is complete. */
+  seed: string;
+  recovery: string;
+  stage: "begun" | "stored" | "logged";
+}
+interface EnrolmentMeta {
+  id: string;
+  request: string;
+  privateKey: string;
+  expiresAt: string;
+}
 interface Meta {
   v: 1;
   deviceId: string;
+  /** The person's own id, as the server names it (what certificates and the key log carry). */
+  userId?: string;
+  /** The person's identity seed, once this device is certified: it signs device lists and certificates. */
+  identitySeed?: string;
+  setup?: SetupMeta;
+  enrolment?: EnrolmentMeta;
+  /** The identity key first seen for each person (trust on first use), and what a changed key was accepted as. */
+  pins: Record<string, Pin>;
+  /** The key log of each person as this device last checked it, so a log that shows a different history is caught. */
+  logs: Record<string, PersonKeys>;
+  /** Devices whose certificate and place in their person's signed list have been checked: id to the owner and the device key. */
+  verified: Record<string, { userId: string; deviceKey: string }>;
   registered: boolean;
   groups: Record<string, GroupMeta>;
   inbox: InboxItem[];
@@ -93,9 +163,31 @@ export interface GroupSummary {
   /** Device ids in the group, as this device sees them. */
   devices: string[];
   removed: boolean;
+  /** Devices in the group that no signed device list stood behind when last checked (empty when all do). */
+  unverified: string[];
 }
 
-const emptyMeta = (): Meta => ({ v: 1, deviceId: "", registered: false, groups: {}, inbox: [], outbox: [], sent: {} });
+export interface ContactStatus {
+  userId: string;
+  /** "new": first seen now and pinned; "unchanged": the key is the one first seen; "changed": it is not, and nothing is sent to them until the change is accepted. */
+  status: "new" | "unchanged" | "changed";
+  /** The person compared safety numbers (or scanned the code) for the key pinned. */
+  verified: boolean;
+  /** Sixty digits in groups of five: the same on both phones. For a changed key, the number of the new key. */
+  safetyNumber: string;
+  /** The text of the QR code for the safety number (draw it with the QR encoder; a scan is compared with `matchesScanned`). */
+  qr: string;
+  /** For a changed key: the number of the key first seen, to compare against what the person knew. */
+  previousSafetyNumber?: string;
+  devices: string[];
+}
+
+const emptyMeta = (): Meta => ({ v: 1, deviceId: "", pins: {}, logs: {}, verified: {}, registered: false, groups: {}, inbox: [], outbox: [], sent: {} });
+
+/** A state written before identities existed has none of the newer fields. */
+const normalize = (m: Meta): Meta => ({ ...emptyMeta(), ...m });
+
+const MAX_DEVICES = 10;
 
 /**
  * The end-to-end encryption of one device (one profile) in the browser. Everything it does runs under the profile's Web Lock
@@ -130,7 +222,7 @@ export class E2eeEngine {
     if (this.cache && this.cache.version === sealed.version) return this.cache;
     this.drop();
     const [metaBytes, state] = readFrames(await vault.open(profile, sealed));
-    const session = new Session(new Mls(state), JSON.parse(text(metaBytes)) as Meta, sealed.version);
+    const session = new Session(new Mls(state), normalize(JSON.parse(text(metaBytes)) as Meta), sealed.version);
     this.cache = session;
     return session;
   }
@@ -174,10 +266,12 @@ export class E2eeEngine {
   // ---- the device ----
 
   /**
-   * Starts the device on its first run (makes its signing key and id, registers it, publishes key packages) and, on every
-   * run, joins the groups it has welcomes for. Safe to call again.
+   * Starts the device on its first run (makes its signing key and id) and, on every run, says where it stands (`DeviceState`).
+   * A certified device checks its person's key log (a log that names another identity throws `IdentityReplacedError`), registers
+   * itself if it has not, keeps its key packages up and joins the groups it has welcomes for. A device that is not certified
+   * yet registers nothing and publishes nothing: that is `completeSetup`, `completeEnrolment` or a restore. Safe to call again.
    */
-  open(): Promise<{ deviceId: string }> {
+  open(): Promise<{ deviceId: string; state: DeviceState }> {
     return this.txn("exclusive", async (s) => {
       if (!s.mls.has_identity()) {
         const deviceId = this.uuid();
@@ -185,25 +279,491 @@ export class E2eeEngine {
         s.meta.deviceId = deviceId;
         await this.save(s);
       }
-      if (!s.meta.registered) {
-        await this.register(s);
+      const account = await this.deps.api.account();
+      if (s.meta.userId !== account.userId) {
+        s.meta.userId = account.userId;
+        await this.save(s);
       }
+      const deviceId = s.meta.deviceId;
+      if (!s.meta.identitySeed) return { deviceId, state: await this.uncertifiedState(s) };
+      const keys = await this.ownKeys(s);
+      if (!keys.devices.some((d) => d.deviceId === deviceId)) return { deviceId, state: "removed" as const };
+      if (!s.meta.registered) await this.register(s);
       await this.ensureKeyPackages(s);
       await this.joinWelcomes(s);
-      return { deviceId: s.meta.deviceId };
+      return { deviceId, state: "ready" as const };
     });
   }
 
+  private async uncertifiedState(s: Session): Promise<DeviceState> {
+    if (s.meta.setup) return "setup";
+    if (s.meta.enrolment) return "pending";
+    return (await this.personKeys(s, this.userId(s))) ? "enrol" : "setup";
+  }
+
+  private userId(s: Session): string {
+    if (!s.meta.userId) throw new SetupRequiredError("The device has not been opened");
+    return s.meta.userId;
+  }
+
+  private async identity(s: Session): Promise<Identity> {
+    if (!s.meta.identitySeed) throw new SetupRequiredError("This device does not hold the person's identity yet");
+    return identityFromSeed(fromB64u(s.meta.identitySeed));
+  }
+
+  private deviceKey(s: Session): Uint8Array {
+    return readFrames(s.mls.certificate())[1];
+  }
+
   private async register(s: Session) {
+    const identity = await this.identity(s);
+    const certificate = await issueCertificate(identity, { userId: this.userId(s), deviceId: s.meta.deviceId, deviceKey: this.deviceKey(s), issuedAt: this.deps.now?.() ?? Date.now() });
+    await this.registerCertificate(s, certificate);
+  }
+
+  private async registerCertificate(s: Session, certificate: Uint8Array) {
     const { api } = this.deps;
     try {
-      await api.registerDevice(s.meta.deviceId, toB64u(s.mls.certificate()));
+      await api.registerDevice(s.meta.deviceId, toB64u(certificate));
     } catch (error) {
       // Registered earlier by a run that stopped before it wrote that down.
       if (!(error instanceof ApiError && error.status === 409 && (await api.ownDevices()).some((d) => d.deviceId === s.meta.deviceId && !d.revokedAt))) throw error;
     }
     s.meta.registered = true;
     await this.save(s);
+  }
+
+  // ---- key logs, pins and verified devices ----
+
+  /**
+   * A person's key log as far as it checks out, read from the server from where this device last stopped (null when they have none).
+   * An entry that does not chain from what this device saw, that is not signed by the identity in force or that breaks a rule of
+   * the log throws an `IdentityError`.
+   */
+  private async personKeys(s: Session, userId: string): Promise<PersonKeys | null> {
+    let state = s.meta.logs[userId] ?? null;
+    for (;;) {
+      const page = await this.deps.api.keyLog(userId, state?.seq ?? 0);
+      if (page.entries.length === 0) break;
+      state = await foldKeyLog(userId, page.entries, state);
+      if (!page.hasMore) break;
+    }
+    if (state) s.meta.logs[userId] = state;
+    return state;
+  }
+
+  /** This person's own log, which must name the identity this device holds. */
+  private async ownKeys(s: Session): Promise<PersonKeys> {
+    const keys = await this.personKeys(s, this.userId(s));
+    if (!keys) throw new IdentityReplacedError("The person's key log is gone");
+    if (keys.identityKey !== toB64u((await this.identity(s)).publicKey)) throw new IdentityReplacedError();
+    return keys;
+  }
+
+  /** What the log says of a contact, once their identity key is the one this device first saw (or has been told to accept). */
+  private async contactKeys(s: Session, userId: string): Promise<PersonKeys> {
+    if (userId === s.meta.userId) return this.ownKeys(s);
+    const keys = await this.personKeys(s, userId);
+    if (!keys) throw new SetupRequiredError("That person has no identity yet");
+    const pin = s.meta.pins[userId];
+    if (!pin) {
+      s.meta.pins[userId] = { identityKey: keys.identityKey, verified: false, firstSeen: this.deps.now?.() ?? Date.now() };
+      await this.save(s);
+    } else if (pin.identityKey !== keys.identityKey) {
+      throw new KeyChangedError(userId);
+    }
+    return keys;
+  }
+
+  /**
+   * The certificates of a person's devices as the server lists them, each checked against the person's identity key: a certificate
+   * that does not check, or whose device key is not the one in the signed list, throws; a device the signed list does not name
+   * (revoked, but still listed by the server) is left out.
+   */
+  private async certifiedDevices(userId: string, keys: PersonKeys, listed: { deviceId: string; certificate: string }[]) {
+    const identityKey = fromB64u(keys.identityKey);
+    const out = new Map<string, DeviceCertificate>();
+    for (const d of listed) {
+      const cert = await verifyCertificate(fromB64u(d.certificate), { userId, identityKey, deviceId: d.deviceId });
+      const inList = keys.devices.find((x) => x.deviceId === d.deviceId);
+      if (!inList) continue;
+      if (inList.deviceKey !== toB64u(cert.deviceKey)) throw new DeviceNotCertifiedError("A device's key is not the one in its person's signed device list");
+      out.set(d.deviceId, cert);
+    }
+    return out;
+  }
+
+  // ---- the first device: an identity and its recovery key ----
+
+  /**
+   * Makes the person's identity and a recovery key for it, and keeps both in the sealed state; nothing is sent to the server. The
+   * recovery key is returned to be shown. The identity does not exist anywhere else until `completeSetup` is called with the
+   * acknowledgement, so a person who closes the page here has set up nothing. Called again, it answers the same key.
+   * For a person whose identity is lost (no device, no key) this is also the way to start over: the old devices are revoked and
+   * their contacts are warned that the key changed.
+   */
+  beginSetup(): Promise<{ recoveryKey: string }> {
+    return this.txn("exclusive", async (s) => {
+      this.userId(s);
+      if (s.meta.identitySeed) throw new SetupRequiredError("This device already holds the person's identity");
+      if (!s.meta.setup) {
+        const key = await newRecoveryKey();
+        s.meta.setup = { seed: toB64u(crypto.getRandomValues(new Uint8Array(32))), recovery: toB64u(key.secret), stage: "begun" };
+        s.meta.enrolment = undefined;
+        await this.save(s);
+      }
+      return { recoveryKey: await formatRecoveryKey(fromB64u(s.meta.setup.recovery)) };
+    });
+  }
+
+  /**
+   * Finishes the set-up once the person has confirmed that losing every device and the recovery key loses the history
+   * (`acknowledged: true`; anything else throws `RecoveryAcknowledgementRequired` before a thing is done or sent). In this order, so a
+   * stop at any step can be resumed: the secret-storage blob goes to the server (which refuses it without the acknowledgement as
+   * well), the key log gets its first entry (or, for a person starting over, a reset), and the device is certified and registered.
+   */
+  completeSetup(options: { acknowledged: boolean }): Promise<{ deviceId: string }> {
+    if (options?.acknowledged !== true) return Promise.reject(new RecoveryAcknowledgementRequired());
+    return this.txn("exclusive", async (s) => {
+      const setup = s.meta.setup;
+      if (!setup) throw new SetupRequiredError("Begin the set-up first");
+      const { api } = this.deps;
+      const userId = this.userId(s);
+      const identity = await identityFromSeed(fromB64u(setup.seed));
+      const secret = fromB64u(setup.recovery);
+      const mine: ListedDevice = { deviceId: s.meta.deviceId, deviceKey: this.deviceKey(s) };
+      let started = false;
+
+      if (setup.stage === "begun") {
+        const blob = await sealSecretStorage(secret, userId, { identitySeed: identity.seed });
+        await api.storeRecovery(toB64u(blob), toB64u(await recoveryProof(secret)));
+        setup.stage = "stored";
+        await this.save(s);
+      }
+      if (setup.stage === "stored") {
+        const existing = await this.personKeys(s, userId);
+        if (!existing || existing.identityKey !== toB64u(identity.publicKey)) {
+          const entry = await signLogEntry(identity, {
+            kind: existing ? LOG_KIND.reset : LOG_KIND.genesis,
+            userId,
+            version: (existing?.version ?? 0) + 1,
+            devices: [mine],
+            at: this.deps.now?.() ?? Date.now(),
+          });
+          const done = await api.appendKeyLog(toB64u(existing ? fromB64u(existing.head) : LOG_START), toB64u(entry));
+          if (!done.ok) throw new Error("The key log changed while setting up; try again");
+          started = existing !== null;
+          s.meta.logs[userId] = (await this.personKeys(s, userId)) as PersonKeys;
+        }
+        setup.stage = "logged";
+        await this.save(s);
+      }
+      s.meta.identitySeed = setup.seed;
+      s.meta.pins[userId] = { identityKey: toB64u(identity.publicKey), verified: true, firstSeen: this.deps.now?.() ?? Date.now() };
+      await this.register(s);
+      if (started) await this.revokeOtherDevices(s);
+      s.meta.setup = undefined;
+      await this.save(s);
+      await this.ensureKeyPackages(s);
+      await this.joinWelcomes(s);
+      return { deviceId: s.meta.deviceId };
+    });
+  }
+
+  private async revokeOtherDevices(s: Session) {
+    const { api } = this.deps;
+    for (const d of (await api.account()).devices) if (!d.revokedAt && d.deviceId !== s.meta.deviceId) await api.revokeDevice(d.deviceId);
+  }
+
+  /** Where the person's recovery stands on the server: set up or not, locked or not, and which passkeys can unlock it. */
+  recoveryStatus() {
+    return this.deps.api.recoveryStatus();
+  }
+
+  // ---- a new device: restore, or ask an existing one ----
+
+  /**
+   * Restores the identity on this device from the recovery key (or what a passkey unlocked: see `restoreWithPasskey`). The typed
+   * key is checked for typing mistakes before anything is sent; the server releases the blob only to a session with a fresh proof
+   * of the second factor and the right proof of the key (ten wrong ones lock it). The identity found is checked against the key log
+   * (a blob that opens to another identity is refused), this device is added to the signed list and certified, and, with
+   * `revokeOthers`, every other device is taken out of the list and revoked: the choice after losing them all.
+   */
+  restoreWithRecoveryKey(recoveryKey: string, options: { revokeOthers?: boolean } = {}): Promise<{ deviceId: string }> {
+    return this.txn("exclusive", async (s) => {
+      this.userId(s);
+      const secret = await parseRecoveryKey(recoveryKey);
+      const released = await this.deps.api.releaseRecovery(toB64u(await recoveryProof(secret)));
+      return this.finishRestore(s, secret, fromB64u(released.blob), options);
+    });
+  }
+
+  /**
+   * The same restore through a passkey of TheCord's own: the page asked the browser for the passkey's PRF output (WebAuthn is a page
+   * API) and passes it here. The proof of the output releases the blob and the wrap of the recovery key; the output opens the wrap.
+   */
+  restoreWithPasskey(passkey: { passkeyId: string; credentialId: string; prfOutput: Uint8Array }, options: { revokeOthers?: boolean } = {}): Promise<{ deviceId: string }> {
+    return this.txn("exclusive", async (s) => {
+      const userId = this.userId(s);
+      const released = await this.deps.api.releaseRecovery(toB64u(await passkeyProof(passkey.prfOutput)), passkey.passkeyId);
+      if (!released.wrap) throw new SetupRequiredError("The server sent no wrap for that passkey");
+      const secret = await unwrapWithPasskey(passkey.prfOutput, userId, passkey.credentialId, fromB64u(released.wrap));
+      return this.finishRestore(s, secret, fromB64u(released.blob), options);
+    });
+  }
+
+  private async finishRestore(s: Session, secret: Uint8Array, blob: Uint8Array, options: { revokeOthers?: boolean }) {
+    const userId = this.userId(s);
+    const { identitySeed } = await openSecretStorage(secret, userId, blob);
+    const identity = await identityFromSeed(identitySeed);
+    const keys = await this.personKeys(s, userId);
+    if (!keys || keys.identityKey !== toB64u(identity.publicKey)) throw new RestoreMismatchError();
+    s.meta.identitySeed = toB64u(identitySeed);
+    s.meta.pins[userId] = { identityKey: keys.identityKey, verified: true, firstSeen: this.deps.now?.() ?? Date.now() };
+    s.meta.setup = undefined;
+    s.meta.enrolment = undefined;
+    await this.save(s);
+    const mine: ListedDevice = { deviceId: s.meta.deviceId, deviceKey: this.deviceKey(s) };
+    await this.publishList(s, identity, (current) => [...(options.revokeOthers ? [] : current.filter((d) => d.deviceId !== mine.deviceId)), mine]);
+    await this.register(s);
+    if (options.revokeOthers) await this.revokeOtherDevices(s);
+    await this.ensureKeyPackages(s);
+    await this.joinWelcomes(s);
+    return { deviceId: s.meta.deviceId };
+  }
+
+  /**
+   * Appends a signed device list to this person's key log: `change` is given the devices now listed and answers the new list.
+   * When another device appended first (409), the log is read again and the change is made on top of it.
+   */
+  private async publishList(s: Session, identity: Identity, change: (current: ListedDevice[]) => ListedDevice[]): Promise<PersonKeys> {
+    const { api } = this.deps;
+    const userId = this.userId(s);
+    for (let attempt = 0; attempt < TRIES; attempt++) {
+      const keys = await this.personKeys(s, userId);
+      if (!keys || keys.identityKey !== toB64u(identity.publicKey)) throw new IdentityReplacedError();
+      const current = keys.devices.map((d) => ({ deviceId: d.deviceId, deviceKey: fromB64u(d.deviceKey) }));
+      const next = change(current);
+      if (next.length > MAX_DEVICES) throw new Error(`A person can have at most ${MAX_DEVICES} devices`);
+      const entry = await signLogEntry(identity, { kind: LOG_KIND.devices, userId, version: keys.version + 1, devices: next, at: this.deps.now?.() ?? Date.now() });
+      const done = await api.appendKeyLog(keys.head, toB64u(entry));
+      if (done.ok) return (await this.personKeys(s, userId)) as PersonKeys;
+    }
+    throw new Error("The key log kept changing; try again");
+  }
+
+  /**
+   * A new device asks the devices the person already has to certify it. Posts a request (the device's key, an ephemeral key and a
+   * nonce) and answers the short code to show; the person types it on a device they already use (`approveEnrolment`). The server
+   * tells their other connections about the request on the user stream; this device is told of the answer the same way and
+   * then calls `completeEnrolment`.
+   */
+  requestEnrolment(): Promise<{ id: string; code: string; expiresAt: string }> {
+    return this.txn("exclusive", async (s) => {
+      this.userId(s);
+      if (s.meta.identitySeed) throw new SetupRequiredError("This device is already certified");
+      if (!(await this.personKeys(s, this.userId(s)))) throw new SetupRequiredError("The person has no identity to be certified by: set one up");
+      if (s.meta.enrolment) await this.deps.api.deleteEnrolment(s.meta.enrolment.id).catch(() => undefined);
+      const ephemeral = await newEphemeral();
+      const request = encodeRequest({ deviceId: s.meta.deviceId, deviceKey: this.deviceKey(s), ephemeralKey: ephemeral.publicKey, nonce: crypto.getRandomValues(new Uint8Array(REQUEST_NONCE_BYTES)) });
+      const posted = await this.deps.api.requestEnrolment(toB64u(request));
+      s.meta.enrolment = { id: posted.id, request: toB64u(request), privateKey: toB64u(ephemeral.privateKey), expiresAt: posted.expiresAt };
+      s.meta.setup = undefined;
+      await this.save(s);
+      return { id: posted.id, code: await requestCode(request), expiresAt: posted.expiresAt };
+    });
+  }
+
+  /**
+   * Takes the answer to this device's request, when there is one: opens it with the private half kept here, checks that the
+   * identity in it is the one the key log names and that the certificate is for this device and listed, then registers the device.
+   * `{ done: false }` while no device has answered.
+   */
+  completeEnrolment(): Promise<{ done: boolean; deviceId: string }> {
+    return this.txn("exclusive", async (s) => {
+      const pending = s.meta.enrolment;
+      if (!pending) throw new SetupRequiredError("No request is waiting");
+      const { api } = this.deps;
+      const userId = this.userId(s);
+      const status = await api.enrolment(pending.id);
+      if (!status.approved || !status.answer) return { done: false, deviceId: s.meta.deviceId };
+      const { seed, certificate } = await openAnswer(fromB64u(pending.request), fromB64u(pending.privateKey), fromB64u(status.answer));
+      const identity = await identityFromSeed(seed);
+      const keys = await this.personKeys(s, userId);
+      if (!keys || keys.identityKey !== toB64u(identity.publicKey)) throw new RestoreMismatchError();
+      const cert = await verifyCertificate(certificate, { userId, identityKey: identity.publicKey, deviceId: s.meta.deviceId });
+      if (!equalBytes(cert.deviceKey, this.deviceKey(s))) throw new DeviceNotCertifiedError("The certificate is for another key than this device's");
+      if (!keys.devices.some((d) => d.deviceId === s.meta.deviceId && d.deviceKey === toB64u(cert.deviceKey))) throw new DeviceNotCertifiedError("The signed device list does not name this device");
+      s.meta.identitySeed = toB64u(seed);
+      s.meta.pins[userId] = { identityKey: keys.identityKey, verified: true, firstSeen: this.deps.now?.() ?? Date.now() };
+      s.meta.enrolment = undefined;
+      await this.save(s);
+      await this.registerCertificate(s, certificate);
+      await api.deleteEnrolment(pending.id).catch(() => undefined);
+      await this.ensureKeyPackages(s);
+      await this.joinWelcomes(s);
+      return { done: true, deviceId: s.meta.deviceId };
+    });
+  }
+
+  /** Gives up on this device's waiting request. */
+  cancelEnrolment(): Promise<void> {
+    return this.txn("exclusive", async (s) => {
+      const pending = s.meta.enrolment;
+      if (!pending) return;
+      await this.deps.api.deleteEnrolment(pending.id).catch(() => undefined);
+      s.meta.enrolment = undefined;
+      await this.save(s);
+    });
+  }
+
+  /** The requests of the person's new devices that wait for an answer, each with the short code it should be answered with. */
+  waitingEnrolments(): Promise<{ id: string; deviceId: string; code: string; expiresAt: string }[]> {
+    return this.txn("shared", async (s) => {
+      await this.identity(s);
+      const out = [];
+      for (const p of await this.deps.api.pendingEnrolments()) {
+        const request = fromB64u(p.request);
+        try {
+          out.push({ id: p.id, deviceId: decodeRequest(request).deviceId, code: await requestCode(request), expiresAt: p.expiresAt });
+        } catch {
+          // A request that is not one is not shown.
+        }
+      }
+      return out;
+    });
+  }
+
+  /**
+   * The person typed a short code on this device (one that holds the identity): the request whose own code it is gets a certificate,
+   * the signed device list gains the new device, and the identity seed and the certificate go to it sealed to its ephemeral key.
+   * A server that changed anything in a request made its code differ, so nothing matches and nothing is approved.
+   */
+  approveEnrolment(typedCode: string): Promise<{ deviceId: string }> {
+    return this.txn("exclusive", async (s) => {
+      const identity = await this.identity(s);
+      const userId = this.userId(s);
+      await this.ownKeys(s);
+      const want = normalizeCode(typedCode);
+      let target: { id: string; bytes: Uint8Array } | null = null;
+      for (const p of await this.deps.api.pendingEnrolments()) {
+        const bytes = fromB64u(p.request);
+        if ((await requestCode(bytes)) === want) target = { id: p.id, bytes };
+      }
+      if (!target) throw new EnrolmentError("No waiting device has that code");
+      const request = decodeRequest(target.bytes);
+      const certificate = await issueCertificate(identity, { userId, deviceId: request.deviceId, deviceKey: request.deviceKey, issuedAt: this.deps.now?.() ?? Date.now() });
+      await this.publishList(s, identity, (current) => [...current.filter((d) => d.deviceId !== request.deviceId), { deviceId: request.deviceId, deviceKey: request.deviceKey }]);
+      await this.deps.api.approveEnrolment(target.id, toB64u(await sealAnswer(target.bytes, identity.seed, certificate)));
+      return { deviceId: request.deviceId };
+    });
+  }
+
+  /** Takes one of the person's devices out of their signed list and revokes it at the server. */
+  revokeDevice(deviceId: string): Promise<void> {
+    return this.txn("exclusive", async (s) => {
+      const identity = await this.identity(s);
+      await this.ownKeys(s);
+      await this.publishList(s, identity, (current) => current.filter((d) => d.deviceId !== deviceId));
+      await this.deps.api.revokeDevice(deviceId);
+    });
+  }
+
+  // ---- recovery: a new key, a passkey ----
+
+  /**
+   * A new recovery key for the identity this device holds (the old one stops working: the server replaces the blob and drops the
+   * passkey wraps of the old key). Like the first, it is returned to be shown and is stored only with the acknowledgement.
+   */
+  rotateRecoveryKey(options: { acknowledged: boolean }): Promise<{ recoveryKey: string }> {
+    if (options?.acknowledged !== true) return Promise.reject(new RecoveryAcknowledgementRequired());
+    return this.txn("exclusive", async (s) => {
+      const identity = await this.identity(s);
+      const key = await newRecoveryKey();
+      await this.deps.api.storeRecovery(toB64u(await sealSecretStorage(key.secret, this.userId(s), { identitySeed: identity.seed })), toB64u(await recoveryProof(key.secret)));
+      return { recoveryKey: key.text };
+    });
+  }
+
+  /**
+   * Lets a passkey of TheCord's own unlock the recovery: the recovery key (typed again, and checked against what the server holds
+   * by opening the blob with it) is wrapped under the passkey's PRF output, which the page got from the browser.
+   */
+  addPasskeyUnlock(passkey: { passkeyId: string; credentialId: string; prfOutput: Uint8Array }, recoveryKey: string): Promise<void> {
+    return this.txn("shared", async (s) => {
+      const userId = this.userId(s);
+      const identity = await this.identity(s);
+      const secret = await parseRecoveryKey(recoveryKey);
+      const released = await this.deps.api.releaseRecovery(toB64u(await recoveryProof(secret)));
+      const opened = await openSecretStorage(secret, userId, fromB64u(released.blob));
+      if (!equalBytes(opened.identitySeed, identity.seed)) throw new RestoreMismatchError();
+      const { wrap, proof } = await wrapForPasskey(passkey.prfOutput, userId, passkey.credentialId, secret);
+      await this.deps.api.putPasskeyWrap(passkey.passkeyId, toB64u(wrap), toB64u(proof));
+    });
+  }
+
+  // ---- contacts: safety numbers and changed keys ----
+
+  /**
+   * What this device knows of a person's identity: whether it is the key first seen, the safety number and its QR text. A person
+   * seen for the first time is pinned (trust on first use). When the key is not the one pinned, `status` is "changed": nothing is
+   * added to a group for them, and the screen shows the warning with both safety numbers, until `acceptKeyChange`.
+   */
+  contact(userId: string): Promise<ContactStatus> {
+    return this.txn("exclusive", async (s) => {
+      const mineId = this.userId(s);
+      const mine = await this.identity(s);
+      const keys = await this.personKeys(s, userId);
+      if (!keys) throw new SetupRequiredError("That person has no identity yet");
+      const theirKey = fromB64u(keys.identityKey);
+      let pin = s.meta.pins[userId];
+      let status: ContactStatus["status"];
+      if (!pin) {
+        pin = s.meta.pins[userId] = { identityKey: keys.identityKey, verified: false, firstSeen: this.deps.now?.() ?? Date.now() };
+        await this.save(s);
+        status = "new";
+      } else status = pin.identityKey === keys.identityKey ? "unchanged" : "changed";
+      const me = { userId: mineId, identityKey: mine.publicKey };
+      const them = { userId, identityKey: theirKey };
+      return {
+        userId,
+        status,
+        verified: pin.verified && status !== "changed",
+        safetyNumber: await safetyNumber(me, them),
+        qr: safetyQrPayload(me, them),
+        ...(status === "changed" ? { previousSafetyNumber: await safetyNumber(me, { userId, identityKey: fromB64u(pin.identityKey) }) } : {}),
+        devices: keys.devices.map((d) => d.deviceId),
+      };
+    });
+  }
+
+  /** The person compared safety numbers (or a scanned code matched, `scanMatches`): the pinned key is marked as verified. */
+  markVerified(userId: string): Promise<void> {
+    return this.txn("exclusive", async (s) => {
+      const pin = s.meta.pins[userId];
+      const keys = await this.personKeys(s, userId);
+      if (!pin || !keys || pin.identityKey !== keys.identityKey) throw new KeyChangedError(userId);
+      pin.verified = true;
+      await this.save(s);
+    });
+  }
+
+  /** The person accepts the key a contact now has: it is pinned in place of the old one, unverified until safety numbers are compared again. */
+  acceptKeyChange(userId: string): Promise<void> {
+    return this.txn("exclusive", async (s) => {
+      const keys = await this.personKeys(s, userId);
+      if (!keys) throw new SetupRequiredError("That person has no identity yet");
+      s.meta.pins[userId] = { identityKey: keys.identityKey, verified: false, firstSeen: this.deps.now?.() ?? Date.now() };
+      // What was checked under the old key is checked again under the new one.
+      for (const [id, v] of Object.entries(s.meta.verified)) if (v.userId === userId) delete s.meta.verified[id];
+      await this.save(s);
+    });
+  }
+
+  /** Whether a scanned QR text is the safety number of this person and the contact. */
+  async scanMatches(userId: string, scanned: string): Promise<boolean> {
+    const c = await this.contact(userId);
+    return scanned === c.qr;
   }
 
   private async ensureKeyPackages(s: Session) {
@@ -276,6 +836,7 @@ export class E2eeEngine {
       epoch: gm.removed ? -1 : Number(s.mls.epoch(utf8(groupId))),
       devices: gm.removed ? [] : readFrames(s.mls.members(utf8(groupId))).map(text),
       removed: gm.removed,
+      unverified: gm.unverified ?? [],
     }));
   }
 
@@ -286,6 +847,8 @@ export class E2eeEngine {
 
   /** Adds the devices of one person to a group (all their live devices, or the ones named). */
   addDevices(groupId: string, userId: string, deviceIds?: string[]): Promise<{ epoch: number; added: string[]; missing: string[] }> {
+    // (A person whose key changed since it was first seen is refused with KeyChangedError until acceptKeyChange; a device that no
+    // signed list stands behind, or whose certificate does not check, is refused before a key package is claimed for it.)
     return this.txn("exclusive", (s) => this.addDevicesLocked(s, groupId, userId, deviceIds));
   }
 
@@ -296,18 +859,25 @@ export class E2eeEngine {
     const { api } = this.deps;
     let added: string[] = [];
     let missing: string[] = [];
+    const keys = await this.contactKeys(s, userId);
     const epoch = await this.commitLoop(s, groupId, async () => {
       added = [];
       missing = [];
       const inGroup = new Set((await api.group(groupId)).devices.map((d) => d.deviceId));
-      const devices = await api.userDevices(userId);
-      const wanted = (deviceIds ?? devices.map((d) => d.deviceId)).filter((id) => !inGroup.has(id));
+      const certificates = await this.certifiedDevices(userId, keys, await api.userDevices(userId));
+      if (deviceIds) {
+        const refused = deviceIds.filter((id) => !certificates.has(id));
+        if (refused.length > 0) throw new DeviceNotCertifiedError(`The signed device list of the person does not name ${refused.length === 1 ? "a device" : "devices"} the server offered`);
+      }
+      const wanted = (deviceIds ?? [...certificates.keys()]).filter((id) => !inGroup.has(id));
       if (wanted.length === 0) return null;
       const claimed = await api.claim(userId, wanted);
       missing = claimed.missing;
       if (claimed.devices.length === 0) return null;
-      const certificates = new Map(devices.map((d) => [d.deviceId, fromB64u(d.certificate)]));
-      for (const d of claimed.devices) this.checkKeyPackage(s, d.deviceId, fromB64u(d.keyPackage), certificates.get(d.deviceId));
+      for (const d of claimed.devices) {
+        this.checkKeyPackage(s, d.deviceId, fromB64u(d.keyPackage), certificates.get(d.deviceId));
+        s.meta.verified[d.deviceId] = { userId, deviceKey: toB64u(certificates.get(d.deviceId)!.deviceKey) };
+      }
       const [commit, welcome] = readFrames(s.mls.add_members(utf8(groupId), putFrames(claimed.devices.map((d) => fromB64u(d.keyPackage)))));
       added = claimed.devices.map((d) => d.deviceId);
       return { commit, adds: claimed.devices.map((d) => ({ deviceId: d.deviceId, welcome: toB64u(welcome) })), removes: [] as string[] };
@@ -364,14 +934,51 @@ export class E2eeEngine {
 
   /**
    * A key package the server handed out is for the device it says only if its credential names that device and carries the
-   * signing key in the device's certificate. The server cannot be trusted to have given the right one.
+   * signing key in the device's certificate (which was checked against the person's identity key). The server cannot be trusted to
+   * have given the right one.
    */
-  private checkKeyPackage(s: Session, deviceId: string, keyPackage: Uint8Array, certificate: Uint8Array | undefined) {
+  private checkKeyPackage(s: Session, deviceId: string, keyPackage: Uint8Array, certificate: DeviceCertificate | undefined) {
     const [identity, signatureKey] = readFrames(s.mls.inspect_key_package(keyPackage));
     if (text(identity) !== deviceId) throw new Error("A key package is for another device than the server said");
-    if (!certificate) throw new Error("A device has no certificate");
-    const [certIdentity, certKey] = readFrames(certificate);
-    if (text(certIdentity) !== deviceId || !equalBytes(certKey, signatureKey)) throw new Error("A key package does not match the device's certificate");
+    if (!certificate) throw new DeviceNotCertifiedError("A device has no certificate");
+    if (certificate.deviceId !== deviceId || !equalBytes(certificate.deviceKey, signatureKey)) throw new DeviceNotCertifiedError("A key package does not match the device's certificate");
+  }
+
+  /**
+   * The devices in a group that no signed device list stands behind: each device in the group's tree is looked up with its person
+   * (the server says whose it is, and the signed list and the certificate decide whether it is), and a device found good is not
+   * looked at again. The tree does not hold a device's key to compare (the wasm module does not give it), so this checks that the
+   * device is certified; the key in a key package is checked, against the certificate, by whoever adds the device.
+   */
+  private async unverifiedMembers(s: Session, groupId: string): Promise<string[]> {
+    const members = readFrames(s.mls.members(utf8(groupId))).map(text);
+    const unknown = members.filter((id) => id !== s.meta.deviceId && !s.meta.verified[id]);
+    if (unknown.length === 0) return [];
+    const { api } = this.deps;
+    const owners = new Map((await api.group(groupId)).devices.map((d) => [d.deviceId, d.userId]));
+    const byUser = new Map<string | undefined, string[]>();
+    for (const id of unknown) byUser.set(owners.get(id), [...(byUser.get(owners.get(id)) ?? []), id]);
+    const bad: string[] = [];
+    for (const [userId, ids] of byUser) {
+      if (!userId) {
+        bad.push(...ids);
+        continue;
+      }
+      try {
+        const keys = await this.contactKeys(s, userId);
+        const certs = await this.certifiedDevices(userId, keys, await api.userDevices(userId));
+        for (const id of ids) {
+          const cert = certs.get(id);
+          if (cert) s.meta.verified[id] = { userId, deviceKey: toB64u(cert.deviceKey) };
+          else bad.push(id);
+        }
+      } catch (error) {
+        if (!(error instanceof IdentityError || error instanceof DeviceNotCertifiedError || error instanceof KeyChangedError || error instanceof IdentityReplacedError || error instanceof SetupRequiredError)) throw error;
+        bad.push(...ids);
+      }
+    }
+    await this.save(s);
+    return bad;
   }
 
   private alive(gm: GroupMeta) {
@@ -552,6 +1159,14 @@ export class E2eeEngine {
       s.meta.outbox.push({ groupId, clientId, plaintext: toB64u(plaintext) });
       await this.save(s);
       await this.pull(s, groupId);
+      // Nothing is sent to a group that holds a device no signed device list stands behind.
+      const bad = await this.unverifiedMembers(s, groupId);
+      gm.unverified = bad;
+      if (bad.length > 0) {
+        s.meta.outbox = s.meta.outbox.filter((o) => o.clientId !== clientId);
+        await this.save(s);
+        throw new UnverifiedDeviceError(bad);
+      }
       await this.drain(s, groupId);
       const seq = s.meta.sent[clientId];
       delete s.meta.sent[clientId];
@@ -563,9 +1178,12 @@ export class E2eeEngine {
   /** Catches up with the group and answers every message not yet acknowledged, oldest first. */
   receive(groupId: string): Promise<Received[]> {
     return this.txn("exclusive", async (s) => {
-      this.group(s, groupId);
+      const gm = this.group(s, groupId);
       await this.pull(s, groupId);
-      await this.drain(s, groupId);
+      if (!gm.removed) gm.unverified = await this.unverifiedMembers(s, groupId).catch(() => gm.unverified ?? []);
+      await this.save(s);
+      // What is waiting in the outbox goes only to a group every device of which is certified.
+      if ((gm.unverified ?? []).length === 0) await this.drain(s, groupId);
       return s.meta.inbox
         .filter((i) => i.groupId === groupId)
         .map((i) => ({ seq: i.seq, epoch: i.epoch, plaintext: i.data === null ? null : fromB64u(i.data), ...(i.error ? { error: i.error } : {}) }));

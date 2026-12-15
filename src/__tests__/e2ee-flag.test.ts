@@ -73,6 +73,13 @@ describe("the page's entry point", () => {
     };
     const a = await E2eeClient.open({ enabled: true, profile: "alice", createWorker: () => make("alice") });
     const b = await E2eeClient.open({ enabled: true, profile: "bob", createWorker: () => make("bob") });
+    // a first device is set up the way a screen does it: the recovery key shown, then acknowledged
+    for (const client of [a, b]) {
+      expect(client.state).toBe("setup");
+      expect((await client.beginSetup()).recoveryKey).toMatch(/^([0-9A-Z]{5}-){10}[0-9A-Z]{5}$/);
+      await client.completeSetup(true);
+      expect((await client.refresh()).state).toBe("ready");
+    }
     const { groupId } = await a.createGroup("s1");
     expect((await a.addDevices(groupId, "bob")).added).toEqual([b.deviceId]);
     await b.joinWelcomes();

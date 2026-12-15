@@ -1,4 +1,4 @@
-import type { GroupSummary, Received } from "./engine";
+import type { ContactStatus, DeviceState, GroupSummary, Received } from "./engine";
 import { E2eeDisabledError, requireE2ee } from "./flag";
 import type { Reply, Request } from "./rpc";
 
@@ -37,6 +37,7 @@ export class E2eeClient {
   private constructor(
     private worker: Worker,
     public readonly deviceId: string,
+    public readonly state: DeviceState,
   ) {
     worker.onmessage = (event: MessageEvent<Reply>) => this.reply(event.data);
   }
@@ -45,11 +46,11 @@ export class E2eeClient {
   static async open(options: OpenOptions): Promise<E2eeClient> {
     requireE2ee(options.enabled);
     const worker = options.createWorker ? options.createWorker() : new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-    const early = new E2eeClient(worker, "");
+    const early = new E2eeClient(worker, "", "setup");
     try {
       await early.call({ method: "start", args: [{ enabled: options.enabled, profile: options.profile, apiBase: options.apiBase }] });
-      const { deviceId } = (await early.call({ method: "open", args: [] })) as { deviceId: string };
-      return Object.assign(early, { deviceId });
+      const { deviceId, state } = (await early.call({ method: "open", args: [] })) as { deviceId: string; state: DeviceState };
+      return Object.assign(early, { deviceId, state });
     } catch (error) {
       worker.terminate();
       throw error;
@@ -76,6 +77,76 @@ export class E2eeClient {
     this.worker.terminate();
     for (const w of this.waiting.values()) w.reject(new Error("closed"));
     this.waiting.clear();
+  }
+
+  /** Opens the device again and answers where it stands now: "setup", "enrol", "pending", "removed" or "ready". */
+  async refresh(): Promise<{ deviceId: string; state: DeviceState }> {
+    const reply = (await this.call({ method: "open", args: [] })) as { deviceId: string; state: DeviceState };
+    return Object.assign(this, reply) as unknown as { deviceId: string; state: DeviceState };
+  }
+
+  // ---- the first device ----
+  /** Makes the identity and a recovery key for it and answers the key to show. Nothing is stored until `completeSetup`. */
+  beginSetup() {
+    return this.call({ method: "beginSetup", args: [] }) as Promise<{ recoveryKey: string }>;
+  }
+  /** Finishes the set-up; `acknowledged` must be true (the person confirmed that losing every device and the key loses the history). */
+  completeSetup(acknowledged: boolean) {
+    return this.call({ method: "completeSetup", args: [{ acknowledged }] }) as Promise<{ deviceId: string }>;
+  }
+  recoveryStatus() {
+    return this.call({ method: "recoveryStatus", args: [] }) as Promise<{ enrolled: boolean; acknowledgedAt: string | null; lockedUntil: string | null; passkeys: { passkeyId: string; credentialId: string }[] }>;
+  }
+  rotateRecoveryKey(acknowledged: boolean) {
+    return this.call({ method: "rotateRecoveryKey", args: [{ acknowledged }] }) as Promise<{ recoveryKey: string }>;
+  }
+  /** A passkey's PRF output (from the page) and the recovery key, typed again, let that passkey unlock the recovery. */
+  addPasskeyUnlock(passkey: { passkeyId: string; credentialId: string; prfOutput: Uint8Array }, recoveryKey: string) {
+    return this.call({ method: "addPasskeyUnlock", args: [passkey, recoveryKey] }) as Promise<void>;
+  }
+
+  // ---- a new device ----
+  restoreWithRecoveryKey(recoveryKey: string, options: { revokeOthers?: boolean } = {}) {
+    return this.call({ method: "restoreWithRecoveryKey", args: [recoveryKey, options] }) as Promise<{ deviceId: string }>;
+  }
+  restoreWithPasskey(passkey: { passkeyId: string; credentialId: string; prfOutput: Uint8Array }, options: { revokeOthers?: boolean } = {}) {
+    return this.call({ method: "restoreWithPasskey", args: [passkey, options] }) as Promise<{ deviceId: string }>;
+  }
+  /** Asks the person's other devices to certify this one: answers the short code to show. */
+  requestEnrolment() {
+    return this.call({ method: "requestEnrolment", args: [] }) as Promise<{ id: string; code: string; expiresAt: string }>;
+  }
+  /** Called when the server says (`e2ee.enrolment.approved` on the user stream) that a device answered. */
+  completeEnrolment() {
+    return this.call({ method: "completeEnrolment", args: [] }) as Promise<{ done: boolean; deviceId: string }>;
+  }
+  cancelEnrolment() {
+    return this.call({ method: "cancelEnrolment", args: [] }) as Promise<void>;
+  }
+  /** On a certified device: the requests of the person's new devices (shown when `e2ee.enrolment.requested` arrives). */
+  waitingEnrolments() {
+    return this.call({ method: "waitingEnrolments", args: [] }) as Promise<{ id: string; deviceId: string; code: string; expiresAt: string }[]>;
+  }
+  /** The person typed the short code the new device shows. */
+  approveEnrolment(code: string) {
+    return this.call({ method: "approveEnrolment", args: [code] }) as Promise<{ deviceId: string }>;
+  }
+  revokeDevice(deviceId: string) {
+    return this.call({ method: "revokeDevice", args: [deviceId] }) as Promise<void>;
+  }
+
+  // ---- contacts ----
+  contact(userId: string) {
+    return this.call({ method: "contact", args: [userId] }) as Promise<ContactStatus>;
+  }
+  markVerified(userId: string) {
+    return this.call({ method: "markVerified", args: [userId] }) as Promise<void>;
+  }
+  acceptKeyChange(userId: string) {
+    return this.call({ method: "acceptKeyChange", args: [userId] }) as Promise<void>;
+  }
+  scanMatches(userId: string, scanned: string) {
+    return this.call({ method: "scanMatches", args: [userId, scanned] }) as Promise<boolean>;
   }
 
   /** Makes a group with this device alone in it. */

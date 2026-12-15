@@ -93,3 +93,16 @@ export const asUser = (service: { fetch: (i: string, init?: RequestInit) => Prom
 
 export const bytes = (text: string) => new TextEncoder().encode(text);
 export const str = (b: Uint8Array | null) => (b ? new TextDecoder().decode(b) : null);
+
+/**
+ * Opens a device and, when it is the person's first, sets the identity up the way a screen does (the recovery key shown, then
+ * acknowledged). Answers the device id, and the recovery key when this call made one.
+ */
+export async function provision(engine: E2eeEngine): Promise<{ deviceId: string; recoveryKey: string | null }> {
+  const first = await engine.open();
+  if (first.state === "ready") return { deviceId: first.deviceId, recoveryKey: null };
+  if (first.state !== "setup") throw new Error(`The device is in state ${first.state}, not a first one`);
+  const { recoveryKey } = await engine.beginSetup();
+  await engine.completeSetup({ acknowledged: true });
+  return { deviceId: first.deviceId, recoveryKey };
+}

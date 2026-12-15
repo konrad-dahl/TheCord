@@ -1,5 +1,35 @@
 /** The messages between the page and its worker. */
-export const METHODS = ["open", "joinWelcomesNow", "createGroup", "groups", "requestJoin", "addDevices", "removeDevices", "commit", "admitPending", "send", "receive", "ack"] as const;
+export const METHODS = [
+  "open",
+  "joinWelcomesNow",
+  "createGroup",
+  "groups",
+  "requestJoin",
+  "addDevices",
+  "removeDevices",
+  "commit",
+  "admitPending",
+  "send",
+  "receive",
+  "ack",
+  "beginSetup",
+  "completeSetup",
+  "recoveryStatus",
+  "restoreWithRecoveryKey",
+  "restoreWithPasskey",
+  "requestEnrolment",
+  "completeEnrolment",
+  "cancelEnrolment",
+  "waitingEnrolments",
+  "approveEnrolment",
+  "revokeDevice",
+  "rotateRecoveryKey",
+  "addPasskeyUnlock",
+  "contact",
+  "markVerified",
+  "acceptKeyChange",
+  "scanMatches",
+] as const;
 export type Method = (typeof METHODS)[number];
 
 export interface StartOptions {

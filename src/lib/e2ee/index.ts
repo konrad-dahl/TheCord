@@ -5,5 +5,6 @@
  */
 export { E2eeClient, E2eeRemoteError, type OpenOptions } from "./client";
 export { E2eeDisabledError, e2eeEnabledValue, requireE2ee } from "./flag";
-export { E2eeEngine, type EngineDeps, type GroupSummary, type Received } from "./engine";
+export { E2eeEngine, type ContactStatus, type DeviceState, type EngineDeps, type GroupSummary, type Received } from "./engine";
+export { RECOVERY_LOSS_WARNING } from "./recovery";
 export { E2eeApi, ApiError } from "./api";

@@ -6257,8 +6257,11 @@ a.attachment-file {
 }
 
 // The question under the copy button when an owner or a moderator replaces an invite link
+// The three blocks take the full width in a wrapping row and in the drawer's column alike: a flex-basis of 100% would
+// read as a height in the column
 .invite-confirm {
-  flex: 1 1 100%;
+  flex: 0 0 auto;
+  width: 100%;
   display: grid;
   gap: var(--space-sm);
   padding: var(--space-sm) var(--space-md);
@@ -6279,8 +6282,23 @@ a.attachment-file {
 }
 
 .invite-confirm-error {
-  flex: 1 1 100%;
+  flex: 0 0 auto;
+  width: 100%;
   margin: 0;
+}
+
+// What an owner reads after the link was replaced: the new link itself, selectable, on a line of its own
+.invite-done {
+  flex: 0 0 auto;
+  width: 100%;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+}
+
+.invite-done-link {
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 
 @keyframes invite-confirm-in {

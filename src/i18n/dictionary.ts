@@ -1915,6 +1915,7 @@ const svErrors: Record<string, string> = {
   "Forbidden: You do not have permission to ban this member": "Förbjudet: du har inte behörighet att bannlysa den här medlemmen",
   "Forbidden: You do not have permission to time out this member": "Förbjudet: du har inte behörighet att tysta den här medlemmen",
   "Forbidden: You do not have permission to lift this timeout": "Förbjudet: du har inte behörighet att häva den här tystnaden",
+  "Forbidden: Only owners and moderators can replace the invite link": "Förbjudet: bara ägare och moderatorer kan byta inbjudningslänken",
   "Forbidden: You do not have permission to lift this ban": "Förbjudet: du har inte behörighet att häva den här bannlysningen",
   "A reason is required": "En orsak krävs",
   "A reason must be 300 characters or less": "Orsaken får vara högst 300 tecken",

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import CopyInviteButton from "@/components/CopyInviteButton";
 import { useI18n } from "@/i18n/I18nProvider";
+import { pathTo } from "@/site/routes";
 
 interface InviteControlsProps {
   serverId: string;
@@ -17,7 +18,7 @@ interface InviteControlsProps {
  * working), then POSTs /api/servers/[id]/invite/regenerate, and the copy button copies the new link from then on.
  */
 export default function InviteControls({ serverId, inviteCode, onChange, disabled }: InviteControlsProps) {
-  const { t, err } = useI18n();
+  const { lang, t, err } = useI18n();
   const [code, setCode] = useState(inviteCode);
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
@@ -41,8 +42,9 @@ export default function InviteControls({ serverId, inviteCode, onChange, disable
         setError(typeof data.error === "string" ? err(data.error) : t.servers.newLinkFailed);
         return;
       }
+      // `seen` keeps the last code the page handed down, so a page that does not pass the new one back (the side
+      // panel) does not undo the replacement on the next render
       setCode(data.inviteCode);
-      setSeen(data.inviteCode);
       setConfirming(false);
       setDone(true);
       onChange?.(data.inviteCode);
@@ -82,9 +84,11 @@ export default function InviteControls({ serverId, inviteCode, onChange, disable
           </div>
         </div>
       )}
-      <p className="sr-only" role="status">
-        {done ? t.servers.newLinkDone : ""}
-      </p>
+      {done && (
+        <p className="invite-done" role="status">
+          {t.servers.newLinkDone} <code className="invite-done-link">{`${window.location.origin}${pathTo(lang, "invite", { code })}`}</code>
+        </p>
+      )}
       {error && (
         <p className="inline-error invite-confirm-error" role="alert">
           {error}

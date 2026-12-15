@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { nanoid } from "nanoid";
 import { Prisma } from "@prisma/client";
+import { withStorableParams } from "@/lib/path-params";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { canGenerateInvite } from "@/lib/rbac";
@@ -15,7 +16,7 @@ const ATTEMPTS = 3;
  * on every visit). Returns `{ inviteCode }`. One audit entry, INVITE_REGENERATED, in the same transaction as the change.
  * Authorization: the rule that shows the link, Owner and Moderator (403 for anyone else, a guest and a stranger alike).
  */
-export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+export const POST = withStorableParams(async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const { id: serverId } = await context.params;
 
@@ -52,4 +53,4 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     console.error("POST /api/servers/[id]/invite/regenerate error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-}
+});

@@ -12,6 +12,7 @@ import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { channelOrder, toRealtimeChannel } from "@/lib/realtime/channel";
 import { MAX_OWNED_SERVERS, TOO_MANY_SERVERS } from "@/lib/limits";
 import { guardMutation } from "@/lib/same-origin";
+import { DEFAULT_INVITE_EXPIRY, INVITE_EXPIRIES, newInviteToken, toInviteView } from "@/lib/invites";
 
 /**
  * POST /api/servers
@@ -56,7 +57,10 @@ export const POST = guardMutation(async function POST(request: NextRequest) {
     return tx.server.create({
       data: {
         name: validatedData.name,
+        // The column of the first kind of invite is kept for one release and nothing reads it (see Server.inviteCode)
         inviteCode: nanoid(10),
+        // The link the owner shares at once: good for a week, with no limit. A new one with other terms replaces it.
+        invites: { create: { token: newInviteToken(), createdById: user.id, expiresAt: new Date(Date.now() + INVITE_EXPIRIES[DEFAULT_INVITE_EXPIRY] * 1000) } },
         isRestricted: validatedData.isRestricted,
         ownerId: user.id,
         members: {
@@ -78,6 +82,7 @@ export const POST = guardMutation(async function POST(request: NextRequest) {
           include: { user: { select: PUBLIC_USER_SELECT } },
         },
         channels: { orderBy: channelOrder },
+        invites: { orderBy: { createdAt: "desc" }, take: 1 },
       },
     });
   });
@@ -92,7 +97,7 @@ export const POST = guardMutation(async function POST(request: NextRequest) {
     {
       id: server.id,
       name: server.name,
-      ...(showInvite && { inviteCode: server.inviteCode }),
+      ...(showInvite && server.invites[0] && toInviteView(server.invites[0])),
       isRestricted: server.isRestricted,
       owner: toPublicUser(server.owner),
       members: server.members.map((m) => ({

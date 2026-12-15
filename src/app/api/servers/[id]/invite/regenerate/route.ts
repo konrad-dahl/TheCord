@@ -1,6 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { nanoid } from "nanoid";
-import { Prisma } from "@prisma/client";
 import { withStorableParams } from "@/lib/path-params";
 import { getAcceptedUser } from "@/lib/auth";
 import { requireFreshProof } from "@/lib/second-factor/gate";
@@ -8,14 +6,17 @@ import { prisma } from "@/lib/prisma";
 import { canGenerateInvite } from "@/lib/rbac";
 import { writeAudit } from "@/lib/moderation-db";
 import { guardMutation } from "@/lib/same-origin";
-
-/** How often a new code is drawn when the unique index refuses one that is taken. */
-const ATTEMPTS = 3;
+import { readJson } from "@/lib/read-body";
+import { newInviteSchema } from "@/lib/validations/invite";
+import { DEFAULT_INVITE_EXPIRY, INVITE_EXPIRIES, newInviteToken, toInviteView } from "@/lib/invites";
 
 /**
- * POST /api/servers/[id]/invite/regenerate
- * Replace the server's invite code with a new one; the old link stops working at once (the invite page looks the code up
- * on every visit). Returns `{ inviteCode }`. One audit entry, INVITE_REGENERATED, in the same transaction as the change.
+ * POST /api/servers/[id]/invite/regenerate  (body, all optional: `{ expiresIn, maxUses }`)
+ * Replace the server's invites with a new one: every invite that still admits people stops working at once (they are marked
+ * replaced; the invite page looks the token up on every visit), and the new one expires after `expiresIn` ("1h", "1d", "7d"
+ * the default, or "30d") and admits `maxUses` people at most (a whole number, null or left out for no limit). Returns
+ * `{ inviteCode, inviteExpiresAt, inviteMaxUses, inviteUses }`, where `inviteCode` is the secret of the new link (it belongs
+ * in the fragment of the address, /invite#<inviteCode>). One audit entry, INVITE_REGENERATED, in the same transaction as the change.
  * Authorization: the rule that shows the link, Owner and Moderator (403 for anyone else, a guest and a stranger alike).
  */
 export const POST = guardMutation(withStorableParams(async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -36,25 +37,41 @@ export const POST = guardMutation(withStorableParams(async function POST(request
       return NextResponse.json({ error: "Forbidden: Only owners and moderators can replace the invite link" }, { status: 403 });
     }
 
-    for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
-      try {
-        const server = await prisma.$transaction(async (tx) => {
-          const updated = await tx.server.update({ where: { id: serverId }, data: { inviteCode: nanoid(10) }, select: { inviteCode: true } });
-          await writeAudit(tx, { serverId, action: "INVITE_REGENERATED", actorId: user.id, targetId: null });
-          return updated;
-        });
-        return NextResponse.json({ inviteCode: server.inviteCode });
-      } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError) {
-          // A code that is already some server's: the unique index refuses it and a new one is drawn
-          if (error.code === "P2002" && attempt < ATTEMPTS) continue;
-          // The server was deleted between the check and the update
-          if (error.code === "P2025") return NextResponse.json({ error: "Server not found" }, { status: 404 });
-        }
-        throw error;
-      }
+    // The body is optional: a press with nothing in it asks for the defaults (a week, no limit)
+    let options: { expiresIn?: keyof typeof INVITE_EXPIRIES; maxUses?: number | null } = {};
+    if ((await request.clone().text()).trim() !== "") {
+      const read = await readJson(request);
+      if (!read.ok) return read.response;
+      const parsed = newInviteSchema.safeParse(read.data);
+      if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
+      options = parsed.data;
     }
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+    const lifetime = INVITE_EXPIRIES[options.expiresIn ?? DEFAULT_INVITE_EXPIRY];
+
+    try {
+      const invite = await prisma.$transaction(async (tx) => {
+        const now = new Date();
+        await tx.invite.updateMany({ where: { serverId, revokedAt: null }, data: { revokedAt: now } });
+        const created = await tx.invite.create({
+          data: {
+            serverId,
+            token: newInviteToken(),
+            createdById: user.id,
+            expiresAt: new Date(now.getTime() + lifetime * 1000),
+            maxUses: options.maxUses ?? null,
+          },
+        });
+        await writeAudit(tx, { serverId, action: "INVITE_REGENERATED", actorId: user.id, targetId: null });
+        return created;
+      });
+      return NextResponse.json(toInviteView(invite));
+    } catch (error) {
+      // The server was deleted between the check and the write (the invite's foreign key)
+      if (typeof error === "object" && error !== null && "code" in error && (error.code === "P2003" || error.code === "P2025")) {
+        return NextResponse.json({ error: "Server not found" }, { status: 404 });
+      }
+      throw error;
+    }
   } catch (error) {
     console.error("POST /api/servers/[id]/invite/regenerate error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

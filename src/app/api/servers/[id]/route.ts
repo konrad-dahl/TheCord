@@ -6,6 +6,7 @@ import { requireFreshProof } from "@/lib/second-factor/gate";
 import { canEditServer, canDeleteServer, canGenerateInvite } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
 import { updateServerSchema } from "@/lib/validations/server";
+import { inviteSummary, liveInvitesInclude } from "@/lib/invites";
 import { endStreams } from "@/lib/realtime/stream-guard";
 import { publish } from "@/lib/realtime/bus";
 import { ZodError } from "zod";
@@ -49,6 +50,7 @@ export const GET = withStorableParams(async function GET(
         include: { user: { select: PUBLIC_USER_SELECT } },
       },
       owner: { select: PUBLIC_USER_SELECT },
+      invites: liveInvitesInclude(),
     },
   });
 
@@ -62,7 +64,8 @@ export const GET = withStorableParams(async function GET(
   return NextResponse.json({
     id: server.id,
     name: server.name,
-    ...(showInvite && { inviteCode: server.inviteCode }),
+    ...(showInvite && inviteSummary(server.invites)),
+    ...(showInvite && { requireApproval: server.requireApproval }),
     isRestricted: server.isRestricted,
     description: server.description,
     iconId: server.iconId,
@@ -136,6 +139,7 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
     data: validatedData,
     include: {
       owner: { select: PUBLIC_USER_SELECT },
+      invites: liveInvitesInclude(),
     },
   });
 
@@ -147,7 +151,8 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
   return NextResponse.json({
     id: server.id,
     name: server.name,
-    ...(showInvite && { inviteCode: server.inviteCode }),
+    ...(showInvite && inviteSummary(server.invites)),
+    ...(showInvite && { requireApproval: server.requireApproval }),
     isRestricted: server.isRestricted,
     description: server.description,
     iconId: server.iconId,

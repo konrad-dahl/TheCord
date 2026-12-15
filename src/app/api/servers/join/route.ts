@@ -1,89 +1,41 @@
 import { NextRequest, NextResponse } from "next/server";
-import { MemberRole, Prisma } from "@prisma/client";
 import { getAcceptedUser } from "@/lib/auth";
+import { redeemInvite } from "@/lib/invites";
 import { JOIN_RATE } from "@/lib/limits";
-import { getBan } from "@/lib/moderation-db";
-import { prisma } from "@/lib/prisma";
+import { readJson } from "@/lib/read-body";
 import { guardMutation } from "@/lib/same-origin";
 import { storedRateRefusal } from "@/lib/stored-limits";
-import { inviteCodeFrom } from "@/site/invite";
-import { pathTo } from "@/site/routes";
-
-/** A redirect that makes the browser follow with a GET, as a form's answer should (a 307 would send the POST on). */
-function seeOther(path: string): NextResponse {
-  return new NextResponse(null, { status: 303, headers: { Location: path } });
-}
+import { inviteTokenSchema } from "@/lib/validations/invite";
 
 /**
- * POST /api/servers/join (a form: `lang` and `code`)
- * Joins the signed-in person to the server behind an invite code, as a guest. It runs only when the person presses the
- * button on the invite card (a POST), never when the invite page is loaded, so a link preview or a prefetch that carries
- * a session joins nobody. The checks are the page's: the code has to belong to a server, a person who is already a member
- * just goes in, and a banned account is not added. Every outcome but a refusal ends in a 303 to a page: the server when
- * the person is in, the invite page otherwise (which sends a visitor who is not signed in to sign in and shows a banned
- * account the reason).
- * A person may press the button JOIN_RATE times in a window (lib/limits.ts, counted in the database, a wrong code
+ * POST /api/servers/join  (body: `{ token }`)
+ * Redeems an invite for the signed-in person. It runs only when the person presses the button on the invite card, never when
+ * the invite page is loaded, so a link preview or a prefetch that carries a session joins nobody. The secret is in the body:
+ * the invite link keeps it in its fragment, which a browser never sends, so no access log holds it.
+ * The answer is `{ outcome }`: `joined` (a guest now) with `serverId`, `member` (already one) with `serverId`, `pending` (the
+ * server asks for approval and the person waits in its list of join requests; also what a refused person reads) with
+ * `serverName`, `banned` with the server's name and the reason, and `invalid` for a token that does not work for any reason
+ * (unknown, expired, replaced, used up). A use of the invite is counted when the person lands in the server or in the list.
+ * A person may press the button JOIN_RATE times in a window (lib/limits.ts, counted in the database, a wrong token
  * included); the next answers 429 with `Retry-After`.
  */
-// A form posts its fields as form data, so the guard checks Origin and Sec-Fetch-Site and accepts any body type.
-export const POST = guardMutation(
-  async function POST(request: NextRequest) {
-    try {
-      const form = await request.formData().catch(() => null);
-      if (!form)
-        return NextResponse.json({ error: "Invalid input" }, { status: 400 });
-      const lang = form.get("lang") === "en" ? "en" : "sv";
-      const code = inviteCodeFrom(String(form.get("code") ?? ""));
-      const invitePath = pathTo(lang, "invite", { code: code ?? "" });
+export const POST = guardMutation(async function POST(request: NextRequest) {
+  try {
+    const { user, refusal } = await getAcceptedUser(request.headers);
+    if (refusal) return refusal;
+    if (!user) return NextResponse.json({ error: "Unauthorized: No valid session" }, { status: 401 });
 
-      const { user, refusal } = await getAcceptedUser(request.headers);
-      if (refusal) return refusal;
-      // The invite page asks a visitor who is not signed in to sign in, and comes back to the card
-      if (!user || !code) return seeOther(invitePath);
+    const tooMany = await storedRateRefusal("join", user.id, JOIN_RATE);
+    if (tooMany) return tooMany;
 
-      const tooMany = await storedRateRefusal("join", user.id, JOIN_RATE);
-      if (tooMany) return tooMany;
+    const read = await readJson(request);
+    if (!read.ok) return read.response;
+    const parsed = inviteTokenSchema.safeParse(read.data);
+    if (!parsed.success) return NextResponse.json({ outcome: "invalid" });
 
-      const server = await prisma.server.findUnique({
-        where: { inviteCode: code },
-        select: { id: true },
-      });
-      if (!server) return seeOther(invitePath);
-
-      const member = await prisma.member.findFirst({
-        where: { userId: user.id, serverId: server.id },
-        select: { id: true },
-      });
-      if (!member) {
-        // A banned account is not admitted: the invite page shows the ban and its reason. A kick leaves no mark.
-        if (await getBan(user.id, server.id)) return seeOther(invitePath);
-        try {
-          await prisma.member.create({
-            data: {
-              userId: user.id,
-              serverId: server.id,
-              role: MemberRole.GUEST,
-            },
-          });
-        } catch (error) {
-          // Two presses that overlap (two tabs, a replayed request) both pass the check above; the unique index on
-          // (userId, serverId) lets one insert win and the other lands here, where the person is a member all the same
-          if (!(
-            error instanceof Prisma.PrismaClientKnownRequestError &&
-            error.code === "P2002"
-          ))
-            throw error;
-        }
-      }
-
-      return seeOther(pathTo(lang, "server", { id: server.id }));
-    } catch (error) {
-      console.error("POST /api/servers/join error:", error);
-      return NextResponse.json(
-        { error: "Internal server error" },
-        { status: 500 },
-      );
-    }
-  },
-  { upload: true },
-);
+    return NextResponse.json(await redeemInvite(user.id, parsed.data.token));
+  } catch (error) {
+    console.error("POST /api/servers/join error:", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  }
+});

@@ -31,11 +31,13 @@ export const BASE_HEADERS: ReadonlyArray<{ key: string; value: string }> = [
 ];
 
 /**
- * The header a page's policy is sent in. A new policy for a page goes out report-only first: the browser reports what
- * it would block and blocks nothing, and it is enforced only after a real sign-in has run under it with no violation.
- * The request header the proxy passes to Next keeps its own name, because Next reads the nonce from either one.
+ * The header a page's policy is sent in: enforced. A changed policy goes out first with this set to
+ * "Content-Security-Policy-Report-Only", where the browser reports what it would block and blocks nothing, and is
+ * enforced again only after a real sign-in has run under it with no violation (this one: 2026-12-15, signed out and
+ * signed in, chat, live streams, an image upload and the legal pages). The request header the proxy passes to Next
+ * keeps its own name, because Next reads the nonce from either one.
  */
-export const PAGE_CSP_HEADER = "Content-Security-Policy-Report-Only";
+export const PAGE_CSP_HEADER = "Content-Security-Policy";
 
 /** A fresh nonce: 16 random bytes in base64, which holds none of the characters Next and Clerk refuse in one. */
 export function generateNonce(): string {

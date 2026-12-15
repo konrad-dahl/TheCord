@@ -2,11 +2,11 @@
 
 [![CI](https://github.com/konrad-dahl/TheCord/actions/workflows/ci.yml/badge.svg)](https://github.com/konrad-dahl/TheCord/actions/workflows/ci.yml)
 [![Deploy](https://github.com/konrad-dahl/TheCord/actions/workflows/deploy.yml/badge.svg)](https://github.com/konrad-dahl/TheCord/actions/workflows/deploy.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-e0a106.svg)](LICENSE)
+[![License: PolyForm Shield 1.0.0](https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-e0a106.svg)](LICENSE)
 
 TheCord is a chat platform for closed groups: create a server, share its invite link and talk in real time. Owners, moderators and guests each get exactly the permissions their role carries, and the server enforces every one of them.
 
-**Live:** [thecord.konradsystems.se](https://thecord.konradsystems.se) · **Source:** [github.com/konrad-dahl/TheCord](https://github.com/konrad-dahl/TheCord) · Swedish and English · MIT licensed
+**Live:** [thecord.konradsystems.se](https://thecord.konradsystems.se) · **Source:** [github.com/konrad-dahl/TheCord](https://github.com/konrad-dahl/TheCord) · Swedish and English · source-available under [PolyForm Shield 1.0.0](LICENSE)
 
 <p align="center">
   <img src="docs/images/chat.png" alt="A server's chat on desktop: messages on the left, the member list grouped by role on the right" width="72%">
@@ -475,7 +475,7 @@ On the server TheCord runs on, the `preview` command (documented in the server's
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md): the request path, data model, roles and permissions, security layers and deploy flow.
-- [CONTRIBUTING.md](CONTRIBUTING.md): the checks a change must pass, branches, pull requests and commit style.
+- [CONTRIBUTING.md](CONTRIBUTING.md): the checks a change must pass, branches, pull requests, commit style and the terms a contribution comes under.
 - [SECURITY.md](SECURITY.md): supported versions and how to report a vulnerability privately.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release.
 - The git history shows how every part was built.
@@ -484,4 +484,14 @@ In the source, the RBAC functions are commented with their rules and usage examp
 
 ## License
 
-[MIT](LICENSE) © 2026 Konrad Dahl
+TheCord is **source-available**, not open source. The code is licensed under the [PolyForm Shield License 1.0.0](LICENSE) (<https://polyformproject.org/licenses/shield/1.0.0>). Under it you can:
+
+- read the source;
+- build it and run it, for yourself or for your own group;
+- change it and propose changes (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+You cannot offer a product that competes with TheCord or with another product its maintainer provides using it. The license text has the exact terms, in its Noncompete and Competition sections.
+
+Versions of TheCord published up to 2026-12-15 were released under the MIT license, and that grant stays with the copies already published. Everything published after that date is under PolyForm Shield 1.0.0.
+
+The copyright notice is in [NOTICE](NOTICE), the name and logo are covered by [TRADEMARK.md](TRADEMARK.md), and the licenses of the software TheCord is built on are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

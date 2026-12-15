@@ -152,7 +152,7 @@ describe("private channels in the channel column", () => {
       await type(nameField(), "ideas");
       await submit("form");
       expect(calls("POST")).toHaveLength(1);
-      expect(JSON.parse(calls("POST")[0][1].body)).toEqual({ name: "ideas" });
+      expect(JSON.parse(calls("POST")[0][1].body)).toEqual({ name: "ideas", kind: "TEXT" });
     });
 
     it("offers the guests to pick from and no one else: the owner and the moderators read every channel", async () => {
@@ -169,7 +169,7 @@ describe("private channels in the channel column", () => {
       await click(checkboxes()[1]);
       expect(container.querySelector(".channel-people-count")!.textContent).toBe("1 member picked");
       await submit("form");
-      expect(JSON.parse(calls("POST")[0][1].body)).toEqual({ name: "backstage", isPrivate: true, userIds: ["otto"] });
+      expect(JSON.parse(calls("POST")[0][1].body)).toEqual({ name: "backstage", kind: "TEXT", isPrivate: true, userIds: ["otto"] });
     });
 
     it("speaks Swedish in the form", async () => {

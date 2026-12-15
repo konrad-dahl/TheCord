@@ -194,7 +194,7 @@ describe("joining a voice channel", () => {
 
   it("tells every client of the server that the member joined, and nothing about an address", async () => {
     await join("lounge");
-    expect(events).toEqual([{ type: "voice.joined", participant: expect.objectContaining({ userId: "bob", channelId: "lounge" }) }]);
+    expect(events).toEqual([{ type: "voice.joined", participant: expect.objectContaining({ userId: "bob", channelId: "lounge" }), audience: null }]);
     expect(JSON.stringify(events)).not.toContain("@example.test");
   });
 
@@ -225,7 +225,7 @@ describe("joining a voice channel", () => {
 
     expect(res.status).toBe(200);
     expect(db.voice).toEqual([expect.objectContaining({ userId: "bob", channelId: "booth" })]);
-    expect(events).toEqual([{ type: "voice.joined", participant: expect.objectContaining({ channelId: "booth" }) }]);
+    expect(events).toEqual([{ type: "voice.joined", participant: expect.objectContaining({ channelId: "booth" }), audience: null }]);
     expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob" } })]);
   });
 
@@ -238,7 +238,7 @@ describe("joining a voice channel", () => {
     unsub();
 
     expect(db.voice).toEqual([expect.objectContaining({ userId: "bob", channelId: "other" })]);
-    expect(other).toEqual([{ type: "voice.left", channelId: "lounge", userId: "bob" }]);
+    expect(other).toEqual([{ type: "voice.left", channelId: "lounge", userId: "bob", audience: null }]);
   });
 
   describe("who may speak", () => {
@@ -296,7 +296,7 @@ describe("leaving", () => {
 
     expect(res.status).toBe(200);
     expect(db.voice).toHaveLength(0);
-    expect(events).toEqual([{ type: "voice.left", channelId: "lounge", userId: "bob" }]);
+    expect(events).toEqual([{ type: "voice.left", channelId: "lounge", userId: "bob", audience: null }]);
     expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob" } })]);
   });
 
@@ -355,7 +355,7 @@ describe("muting and deafening yourself", () => {
     const res = await say("lounge", { muted: true });
     expect(res.status).toBe(200);
     expect(db.voice[0].muted).toBe(true);
-    expect(events).toEqual([{ type: "voice.updated", participant: expect.objectContaining({ userId: "bob", muted: true, deafened: false }) }]);
+    expect(events).toEqual([{ type: "voice.updated", participant: expect.objectContaining({ userId: "bob", muted: true, deafened: false }), audience: null }]);
 
     await say("lounge", { muted: true });
     expect(events).toHaveLength(1);
@@ -368,7 +368,7 @@ describe("muting and deafening yourself", () => {
   it("keeps a deafen, which is its own choice and leaves the mute as it was", async () => {
     await say("lounge", { deafened: true });
     expect(db.voice[0]).toMatchObject({ deafened: true, muted: false });
-    expect(events).toEqual([{ type: "voice.updated", participant: expect.objectContaining({ deafened: true, muted: false }) }]);
+    expect(events).toEqual([{ type: "voice.updated", participant: expect.objectContaining({ deafened: true, muted: false }), audience: null }]);
 
     await say("lounge", { muted: true });
     await say("lounge", { deafened: false });
@@ -390,11 +390,11 @@ describe("speaking", () => {
 
   it("is published when it starts and when it stops, and is not stored", async () => {
     expect((await say("lounge", { speaking: true })).status).toBe(200);
-    expect(events).toEqual([{ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: true }]);
+    expect(events).toEqual([{ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: true, audience: null }]);
     expect(db.voice[0]).not.toHaveProperty("speaking");
 
     await say("lounge", { speaking: false });
-    expect(events.at(-1)).toEqual({ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: false });
+    expect(events.at(-1)).toEqual({ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: false, audience: null });
   });
 
   it("says nothing new when the state has not changed", async () => {
@@ -434,8 +434,8 @@ describe("speaking", () => {
     events = [];
     await say("lounge", { muted: true });
     expect(events).toEqual([
-      { type: "voice.updated", participant: expect.objectContaining({ muted: true }) },
-      { type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: false },
+      { type: "voice.updated", participant: expect.objectContaining({ muted: true }), audience: null },
+      { type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: false, audience: null },
     ]);
   });
 
@@ -446,7 +446,7 @@ describe("speaking", () => {
     events = [];
     // They start again from not speaking: this is a change, and goes out
     await say("lounge", { speaking: true });
-    expect(events).toEqual([{ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: true }]);
+    expect(events).toEqual([{ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: true, audience: null }]);
   });
 
   it("holds back a start that comes too soon after the last one, with Retry-After, and never holds back a stop", async () => {
@@ -523,7 +523,7 @@ describe("what an owner and a moderator may do to another member", () => {
           body: { room: "lounge", identity: "bob", permission: { can_subscribe: true, can_publish: false, can_publish_data: false, can_publish_sources: [] } },
         }),
       ]);
-      expect(events).toEqual([{ type: "voice.updated", participant: expect.objectContaining({ userId: "bob", serverMuted: true, muted: false }) }]);
+      expect(events).toEqual([{ type: "voice.updated", participant: expect.objectContaining({ userId: "bob", serverMuted: true, muted: false }), audience: null }]);
     });
 
     it("calls the media server with a token of its own: signed with our key, for this room only, as an admin", async () => {
@@ -542,7 +542,7 @@ describe("what an owner and a moderator may do to another member", () => {
 
       expect(db.members.find((m) => m.userId === "bob")!.voiceMuted).toBe(false);
       expect(calls[0].body.permission).toMatchObject({ can_publish: true, can_publish_sources: ["MICROPHONE"] });
-      expect(events).toEqual([{ type: "voice.updated", participant: expect.objectContaining({ serverMuted: false }) }]);
+      expect(events).toEqual([{ type: "voice.updated", participant: expect.objectContaining({ serverMuted: false }), audience: null }]);
     });
 
     it("does not give a guest of a restricted server the right to speak when it is lifted", async () => {
@@ -560,7 +560,7 @@ describe("what an owner and a moderator may do to another member", () => {
       as("carla");
       events = [];
       await moderate("bob", { muted: true });
-      expect(events.at(-1)).toEqual({ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: false });
+      expect(events.at(-1)).toEqual({ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: false, audience: null });
     });
 
     it("also works on a member who is not in voice: it is kept for when they join, and nothing is sent", async () => {
@@ -608,7 +608,7 @@ describe("what an owner and a moderator may do to another member", () => {
       expect(res.status).toBe(200);
       expect(db.voice.find((r) => r.userId === "bob")!.channelId).toBe("booth");
       expect(events).toEqual([
-        { type: "voice.joined", participant: expect.objectContaining({ userId: "bob", channelId: "booth" }) },
+        { type: "voice.joined", participant: expect.objectContaining({ userId: "bob", channelId: "booth" }), audience: null },
         { type: "voice.moved", userId: "bob", channelId: "booth" },
       ]);
       // The old room drops them; the new connection comes from their own client
@@ -652,7 +652,7 @@ describe("what an owner and a moderator may do to another member", () => {
       await moderate("bob", { muted: true, moveTo: "booth" });
       expect(db.members.find((m) => m.userId === "bob")!.voiceMuted).toBe(true);
       expect(db.voice.find((r) => r.userId === "bob")!.channelId).toBe("booth");
-      expect(events.at(-2)).toEqual({ type: "voice.joined", participant: expect.objectContaining({ channelId: "booth", serverMuted: true }) });
+      expect(events.at(-2)).toEqual({ type: "voice.joined", participant: expect.objectContaining({ channelId: "booth", serverMuted: true }), audience: null });
     });
   });
 
@@ -686,7 +686,7 @@ describe("the media server's webhook", () => {
   it("removes a person whose connection ended without them leaving, and tells the clients", async () => {
     expect((await webhook(left())).status).toBe(200);
     expect(db.voice).toHaveLength(0);
-    expect(events).toEqual([{ type: "voice.left", channelId: "lounge", userId: "bob" }]);
+    expect(events).toEqual([{ type: "voice.left", channelId: "lounge", userId: "bob", audience: null }]);
   });
 
   it("refuses a call with no signature, one signed with another secret or key, and one whose body is not the signed one", async () => {
@@ -752,7 +752,7 @@ describe("when a member is kicked, banned or timed out", () => {
     const res = await KICK(new NextRequest(url, json("DELETE", {})), ctx({ id: "s1", memberId: memberId("bob") }));
     expect(res.status).toBe(200);
     expect(db.voice.map((r) => r.userId)).toEqual(["dmitri"]);
-    expect(dropped()).toEqual([{ type: "voice.left", channelId: "lounge", userId: "bob" }]);
+    expect(dropped()).toEqual([{ type: "voice.left", channelId: "lounge", userId: "bob", audience: null }]);
     expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob" } })]);
   });
 
@@ -767,7 +767,7 @@ describe("when a member is kicked, banned or timed out", () => {
     const res = await TIME_OUT(new NextRequest(url, json("PUT", { durationSeconds: 600, reason: "Cool off" })), ctx({ id: "s1", memberId: memberId("bob") }));
     expect(res.status).toBe(200);
     expect(db.voice.map((r) => r.userId)).toEqual(["dmitri"]);
-    expect(dropped()).toEqual([{ type: "voice.left", channelId: "lounge", userId: "bob" }]);
+    expect(dropped()).toEqual([{ type: "voice.left", channelId: "lounge", userId: "bob", audience: null }]);
 
     as("bob");
     expect((await join("lounge")).status).toBe(403);

@@ -17,7 +17,12 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/components/auth/SignOutButton", () => ({
   default: () => <button type="button">sign-out</button>,
 }));
-vi.mock("@/lib/auth", () => ({ getAuthenticatedUser: vi.fn(), redirectToSignIn: vi.fn() }));
+vi.mock("@/lib/auth", () => {
+  const getAuthenticatedUser = vi.fn();
+  // The pages read the session through getSessionState, which adds the closed beta's verdict (src/lib/beta.ts); the beta is open here
+  const getSessionState = async (headers: Headers) => ({ user: await getAuthenticatedUser(headers), betaClosed: false });
+  return { getAuthenticatedUser, getSessionState, redirectToSignIn: vi.fn() };
+});
 vi.mock("@/lib/rbac", () => ({ getServerMember: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {

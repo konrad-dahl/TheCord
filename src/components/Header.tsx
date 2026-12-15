@@ -8,6 +8,7 @@ import { AccountControl } from "@konrad-dahl/clerk-kit/next/account";
 import LangSwitch from "@/i18n/LangSwitch";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
+import { betaExempt, isBetaClosed } from "@/lib/beta";
 
 export default function Header({ lang, user }: { lang: Lang; user: User | null }) {
   const { t } = getT(lang);
@@ -30,7 +31,10 @@ export default function Header({ lang, user }: { lang: Lang; user: User | null }
         <div className="header-auth">
           <LangSwitch />
           {user && <HeaderProfile lang={lang} user={user} />}
-          <AccountControl signInLabel={t.header.signIn} afterSignInUrl={pathTo(lang, "servers")} demo={demo} />
+          {/* While the beta is closed the start page holds the only way into Clerk (a small tester link): no sign-in button here */}
+          {(user || demo || !isBetaClosed() || betaExempt()) && (
+            <AccountControl signInLabel={t.header.signIn} afterSignInUrl={pathTo(lang, "servers")} demo={demo} />
+          )}
         </div>
       </div>
     </header>

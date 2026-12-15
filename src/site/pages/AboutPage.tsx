@@ -1,11 +1,13 @@
 import { headers } from "next/headers";
-import { getAuthenticatedUser, isRefusedSignIn } from "@/lib/auth";
+import { getSessionState, isRefusedSignIn } from "@/lib/auth";
+import { isBetaClosed, betaExempt } from "@/lib/beta";
 import Landing from "@/site/pages/Landing";
 import type { Lang } from "@/i18n/dictionary";
 
 /** The start page's explanation, for a person whose home is the app: who may do what, how it works, where it runs. */
 export default async function AboutPage({ lang }: { lang: Lang }) {
-  const user = await getAuthenticatedUser(await headers());
+  const { user, betaClosed } = await getSessionState(await headers());
+  const refused = betaClosed ? false : await isRefusedSignIn(user);
 
-  return <Landing lang={lang} signedIn={Boolean(user)} refused={await isRefusedSignIn(user)} />;
+  return <Landing lang={lang} signedIn={Boolean(user)} refused={refused} closed={isBetaClosed() && !betaExempt()} turnedAway={betaClosed} />;
 }

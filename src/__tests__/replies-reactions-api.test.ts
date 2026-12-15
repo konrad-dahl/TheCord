@@ -292,7 +292,7 @@ describe("reacting", () => {
   it("refuses an unreadable body with 400", async () => {
     const message = db.post("c1", "alice", "Hello");
     as("bob");
-    const res = await REACT(new NextRequest("http://localhost/api", { method: "POST", body: "not json" }), ctx({ id: "s1", channelId: "c1", messageId: message.id }));
+    const res = await REACT(new NextRequest("http://localhost/api", { method: "POST", headers: { "content-type": "application/json" }, body: "not json" }), ctx({ id: "s1", channelId: "c1", messageId: message.id }));
     expect(res.status).toBe(400);
   });
 

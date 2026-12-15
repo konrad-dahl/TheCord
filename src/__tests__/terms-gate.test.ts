@@ -206,7 +206,7 @@ describe("POST /api/user/terms", () => {
   it("refuses a body with no version (400) and a body that is not JSON (400)", async () => {
     signedInAs(null);
     expect((await accept({ terms: true, age: true })).status).toBe(400);
-    const notJson = new NextRequest("http://localhost/api/user/terms", { method: "POST", body: "nope" });
+    const notJson = new NextRequest("http://localhost/api/user/terms", { method: "POST", headers: { "content-type": "application/json" }, body: "nope" });
     expect((await ACCEPT(notJson)).status).toBe(400);
   });
 

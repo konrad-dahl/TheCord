@@ -1,0 +1,262 @@
+// @vitest-environment node
+// How much a person and a server may store, and the floor of free disk under which uploads stop. The routes run over
+// the in-memory database and a real temporary folder, as in attachments-api.test.ts; the free space of the disk is
+// made up by a stand-in for statfs, since a test cannot fill a disk.
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { db, session, disk } = await vi.hoisted(async () => {
+  const { createFakeFilesDb } = await import("./fake-files-db");
+  return { db: createFakeFilesDb(), session: { userId: null as string | null }, disk: { free: null as number | null } };
+});
+
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("@/lib/auth", () => ({
+  getAuthenticatedUser: async () => db.users.find((u) => u.id === session.userId) ?? null,
+  getAcceptedUser: async () => ({ user: session.userId ? { id: session.userId } : null, refusal: null }),
+}));
+vi.mock("@/lib/prisma", () => ({ prisma: db.prisma }));
+// Without a made-up number the real disk answers
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...real,
+    statfs: async (path: string) => {
+      if (disk.free === null) return real.statfs(path);
+      return { bavail: disk.free, bsize: 1 };
+    },
+  };
+});
+
+import { POST as UPLOAD_TO_CHANNEL } from "@/app/api/servers/[id]/channels/[channelId]/attachments/route";
+import { POST as UPLOAD_TO_CONVERSATION } from "@/app/api/conversations/[id]/attachments/route";
+import { DELETE as TAKE_BACK } from "@/app/api/attachments/[id]/route";
+import { GET as LIST_CHANNELS } from "@/app/api/servers/[id]/channels/route";
+import { MAX_BYTES_PER_SERVER, MAX_BYTES_PER_USER, MAX_FILE_BYTES, MIN_FREE_DISK_BYTES } from "@/lib/attachments";
+import { resetLimits } from "@/lib/limits";
+import { DISK_ALMOST_FULL, SERVER_BUDGET_REACHED, storageUsed, USER_BUDGET_REACHED } from "@/lib/storage-budget";
+
+const ctx = (p: Record<string, string>) => ({ params: Promise.resolve(p) });
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82]);
+
+let dir: string;
+const savedDir = process.env.UPLOADS_DIR;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "thecord-budget-"));
+  process.env.UPLOADS_DIR = dir;
+  disk.free = null;
+  vi.clearAllMocks();
+  resetLimits();
+  db.reset();
+  for (const [id, name] of [
+    ["alice", "Alice"],
+    ["bob", "Bob"],
+  ] as const) {
+    db.addUser(id, name);
+  }
+  db.addServer("s1", "alice");
+  db.addChannel("c1", "s1");
+  db.join("alice", "s1", "OWNER");
+  db.join("bob", "s1", "GUEST");
+  db.addServer("s2", "alice");
+  db.addChannel("c2", "s2");
+  db.join("alice", "s2", "OWNER");
+  db.addConversation("conv1", "alice", "bob");
+  session.userId = "alice";
+});
+
+afterEach(async () => {
+  if (savedDir === undefined) delete process.env.UPLOADS_DIR;
+  else process.env.UPLOADS_DIR = savedDir;
+  await rm(dir, { recursive: true, force: true });
+});
+
+const request = (body: BodyInit | null, headers: Record<string, string> = {}) =>
+  new NextRequest("http://localhost/api/upload?name=photo.png", { method: "POST", body, headers } as RequestInit);
+const toChannel = (body: BodyInit | null = PNG, headers?: Record<string, string>, server = "s1", channel = "c1") =>
+  UPLOAD_TO_CHANNEL(request(body, headers), ctx({ id: server, channelId: channel }));
+const toConversation = (body: BodyInit | null = PNG) => UPLOAD_TO_CONVERSATION(request(body), ctx({ id: "conv1" }));
+
+/** A file on the books with no bytes on disk: the budgets count rows. */
+function book(row: Record<string, unknown>) {
+  const id = (row.id as string) ?? crypto.randomUUID();
+  db.addAttachment({ id, fileName: "old.bin", contentType: "application/octet-stream", size: 1, uploaderId: "alice", channelId: "c1", ...row });
+  return id;
+}
+
+describe("the budget of one person", () => {
+  it("is named, and holds a few files of the largest size", () => {
+    expect(MAX_BYTES_PER_USER).toBeGreaterThanOrEqual(MAX_FILE_BYTES);
+    expect(MAX_BYTES_PER_SERVER).toBeGreaterThan(MAX_BYTES_PER_USER);
+  });
+
+  it("answers 413 with a JSON error for a person at their budget, and stores nothing", async () => {
+    book({ size: MAX_BYTES_PER_USER });
+    const res = await toChannel();
+    expect(res.status).toBe(413);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect((await res.json()).error).toBe(USER_BUDGET_REACHED);
+    expect(await readdir(dir)).toEqual([]);
+    expect(db.attachments).toHaveLength(1);
+  });
+
+  it("counts the files in conversations and in every server together, and only the person's own", async () => {
+    book({ size: MAX_BYTES_PER_USER - 100, channelId: "c2" });
+    expect((await toChannel()).status).toBe(201);
+    book({ size: MAX_BYTES_PER_USER, uploaderId: "bob" });
+    expect((await toConversation()).status).toBe(201);
+    expect(await storageUsed("alice", null)).toEqual({ user: MAX_BYTES_PER_USER - 100 + 2 * PNG.length, server: null });
+  });
+
+  it("refuses a file that declares more than is left, before it reads a byte", async () => {
+    book({ size: MAX_BYTES_PER_USER - 1000 });
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulled++;
+          controller.enqueue(new Uint8Array(1024));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const res = await toChannel(body, { "content-length": "5000" });
+    expect(res.status).toBe(413);
+    expect(pulled).toBe(0);
+  });
+
+  it("stops a body that declares nothing at what is left, and keeps nothing of it", async () => {
+    book({ size: MAX_BYTES_PER_USER - 5000 });
+    const chunk = new Uint8Array(1024).fill(0x61);
+    let pulled = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        controller.enqueue(chunk);
+      },
+    });
+    const res = await toChannel(endless);
+    expect(res.status).toBe(413);
+    expect((await res.json()).error).toBe(USER_BUDGET_REACHED);
+    expect(pulled).toBeLessThan(20);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("takes a file that fills the budget exactly", async () => {
+    book({ size: MAX_BYTES_PER_USER - PNG.length });
+    expect((await toChannel()).status).toBe(201);
+    expect((await toChannel()).status).toBe(413);
+  });
+
+  it("lets only one of two uploads at once into the last bytes", async () => {
+    book({ size: MAX_BYTES_PER_USER - PNG.length - 4 });
+    const answers = await Promise.all([toChannel(), toChannel()]);
+    expect(answers.map((r) => r.status).sort()).toEqual([201, 413]);
+    expect(db.attachments).toHaveLength(2);
+    expect(await readdir(dir)).toHaveLength(1);
+  });
+
+  it("keeps the file limit's own answer for a file over 25 MB when the budget has room", async () => {
+    const res = await toChannel(null, { "content-length": String(MAX_FILE_BYTES + 1) });
+    expect(res.status).toBe(413);
+    expect((await res.json()).error).toBe("The file is larger than 25 MB");
+  });
+});
+
+describe("the budget of one server", () => {
+  it("answers 413 with a JSON error for a full server, whoever uploaded the files, and another server is not touched", async () => {
+    book({ size: MAX_BYTES_PER_SERVER, uploaderId: "gone" });
+    const res = await toChannel();
+    expect(res.status).toBe(413);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect((await res.json()).error).toBe(SERVER_BUDGET_REACHED);
+    expect(await readdir(dir)).toEqual([]);
+
+    expect((await toChannel(PNG, undefined, "s2", "c2")).status).toBe(201);
+    // A conversation belongs to no server
+    expect((await toConversation()).status).toBe(201);
+  });
+
+  it("stops a body that declares nothing at what the server has left", async () => {
+    book({ size: MAX_BYTES_PER_SERVER - 5000, uploaderId: "gone" });
+    const chunk = new Uint8Array(1024).fill(0x61);
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(chunk);
+      },
+    });
+    const res = await toChannel(endless);
+    expect(res.status).toBe(413);
+    expect((await res.json()).error).toBe(SERVER_BUDGET_REACHED);
+    expect(await readdir(dir)).toEqual([]);
+  });
+});
+
+describe("giving the bytes back", () => {
+  it("returns the bytes of a deleted upload to both budgets", async () => {
+    const full = book({ size: MAX_BYTES_PER_USER });
+    expect((await toChannel()).status).toBe(413);
+
+    const taken = await TAKE_BACK(new NextRequest(`http://localhost/api/attachments/${full}`, { method: "DELETE" }), ctx({ id: full }));
+    expect(taken.status).toBe(200);
+    expect(await storageUsed("alice", "s1")).toEqual({ user: 0, server: 0 });
+    expect((await toChannel()).status).toBe(201);
+  });
+
+  it("returns the bytes of every file whose row goes, by whatever delete removed it", async () => {
+    book({ size: MAX_BYTES_PER_SERVER, uploaderId: "gone" });
+    expect((await toChannel()).status).toBe(413);
+    db.attachments.splice(0, db.attachments.length);
+    expect((await toChannel()).status).toBe(201);
+  });
+});
+
+describe("a disk that is almost full", () => {
+  it("answers 507 with a JSON error below the floor, reads no byte and stores nothing", async () => {
+    disk.free = MIN_FREE_DISK_BYTES - 1;
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulled++;
+          controller.enqueue(PNG);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const res = await toChannel(body);
+    expect(res.status).toBe(507);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    expect((await res.json()).error).toBe(DISK_ALMOST_FULL);
+    expect(pulled).toBe(0);
+    expect(db.attachments).toHaveLength(0);
+    expect((await toConversation()).status).toBe(507);
+  });
+
+  it("takes the upload again once there is room, and at exactly the floor", async () => {
+    disk.free = 0;
+    expect((await toChannel()).status).toBe(507);
+    disk.free = MIN_FREE_DISK_BYTES;
+    expect((await toChannel()).status).toBe(201);
+  });
+
+  it("goes on serving the rest of the app", async () => {
+    disk.free = 0;
+    expect((await toChannel()).status).toBe(507);
+    const res = await LIST_CHANNELS(new NextRequest("http://localhost/api/servers/s1/channels"), ctx({ id: "s1" }));
+    expect(res.status).toBe(200);
+  });
+
+  it("lets the upload go on when the disk cannot be asked", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    process.env.UPLOADS_DIR = join(dir, "a-file");
+    await (await import("node:fs/promises")).writeFile(join(dir, "a-file"), "x");
+    const res = await toChannel();
+    // The folder cannot be made on a file, so the write fails as it did before; the check did not refuse
+    expect(res.status).not.toBe(507);
+  });
+});

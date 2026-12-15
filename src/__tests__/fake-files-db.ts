@@ -271,6 +271,9 @@ export function createFakeFilesDb() {
         });
       }),
       count: vi.fn(async ({ where }: { where: Row }) => find("attachment", attachments, where).length),
+      aggregate: vi.fn(async ({ where }: { where?: Row }) => ({
+        _sum: { size: find("attachment", attachments, where).reduce<number | null>((total, a) => (total ?? 0) + a.size, null) },
+      })),
       create: vi.fn(async ({ data }: { data: Row }) => {
         const row = {
           channelId: null,

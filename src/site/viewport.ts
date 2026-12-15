@@ -1,4 +1,5 @@
 import type { Viewport } from "next";
+import { LOOK_THEME_COLOR, type Look } from "@/site/look";
 
 /**
  * What both root layouts tell a phone's browser. `resizes-content` makes the on-screen keyboard shrink the page
@@ -15,3 +16,6 @@ export const siteViewport: Viewport = {
   interactiveWidget: "resizes-content",
   themeColor: "#1b1a19",
 };
+
+/** The viewport for a request: the default's, with the browser bar in the colour of the look that is on. */
+export const viewportFor = (look: Look | null): Viewport => (look ? { ...siteViewport, themeColor: LOOK_THEME_COLOR[look] } : siteViewport);

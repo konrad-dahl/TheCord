@@ -21,10 +21,14 @@ import { pathTo } from "@/site/routes";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import { fontClasses } from "./fonts";
+import { readLook } from "./look-cookie";
+import { lookFontClasses } from "./look-fonts";
 
 export default async function AppShell({ lang, children }: { lang: Lang; children: React.ReactNode }) {
   // The header and the footer follow who is signed in: a signed-in person's home is the app.
   const user = await getAuthenticatedUser(await headers());
+  // The look cookie (docs/design-directions.md) is the one thing besides the language that sets how the page is drawn
+  const look = await readLook();
   const frame = (
     <DebugProvider>
       <Header lang={lang} user={user} />
@@ -50,7 +54,7 @@ export default async function AppShell({ lang, children }: { lang: Lang; childre
     );
 
   return (
-    <html lang={lang} className={fontClasses}>
+    <html lang={lang} className={look ? `${fontClasses} ${lookFontClasses(look)}` : fontClasses} data-look={look ?? undefined}>
       <body className="layout-body">
         <I18nProvider lang={lang}>
           {isDemoAuth ? (

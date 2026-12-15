@@ -6665,3 +6665,1659 @@ a.attachment-file {
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
 }
+
+// ----------------------------------------------------------------------------
+// 17. THE THREE LOOKS (docs/design-directions.md)
+// Three visual directions for the app, each a whole system (type, colour, density, surfaces and the shape of the
+// screens), written for the pitch. The cookie `look=a|b|c` puts `data-look` on <html> (src/site/AppShell.tsx) and every
+// rule in this section sits under that attribute, so with no cookie none of it applies and the app is drawn by sections 1
+// to 16 alone. The colours, radii, spacing and type are the theme's own custom properties, redefined on <html>; the
+// layout rules only change what a look needs to look different, never what a screen does: the phone's drawer, panels and
+// full-height chat stay as sections 12 and 15 draw them. The section is self-contained (its helpers are the first thing in
+// it), so a test can compile it alone.
+// ----------------------------------------------------------------------------
+
+@mixin look-desktop {
+  @media (min-width: 769px) {
+    @content;
+  }
+}
+
+@mixin look-phone {
+  @media (max-width: 768px) {
+    @content;
+  }
+}
+
+@mixin look-hover {
+  @media (hover: hover) and (pointer: fine) {
+    @content;
+  }
+}
+
+// The theme tints a few surfaces with its mustard as a fixed rgba: a hovered field, a focus ring, a mention, a chosen
+// option, a reaction you made. Each look recolours those from its own accent, so no mustard shows in a look that has none.
+@mixin look-tints {
+  input,
+  textarea,
+  select {
+    &:hover:not(:disabled) {
+      border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+      background: var(--color-bg-input);
+    }
+
+    &:focus {
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 22%, transparent);
+    }
+  }
+
+  .alert.alert-success { background: color-mix(in srgb, var(--color-success) 12%, transparent); }
+  .alert.alert-warning { background: color-mix(in srgb, var(--color-warning) 12%, transparent); }
+  .alert.alert-error { background: color-mix(in srgb, var(--color-error) 12%, transparent); }
+
+  .badge.badge-accent { background: color-mix(in srgb, var(--color-accent) 16%, transparent); }
+  .search-hit mark { background: color-mix(in srgb, var(--color-accent) 26%, transparent); }
+
+  .type-option:has(input:checked),
+  .terms-check:has(input:checked) {
+    background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+  }
+
+  .mention {
+    background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+    color: var(--color-accent);
+
+    &.mention-self {
+      background: color-mix(in srgb, var(--color-accent) 28%, transparent);
+      color: var(--color-text-primary);
+    }
+
+    &.mention-removed {
+      background: transparent;
+      color: var(--color-text-tertiary);
+    }
+  }
+
+  .message-item.message-mentions-you {
+    background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+  }
+
+  .message-item.message-own.is-flash,
+  .message-item.message-other.is-flash {
+    background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+    border-color: color-mix(in srgb, var(--color-accent) 50%, transparent);
+  }
+
+  .reaction-chip.is-mine { background: color-mix(in srgb, var(--color-accent) 16%, transparent); }
+
+  .danger-panel {
+    background: color-mix(in srgb, var(--color-error) 6%, transparent);
+    border-color: color-mix(in srgb, var(--color-error) 40%, transparent);
+  }
+
+  .inline-error,
+  .audit-badge.audit-ban,
+  .audit-badge.audit-kick,
+  .audit-badge.audit-message_delete {
+    border-color: color-mix(in srgb, var(--color-error) 45%, transparent);
+  }
+
+  .btn.btn-danger-outline { border-color: color-mix(in srgb, var(--color-error) 45%, transparent); }
+  .btn.btn-danger-quiet {
+    @include look-hover {
+      &:hover {
+        background: color-mix(in srgb, var(--color-error) 12%, transparent);
+      }
+    }
+  }
+}
+
+// ============================================================================
+// LOOK A: LEDGER
+// A calm, ruled, light page for a company that wants to be trusted: warm paper, ink and one navy, a serif that speaks and
+// a sans that works, hairlines in place of boxes, square corners, no shadows. The chat is a letters page: one reading
+// column, a rule under every message. Spacious.
+// ============================================================================
+
+
+html[data-look="a"] {
+  color-scheme: light;
+  scrollbar-color: #b9b19a transparent;
+
+  --color-bg-primary: #f8f5ee;      // paper
+  --color-bg-secondary: #f0ebdf;    // the margins: the channel column, the members, the composer
+  --color-bg-tertiary: #e6e0d0;     // hover and the open row
+  --color-bg-input: #fffdf8;
+  --color-bg-rail: #e9e3d3;
+
+  --color-text-primary: #1b2236;    // ink (14.6:1)
+  --color-text-secondary: #485167;  // (7.3:1)
+  --color-text-tertiary: #5a647a;   // (5.5:1)
+
+  --color-accent: #1d3f91;          // navy (9.1:1)
+  --color-accent-hover: #142f74;
+  --color-accent-active: #0e2257;
+  --color-accent-ink: #ffffff;
+  --color-signal: #17624f;          // moderators (6.6:1)
+
+  --color-success: #17624f;
+  --color-warning: #85560a;
+  --color-error: #b3261e;
+
+  --color-border: #d9d2bf;
+  --color-rule: #c4bca5;
+  --color-edge: #877f69;            // the outline of a quiet button (3.6:1)
+  --color-border-focus: #1d3f91;
+
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 3px;
+  --radius-xl: 4px;
+
+  --shadow-sm: none;
+  --shadow-md: 0 2px 8px rgb(27 34 54 / 0.12);
+  --shadow-lg: 0 8px 24px rgb(27 34 54 / 0.16);
+
+  --font-sans: var(--font-look-a-sans), "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: var(--font-look-a-serif), "Source Serif 4", Georgia, "Times New Roman", serif;
+  // The theme sets its small labels, times and counts in a monospace; here they are the sans, set in tabular figures
+  --font-mono: var(--font-look-a-sans), "Source Sans 3", system-ui, sans-serif;
+  --font-code: var(--font-jetbrains-mono), Consolas, "Courier New", monospace;
+
+  --font-size-xs: max(0.8125rem, 13px);
+  --font-size-sm: 0.9375rem;
+  --font-size-base: 1.0625rem;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 600;
+  --line-height-normal: 1.6;
+
+  --space-md: 1.25rem;
+  --space-lg: 2rem;
+  --space-xl: 2.5rem;
+
+  font-variant-numeric: lining-nums;
+
+  @include look-tints;
+
+  // ----- Type ---------------------------------------------------------------------------------------------------------
+
+  :is(h1, h2, h3, h4, .page-title, .server-row-name, .settings-heading, .server-info-title, .chat-channel-title, .header-brand, .state-title, .modal-title, .landing-title) {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.012em;
+  }
+
+  :is(code, pre, .message-inline-code, .message-code-block) {
+    font-family: var(--font-code);
+  }
+
+  :is(.message-timestamp, .count, .server-row-last-time, .mention-badge) {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :is(.eyebrow, .channel-nav-title, .member-group-label, .member-you, .role-label, .audit-badge) {
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+  }
+
+  // ----- Controls: square, ink on paper -------------------------------------------------------------------------------
+
+  button,
+  .btn {
+    border-radius: 2px;
+    font-weight: 600;
+    letter-spacing: 0.015em;
+    // the primary is a navy block; the secondary an ink outline that fills on hover
+    &.btn-secondary {
+      border-color: var(--color-text-primary);
+    }
+
+    &.btn-danger:hover {
+      background: #8f1d17;
+      color: #fff;
+    }
+  }
+
+  :is(input, textarea, select) {
+    border-radius: 2px;
+    border-color: var(--color-edge);
+    background-color: var(--color-bg-input);
+  }
+
+  .chip,
+  .badge,
+  .message-you,
+  .search-box-hint {
+    border-radius: 2px;
+  }
+
+  // ----- The site header: a masthead with a double rule ---------------------------------------------------------------
+
+  .header {
+    background: var(--color-bg-primary);
+    backdrop-filter: none;
+    border-bottom: 4px double var(--color-text-primary);
+
+    .header-container {
+      min-height: 72px;
+    }
+
+    .header-brand {
+      font-size: 1.625rem;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+
+      &::after {
+        width: 0.3em;
+        height: 0.3em;
+        margin-left: 0.12em;
+        border-radius: 0;
+      }
+    }
+
+    .header-nav-link {
+      font-size: var(--font-size-xs);
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .header-lang,
+    .header-user select {
+      border-radius: 2px;
+    }
+  }
+
+  .footer {
+    background: var(--color-bg-secondary);
+    border-top: 1px solid var(--color-rule);
+  }
+
+  // ----- Avatars and marks: a ring, a plain tile ----------------------------------------------------------------------
+
+  .avatar,
+  .server-mark,
+  .rail-icon {
+    border: 1px solid var(--color-edge);
+    background: transparent;
+    color: var(--color-text-primary);
+    font-family: var(--font-display);
+    font-weight: 600;
+  }
+
+  .message-avatar,
+  .member-avatar {
+    border-color: var(--color-rule);
+  }
+
+  // ----- The servers list: a ledger -----------------------------------------------------------------------------------
+
+  .page-title {
+    font-size: clamp(2.5rem, 5.5vw, 3.75rem);
+    font-weight: 600;
+    letter-spacing: -0.025em;
+  }
+
+  .page-lede {
+    font-family: var(--font-display);
+    font-style: italic;
+    font-size: 1.25rem;
+  }
+
+  .server-rows {
+    border-top: 2px solid var(--color-text-primary);
+  }
+
+  .server-row {
+    padding: var(--space-lg) 0;
+  }
+
+  .server-row-name {
+    font-size: 1.75rem;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  .server-row-description,
+  .server-info-description {
+    font-family: var(--font-display);
+    font-style: italic;
+    font-size: 1.0625rem;
+    color: var(--color-text-secondary);
+  }
+
+  .server-row-last-author {
+    font-weight: 700;
+  }
+
+  // ----- Settings: hairlines and serif headings -----------------------------------------------------------------------
+
+  .settings-section {
+    border-top: 1px solid var(--color-rule);
+    padding: var(--space-xl) 0 calc(var(--space-xl) + 0.25rem);
+  }
+
+  .settings-heading {
+    font-size: 1.5rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+
+  .danger-panel {
+    border-left: 4px solid var(--color-error);
+    border-radius: 2px;
+  }
+
+  // ----- The server page ----------------------------------------------------------------------------------------------
+
+  .channel-column,
+  .chat-sidebar {
+    background: var(--color-bg-secondary);
+  }
+
+  .channel-column {
+    border-right: 1px solid var(--color-rule);
+  }
+
+  .server-info-header {
+    border-bottom: 1px solid var(--color-rule);
+    background: transparent;
+  }
+
+  .server-info-title {
+    font-size: 1.5rem;
+  }
+
+  .channel-item {
+    border-radius: 0;
+    margin-bottom: 0;
+    border-bottom: 1px solid var(--color-border);
+
+    &.is-active {
+      background: var(--color-bg-tertiary);
+
+      &::before {
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 3px;
+        border-radius: 0;
+      }
+    }
+  }
+
+  .channel-link {
+    min-height: 40px;
+    border-radius: 0;
+    font-size: var(--font-size-base);
+  }
+
+  .chat-main-area {
+    background: var(--color-bg-primary);
+    border-right: 1px solid var(--color-rule);
+  }
+
+  .chat-channel-bar {
+    background: var(--color-bg-primary);
+    border-bottom: 1px solid var(--color-text-primary);
+    min-height: 60px;
+  }
+
+  .chat-channel-title {
+    font-size: 1.375rem;
+  }
+
+  .chat-channel-topic {
+    font-family: var(--font-display);
+    font-style: italic;
+  }
+
+  // The messages: one reading column, a rule under each, the text in the serif
+  .message-list-container {
+    gap: 0;
+    padding: var(--space-md) var(--space-lg) var(--space-lg);
+  }
+
+  .message-item {
+    width: 100%;
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 1rem 0.25rem 1.125rem 0;
+    gap: 1rem;
+    border: 0;
+    border-bottom: 1px solid var(--color-border);
+    border-radius: 0;
+    background: transparent;
+
+    &.message-own {
+      background: transparent;
+      padding-left: 1rem;
+      box-shadow: inset 3px 0 0 var(--color-accent);
+    }
+
+    @include look-hover {
+      &:hover {
+        background: color-mix(in srgb, var(--color-bg-tertiary) 55%, transparent);
+      }
+    }
+  }
+
+  .message-author {
+    font-weight: 700;
+  }
+
+  .message-text {
+    font-family: var(--font-display);
+    font-size: 1.1875rem;
+    line-height: 1.62;
+  }
+
+  .message-actions {
+    right: 0;
+    background: var(--color-bg-primary);
+  }
+
+  .message-quote {
+    border-radius: 0;
+    border-left: 3px solid var(--color-rule);
+    font-family: var(--font-display);
+  }
+
+  .reaction-chip {
+    border-radius: 2px;
+  }
+
+  .chat-input-wrapper {
+    background: var(--color-bg-secondary);
+    border-top: 1px solid var(--color-rule);
+  }
+
+  .message-input-form {
+    width: 100%;
+    max-width: 44rem;
+    margin: 0 auto;
+  }
+
+  .message-input-field {
+    font-family: var(--font-display);
+    font-size: 1.125rem;
+  }
+
+  .members-sidebar {
+    padding: var(--space-lg) var(--space-md);
+  }
+
+  .member-item {
+    border-radius: 0;
+    margin-bottom: 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  // ----- Wide screens: the columns of the page ------------------------------------------------------------------------
+
+  @include look-desktop {
+    .server-chat-page {
+      grid-template-columns: 16.5rem minmax(0, 1fr) 16rem;
+    }
+  }
+
+  // ----- Phone: the theme's drawer and panels, in paper ---------------------------------------------------------------
+
+  @include look-phone {
+    .has-panels .chat-channel-bar {
+      border-bottom-width: 1px;
+      background: var(--color-bg-primary);
+    }
+
+    .rail-tile {
+      border-radius: 2px;
+      background: var(--color-bg-primary);
+      border: 1px solid var(--color-edge);
+      font-family: var(--font-display);
+    }
+
+    .rail-item.is-active .rail-tile,
+    .rail-messages.is-active {
+      border-radius: 2px;
+    }
+
+    .message-list-container {
+      padding: var(--space-sm) var(--space-md) var(--space-md);
+    }
+
+    .message-item {
+      padding: 0.875rem 0;
+      gap: 0.75rem;
+    }
+
+    .message-text {
+      font-size: 1.125rem;
+    }
+
+    .server-info-title {
+      font-size: 1.375rem;
+    }
+  }
+}
+
+// ============================================================================
+// LOOK B: CONSOLE
+// A working tool for people who live in it: cool near-black, one signal green, Inter for the words and the mono for
+// every time and label, 1px panes instead of cards, small corners, no shadows. The chat is a log: a time, a name and the
+// text on one line, tight rows. Dense.
+// ============================================================================
+
+
+html[data-look="b"] {
+  color-scheme: dark;
+  scrollbar-color: #3a414d transparent;
+
+  --color-bg-primary: #0e1013;
+  --color-bg-secondary: #14171c;
+  --color-bg-tertiary: #1d2129;
+  --color-bg-input: #0a0c0f;
+  --color-bg-rail: #090b0d;
+
+  --color-text-primary: #e7eaf0;    // (15.6:1)
+  --color-text-secondary: #a6aebb;  // (8.6:1)
+  --color-text-tertiary: #808997;  // (5.1:1)
+
+  --color-accent: #3ddc97;          // signal green (11.6:1)
+  --color-accent-hover: #6ae8b2;
+  --color-accent-active: #2bb97c;
+  --color-accent-ink: #04201a;      // (9.3:1 on the accent)
+  --color-signal: #6cb0ff;          // moderators
+
+  --color-success: #3ddc97;
+  --color-warning: #f5b83d;
+  --color-error: #ff7b7b;
+
+  --color-border: #252a33;
+  --color-rule: #2f3540;
+  --color-edge: #5d687a;            // (3.4:1)
+  --color-border-focus: #3ddc97;
+
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+
+  --shadow-sm: none;
+  --shadow-md: 0 4px 16px rgb(0 0 0 / 0.55);
+  --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.6);
+
+  --font-sans: var(--font-look-b-sans), "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  // --font-mono stays JetBrains Mono: it carries the times, counts and labels
+
+  --font-weight-semibold: 600;
+  --font-weight-bold: 650;
+  --line-height-tight: 1.2;
+  --line-height-normal: 1.45;
+
+  // Everything is a step closer than the theme's: the scale of the spaces, and the side padding of the pages
+  --space-xs: 0.1875rem;
+  --space-sm: 0.375rem;
+  --space-md: 0.75rem;
+  --space-lg: 1rem;
+  --space-xl: 1.5rem;
+  --space-2xl: 2rem;
+  --gutter: clamp(12px, 3vw, 28px);
+  --page-top: clamp(20px, 3vw, 32px);
+  --section-gap: 40px;
+
+  letter-spacing: -0.006em;
+
+  @include look-tints;
+
+  // ----- Type ---------------------------------------------------------------------------------------------------------
+
+  :is(h1, h2, h3, h4, h5, .page-title, .server-row-name, .settings-heading, .server-info-title, .state-title) {
+    letter-spacing: -0.02em;
+    font-weight: 650;
+  }
+
+  :is(.eyebrow, .channel-nav-title, .member-group-label, .member-you, .role-label, .audit-badge, .settings-heading) {
+    font-family: var(--font-mono);
+    font-weight: 500;
+    letter-spacing: 0.04em;
+  }
+
+  .role-label {
+    text-transform: uppercase;
+    font-size: var(--font-size-xs);
+  }
+
+  // ----- Controls: compact, square-ish --------------------------------------------------------------------------------
+
+  button,
+  .btn {
+    border-radius: 4px;
+    font-weight: 550;
+    letter-spacing: 0;
+
+    &.btn-secondary {
+      border-color: var(--color-rule);
+      color: var(--color-text-primary);
+    }
+
+    &.btn-secondary,
+    &.btn-ghost {
+      @include look-hover {
+        &:hover {
+          background: var(--color-bg-tertiary);
+          border-color: var(--color-edge);
+          color: var(--color-text-primary);
+        }
+      }
+    }
+  }
+
+  .chip,
+  .badge,
+  .message-you,
+  .search-box-hint {
+    border-radius: 3px;
+  }
+
+  // ----- The site header: one thin bar --------------------------------------------------------------------------------
+
+  .header {
+    background: var(--color-bg-primary);
+    backdrop-filter: none;
+    border-bottom: 1px solid var(--color-border);
+
+    .header-container {
+      min-height: 48px;
+    }
+
+    .header-brand {
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+
+      &::after {
+        width: 0.5em;
+        height: 0.5em;
+        margin-left: 0.3em;
+        border-radius: 1px;
+      }
+    }
+
+    .header-nav-link {
+      padding: 0.25rem 0.5rem;
+      border-radius: 4px;
+      font-size: var(--font-size-sm);
+
+      &::after {
+        display: none;
+      }
+
+      &[aria-current="page"] {
+        background: var(--color-bg-tertiary);
+        color: var(--color-accent);
+      }
+    }
+
+    .header-lang,
+    .header-user select {
+      border-radius: 4px;
+    }
+  }
+
+  .footer {
+    border-top: 1px solid var(--color-border);
+  }
+
+  // ----- Avatars and marks: small rounded squares ---------------------------------------------------------------------
+
+  .avatar,
+  .server-mark,
+  .rail-icon {
+    border-radius: 4px;
+    background: var(--color-bg-tertiary);
+    border: 1px solid var(--color-rule);
+    font-weight: 600;
+  }
+
+  .presence-dot {
+    right: -3px;
+    bottom: -3px;
+    width: 9px;
+    height: 9px;
+    border-width: 1.5px;
+    border-radius: 2px;
+    box-shadow: 0 0 0 1.5px var(--presence-ring);
+  }
+
+  // ----- The servers list: one dense row each -------------------------------------------------------------------------
+
+  .page-title {
+    font-size: 1.625rem;
+    font-weight: 650;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+  }
+
+  .page-lede {
+    margin-top: var(--space-sm);
+    font-size: var(--font-size-base);
+  }
+
+  .server-rows {
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-bg-secondary);
+    overflow: hidden;
+  }
+
+  .server-row {
+    padding: 0.625rem var(--space-md);
+    border-bottom: 1px solid var(--color-border);
+
+    &:last-child {
+      border-bottom: 0;
+    }
+
+    @include look-hover {
+      &:hover {
+        background: var(--color-bg-tertiary);
+      }
+    }
+  }
+
+  .server-row-main {
+    gap: var(--space-md);
+  }
+
+  .server-mark {
+    width: 32px;
+    height: 32px;
+    font-size: var(--font-size-base);
+    letter-spacing: 0;
+  }
+
+  .server-row-name {
+    font-size: var(--font-size-lg);
+    letter-spacing: -0.02em;
+  }
+
+  .server-row-meta {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-xs);
+    margin-top: 0;
+  }
+
+  .server-row-description {
+    font-size: var(--font-size-sm);
+    margin: 0;
+    max-width: 38rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  // ----- Settings: a pane per section ---------------------------------------------------------------------------------
+
+  .settings-section {
+    margin-bottom: var(--space-md);
+    padding: var(--space-lg);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-bg-secondary);
+    gap: var(--space-md) var(--space-xl);
+  }
+
+  .settings-heading {
+    font-size: var(--font-size-sm);
+    text-transform: uppercase;
+    color: var(--color-text-secondary);
+  }
+
+  .danger-panel {
+    border-radius: 4px;
+  }
+
+  // ----- The server page ----------------------------------------------------------------------------------------------
+
+  .channel-column,
+  .chat-sidebar {
+    background: var(--color-bg-secondary);
+  }
+
+  .channel-column {
+    border-right: 1px solid var(--color-border);
+  }
+
+  .server-info-header {
+    background: transparent;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .server-info-title {
+    font-size: var(--font-size-lg);
+  }
+
+  .channel-item {
+    margin-bottom: 1px;
+    border-radius: 4px;
+
+    &.is-active {
+      background: var(--color-bg-tertiary);
+
+      &::before {
+        display: none;
+      }
+
+      .channel-name {
+        color: var(--color-accent);
+      }
+    }
+  }
+
+  .channel-link {
+    min-height: 30px;
+    border-radius: 4px;
+    font-weight: 500;
+  }
+
+  .channel-name {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+    font-weight: 500;
+  }
+
+  .unread-dot {
+    border-radius: 1px;
+    background: var(--color-accent);
+  }
+
+  .chat-main-area {
+    background: var(--color-bg-primary);
+    border-right: 1px solid var(--color-border);
+  }
+
+  .chat-channel-bar {
+    min-height: 40px;
+    background: var(--color-bg-secondary);
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .chat-channel-title {
+    font-family: var(--font-mono);
+    font-weight: 500;
+  }
+
+  .message-list-container {
+    gap: 0;
+    padding: var(--space-sm) 0;
+  }
+
+  .message-item {
+    max-width: none;
+    width: 100%;
+    gap: var(--space-sm);
+    padding: 0.1875rem var(--space-md);
+    border-radius: 0;
+    border-left: 2px solid transparent;
+
+    &.message-own {
+      background: color-mix(in srgb, var(--color-accent) 5%, transparent);
+      border-left-color: color-mix(in srgb, var(--color-accent) 55%, transparent);
+    }
+
+    @include look-hover {
+      &:hover {
+        background: var(--color-bg-secondary);
+      }
+    }
+  }
+
+  .message-avatar {
+    width: 22px;
+    height: 22px;
+    margin-top: 2px;
+    font-size: 0.6875rem;
+  }
+
+  .message-timestamp {
+    order: -1;
+  }
+
+  .message-author {
+    font-weight: 650;
+  }
+
+  .message-text {
+    line-height: 1.45;
+  }
+
+  .message-actions {
+    right: var(--space-md);
+    border-radius: 4px;
+  }
+
+  .message-quote {
+    border-radius: 0;
+    border-left: 2px solid var(--color-rule);
+  }
+
+  .reaction-chip {
+    border-radius: 3px;
+  }
+
+  .chat-input-wrapper {
+    padding: var(--space-sm) var(--space-md);
+    background: var(--color-bg-secondary);
+    border-top: 1px solid var(--color-border);
+  }
+
+  .message-input-field {
+    min-height: 2.25rem;
+    padding: 0.4rem 0.625rem;
+  }
+
+  .message-send {
+    min-height: 2.25rem;
+  }
+
+  .members-sidebar {
+    padding: var(--space-md) var(--space-sm);
+  }
+
+  .member-group {
+    margin-bottom: var(--space-md);
+  }
+
+  .member-item {
+    margin-bottom: 1px;
+    border-radius: 4px;
+  }
+
+  .member-row {
+    padding: 0.1875rem var(--space-sm);
+  }
+
+  .member-avatar {
+    width: 24px;
+    height: 24px;
+    font-size: 0.6875rem;
+  }
+
+  // ----- Wide screens: smaller type, a tighter grid, the log line ------------------------------------------------------
+
+  @include look-desktop {
+    --font-size-xs: max(0.6875rem, 12px);
+    --font-size-sm: 0.8125rem;
+    --font-size-base: 0.875rem;
+    --font-size-lg: 1rem;
+    --font-size-xl: 1.125rem;
+    --font-size-2xl: 1.25rem;
+    --font-size-3xl: 1.5rem;
+    --font-size-4xl: 1.75rem;
+
+    button,
+    .btn {
+      min-height: 30px;
+      padding: 0 0.75rem;
+      font-size: var(--font-size-sm);
+    }
+
+    .btn-icon {
+      min-width: 30px;
+      padding: 0;
+    }
+
+    :is(input, textarea, select) {
+      min-height: 32px;
+      padding: 0.35rem 0.625rem;
+    }
+
+    textarea {
+      min-height: 72px;
+    }
+
+    .server-chat-page {
+      grid-template-columns: 14.5rem minmax(0, 1fr) 14rem;
+    }
+
+    .server-info-header {
+      padding: var(--space-md);
+    }
+
+    .server-info-header .eyebrow {
+      display: none;
+    }
+
+    .server-info-description {
+      margin: 0.125rem 0 0.25rem;
+      font-size: var(--font-size-sm);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      color: var(--color-text-secondary);
+    }
+
+    .server-info-actions {
+      gap: var(--space-xs);
+    }
+
+    .server-info-icon {
+      width: 24px;
+      height: 24px;
+      font-size: var(--font-size-xs);
+    }
+
+    // The log line: the header (time, name) floats left of the text, and what follows clears it
+    .message-header {
+      float: left;
+      margin: 0 var(--space-sm) 0 0;
+      min-height: 1.45em;
+    }
+
+    .message-content::after {
+      content: "";
+      display: table;
+      clear: both;
+    }
+
+    :is(.message-quote, .message-reactions, .message-attachments, .message-edit-form, .message-remove-form, .message-confirm) {
+      clear: both;
+    }
+
+    .message-reactions {
+      margin-top: 2px;
+    }
+
+    // The servers: name and role on the left, the newest message beside them, on one row
+    .server-row-text {
+      display: grid;
+      grid-template-columns: minmax(9rem, 16rem) minmax(0, 1fr);
+      column-gap: var(--space-xl);
+      align-items: center;
+    }
+
+    .server-row-name { grid-column: 1; grid-row: 1; }
+    .server-row-meta { grid-column: 1; grid-row: 2; }
+    .server-row-description { display: none; }
+
+    .server-row-last {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+      margin: 0;
+    }
+
+    .page-header-row {
+      align-items: center;
+    }
+  }
+
+  // ----- Phone: the theme's drawer and panels, one step tighter -------------------------------------------------------
+
+  @include look-phone {
+    .rail-tile {
+      border-radius: 6px;
+      background: var(--color-bg-tertiary);
+    }
+
+    .rail-item.is-active .rail-tile,
+    .rail-messages.is-active {
+      border-radius: 6px;
+    }
+
+    .message-list-container {
+      padding: var(--space-xs) 0;
+    }
+
+    .message-item {
+      padding: 0.3125rem var(--space-md);
+      gap: 0.5rem;
+    }
+
+    .message-avatar {
+      width: 26px;
+      height: 26px;
+    }
+
+    .message-text {
+      font-size: 0.9375rem;
+    }
+  }
+}
+
+// ============================================================================
+// LOOK C: COMMONS
+// A friendly place people come back to: a pale indigo page with white cards floating on it, one violet, Figtree set
+// large, round corners and soft shadows. Every panel is a card and every message a bubble; the servers are a grid of
+// cards. Roomy and warm.
+// ============================================================================
+
+
+html[data-look="c"] {
+  color-scheme: light;
+  scrollbar-color: #b9bcdf transparent;
+
+  --color-bg-primary: #eef0fb;      // the page
+  --color-bg-secondary: #ffffff;    // cards
+  --color-bg-tertiary: #e6e8f8;     // hover, bubbles, chips
+  --color-bg-input: #f5f6fe;
+  --color-bg-rail: #e2e5f7;
+
+  --color-text-primary: #1c1d3a;    // (15.6:1)
+  --color-text-secondary: #4a4c70;  // (8.1:1)
+  --color-text-tertiary: #65678b;   // (5.5:1)
+
+  --color-accent: #5444de;          // violet (6.4:1 on white)
+  --color-accent-hover: #4535c8;
+  --color-accent-active: #382ab0;
+  --color-accent-ink: #ffffff;
+  --color-signal: #0a7761;          // moderators (5.5:1)
+
+  --color-success: #0a7761;
+  --color-warning: #94560a;
+  --color-error: #c4283a;
+
+  --color-border: #e1e4f6;
+  --color-rule: #d3d7ee;
+  --color-edge: #7a7da9;            // the outline of a quiet button (3.5:1)
+  --color-border-focus: #5444de;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+
+  --shadow-sm: 0 1px 2px rgb(44 40 120 / 0.08);
+  --shadow-md: 0 4px 14px rgb(44 40 120 / 0.1);
+  --shadow-lg: 0 16px 40px rgb(44 40 120 / 0.18);
+
+  --font-sans: var(--font-look-c-sans), "Figtree", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  // The theme's small labels, times and counts are a monospace; here they are Figtree
+  --font-mono: var(--font-look-c-sans), "Figtree", system-ui, sans-serif;
+  --font-code: var(--font-jetbrains-mono), Consolas, "Courier New", monospace;
+
+  --font-size-xs: max(0.8125rem, 13px);
+  --font-size-sm: 0.9375rem;
+  --font-size-base: 1.0625rem;
+  --font-weight-medium: 550;
+  --font-weight-semibold: 650;
+  --font-weight-bold: 750;
+  --line-height-normal: 1.55;
+
+  --space-md: 1.125rem;
+  --space-lg: 1.625rem;
+  --space-xl: 2.25rem;
+
+  @include look-tints;
+
+  // ----- Type ---------------------------------------------------------------------------------------------------------
+
+  :is(h1, h2, h3, h4, .page-title, .server-row-name, .settings-heading, .server-info-title, .state-title, .header-brand) {
+    font-weight: 800;
+    letter-spacing: -0.025em;
+  }
+
+  :is(code, pre, .message-inline-code, .message-code-block) {
+    font-family: var(--font-code);
+  }
+
+  :is(.message-timestamp, .count, .server-row-last-time, .mention-badge) {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :is(.eyebrow, .channel-nav-title, .member-group-label, .member-you, .audit-badge) {
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  // ----- Controls: round, lifted --------------------------------------------------------------------------------------
+
+  button,
+  .btn {
+    font-weight: 700;
+    box-shadow: 0 2px 6px rgb(84 68 222 / 0.3);
+
+    &.btn-secondary,
+    &.btn-ghost,
+    &.btn-danger-quiet,
+    &.btn-danger-outline {
+      box-shadow: none;
+    }
+
+    &.btn-secondary {
+      background: var(--color-bg-secondary);
+      border-color: var(--color-rule);
+      color: var(--color-text-primary);
+
+      @include look-hover {
+        &:hover {
+          background: var(--color-bg-tertiary);
+          border-color: var(--color-edge);
+          color: var(--color-text-primary);
+        }
+      }
+    }
+
+    &.btn-danger {
+      box-shadow: 0 2px 6px rgb(196 40 58 / 0.3);
+
+      &:hover {
+        background: #a81f30;
+        color: #fff;
+      }
+    }
+  }
+
+  :is(input, textarea, select) {
+    border-radius: 14px;
+    border-color: transparent;
+    background-color: var(--color-bg-input);
+  }
+
+  .chip,
+  .badge,
+  .message-you {
+    border-radius: 999px;
+  }
+
+  // ----- The site header: a soft white bar ----------------------------------------------------------------------------
+
+  .header {
+    background: rgb(255 255 255 / 0.82);
+    backdrop-filter: blur(14px);
+    border-bottom: 0;
+    box-shadow: 0 1px 0 var(--color-border), var(--shadow-sm);
+
+    .header-container {
+      min-height: 72px;
+    }
+
+    .header-brand {
+      font-size: 1.5rem;
+      font-weight: 850;
+      letter-spacing: -0.04em;
+
+      &::after {
+        width: 0.38em;
+        height: 0.38em;
+        margin-left: 0.12em;
+        background: linear-gradient(135deg, #8a7dff, var(--color-accent));
+      }
+    }
+
+    .header-nav-link {
+      padding: 0.45rem 1rem;
+      border-radius: 999px;
+      font-weight: 650;
+
+      &::after {
+        display: none;
+      }
+
+      &[aria-current="page"] {
+        background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+        color: var(--color-accent);
+      }
+
+      @include look-hover {
+        &:hover:not([aria-current="page"]) {
+          background: var(--color-bg-tertiary);
+        }
+      }
+    }
+
+    .header-lang {
+      background: var(--color-bg-secondary);
+      border-color: var(--color-rule);
+    }
+  }
+
+  .footer {
+    background: transparent;
+    border-top: 1px solid var(--color-rule);
+  }
+
+  // ----- Avatars and marks: soft squircles ----------------------------------------------------------------------------
+
+  .avatar,
+  .server-mark,
+  .rail-icon {
+    border: 0;
+    border-radius: 34%;
+    background: color-mix(in srgb, var(--color-accent) 12%, var(--color-bg-secondary));
+    color: var(--color-accent);
+    font-weight: 800;
+  }
+
+  .message-avatar,
+  .member-avatar {
+    border: 0;
+    background: var(--color-bg-secondary);
+  }
+
+  .member-avatar {
+    background: var(--color-bg-tertiary);
+  }
+
+  // ----- The servers list: a grid of cards ----------------------------------------------------------------------------
+
+  .page-title {
+    font-size: clamp(2.5rem, 5vw, 3.5rem);
+    font-weight: 850;
+    letter-spacing: -0.045em;
+  }
+
+  .server-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+    gap: 1.25rem;
+    border-top: 0;
+  }
+
+  .server-row {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 1.25rem;
+    padding: 1.5rem;
+    border: 0;
+    border-radius: 28px;
+    background: var(--color-bg-secondary);
+    box-shadow: var(--shadow-md);
+    transition: transform 200ms var(--ease-out), box-shadow 200ms var(--ease-out);
+
+    @include look-hover {
+      &:hover {
+        transform: translateY(-2px);
+        box-shadow: var(--shadow-lg);
+      }
+    }
+  }
+
+  .server-row-main {
+    flex: none;
+    align-items: flex-start;
+    gap: 1rem;
+  }
+
+  .server-mark {
+    width: 60px;
+    height: 60px;
+    font-size: 1.5rem;
+  }
+
+  .server-row-name {
+    font-size: 1.5rem;
+  }
+
+  .server-row-description {
+    margin: 0.25rem 0 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .server-row-last {
+    max-width: none;
+    padding: 0.625rem 0.875rem;
+    border-radius: 14px;
+    background: var(--color-bg-primary);
+  }
+
+  .server-row-side {
+    margin-top: auto;
+    justify-content: flex-start;
+  }
+
+  // ----- Settings: a card per section ---------------------------------------------------------------------------------
+
+  .settings-section {
+    margin-bottom: 1.25rem;
+    padding: 2rem 2.25rem;
+    border: 0;
+    border-radius: 28px;
+    background: var(--color-bg-secondary);
+    box-shadow: var(--shadow-md);
+  }
+
+  .settings-heading {
+    font-size: 1.375rem;
+  }
+
+  .danger-panel {
+    border-radius: 20px;
+  }
+
+  // ----- The server page: three cards on the page ---------------------------------------------------------------------
+
+  .channel-column,
+  .chat-main-area,
+  .chat-sidebar {
+    border: 0;
+    background: var(--color-bg-secondary);
+  }
+
+  .server-info-header {
+    margin: 0.625rem;
+    padding: 1rem;
+    border: 0;
+    border-radius: 20px;
+    background: var(--color-bg-primary);
+  }
+
+  .server-info-title {
+    font-size: 1.375rem;
+  }
+
+  .channel-nav {
+    padding: 0.5rem 0.625rem 0.75rem;
+  }
+
+  .channel-item {
+    margin-bottom: 4px;
+    border-radius: 14px;
+
+    &.is-active {
+      background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+
+      &::before {
+        display: none;
+      }
+
+      .channel-name {
+        color: var(--color-accent);
+        font-weight: 750;
+      }
+    }
+  }
+
+  .channel-link {
+    min-height: 42px;
+    border-radius: 14px;
+    font-size: var(--font-size-base);
+    font-weight: 600;
+  }
+
+  .unread-dot {
+    background: var(--color-accent);
+  }
+
+  .chat-channel-bar {
+    min-height: 68px;
+    padding: 0 1.5rem;
+    background: transparent;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .chat-channel-title {
+    font-size: 1.25rem;
+    font-weight: 800;
+  }
+
+  // The messages: a bubble each, the avatar inside it
+  .message-list-container {
+    gap: 0.625rem;
+    padding: 1.25rem 1.5rem;
+  }
+
+  .message-item {
+    max-width: min(100%, 38rem);
+    padding: 0.75rem 1.125rem 0.875rem 0.75rem;
+    border: 0;
+    border-radius: 22px 22px 22px 6px;
+    background: var(--color-bg-primary);
+
+    &.message-own {
+      background: color-mix(in srgb, var(--color-accent) 13%, var(--color-bg-secondary));
+    }
+
+    @include look-hover {
+      &:hover,
+      &.message-own:hover {
+        background: var(--color-bg-tertiary);
+      }
+    }
+  }
+
+  .message-author {
+    font-weight: 750;
+  }
+
+  .message-actions {
+    background: var(--color-bg-secondary);
+    border: 0;
+    border-radius: 999px;
+    box-shadow: var(--shadow-md);
+  }
+
+  .message-quote {
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+  }
+
+  .reaction-chip {
+    border-radius: 999px;
+    background: var(--color-bg-secondary);
+  }
+
+  // The composer: the field is a lifted pill
+  .chat-input-wrapper {
+    padding: 0.5rem 1.5rem 1.25rem;
+    border-top: 0;
+    background: transparent;
+  }
+
+  .message-input-field {
+    border-radius: 999px;
+    padding: 0.75rem 1.375rem;
+    box-shadow: inset 0 0 0 1px var(--color-border);
+  }
+
+  .message-send {
+    border-radius: 999px;
+  }
+
+  .members-sidebar {
+    padding: 1.25rem 0.875rem;
+  }
+
+  .member-group-label {
+    color: var(--color-accent);
+  }
+
+  .member-item {
+    margin-bottom: 4px;
+    border-radius: 16px;
+  }
+
+  .member-row {
+    padding: 0.5rem 0.625rem;
+  }
+
+  // ----- Wide screens: cards float on the page ------------------------------------------------------------------------
+
+  @include look-desktop {
+    .server-chat-page {
+      grid-template-columns: 19.5rem minmax(0, 1fr) 17rem;
+      gap: 14px;
+      padding: 14px;
+    }
+
+    .channel-column,
+    .chat-main-area,
+    .chat-sidebar {
+      border-radius: 28px;
+      box-shadow: var(--shadow-md);
+    }
+
+    .chat-sidebar {
+      overflow: hidden;
+    }
+  }
+
+  // ----- Phone: the theme's drawer and panels, softened ---------------------------------------------------------------
+
+  @include look-phone {
+    .has-panels .chat-channel-bar {
+      background: var(--color-bg-secondary);
+      box-shadow: var(--shadow-sm);
+      min-height: calc(60px + env(safe-area-inset-top, 0px));
+    }
+
+    .has-panels .chat-main-area {
+      border: 0;
+      background: var(--color-bg-primary);
+    }
+
+    .has-panels .chat-input-wrapper {
+      background: var(--color-bg-primary);
+    }
+
+    .has-panels .server-info-header {
+      margin: 0.5rem;
+    }
+
+    .rail-tile {
+      border-radius: 34%;
+      background: var(--color-bg-secondary);
+      color: var(--color-accent);
+    }
+
+    .rail-item.is-active .rail-tile,
+    .rail-messages.is-active {
+      border-radius: 34%;
+    }
+
+    .message-list-container {
+      padding: 0.875rem 0.75rem;
+      gap: 0.5rem;
+    }
+
+    .message-avatar {
+      background: var(--color-bg-tertiary);
+    }
+
+    .message-item {
+      max-width: 100%;
+      padding: 0.625rem 0.875rem 0.75rem 0.625rem;
+      background: var(--color-bg-secondary);
+
+      &.message-own {
+        background: color-mix(in srgb, var(--color-accent) 13%, var(--color-bg-secondary));
+      }
+    }
+
+    .settings-section {
+      padding: 1.5rem 1.25rem;
+    }
+
+    .server-row {
+      padding: 1.25rem;
+    }
+  }
+}

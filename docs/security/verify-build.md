@@ -18,18 +18,14 @@ It fetches `/.well-known/thecord/build-manifest.json`, its signature and the key
 
 ## 3. Rebuild the commit and compare
 
-The manifest names the commit it was built from. Build that commit yourself and compare:
+The manifest names the commit it was built from. Build that commit from nothing and compare the hash of your manifest with the signed one (the linked page runs it in the pinned Docker image, the strongest form; this is the short form on your own Node):
 
 ```
 git clone https://github.com/konrad-dahl/TheCord.git && cd TheCord
-git checkout build-<sequence>
-pnpm install --frozen-lockfile
-pnpm build
-node scripts/verify-manifest.mjs --manifest build/build-manifest.json --sig build/build-manifest.sig \
-  --key <public key> --dist .next --public public
+node scripts/reproduce-build.mjs --commit <commit> --clerk-key <the public Clerk key> --against build/build-manifest.json
 ```
 
-It prints `the build folder matches` when every file of your build hashes as the signed manifest says and none is missing or extra. If it does, the build the owner signed is the build of that commit. The build is repeatable to the byte only when `NODE_IMAGE` in `Dockerfile.deploy` is pinned by digest and you use the same image; until the owner sets it at release, a rebuild may differ in a file, and the command says which. A difference is a reason to ask, not by itself proof of tampering.
+The commit's files, its time, the public Clerk key and the Node image (pinned by digest in `Dockerfile.deploy`) are the whole input of a build, so your build gives the same files and the same manifest hash as the owner's. A difference is a reason to ask, and the command names the file that differs. The steps, the inputs and what the check cannot prove are in [rebuilding the published build](../verify-build.md); GitHub also rebuilds every commit twice on separate machines and fails unless the two manifests match (`.github/workflows/reproduce.yml`).
 
 ## 4. Check what your browser pinned
 

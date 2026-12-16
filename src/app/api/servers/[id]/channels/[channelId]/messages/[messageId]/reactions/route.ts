@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { canPost, getServerMember } from "@/lib/rbac";
 import { channelAudience, findReadableChannel } from "@/lib/channel-access";
 import { timeoutRefusal } from "@/lib/moderation-db";
+import { frozenRefusal } from "@/lib/legacy-cutover";
 import { MAX_REACTIONS_PER_MESSAGE, normalizeEmoji } from "@/lib/emoji";
 import { toPublicUser } from "@/lib/public-user";
 import { publish } from "@/lib/realtime/bus";
@@ -60,6 +61,10 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     // A member who is timed out reads and does not write: the answer says when it ends and why
     const timedOut = await timeoutRefusal(user.id, serverId);
     if (timedOut) return timedOut;
+
+    // A server that is switched to end-to-end encryption keeps its plaintext history read-only
+    const frozen = await frozenRefusal(serverId);
+    if (frozen) return frozen;
 
     const read = await readJson(req);
     if (!read.ok) return read.response;

@@ -12,6 +12,7 @@ import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
 import { keepMemberMentions } from "@/lib/mentions-server";
 import { removeStoredFiles } from "@/lib/uploads";
 import { timeoutRefusal, writeAudit } from "@/lib/moderation-db";
+import { frozenRefusal } from "@/lib/legacy-cutover";
 import { editMessageSchema } from "@/lib/validations/message";
 import { removeMessageSchema } from "@/lib/validations/moderation";
 import { guardMutation } from "@/lib/same-origin";
@@ -58,6 +59,10 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
     // Step 2: A timed-out member reads and does not write
     const timedOut = await timeoutRefusal(user.id, serverId);
     if (timedOut) return timedOut;
+
+    // A server that is switched to end-to-end encryption keeps its plaintext history read-only
+    const frozen = await frozenRefusal(serverId);
+    if (frozen) return frozen;
 
     // Step 2b: Parse and validate body
     const read = await readJson(request);

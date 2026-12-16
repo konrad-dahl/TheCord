@@ -5,6 +5,7 @@ import { getAcceptedUser } from "@/lib/auth";
 import { getServerMember, canPost } from "@/lib/rbac";
 import { findReadableChannel } from "@/lib/channel-access";
 import { timeoutRefusal } from "@/lib/moderation-db";
+import { frozenRefusal } from "@/lib/legacy-cutover";
 import { receiveUpload } from "@/lib/upload-route";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { guardMutation } from "@/lib/same-origin";
@@ -47,6 +48,10 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     // A member who is timed out reads and does not write: the answer says when it ends and why
     const timedOut = await timeoutRefusal(user.id, serverId);
     if (timedOut) return timedOut;
+
+    // A server that is switched to end-to-end encryption keeps its plaintext history read-only
+    const frozen = await frozenRefusal(serverId);
+    if (frozen) return frozen;
 
     // The channel has to be one of this server's, and one this person reads
     const channel = await findReadableChannel(user.id, serverId, channelId);

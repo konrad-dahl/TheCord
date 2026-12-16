@@ -8,6 +8,7 @@ import { channelAudience, findReadableChannel } from "@/lib/channel-access";
 import { publish } from "@/lib/realtime/bus";
 import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
 import { writeAudit } from "@/lib/moderation-db";
+import { frozenRefusal } from "@/lib/legacy-cutover";
 import { PIN_LIMIT, PinLimitError, PinTargetGoneError, canPinMessages, hasRoomForPin } from "@/lib/pins";
 import { guardMutation } from "@/lib/same-origin";
 
@@ -59,6 +60,10 @@ export const PUT = guardMutation(withStorableParams(async function PUT(request: 
     const found = await resolve(user, context);
     if (!found.ok) return found.answer;
     const { serverId, channelId, messageId, actor, message } = found;
+
+    // A server that is switched to end-to-end encryption keeps its plaintext history read-only: nothing new is pinned in it
+    const frozen = await frozenRefusal(serverId);
+    if (frozen) return frozen;
 
     let changed = false;
     try {

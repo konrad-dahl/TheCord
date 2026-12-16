@@ -22,6 +22,7 @@ vi.mock("@/lib/security-events", async () => (await import("./no-security-events
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     user: { findUnique: vi.fn() },
+    server: { findUnique: vi.fn(async () => ({ e2eeEnabledAt: null })) },
     directMessage: { findMany: vi.fn(async () => []) },
     attachment: { findMany: vi.fn(async () => []) },
     ban: { findMany: vi.fn(async () => []) },

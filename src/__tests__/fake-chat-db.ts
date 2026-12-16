@@ -75,6 +75,8 @@ export function createFakeChatDb() {
 
   const prisma = {
     ...moderation.models,
+    // A server that is not switched to end-to-end encryption: the plaintext routes ask (src/lib/legacy-cutover.ts)
+    server: { findUnique: vi.fn(async () => ({ e2eeEnabledAt: null })) },
     member: {
       findMany: vi.fn(async ({ where }: { where: Row }) => members.filter((m) => matches(where, m as Row))),
       findFirst: vi.fn(async ({ where }: { where: Row }) => members.find((m) => matches(where, m as Row)) ?? null),

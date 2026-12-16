@@ -16,6 +16,7 @@ import { messageWithAuthor, toRealtimeMessage } from "@/lib/realtime/message";
 import { announceMentions, keepMemberMentions } from "@/lib/mentions-server";
 import { AttachmentClaimError, claimUploads } from "@/lib/attachments-db";
 import { timeoutRefusal } from "@/lib/moderation-db";
+import { frozenRefusal } from "@/lib/legacy-cutover";
 import { MESSAGE_RATE, rateRefusal } from "@/lib/limits";
 import { readBaseline } from "@/lib/unread";
 import { markBlockedAuthors } from "@/lib/blocks";
@@ -238,6 +239,10 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     // A member who is timed out reads and does not post: the answer says when it ends and why
     const timedOut = await timeoutRefusal(user.id, serverId);
     if (timedOut) return timedOut;
+
+    // A server that is switched to end-to-end encryption keeps its plaintext history read-only
+    const frozen = await frozenRefusal(serverId);
+    if (frozen) return frozen;
 
     // The channel has to be one of this server's, and one this person reads: a private channel is a missing one to anyone else
     const channel = await findReadableChannel(user.id, serverId, channelId);

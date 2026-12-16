@@ -285,13 +285,18 @@ export function canSpeakInVoice(role: MemberRole, isRestricted: boolean, voiceMu
 
 /**
  * How a person stands to voice in a server, or null when they may not join at all (they are not a member). Every member
- * may join a voice channel and hear it; `canSpeak` says whether they also send sound. A member who is timed out is
+ * may join a voice channel and hear it; `canSpeak` says whether they also send sound, and `canSpeakIfUnmuted` whether they
+ * would if no moderator had muted them (the one thing a moderator can lift). A member who is timed out is
  * refused by the route (timeoutRefusal), which also says when it ends.
  */
 export async function getVoiceAccess(userId: string, serverId: string) {
   const member = await getServerMember(userId, serverId);
   if (!member) return null;
-  return { member, canSpeak: canSpeakInVoice(member.role, member.server.isRestricted, member.voiceMuted) };
+  return {
+    member,
+    canSpeak: canSpeakInVoice(member.role, member.server.isRestricted, member.voiceMuted),
+    canSpeakIfUnmuted: canSpeakInVoice(member.role, member.server.isRestricted, false),
+  };
 }
 
 /**

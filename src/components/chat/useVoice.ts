@@ -22,7 +22,7 @@ export interface VoiceConnection {
   /** The room the person is in or is joining; null when they are in none. */
   channelId: string | null;
   status: VoiceStatus;
-  /** Whether the room lets them speak (a guest of a restricted server and a muted member only listen). */
+  /** Whether the room lets them speak: false for a guest of a restricted server. A moderator's mute is not in it; it is in the person's own entry (serverMuted). */
   canSpeak: boolean;
   problem: VoiceProblem | null;
   /** The browser will not play the others' sound until the person taps (enableAudio is that tap's answer). */
@@ -164,7 +164,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
         setProblem(next);
       };
 
-      let answer: { url: string; token: string; canSpeak: boolean; participant: RealtimeVoiceParticipant };
+      let answer: { url: string; token: string; canSpeak: boolean; canSpeakIfUnmuted?: boolean; participant: RealtimeVoiceParticipant };
       try {
         const res = await fetch(roomPath(latest.current.serverId, target), { method: "POST", credentials: "include" });
         if (attempt.current !== mine) return;
@@ -223,7 +223,8 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
         return;
       }
       stopRetry();
-      setCanSpeak(answer.canSpeak);
+      // A moderator's mute is the participant's own flag, which a later event lifts: only the server's other rule is held here
+      setCanSpeak(answer.canSpeakIfUnmuted ?? answer.canSpeak);
       setStatus("connected");
     },
     [dropTransport, patch, retryLater, stopRetry, userId],

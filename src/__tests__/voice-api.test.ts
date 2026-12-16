@@ -254,6 +254,7 @@ describe("joining a voice channel", () => {
       const body = await res.json();
       expect(res.status).toBe(200);
       expect(body.canSpeak).toBe(false);
+      expect(body.canSpeakIfUnmuted).toBe(false);
       expect(verifyJwt(SECRET, body.token)!.video).toMatchObject({ canPublish: false, canSubscribe: true, canPublishSources: [] });
     });
 
@@ -270,6 +271,16 @@ describe("joining a voice channel", () => {
       expect((await canPublish()).canPublish).toBe(false);
       await leave("lounge");
       expect((await canPublish()).canPublish).toBe(false);
+    });
+
+    it("says of a muted member that lifting the mute is enough, and of a muted guest of a restricted server that it is not", async () => {
+      db.members.find((m) => m.userId === "bob")!.voiceMuted = true;
+      const open = await (await join("lounge")).json();
+      expect(open).toMatchObject({ canSpeak: false, canSpeakIfUnmuted: true });
+
+      db.servers.find((s) => s.id === "s1")!.isRestricted = true;
+      const restricted = await (await join("lounge")).json();
+      expect(restricted).toMatchObject({ canSpeak: false, canSpeakIfUnmuted: false });
     });
   });
 

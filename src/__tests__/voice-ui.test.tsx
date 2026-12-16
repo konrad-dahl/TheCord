@@ -224,6 +224,40 @@ describe("voice in the browser", () => {
     });
   });
 
+  describe("a person who joined while a moderator had muted them", () => {
+    beforeEach(() => {
+      joinAnswer.body = {
+        url: "wss://voice.example.test",
+        token: "tok-1",
+        canSpeak: false,
+        canSpeakIfUnmuted: true,
+        participant: person("me", "lounge", "GUEST", { serverMuted: true }),
+      };
+    });
+
+    it("keeps the microphone shut while the mute holds, and opens it when a moderator lifts it", async () => {
+      await mount();
+      await join();
+      expect(media.last().setMicrophone).toHaveBeenLastCalledWith(false);
+      expect(text()).toContain("A moderator muted you.");
+      expect(buttonByText("Mute")!.disabled).toBe(true);
+
+      await act(async () => seen.dispatch({ type: "voice.updated", participant: person("me", "lounge") }));
+      expect(media.last().setMicrophone).toHaveBeenLastCalledWith(true);
+      expect(text()).not.toContain("A moderator muted you.");
+      expect(buttonByText("Mute")!.disabled).toBe(false);
+    });
+
+    it("stays a listener when the server's own rule is what keeps them quiet", async () => {
+      joinAnswer.body = { ...joinAnswer.body, canSpeakIfUnmuted: false };
+      await mount();
+      await join();
+      await act(async () => seen.dispatch({ type: "voice.updated", participant: person("me", "lounge") }));
+      expect(media.last().setMicrophone).toHaveBeenLastCalledWith(false);
+      expect(text()).toContain("You can listen here but not speak in this server.");
+    });
+  });
+
   describe("what the browser holds back", () => {
     it("says so when the browser refuses the microphone, and tries again when the person mutes and unmutes", async () => {
       await mount();

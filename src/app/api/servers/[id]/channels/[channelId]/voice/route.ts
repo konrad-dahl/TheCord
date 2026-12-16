@@ -24,7 +24,8 @@ interface RouteContext {
  * POST /api/servers/[id]/channels/[channelId]/voice
  * Join a voice channel (requires membership; a member who is timed out is refused with the time and the reason). The
  * answer is what the browser connects to the media server with: its address and a token for this one room, made
- * without the right to speak when the member may not (a guest in a restricted server, a member a moderator muted).
+ * without the right to speak when the member may not (a guest in a restricted server, a member a moderator muted);
+ * `canSpeakIfUnmuted` says whether they could if no moderator had muted them, so a client knows a lifted mute is enough.
  * A person is in one voice channel at a time: joining another moves them, and the room they left is told to drop them.
  * Joining the channel the person is already in gives a new token and changes nothing else, so a reload or a lost
  * connection can ask again. 503 when voice is not set up on this installation.
@@ -103,7 +104,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
       canPublish: access.canSpeak,
     });
 
-    return NextResponse.json({ url: config.url, token, canSpeak: access.canSpeak, participant });
+    return NextResponse.json({ url: config.url, token, canSpeak: access.canSpeak, canSpeakIfUnmuted: access.canSpeakIfUnmuted, participant });
   } catch (error) {
     console.error("POST /api/servers/[id]/channels/[channelId]/voice error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

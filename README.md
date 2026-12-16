@@ -272,6 +272,19 @@ Features are built in vertical slices (for example Auth, Server CRUD, Messaging)
 
 The app runs as a container on a Linux server I administer myself, with PostgreSQL 16 on the same server. Every application on the server has its own Docker network. Outgoing traffic to the internet is blocked except to Cloudflare's address ranges, where Clerk is reached, and the server's other services are closed to the container. The database `thecord` is reached over the application's own network; `DATABASE_URL` and `DIRECT_URL` get the same value, and the deploy script applies the migrations before every deployment. Clerk is the only external service the app calls. `GET /api/health` shows whether sign-in works.
 
+## Security and encryption
+
+TheCord is being built so that only the members of a group can read what the group says or shares, text, files and voice, and so that the server's owner is no exception: keys live on members' devices only, there is no master key, and a lost key means lost history. The design is MLS (RFC 9420) per set of readers, in the browser, with a chat client on its own origin and a signed, verifiable build.
+
+It ships as **one cut-over**. The code is in this repository and dark behind `E2EE_ENABLED`; **today messages and files are still stored readable and voice is not encrypted**, and the privacy policy says so. One flip turns the encrypted clients on, and the same release deletes every stored readable message and file. The pages in [docs/security](docs/security/README.md) say, in plain English, what exists now and what arrives with the switch:
+
+- [Design](docs/security/design.md): MLS per group of readers, devices and the identity key, files, voice, the recovery key.
+- [Threat model](docs/security/threat-model.md): each adversary and what they get, and what no design can promise.
+- [What the server still sees](docs/security/server-visible-data.md): the exact list (membership, presence, typing, read markers, timing, sizes, addresses).
+- [The limit of the web client](docs/security/web-client-limit.md): an operator who ships altered code can read one person's messages, and how the signed manifest, subresource integrity and a rebuild by anyone narrow that.
+- [Lost keys mean lost history](docs/security/lost-keys.md): the decision.
+- [Verifying the build](docs/security/verify-build.md): the steps to check that what the chat origin serves is the code here.
+
 ## Privacy and data
 
 **What is stored.** Only the personal data the app needs: `email`, `clerkId`, `name`, `termsVersion` and `termsAcceptedAt` (which version of the terms the person accepted and when, kept as proof of that consent), the read markers (`ChannelRead`: which member has read which channel up to when, kept to show what is new to them) and the mentions (`Mention`: which message mentions which person), the reactions (`Reaction`: the emoji, the message and the time, with a link to the person), the link from a reply to the message it answers (`replyToId`) and the time of the last edit (`editedAt`), the direct messages (`DirectMessage`, stored like other messages: the text, the time sent, `editedAt` and the author) with the conversation that pairs two people (`Conversation`) and each person's read marker in it (`ConversationRead`), a message's link to the account that wrote it (`Message.authorUserId`, kept when the person is removed from a server and removed when the account is deleted), and the servers', memberships' and messages' own fields. The moderation tables hold what a ban, a time-out or a moderation action needs: `Ban` (the server, the account, the role the person had, the reason and who banned them), `Timeout` (the server, the account, when it ends, the reason and who gave it) and `AuditEntry` (the server, the action, the actor, the target, the reason, the length of a time-out and the time). The entry links to accounts and holds no name and no message text. The profile picture and the server icon are kept on the person's and the server's own rows as the id of a file, its type and its size (`User.avatarId`, `avatarType`, `avatarSize`; `Server.iconId`, `iconType`, `iconSize`), with a server's `description` and a channel's `topic` as plain text. The app and the database store no IP addresses, location data or device fingerprints. The server's edge (Caddy) does log every request with time, IP address, method, path without the query string, status code, size and response time, without headers or cookies, for at most 14 days.
@@ -486,6 +499,7 @@ On the server TheCord runs on, the `preview` command (documented in the server's
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md): the request path, data model, roles and permissions, security layers and deploy flow.
+- [docs/security](docs/security/README.md): the encryption design, the threat model, what the server still sees, the web client's limit, lost keys and how to verify the build.
 - [CONTRIBUTING.md](CONTRIBUTING.md): the checks a change must pass, branches, pull requests, commit style and the terms a contribution comes under.
 - [SECURITY.md](SECURITY.md): supported versions and how to report a vulnerability privately.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release.

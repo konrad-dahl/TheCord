@@ -15,6 +15,7 @@ import { attachmentIdsWhere } from "@/lib/attachments-db";
 import { removeStoredFiles } from "@/lib/uploads";
 import { guardMutation } from "@/lib/same-origin";
 import { closeRooms, voiceChannelIdsOf } from "@/lib/voice-db";
+import { sealedOnWire } from "@/lib/sealed-names";
 
 /**
  * GET /api/servers/[id]
@@ -65,6 +66,7 @@ export const GET = withStorableParams(async function GET(
   return NextResponse.json({
     id: server.id,
     name: server.name,
+    ...(server.nameSealed && { nameSealed: sealedOnWire(server.nameSealed) }),
     ...(showInvite && inviteSummary(server.invites)),
     ...(showInvite && { requireApproval: server.requireApproval }),
     isRestricted: server.isRestricted,
@@ -134,10 +136,21 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
     );
   }
 
+  // A server on end-to-end encryption keeps no name a person typed: the name is sealed on the owner's device, and `name` holds the id
+  const current = await prisma.server.findUnique({ where: { id: serverId }, select: { e2eeEnabledAt: true } });
+  const switched = !!current?.e2eeEnabledAt;
+  if (switched && validatedData.name !== undefined) {
+    return NextResponse.json({ error: "sealed_name_required" }, { status: 400 });
+  }
+  if (!switched && validatedData.sealedName !== undefined) {
+    return NextResponse.json({ error: "not_switched" }, { status: 400 });
+  }
+  const { sealedName, ...plain } = validatedData;
+
   // Step 4: Update server
   const server = await prisma.server.update({
     where: { id: serverId },
-    data: validatedData,
+    data: { ...plain, ...(sealedName !== undefined && { nameSealed: sealedName }) },
     include: {
       owner: { select: PUBLIC_USER_SELECT },
       invites: liveInvitesInclude(),
@@ -145,13 +158,14 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
   });
 
   // The write has committed: a new name reaches every open client of the server
-  if (validatedData.name !== undefined) publish(serverId, { type: "server.updated", name: server.name });
+  if (validatedData.name !== undefined || sealedName !== undefined) publish(serverId, { type: "server.updated", name: server.name });
 
   // Step 5: Return updated server, with the invite code for whoever may share it
   const showInvite = await canGenerateInvite(user.id, serverId);
   return NextResponse.json({
     id: server.id,
     name: server.name,
+    ...(server.nameSealed && { nameSealed: sealedOnWire(server.nameSealed) }),
     ...(showInvite && inviteSummary(server.invites)),
     ...(showInvite && { requireApproval: server.requireApproval }),
     isRestricted: server.isRestricted,

@@ -79,6 +79,14 @@ export function createFakeCutoverDb() {
       }),
       updateMany: model(() => state.servers).updateMany,
     },
+    channel: {
+      findMany: vi.fn(async ({ where, select }: { where?: Row; select?: Row } = {}) => find(state.channels, where).map((r) => (select ? Object.fromEntries(Object.keys(select).map((k) => [k, r[k]])) : { ...r }))),
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Row }) => {
+        const row = state.channels.find((c) => c.id === where.id)!;
+        Object.assign(row, data);
+        return { ...row };
+      }),
+    },
     member: {
       findFirst: vi.fn(async ({ where }: { where: Row }) => {
         const m = state.members.find((x) => matches(x, where));
@@ -102,6 +110,11 @@ export function createFakeCutoverDb() {
     }),
     report: model(() => state.reports),
     auditEntry: {
+      updateMany: vi.fn(async ({ where, data }: { where?: Row; data: Row }) => {
+        const hit = find(state.audit, where);
+        for (const r of hit) Object.assign(r, data);
+        return { count: hit.length };
+      }),
       create: vi.fn(async ({ data }: { data: Row }) => {
         const row = { id: id("audit"), createdAt: new Date(), ...data };
         state.audit.push(row);
@@ -135,15 +148,15 @@ export function createFakeCutoverDb() {
       state.users.push({ id: userId, name, email: `${userId}@example.test` });
     },
     addServer(serverId: string, ownerId: string, extra: Row = {}) {
-      state.servers.push({ id: serverId, name: serverId, ownerId, isRestricted: false, e2eeEnabledAt: null, legacyPurgedAt: null, ...extra });
+      state.servers.push({ id: serverId, name: `Secret server ${serverId}`, ownerId, isRestricted: false, e2eeEnabledAt: null, legacyPurgedAt: null, nameSealed: null, ...extra });
       state.members.push({ id: `m-${serverId}-${ownerId}`, serverId, userId: ownerId, role: "OWNER", createdAt: new Date() });
-      state.channels.push({ id: `${serverId}-general`, serverId, name: "general" });
+      state.channels.push({ id: `${serverId}-general`, serverId, name: "general", nameSealed: null });
     },
     addMember(serverId: string, userId: string, role = "GUEST") {
       state.members.push({ id: `m-${serverId}-${userId}`, serverId, userId, role, createdAt: new Date() });
     },
     addChannel(serverId: string, channelId: string) {
-      state.channels.push({ id: channelId, serverId, name: channelId });
+      state.channels.push({ id: channelId, serverId, name: `plain-${channelId}`, nameSealed: null });
     },
     /** A message with a reaction, a mention, an edit trail and a file; returns the message and the file's id. */
     addMessage(serverId: string, channelId: string, content: string, options: { file?: { id: string; size: number } } = {}) {

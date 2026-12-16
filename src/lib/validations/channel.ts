@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { CHANNEL_TOPIC_MAX } from "../pictures";
 import { plainTextSchema } from "./plain-text";
+import { sealedNameSchema } from "../sealed-names";
 
 /** The channel every server starts with, and the one the migration gave the servers that existed before channels. */
 export const DEFAULT_CHANNEL_NAME = "general";
@@ -69,8 +70,19 @@ export const createChannelSchema = z.object({
 });
 
 /**
+ * Create Channel for a server on end-to-end encryption: the name is sealed on the owner's device (`sealedName`), and a plain
+ * `name` is refused by the route before this is read, so the server never holds what the channel is called.
+ */
+export const createSealedChannelSchema = z.object({
+  sealedName: sealedNameSchema,
+  kind: channelKindSchema.default("TEXT"),
+  isPrivate: z.boolean("isPrivate must be true or false").optional(),
+  userIds: channelUserIdsSchema.optional(),
+});
+
+/**
  * Update Channel validation schema
- * - name: optional, a valid channel name
+ * - name: optional, a valid channel name (refused on a server on end-to-end encryption, which takes `sealedName` instead)
  * - position: optional, the place the channel takes in the list, counted from 0 (the list is renumbered around it)
  * - topic: optional plain text of up to 120 characters; an empty one clears it (null)
  * - isPrivate: optional, makes the channel private (true) or public (false)
@@ -80,6 +92,7 @@ export const createChannelSchema = z.object({
 export const updateChannelSchema = z
   .object({
     name: channelNameSchema.optional(),
+    sealedName: sealedNameSchema.optional(),
     position: z
       .number("Position must be a whole number")
       .int("Position must be a whole number")
@@ -92,6 +105,7 @@ export const updateChannelSchema = z
   .refine(
     (data) =>
       data.name !== undefined ||
+      data.sealedName !== undefined ||
       data.position !== undefined ||
       data.topic !== undefined ||
       data.isPrivate !== undefined ||

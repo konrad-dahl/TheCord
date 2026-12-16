@@ -1,0 +1,37 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { bytesSchema } from "./e2ee-server/bytes";
+import { INVITE_PREVIEW_MAX_BYTES } from "./e2ee-server/limits";
+
+/**
+ * The names of a server on end-to-end encryption (D-0417, D-0423; audit 2.2.14 and the cut-over card). The server's name and each
+ * channel's name are sealed in the browser of a member under a key the server never holds (`src/lib/e2ee/names.ts` says how), and
+ * the database keeps the sealed bytes in `nameSealed`. The plain `name` column stays, because the schema asks for one and every
+ * reader of it still works, but it then holds the row's own id: nothing a person typed, so a dump names no server and no channel.
+ *
+ * The server checks only that the bytes are the size of a sealed name. It cannot tell a name from random bytes, and it must not be
+ * able to: that is what makes the column opaque.
+ */
+
+/** A sealed name is a version byte, the key's version (4 bytes), a nonce (12), at least one byte and the tag (16). */
+export const SEALED_NAME_MIN_BYTES = 34;
+/** The same ceiling as the sealed card of an invite: a name of 32 or 100 characters in any script is well under it. */
+export const SEALED_NAME_MAX_BYTES = INVITE_PREVIEW_MAX_BYTES;
+
+export const sealedNameSchema = bytesSchema(SEALED_NAME_MAX_BYTES, SEALED_NAME_MIN_BYTES);
+
+/** What the owner sends with the switch: the sealed name of the server and of every one of its channels, by channel id. */
+export const switchNamesSchema = z.strictObject({
+  server: sealedNameSchema,
+  channels: z.record(z.string().min(1).max(64), sealedNameSchema),
+});
+export type SwitchNames = z.infer<typeof switchNamesSchema>;
+
+/** A new row's id and the placeholder its `name` holds: the same text, so it is unique wherever a name has to be. */
+export function opaqueId(): { id: string; name: string } {
+  const id = randomUUID();
+  return { id, name: id };
+}
+
+/** A sealed name as the clients receive it (base64url), or null for a name that is not sealed. */
+export const sealedOnWire = (bytes: Uint8Array | null | undefined): string | null => (bytes ? Buffer.from(bytes).toString("base64url") : null);

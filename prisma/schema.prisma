@@ -287,6 +287,10 @@ model Server {
   // it goes with it); backups hold the old rows until the window of LEGACY_BACKUP_WINDOW_DAYS has passed. Null: not yet.
   e2eeEnabledAt  DateTime?
   legacyPurgedAt DateTime?
+  // The server's name as its members' devices sealed it (src/lib/sealed-names.ts), set at the switch and with every rename after.
+  // Once it is set, `name` holds the server's id and nothing a person typed, so a dump of the database names no server. Null
+  // before the switch.
+  nameSealed     Bytes?
 
   // The server icon, kept like a profile picture (see User.avatarId); the members of the server may read it, and it goes
   // with the server.
@@ -319,6 +323,9 @@ model Server {
 model Channel {
   id       String      @id @default(uuid())
   name     String
+  // The channel's name as the devices of the server's members sealed it, when the server is on end-to-end encryption; then `name`
+  // holds the channel's id (it is unique in the server, as any name is) and nothing a person typed. Null before the switch.
+  nameSealed Bytes?
   position Int
   kind     ChannelKind @default(TEXT)
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SERVER_DESCRIPTION_MAX } from "../pictures";
+import { sealedNameSchema } from "../sealed-names";
 import { cleanPlainText, characterCount, isBlankText, plainTextSchema } from "./plain-text";
 
 export const SERVER_NAME_MIN = 3;
@@ -36,10 +37,12 @@ export const createServerSchema = z.object({
 export const updateServerSchema = z
   .object({
     name: serverNameSchema.optional(),
+    // The name of a server on end-to-end encryption, sealed on the owner's device; `name` is refused there
+    sealedName: sealedNameSchema.optional(),
     isRestricted: z.boolean().optional(),
     description: plainTextSchema(SERVER_DESCRIPTION_MAX, "Description must be 240 characters or less").optional(),
   })
-  .refine((data) => data.name !== undefined || data.isRestricted !== undefined || data.description !== undefined, {
+  .refine((data) => data.name !== undefined || data.sealedName !== undefined || data.isRestricted !== undefined || data.description !== undefined, {
     message: "At least one field must be provided",
   });
 

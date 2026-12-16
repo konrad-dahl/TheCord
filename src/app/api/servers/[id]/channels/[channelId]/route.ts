@@ -15,6 +15,7 @@ import {
   UnknownMemberError,
 } from "@/lib/channel-access";
 import { writeAudit } from "@/lib/moderation-db";
+import { isFrozen } from "@/lib/legacy-cutover";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { announceRemovals, closeChannelGroup } from "@/lib/e2ee-server/removal";
 import { updateChannelSchema } from "@/lib/validations/channel";
@@ -90,8 +91,13 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
 
+    // A server on end-to-end encryption names its channels with a sealed name and keeps no plain one
+    const switched = await isFrozen(serverId);
+    if (switched && validatedData.name !== undefined) return NextResponse.json({ error: "sealed_name_required" }, { status: 400 });
+    if (!switched && validatedData.sealedName !== undefined) return NextResponse.json({ error: "not_switched" }, { status: 400 });
+
     // Step 3: Check ownership (RBAC), for each thing the request changes
-    if (validatedData.name !== undefined && !(await canRenameChannel(user.id, serverId))) {
+    if ((validatedData.name !== undefined || validatedData.sealedName !== undefined) && !(await canRenameChannel(user.id, serverId))) {
       return NextResponse.json(
         { error: "Forbidden: Only the server owner can rename channels" },
         { status: 403 }
@@ -177,6 +183,7 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
           ...(c.id === channelId && validatedData.name !== undefined && validatedData.name !== c.name
             ? { name: validatedData.name }
             : {}),
+          ...(c.id === channelId && validatedData.sealedName !== undefined ? { nameSealed: validatedData.sealedName } : {}),
           ...(c.id === channelId && validatedData.topic !== undefined && validatedData.topic !== c.topic
             ? { topic: validatedData.topic }
             : {}),
@@ -228,7 +235,7 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
         let rekey: "create" | "close" | null = null;
         if (nextPrivate !== channel.isPrivate || listChanged) {
           const what = nextPrivate !== channel.isPrivate ? (nextPrivate ? "made private" : "made public") : "readers changed";
-          await writeAudit(tx, { serverId, action: "CHANNEL_ACCESS", actorId: user.id, targetId: null, reason: `#${validatedData.name ?? channel.name}: ${what}` });
+          await writeAudit(tx, { serverId, action: "CHANNEL_ACCESS", actorId: user.id, targetId: null, reason: switched ? what : `#${validatedData.name ?? channel.name}: ${what}` });
         }
         if (nextPrivate !== channel.isPrivate) {
           if (encrypted) {

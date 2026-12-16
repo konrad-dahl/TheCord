@@ -1,5 +1,6 @@
 import type { ChannelKind, Prisma } from "@prisma/client";
 import type { RealtimeChannel, WireEvent } from "./bus";
+import { sealedOnWire } from "../sealed-names";
 
 /**
  * Channels on the wire and in the client's list. Pure functions, like merge.ts for messages: the list stays right
@@ -10,6 +11,8 @@ import type { RealtimeChannel, WireEvent } from "./bus";
 interface ChannelRow {
   id: string;
   name: string;
+  /** The sealed name of a channel of a server on end-to-end encryption; absent or null for any other. */
+  nameSealed?: Uint8Array | null;
   position: number;
   topic?: string | null;
   /** Left off by a query that never read it, which is a public channel (the column's default). */
@@ -32,6 +35,7 @@ export function toRealtimeChannel(channel: ChannelRow): RealtimeChannel {
   return {
     id: channel.id,
     name: channel.name,
+    ...(channel.nameSealed ? { nameSealed: sealedOnWire(channel.nameSealed)! } : {}),
     position: channel.position,
     topic: channel.topic ?? null,
     isPrivate: channel.isPrivate ?? false,
@@ -96,5 +100,5 @@ export function applyChannelEvent(list: RealtimeChannel[], event: WireEvent): Re
 }
 
 function sameChannel(a: RealtimeChannel, b: RealtimeChannel): boolean {
-  return a.name === b.name && a.position === b.position && a.topic === b.topic && a.isPrivate === b.isPrivate && a.kind === b.kind && a.createdAt === b.createdAt && a.serverId === b.serverId;
+  return a.name === b.name && a.nameSealed === b.nameSealed && a.position === b.position && a.topic === b.topic && a.isPrivate === b.isPrivate && a.kind === b.kind && a.createdAt === b.createdAt && a.serverId === b.serverId;
 }

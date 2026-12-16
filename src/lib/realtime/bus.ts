@@ -25,7 +25,10 @@ export type Audience = readonly string[] | null;
 /** A channel as the clients see it: the shape the channels routes return, with the date as an ISO string. */
 export interface RealtimeChannel {
   id: string;
+  /** What the channel is called; on a server on end-to-end encryption the channel's id, the real name being `nameSealed`. */
   name: string;
+  /** The name sealed on a member's device (base64url), present only for a server on end-to-end encryption; the client opens it. */
+  nameSealed?: string;
   /** Whether only the owner, the moderators and the members listed on it read it; the list shows a lock for it. */
   isPrivate: boolean;
   /** Orders the server's list: sorted by it, then by createdAt. A move numbers the list from 0; a delete leaves a gap. */

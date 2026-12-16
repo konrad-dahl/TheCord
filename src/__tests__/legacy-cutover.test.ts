@@ -38,7 +38,13 @@ async function call(handler: (req: NextRequest, c: ReturnType<typeof ctx>) => Pr
   return { status: res.status, body: await res.json() };
 }
 const status = (userId: string | null, serverId = "s1") => call(STATUS as never, userId, undefined, serverId);
-const switchIt = (userId: string | null, body: unknown = { acknowledged: true }) => call(SWITCH as never, userId, body);
+/** What the owner's device sends: the sealed name of the server and of each of its channels (opaque bytes to the server). */
+const sealed = (n: number) => Buffer.alloc(40, n).toString("base64url");
+const namesOf = (serverId = "s1") => ({
+  server: sealed(1),
+  channels: Object.fromEntries(db.state.channels.filter((c) => c.serverId === serverId).map((c, i) => [c.id, sealed(10 + i)])),
+});
+const switchIt = (userId: string | null, body: unknown = { acknowledged: true, names: namesOf() }) => call(SWITCH as never, userId, body);
 const purge = (userId: string | null, body: unknown = { acknowledged: true }) => call(PURGE as never, userId, body);
 
 let dir: string;
@@ -121,8 +127,10 @@ describe("the switch", () => {
     expect((await switchIt("stranger")).status).toBe(403);
     expect((await switchIt(null)).status).toBe(401);
     expect((await switchIt("owen", {})).status).toBe(400);
-    expect((await switchIt("owen", { acknowledged: false })).status).toBe(400);
-    expect((await switchIt("owen", { acknowledged: true, extra: 1 })).status).toBe(400);
+    expect((await switchIt("owen", { acknowledged: false, names: namesOf() })).status).toBe(400);
+    expect((await switchIt("owen", { acknowledged: true })).status).toBe(400);
+    expect((await switchIt("owen", { acknowledged: true, names: namesOf(), extra: 1 })).status).toBe(400);
+    expect((await switchIt("owen", { acknowledged: true, names: { ...namesOf(), server: "AAAA" } })).status).toBe(400);
     gate.stale = true;
     expect((await switchIt("owen")).status).toBe(403);
     expect(db.state.servers[0].e2eeEnabledAt).toBeNull();
@@ -147,6 +155,51 @@ describe("the switch", () => {
     expect(again.body.error).toBe("already_switched");
     expect(db.state.servers[0].e2eeEnabledAt).toBe(at);
     expect(db.state.audit).toHaveLength(1);
+  });
+});
+
+describe("the names at the switch", () => {
+  const dump = () => JSON.stringify({ servers: db.state.servers, channels: db.state.channels, audit: db.state.audit }, (_k, v) => (v && v.type === "Buffer" ? "<bytes>" : v));
+
+  it("replaces every plain name of the server by its id and keeps the sealed ones, so a dump names nothing", async () => {
+    db.state.audit.push({ id: "old", serverId: "s1", action: "CHANNEL_ACCESS", reason: "#plain-s1-second: made private" });
+    expect(dump()).toContain("Secret server s1");
+    const names = namesOf();
+    const done = await switchIt("owen", { acknowledged: true, names });
+    expect(done.status).toBe(200);
+    const [server, other] = db.state.servers;
+    expect(server.name).toBe("s1");
+    expect(Buffer.from(server.nameSealed).toString("base64url")).toBe(names.server);
+    for (const c of db.state.channels.filter((c) => c.serverId === "s1")) {
+      expect(c.name).toBe(c.id);
+      expect(Buffer.from(c.nameSealed).toString("base64url")).toBe(names.channels[c.id]);
+    }
+    expect(db.state.audit.find((a) => a.id === "old")!.reason).toBeNull();
+    const text = dump();
+    expect(text).not.toContain("Secret server s1");
+    expect(text).not.toContain("plain-");
+    // Another server's names are not touched
+    expect(other.name).toBe("Secret server s2");
+    expect(db.state.channels.find((c) => c.serverId === "s2")!.name).toBe("general");
+  });
+
+  it("is refused, with nothing written, when the names do not match the server's channels", async () => {
+    const names = namesOf();
+    const [first] = Object.keys(names.channels);
+    const missing = { ...names, channels: Object.fromEntries(Object.entries(names.channels).filter(([id]) => id !== first)) };
+    const extra = { ...names, channels: { ...names.channels, "not-a-channel-of-this-server": sealed(99) } };
+    for (const bad of [missing, extra, { ...names, channels: {} }]) {
+      const res = await switchIt("owen", { acknowledged: true, names: bad });
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe("names_mismatch");
+    }
+    expect(db.state.servers[0].e2eeEnabledAt).toBeNull();
+    expect(db.state.servers[0].name).toBe("Secret server s1");
+    expect(db.state.servers[0].nameSealed).toBeNull();
+    expect(db.state.channels.filter((c) => c.serverId === "s1").every((c) => c.nameSealed === null && c.name !== c.id)).toBe(true);
+    expect(db.state.audit).toEqual([]);
+    // With the right names it goes through
+    expect((await switchIt("owen")).status).toBe(200);
   });
 });
 

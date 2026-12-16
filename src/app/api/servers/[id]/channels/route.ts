@@ -8,7 +8,9 @@ import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getServerMember, canCreateChannel } from "@/lib/rbac";
 import { channelAudience, listedMemberIds, listReadableChannels, UnknownMemberError } from "@/lib/channel-access";
-import { createChannelSchema } from "@/lib/validations/channel";
+import { createChannelSchema, createSealedChannelSchema, type CreateChannelInput } from "@/lib/validations/channel";
+import { isFrozen } from "@/lib/legacy-cutover";
+import { opaqueId } from "@/lib/sealed-names";
 import { publish } from "@/lib/realtime/bus";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { MAX_CHANNELS_PER_SERVER, TOO_MANY_CHANNELS } from "@/lib/limits";
@@ -91,12 +93,21 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
       );
     }
 
+    // A server on end-to-end encryption names its channels with a sealed name and keeps no plain one
+    const switched = await isFrozen(serverId);
+
     // Validate input
-    let validatedData;
+    let validatedData: CreateChannelInput & { sealedName?: Buffer };
     try {
       const read = await readJson(req);
       if (!read.ok) return read.response;
-      validatedData = createChannelSchema.parse(read.data);
+      if (switched) {
+        if (typeof read.data === "object" && read.data !== null && "name" in read.data) return NextResponse.json({ error: "sealed_name_required" }, { status: 400 });
+        const sealed = createSealedChannelSchema.parse(read.data);
+        validatedData = { ...sealed, name: "" };
+      } else {
+        validatedData = createChannelSchema.parse(read.data);
+      }
     } catch (error) {
       if (error instanceof ZodError) {
         return NextResponse.json({ error: error.issues[0].message }, { status: 400 });
@@ -130,10 +141,12 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
             _max: { position: true },
           });
           if ((await tx.channel.count({ where: { serverId } })) >= MAX_CHANNELS_PER_SERVER) return null;
+          // A sealed name is stored beside an id as its plain name, which is unique like any other and tells nothing
+          const named = validatedData.sealedName ? { ...opaqueId(), nameSealed: validatedData.sealedName } : { name: validatedData.name };
           return tx.channel.create({
             data: {
               serverId,
-              name: validatedData.name,
+              ...named,
               kind: validatedData.kind,
               position: (last._max.position ?? -1) + 1,
               ...(isPrivate && { isPrivate, members: { create: listed.map((memberId) => ({ memberId })) } }),

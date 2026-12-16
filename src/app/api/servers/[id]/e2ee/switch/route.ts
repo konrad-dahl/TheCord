@@ -9,14 +9,20 @@ import { publish } from "@/lib/realtime/bus";
 import { guardMutation } from "@/lib/same-origin";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { switchServer, toCutoverStatus } from "@/lib/legacy-cutover";
+import { switchNamesSchema } from "@/lib/sealed-names";
 
-const switchSchema = z.strictObject({ acknowledged: z.literal(true, { error: "Confirm that you understood what happens to the earlier messages" }) });
+const switchSchema = z.strictObject({
+  acknowledged: z.literal(true, { error: "Confirm that you understood what happens to the earlier messages" }),
+  names: switchNamesSchema,
+});
 
 /**
- * POST /api/servers/[id]/e2ee/switch  { acknowledged: true }
+ * POST /api/servers/[id]/e2ee/switch  { acknowledged: true, names: { server, channels: { [channelId]: sealed } } }
  * The owner switches the server to end-to-end encryption, once and for good. From then on the server's plaintext history is
- * read-only (every plaintext write route answers 409 `legacy_frozen`) and the messages said in it are encrypted. Nothing is
- * deleted by this: the earlier messages stay readable, labelled as not encrypted, until the owner purges them
+ * read-only (every plaintext write route answers 409 `legacy_frozen`) and the messages said in it are encrypted. `names` are the
+ * server's name and each channel's name, sealed on the owner's device (src/lib/sealed-names.ts), one for every channel the server
+ * has: the plain names are overwritten with the rows' ids in the same transaction (409 `names_mismatch` when a channel was made or
+ * deleted since the list was read). Nothing else is deleted by this: the earlier messages stay readable, labelled as not encrypted, until the owner purges them
  * (`POST .../e2ee/purge`). `acknowledged: true` is required, so a request is only valid from a client that showed what the
  * switch does (`GET /api/servers/[id]/e2ee` carries the counts). Needs a proof of the second factor younger than ten minutes.
  * One audit entry, E2EE_SWITCH, in the same transaction. Owner only (403); 409 `already_switched` on a second call; 404 while
@@ -38,10 +44,10 @@ export const POST = guardMutation(withStorableParams(async function POST(request
     const parsed = switchSchema.safeParse(read.data);
     if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Invalid request" }, { status: 400 });
 
-    const result = await switchServer(serverId, user.id);
+    const result = await switchServer(serverId, user.id, parsed.data.names);
     if (!result.ok) {
-      return result.reason === "already_switched"
-        ? NextResponse.json({ error: "already_switched" }, { status: 409 })
+      return result.reason === "already_switched" || result.reason === "names_mismatch"
+        ? NextResponse.json({ error: result.reason }, { status: 409 })
         : NextResponse.json({ error: "Forbidden: Only the server owner can switch it to end-to-end encryption" }, { status: 403 });
     }
     const server = await prisma.server.findUnique({ where: { id: serverId }, select: { name: true, e2eeEnabledAt: true, legacyPurgedAt: true } });

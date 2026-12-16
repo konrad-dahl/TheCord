@@ -7,12 +7,13 @@ import { guardMutation } from "@/lib/same-origin";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { createGroupSchema, uuidSchema } from "@/lib/e2ee-server/schemas";
 import { MAX_GROUPS_PER_DEVICE, WRITE_RATE } from "@/lib/e2ee-server/limits";
-import { invalid, isServerMember, limited, liveDevice, notFound, num, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
+import { isAdminRole, roleInGroup } from "@/lib/e2ee-server/removal";
+import { invalid, isServerMember, isUniqueViolation, limited, liveDevice, notFound, num, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
 
 /**
  * GET /api/e2ee/groups?deviceId=<id>
- * The groups one of the caller's devices is in: { groups: [{ groupId, serverId, epoch }] }. A group of a server the caller
- * has left is left out.
+ * The groups one of the caller's devices is in: { groups: [{ groupId, serverId, channelId, epoch }] }. A group of a server the
+ * caller has left, or of a private channel they are no longer listed on, is left out (see removal.ts).
  */
 export async function GET(req: NextRequest) {
   try {
@@ -28,10 +29,9 @@ export async function GET(req: NextRequest) {
 
     const roster = await prisma.e2eeGroupMember.findMany({ where: { deviceId: deviceId.data }, select: { groupId: true } });
     const groups = await prisma.e2eeGroup.findMany({ where: { id: { in: roster.map((r) => r.groupId) } }, orderBy: { createdAt: "asc" } });
-    const servers = new Set((await prisma.member.findMany({ where: { userId: user.id }, select: { serverId: true } })).map((m) => m.serverId));
-    return NextResponse.json({
-      groups: groups.filter((g) => !g.serverId || servers.has(g.serverId)).map((g) => ({ groupId: g.id, serverId: g.serverId, epoch: num(g.epoch) })),
-    });
+    const fit: typeof groups = [];
+    for (const g of groups) if (!g.closedAt && (!g.serverId || (await roleInGroup(g, user.id)) !== null)) fit.push(g);
+    return NextResponse.json({ groups: fit.map((g) => ({ groupId: g.id, serverId: g.serverId, channelId: g.channelId, epoch: num(g.epoch) })) });
   } catch (error) {
     return serverError("GET /api/e2ee/groups", error);
   }
@@ -40,7 +40,9 @@ export async function GET(req: NextRequest) {
 /**
  * POST /api/e2ee/groups { deviceId, serverId? }
  * Makes a group in epoch 0 with the caller's device as its only member. With a `serverId` the caller must be a member of that
- * server, and the group is for its members only. A device is in at most MAX_GROUPS_PER_DEVICE groups. Answers 201
+ * server, and the group is for its members only. With a `channelId` as well it is the group of that private channel, for the people
+ * listed on it: the caller must be listed, and an owner or a moderator of the server (the admins make the groups), and a channel has
+ * one open group (409 `{ groupId }` when it has one already; a channel that is not private has none, 404). A device is in at most MAX_GROUPS_PER_DEVICE groups. Answers 201
  * { groupId, serverId, epoch: 0 }.
  */
 export const POST = guardMutation(async function POST(req: NextRequest) {
@@ -57,20 +59,40 @@ export const POST = guardMutation(async function POST(req: NextRequest) {
     if (!read.ok) return read.response;
     const parsed = createGroupSchema.safeParse(read.data);
     if (!parsed.success) return invalid(parsed.error);
-    const { deviceId, serverId = null } = parsed.data;
+    const { deviceId, serverId = null, channelId = null } = parsed.data;
 
     if (!(await liveDevice(user.id, deviceId))) return notFound("Device not found");
     if (serverId && !(await isServerMember(user.id, serverId))) return notFound("Server not found");
+    if (channelId) {
+      if (!serverId) return refuse("A channel's group needs its server", 400);
+      const channel = await prisma.channel.findFirst({ where: { id: channelId, serverId, isPrivate: true }, select: { id: true } });
+      if (!channel) return notFound("Channel not found");
+      const role = await roleInGroup({ id: "", serverId, channelId }, user.id);
+      if (role === null) return notFound("Channel not found");
+      if (!isAdminRole(role)) return refuse("Only the owner or a moderator of the server makes the group of a channel", 403);
+      const existing = await prisma.e2eeGroup.findFirst({ where: { channelId, closedAt: null }, select: { id: true } });
+      if (existing) return NextResponse.json({ error: "The channel has a group already", groupId: existing.id }, { status: 409 });
+    }
     if ((await prisma.e2eeGroupMember.count({ where: { deviceId } })) >= MAX_GROUPS_PER_DEVICE) {
       return refuse(`A device can be in at most ${MAX_GROUPS_PER_DEVICE} groups`, 409);
     }
 
-    const group = await prisma.$transaction(async (tx) => {
-      const made = await tx.e2eeGroup.create({ data: { serverId } });
-      await tx.e2eeGroupMember.create({ data: { groupId: made.id, deviceId, userId: user.id, addedEpoch: BigInt(0) } });
-      return made;
-    });
-    return NextResponse.json({ groupId: group.id, serverId: group.serverId, epoch: 0 }, { status: 201 });
+    let group;
+    try {
+      group = await prisma.$transaction(async (tx) => {
+        const made = await tx.e2eeGroup.create({ data: { serverId, channelId } });
+        await tx.e2eeGroupMember.create({ data: { groupId: made.id, deviceId, userId: user.id, addedEpoch: BigInt(0) } });
+        return made;
+      });
+    } catch (error) {
+      // Two devices made the group of one channel at once: the unique channel id lets one win
+      if (channelId && isUniqueViolation(error)) {
+        const existing = await prisma.e2eeGroup.findFirst({ where: { channelId, closedAt: null }, select: { id: true } });
+        if (existing) return NextResponse.json({ error: "The channel has a group already", groupId: existing.id }, { status: 409 });
+      }
+      throw error;
+    }
+    return NextResponse.json({ groupId: group.id, serverId: group.serverId, channelId: group.channelId, epoch: 0 }, { status: 201 });
   } catch (error) {
     return serverError("POST /api/e2ee/groups", error);
   }

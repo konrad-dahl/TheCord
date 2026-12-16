@@ -85,6 +85,8 @@ describe("the engine on the real routes", () => {
     await provision(b);
     const c = await openTab(newBrowser(), routeFetch("carol"), { profile: "carol" });
     await provision(c);
+    // Adding someone else is for the admins of the server: both who race here are
+    db.current.tables.member.rows.find((m) => m.userId === people.bob.id)!.role = "MODERATOR";
     const { groupId } = await a.createGroup("s1");
     await a.addDevices(groupId, people.bob.id);
     await b.joinWelcomesNow();

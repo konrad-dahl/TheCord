@@ -194,7 +194,7 @@ export default async function ServerSettingsPage({ lang, params, searchParams }:
                       <dt>{s.actor}</dt>
                       <dd>{nameOf(entry.actor)}</dd>
                     </div>
-                    {entry.action !== "INVITE_REGENERATED" && (
+                    {entry.action !== "INVITE_REGENERATED" && entry.action !== "CHANNEL_ACCESS" && (
                       <div>
                         <dt>{s.target}</dt>
                         <dd>{nameOf(entry.target)}</dd>

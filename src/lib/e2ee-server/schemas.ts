@@ -52,6 +52,8 @@ export const claimKeyPackagesSchema = z.strictObject({
 export const createGroupSchema = z.strictObject({
   deviceId: uuidSchema,
   serverId: z.string().min(1).max(64).nullable().optional(),
+  /** The private channel the group is the readers of (needs the channel's server in `serverId`). */
+  channelId: z.string().min(1).max(64).optional(),
 });
 
 export const commitSchema = z.strictObject({

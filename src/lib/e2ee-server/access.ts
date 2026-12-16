@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { rateRefusal, type RateRule } from "@/lib/limits";
+import { mayBeInGroup } from "./removal";
 
 /** `{ error }` with a status: the shape every route answers a refusal in. */
 export const refuse = (error: string, status: number) => NextResponse.json({ error }, { status });
@@ -33,15 +34,16 @@ export async function sharesServer(a: string, b: string): Promise<boolean> {
 
 /**
  * The group, for a person who is allowed to read it: one of their devices is in it and, when the group belongs to a server,
- * they are still a member of that server (a person who was removed from the server is shut out at once, before any commit
- * has taken their devices out of the tree). Null for anyone else, which the routes answer as 404, so a group's id says nothing.
+ * they are still a member of that server and, when it is the group of a private channel, still listed on the channel (a person
+ * who was removed from the server or taken off the list is shut out at once, before any commit has taken their devices out of
+ * the tree: see removal.ts). Null for anyone else, which the routes answer as 404, so a group's id says nothing.
  */
 export async function groupFor(userId: string, groupId: string) {
   const group = await prisma.e2eeGroup.findUnique({ where: { id: groupId } });
   if (!group) return null;
   const inside = await prisma.e2eeGroupMember.findFirst({ where: { groupId, userId }, select: { deviceId: true } });
   if (!inside) return null;
-  if (group.serverId && !(await isServerMember(userId, group.serverId))) return null;
+  if (!(await mayBeInGroup(group, userId))) return null;
   return group;
 }
 

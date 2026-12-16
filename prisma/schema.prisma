@@ -41,6 +41,8 @@ enum ModerationAction {
   ROLE_CHANGE
   PIN
   UNPIN
+  // Who may read a channel changed: it was made private or public, or its list of readers was set (see the channel route)
+  CHANNEL_ACCESS
 }
 
 // What happened to a person's own account that they would want to know about (see SecurityEvent). A new kind is added with
@@ -213,6 +215,10 @@ model Invite {
   uses      Int       @default(0)
   revokedAt DateTime?
 
+  // What the card of the invite says (the server's name), sealed in the browser of whoever made the link under a key that is
+  // in the fragment of the address next to the token and never reaches the server. Null for a link made without one.
+  preview Bytes?
+
   createdAt DateTime @default(now())
 
   @@index([serverId, createdAt])
@@ -306,6 +312,7 @@ model Channel {
   reads       ChannelRead[]
   attachments Attachment[]
   members     ChannelMember[]
+  e2eeGroup   E2eeGroup?
 
   notificationSettings NotificationSetting[]
 
@@ -940,6 +947,14 @@ model E2eeGroup {
   id        String   @id @default(uuid())
   serverId  String?
   server    Server?  @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  // The private channel this group is the readers of: one open group for each private channel, whose members are the devices of
+  // the people listed on the channel (an owner or a moderator only when listed). Null for a group of a whole server, of a
+  // direct conversation or of one person's devices.
+  channelId String?  @unique
+  channel   Channel? @relation(fields: [channelId], references: [id], onDelete: SetNull)
+  // Set when the channel stopped being private: the group takes no more commits and no more messages. What it holds stays with
+  // the devices that had it, and the readers that come after are a new group, so nobody reads back.
+  closedAt  DateTime?
   epoch     BigInt   @default(0)
   nextSeq   BigInt   @default(0)
   createdAt DateTime @default(now())

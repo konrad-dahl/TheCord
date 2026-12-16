@@ -75,7 +75,15 @@ export type DirectEvent =
    * nothing else: no sender, no kind, no text, so it is as empty of content as a push notification must be. The device opens the
    * group (`receive`) and decrypts what is there.
    */
-  | { type: "e2ee.message"; groupId: string; seq: number };
+  | { type: "e2ee.message"; groupId: string; seq: number }
+  /**
+   * A person who is in an encrypted group of a server no longer qualifies for it (kicked, banned, left, demoted off a private
+   * channel's list). It goes to the owners and moderators who are in the group, names the group and nothing else, and means: read
+   * `GET /api/e2ee/groups/[groupId]` and commit the removal of `pendingRemovals`.
+   */
+  | { type: "e2ee.removal"; groupId: string }
+  /** A person asked to join a group (through an invite that was approved): the admins of the group admit their devices with a commit. */
+  | { type: "e2ee.join.requested"; groupId: string };
 
 export type DirectHandler = (event: DirectEvent) => void;
 

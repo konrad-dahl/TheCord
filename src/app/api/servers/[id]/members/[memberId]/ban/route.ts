@@ -10,6 +10,8 @@ import { MemberGoneError, writeAudit } from "@/lib/moderation-db";
 import { endStreams } from "@/lib/realtime/stream-guard";
 import { publish } from "@/lib/realtime/bus";
 import { guardMutation } from "@/lib/same-origin";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
+import { announceRemovals } from "@/lib/e2ee-server/removal";
 
 /**
  * POST /api/servers/[id]/members/[memberId]/ban
@@ -81,6 +83,8 @@ export const POST = guardMutation(withStorableParams(async function POST(
     // The membership is gone: their stream ends, and their messages lose the author in every open list
     publish(serverId, { type: "member.removed", userId: targetUserId, memberId });
     endStreams(targetUserId, { serverId });
+    // A ban closes the groups of the server to the person at once; an admin's device takes their devices out of the trees
+    if (e2eeEnabled()) await announceRemovals({ serverId });
 
     return NextResponse.json({
       success: true,

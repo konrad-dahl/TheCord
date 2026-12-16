@@ -1,0 +1,122 @@
+import type { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { publishToUsers } from "@/lib/realtime/direct";
+
+/**
+ * Who a group of a server still lets in, and the removal that follows when a person no longer qualifies (audit 2.2.4, plan
+ * step 25). A group of a server holds the devices of its members; a group of a private channel holds the devices of the
+ * people listed on the channel. A person who stops qualifying (kicked, banned, left, demoted off a private channel's list, taken
+ * off the list, the account deleted) is cut off by the server at once, in the same write that changed their standing: every
+ * route asks `mayBeInGroup` before it answers, so no ciphertext, commit or welcome is served to them from that moment. The tree
+ * of the group still holds their leaves. Only a device of the group can take them out (the server cannot make a commit), so the
+ * server keeps the list of what is owed (`pendingRemovals`) and tells the devices that may commit (`announceRemovals`): the
+ * first online admin makes the Remove commit, and the group moves to the next epoch, which the removed person never gets.
+ */
+
+type Db = Pick<Prisma.TransactionClient, "member" | "channelMember" | "e2eeGroupMember" | "e2eeGroup" | "e2eePendingJoin">;
+
+/** The facts about a group these rules read. */
+export interface GroupFacts {
+  id: string;
+  serverId: string | null;
+  channelId: string | null;
+}
+
+/** The owner and the moderators make the commits that add people to a group of a server, and take other people out of it. */
+export const isAdminRole = (role: string): boolean => role === "OWNER" || role === "MODERATOR";
+
+/**
+ * Which of these people still qualify for the group: members of its server, and for a private channel's group, listed on the
+ * channel. A group with no server (a direct conversation, a person's own devices) has no such rule and everyone passes. The
+ * answer is a map from the user id to the person's role in the server ("GUEST" for a person with no role to speak of).
+ */
+export async function qualifying(db: Db, group: GroupFacts, userIds: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!group.serverId) {
+    for (const id of userIds) out.set(id, "GUEST");
+    return out;
+  }
+  const wanted = [...new Set(userIds)];
+  if (wanted.length === 0) return out;
+  const members = await db.member.findMany({ where: { serverId: group.serverId, userId: { in: wanted } }, select: { id: true, userId: true, role: true } });
+  if (!group.channelId) {
+    for (const m of members) out.set(m.userId, m.role);
+    return out;
+  }
+  const listed = await db.channelMember.findMany({ where: { channelId: group.channelId, memberId: { in: members.map((m) => m.id) } }, select: { memberId: true } });
+  const ids = new Set(listed.map((row) => row.memberId));
+  for (const m of members) if (ids.has(m.id)) out.set(m.userId, m.role);
+  return out;
+}
+
+/** Whether one person may be in this group now. */
+export async function mayBeInGroup(group: GroupFacts, userId: string, db: Db = prisma): Promise<boolean> {
+  return (await qualifying(db, group, [userId])).has(userId);
+}
+
+/** The role of a person who qualifies for the group, or null. */
+export async function roleInGroup(group: GroupFacts, userId: string, db: Db = prisma): Promise<string | null> {
+  return (await qualifying(db, group, [userId])).get(userId) ?? null;
+}
+
+export interface PendingRemoval {
+  deviceId: string;
+  userId: string;
+}
+
+/** The devices in a group's tree whose people no longer qualify: what a Remove commit owes. Empty for a group with no rule. */
+export async function pendingRemovals(group: GroupFacts, db: Db = prisma): Promise<PendingRemoval[]> {
+  if (!group.serverId) return [];
+  const roster = await db.e2eeGroupMember.findMany({ where: { groupId: group.id }, select: { deviceId: true, userId: true } });
+  const ok = await qualifying(db, group, roster.map((r) => r.userId));
+  return roster.filter((r) => !ok.has(r.userId)).map((r) => ({ deviceId: r.deviceId, userId: r.userId }));
+}
+
+/**
+ * The people whose devices make the commits of this group: owners and moderators of the server who still qualify and have a
+ * device in it. The role table is the server's own (`Member.role`); a moderator who is not listed on a private channel is not
+ * in its group and so is never one of its admins.
+ */
+export async function groupAdmins(group: GroupFacts, db: Db = prisma): Promise<string[]> {
+  if (!group.serverId) return [];
+  const roster = await db.e2eeGroupMember.findMany({ where: { groupId: group.id }, select: { userId: true } });
+  const ok = await qualifying(db, group, roster.map((r) => r.userId));
+  return [...ok].filter(([, role]) => isAdminRole(role)).map(([userId]) => userId);
+}
+
+/**
+ * Closes the group of a channel that stopped being private. It takes no commit and no message from then on, and a pending join
+ * to it is dropped; the channel is no longer tied to it, so a channel made private again gets a new group and the people it is
+ * opened to read none of what the old group held. Run in the same transaction as the change of the channel.
+ */
+export async function closeChannelGroup(db: Db, channelId: string): Promise<void> {
+  const group = await db.e2eeGroup.findFirst({ where: { channelId, closedAt: null }, select: { id: true } });
+  if (!group) return;
+  await db.e2eePendingJoin.deleteMany({ where: { groupId: group.id } });
+  await db.e2eeGroup.updateMany({ where: { id: group.id }, data: { closedAt: new Date(), channelId: null } });
+}
+
+/**
+ * Tells the admins of every group of a server that owes a removal that a commit is waiting: `{ type: "e2ee.removal", groupId }`
+ * on their own streams, and nothing else (no name, no reason). Call it after the write that changed someone's standing has
+ * committed (a kick, a ban, a leave, a role change, a change of a channel's list, an account that went). The device that gets
+ * it reads `GET /api/e2ee/groups/[groupId]` and commits what is owed. Nothing polls; a device that was offline asks once when it
+ * opens, as it does for everything else.
+ */
+export async function announceRemovals(scope: { serverId: string } | { groupIds: readonly string[] }, db: Db = prisma): Promise<number> {
+  // By server: the groups that owe a removal the server can see. By group: the groups a deleted account or a revoked device left
+  // (the rows that named its devices went with it, so the server cannot see what is owed and the admin's device compares the tree)
+  const named = "groupIds" in scope;
+  const groups = await db.e2eeGroup.findMany({
+    where: named ? { id: { in: [...scope.groupIds] }, closedAt: null } : { serverId: scope.serverId, closedAt: null },
+    select: { id: true, serverId: true, channelId: true },
+  });
+  let told = 0;
+  for (const group of groups) {
+    if (!named && (await pendingRemovals(group, db)).length === 0) continue;
+    const admins = await groupAdmins(group, db);
+    publishToUsers(admins, { type: "e2ee.removal", groupId: group.id });
+    told += 1;
+  }
+  return told;
+}

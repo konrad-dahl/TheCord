@@ -8,6 +8,8 @@ import { guardMutation } from "@/lib/same-origin";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { encodeBytes } from "@/lib/e2ee-server/bytes";
 import { mayJoinDirect } from "@/lib/e2ee-server/direct";
+import { isAdminRole, qualifying, roleInGroup } from "@/lib/e2ee-server/removal";
+import { closedAnswer, staleAnswer } from "@/lib/e2ee-server/stale";
 import { commitSchema } from "@/lib/e2ee-server/schemas";
 import { COMMIT_PAGE_MAX, COMMIT_RATE, MAX_GROUP_DEVICES, MAX_WELCOMES_PER_DEVICE } from "@/lib/e2ee-server/limits";
 import { groupFor, invalid, limited, liveDevice, notFound, num, queryInt, Refused, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
@@ -15,8 +17,6 @@ import { groupFor, invalid, limited, liveDevice, notFound, num, queryInt, Refuse
 interface RouteContext {
   params: Promise<{ groupId: string }>;
 }
-
-const stale = (epoch: bigint | number) => NextResponse.json({ error: "The group has moved on", epoch: num(epoch) }, { status: 409 });
 
 /**
  * GET /api/e2ee/groups/[groupId]/commits?after=<epoch>&limit=<n>
@@ -58,6 +58,11 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * (each gets its welcome, and a pending join of its is closed) and the devices in `removes` leave it, with their waiting
  * welcomes. A device may be added only if its person is a member of the group's server (a group with no server takes only
  * the caller's own devices, and one bound to a direct conversation also the devices of the other person of it), and removed only by its own person or by an owner or a moderator of the server.
+ * In a group of a server the commits that touch other people are the admins': a device of someone else is added only by an owner or a
+ * moderator of the server who is in the group (a person's own new device may be added by the person), and a group of a private
+ * channel takes only the devices of people listed on the channel, so an owner or a moderator who is not listed is not in it and
+ * cannot be added to it by anyone but the listing itself. A group that was closed takes nothing: 409 `group_closed`.
+ * A commit made in an epoch the group has left is 409 `epoch_stale` with the commits to apply (see stale.ts).
  * Answers 201 { epoch: <the new epoch> }.
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
@@ -86,29 +91,38 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     if (new Set(addIds).size !== addIds.length || new Set(removes).size !== removes.length || addIds.some((id) => removes.includes(id))) {
       return refuse("A device is named twice", 400);
     }
-    if (BigInt(epoch) !== group.epoch) return stale(group.epoch);
+    if (group.closedAt) return closedAnswer();
+    if (BigInt(epoch) !== group.epoch) return staleAnswer(groupId, epoch, group.epoch);
 
     // Who may be added and who may be removed, decided before the epoch is taken
+    const role = group.serverId ? await roleInGroup(group, user.id) : null;
+    const admin = role !== null && isAdminRole(role);
     const incoming = addIds.length ? await prisma.e2eeDevice.findMany({ where: { id: { in: addIds }, revokedAt: null } }) : [];
     if (incoming.length !== addIds.length) return refuse("A device to add does not exist or is revoked", 400);
-    for (const device of incoming) {
-      const allowed = group.serverId ? await prisma.member.findFirst({ where: { userId: device.userId, serverId: group.serverId }, select: { id: true } }) : device.userId === user.id ? {} : await mayJoinDirect(groupId, user.id, device.userId);
-      if (!allowed) return refuse("A device to add belongs to someone who may not join this group", 403);
+    if (group.serverId) {
+      // A group of a server: its members, or the people listed on the channel it is the readers of
+      const fit = await qualifying(prisma, group, incoming.map((d) => d.userId));
+      for (const device of incoming) {
+        if (!fit.has(device.userId)) return refuse("A device to add belongs to someone who may not join this group", 403);
+        if (device.userId !== user.id && !admin) return refuse("Only the owner or a moderator of the server adds someone else's device", 403);
+      }
+    } else {
+      for (const device of incoming) {
+        const allowed = device.userId === user.id ? {} : await mayJoinDirect(groupId, user.id, device.userId);
+        if (!allowed) return refuse("A device to add belongs to someone who may not join this group", 403);
+      }
     }
     if (removes.length > 0) {
       const leaving = await prisma.e2eeGroupMember.findMany({ where: { groupId, deviceId: { in: removes } } });
       if (leaving.length !== removes.length) return refuse("A device to remove is not in the group", 400);
-      if (leaving.some((row) => row.userId !== user.id)) {
-        const role = group.serverId ? await prisma.member.findFirst({ where: { userId: user.id, serverId: group.serverId }, select: { role: true } }) : null;
-        if (!role || role.role === "GUEST") return refuse("Only the owner or a moderator of the server removes someone else's device", 403);
-      }
+      if (leaving.some((row) => row.userId !== user.id) && !admin) return refuse("Only the owner or a moderator of the server removes someone else's device", 403);
     }
 
     try {
       await prisma.$transaction(async (tx) => {
         // The compare-and-swap: the epoch moves only if it is still the one the sender saw. The row is locked from here on.
         const moved = await tx.e2eeGroup.updateMany({ where: { id: groupId, epoch: BigInt(epoch) }, data: { epoch: { increment: 1 } } });
-        if (moved.count !== 1) throw new Refused(stale((await tx.e2eeGroup.findUnique({ where: { id: groupId } }))?.epoch ?? epoch));
+        if (moved.count !== 1) throw new Refused(await staleAnswer(groupId, epoch, (await tx.e2eeGroup.findUnique({ where: { id: groupId } }))?.epoch ?? epoch));
         const next = BigInt(epoch) + BigInt(1);
 
         await tx.e2eeCommit.create({ data: { groupId, epoch: BigInt(epoch), commit } });

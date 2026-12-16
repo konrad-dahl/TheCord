@@ -52,7 +52,7 @@ beforeEach(() => {
   log = [];
   db.current.tables.member.rows.push(
     { id: "m1", userId: A, serverId: "s1", role: "OWNER" },
-    { id: "m2", userId: B, serverId: "s1", role: "GUEST" },
+    { id: "m2", userId: B, serverId: "s1", role: "MODERATOR" }, // a moderator: the commits that add someone else are the admins'
     { id: "m3", userId: people.carol.id, serverId: "s1", role: "GUEST" },
   );
   aliceBrowser = newBrowser();

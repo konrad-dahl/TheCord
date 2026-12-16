@@ -8,6 +8,8 @@ import { publish } from "@/lib/realtime/bus";
 import { attachmentIdsWhere } from "@/lib/attachments-db";
 import { removeStoredFiles } from "@/lib/uploads";
 import { guardMutation } from "@/lib/same-origin";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
+import { announceRemovals } from "@/lib/e2ee-server/removal";
 
 /**
  * DELETE /api/user/delete
@@ -98,6 +100,9 @@ export const DELETE = guardMutation(async function DELETE(request: NextRequest) 
     // The profile picture of the person and the icons of the servers they owned are files too, and go the same way
     const ownedServers = await prisma.server.findMany({ where: { ownerId: user.id, iconId: { not: null } }, select: { iconId: true } });
     const pictureIds = [user.avatarId, ...ownedServers.map((server) => server.iconId)].filter((id): id is string => Boolean(id));
+    // The groups the person's devices were in: the rows that name them go with the account, and the devices that may commit are
+    // told afterwards to take the leaves out of the trees
+    const e2eeGroupIds = e2eeEnabled() ? [...new Set((await prisma.e2eeGroupMember.findMany({ where: { userId: user.id }, select: { groupId: true } })).map((row) => row.groupId))] : [];
     await prisma.$transaction([
       prisma.user.delete({ where: { id: user.id } }),
       // The database has set this person's side of each conversation to null; one with both sides gone has no reader left
@@ -116,6 +121,7 @@ export const DELETE = guardMutation(async function DELETE(request: NextRequest) 
       if (member.userId !== user.id) endStreams(member.userId, { serverId: member.serverId });
     }
     endStreams(user.id);
+    if (e2eeGroupIds.length > 0) await announceRemovals({ groupIds: e2eeGroupIds });
 
     return NextResponse.json({
       success: true,

@@ -134,7 +134,7 @@ export function createFakeE2eeDb() {
   const tables = {
     e2eeDevice: table({ unique: [["id"]], defaults: () => ({ createdAt: now(), revokedAt: null }) }),
     e2eeKeyPackage: table({ unique: [["id"], ["ref"]], defaults: () => ({ id: randomUUID(), lastResort: false, claimedAt: null, createdAt: now() }) }),
-    e2eeGroup: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), serverId: null, epoch: BigInt(0), nextSeq: BigInt(0), createdAt: now() }) }),
+    e2eeGroup: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), serverId: null, channelId: null, closedAt: null, epoch: BigInt(0), nextSeq: BigInt(0), createdAt: now() }) }),
     e2eeGroupMember: table({ unique: [["groupId", "deviceId"]], defaults: () => ({ createdAt: now() }) }),
     e2eeCommit: table({ unique: [["groupId", "epoch"]], defaults: () => ({ createdAt: now() }) }),
     e2eeWelcome: table({ unique: [["id"], ["groupId", "deviceId", "epoch"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
@@ -147,6 +147,9 @@ export function createFakeE2eeDb() {
     e2eeEnrolment: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), answer: null, approvedAt: null, createdAt: now() }) }),
     passkey: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), prfEnabled: false }) }),
     member: table({ unique: [["id"], ["userId", "serverId"]], defaults: () => ({ id: randomUUID(), role: "GUEST" }) }),
+    // The private channels a group can be the readers of, and who is listed on them
+    channel: table({ unique: [["id"], ["serverId", "name"]], defaults: () => ({ id: randomUUID(), isPrivate: false, createdAt: now() }) }),
+    channelMember: table({ unique: [["channelId", "memberId"]], defaults: () => ({}) }),
     // The direct conversations (the pair, as the existing table holds it) and the two tables that bind groups to them
     conversation: table({ unique: [["id"], ["userOneId", "userTwoId"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
     e2eeDirect: table({ unique: [["conversationId"], ["groupId"]], defaults: () => ({ createdAt: now() }) }),
@@ -182,7 +185,7 @@ export function createFakeE2eeDb() {
   function dump(): string {
     const lines: string[] = [];
     for (const [name, t] of Object.entries(tables)) {
-      if (name === "member" || name === "passkey" || name === "conversation") continue; // the existing table of server memberships, which is not part of this store
+      if (name === "member" || name === "passkey" || name === "conversation" || name === "channel" || name === "channelMember") continue; // the existing table of server memberships, which is not part of this store
       for (const row of t.rows) {
         lines.push(Object.values(row).map((v) => (Buffer.isBuffer(v) ? v.toString("hex") : v instanceof Date ? v.toISOString() : String(v))).join("\t"));
       }

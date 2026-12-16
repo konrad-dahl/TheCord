@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { staffReadByRole } from "@/lib/channel-access";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
+import { announceRemovals } from "@/lib/e2ee-server/removal";
 import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { getAcceptedUser } from "@/lib/auth";
@@ -132,7 +135,7 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
 
     // Step 8b: The owner and the moderators read every channel and a guest only the ones they are on, so a change between
     // the two changes what the person reads at once: the private channels they are not on come into their list or leave it
-    if (roleCanModerate(targetMember.role) !== roleCanModerate(role)) {
+    if (roleCanModerate(targetMember.role) !== roleCanModerate(role) && staffReadByRole()) {
       const privateChannels = await prisma.channel.findMany({
         where: { serverId, isPrivate: true },
         include: { members: { where: { memberId }, select: { memberId: true } } },
@@ -145,6 +148,11 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
         });
       }
     }
+
+    // Step 8c: With the encryption on, no role reads a private channel, but a role is who may commit: a moderator who was
+    // demoted is no longer an admin of the groups they are in, and a group that holds a device of someone who no longer
+    // qualifies owes a removal (see e2ee-server/removal.ts)
+    if (changed && e2eeEnabled()) await announceRemovals({ serverId });
 
     // Step 9: Return success
     return NextResponse.json({
@@ -233,6 +241,8 @@ export const DELETE = guardMutation(withStorableParams(async function DELETE(
     publish(serverId, { type: "member.removed", userId: action.target.userId, memberId });
     // and every stream of theirs held for the server ends in this request, whatever holds it
     endStreams(action.target.userId, { serverId });
+    // Their devices stay in the server's groups until an admin's device commits their removal; the server cut them off already
+    if (e2eeEnabled()) await announceRemovals({ serverId });
 
     // Step 6: Return success
     return NextResponse.json({
@@ -270,5 +280,6 @@ async function leaveServer(serverId: string, memberId: string, userId: string) {
   // The stream of the person ends, and their messages keep the author but lose the membership
   publish(serverId, { type: "member.removed", userId, memberId });
   endStreams(userId, { serverId });
+  if (e2eeEnabled()) await announceRemovals({ serverId });
   return NextResponse.json({ success: true, message: "Left the server" });
 }

@@ -189,7 +189,7 @@ describe("the schema of the end-to-end tables", () => {
 
   it("holds only ids, bytes, numbers, times, a flag and relations", () => {
     const allowed = new Set(["String", "Bytes", "BigInt", "Int", "Boolean", "DateTime"]);
-    const modelNames = new Set(models.map((m) => m.name).concat(["User", "Server", "Passkey", "Conversation"]));
+    const modelNames = new Set(models.map((m) => m.name).concat(["User", "Server", "Passkey", "Conversation", "Channel"]));
     for (const { name, fields } of models) for (const { field, type } of fields) expect(allowed.has(type) || modelNames.has(type), `${name}.${field}: ${type}`).toBe(true);
   });
 });

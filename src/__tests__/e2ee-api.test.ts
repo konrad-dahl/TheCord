@@ -274,7 +274,7 @@ describe("groups, commits and the epoch compare-and-swap", () => {
     const state = await call(group.GET, "alice", { url: `${BASE}/groups/${groupId}`, params: { groupId } });
     expect(state.data).toMatchObject({ groupId, serverId: "s1", epoch: 0, lastSeq: 0, devices: [{ deviceId: a.deviceId, userId: people.alice.id, addedEpoch: 0 }] });
     const list = await call(groups.GET, "alice", { url: `${BASE}/groups?deviceId=${a.deviceId}` });
-    expect(list.data.groups).toEqual([{ groupId, serverId: "s1", epoch: 0 }]);
+    expect(list.data.groups).toEqual([{ groupId, serverId: "s1", channelId: null, epoch: 0 }]);
   });
 
   it("refuses a group for a server the person is not in, and for a device that is not theirs", async () => {
@@ -302,6 +302,8 @@ describe("groups, commits and the epoch compare-and-swap", () => {
 
   it("lets exactly one of two commits made in the same epoch through, whatever order they arrive in", async () => {
     const { a, b, groupId } = await pair();
+    // Adding someone else's device is for the admins of the server (see the rules of the commit route): both who commit here are
+    db.current.tables.member.rows.find((m) => m.userId === people.bob.id)!.role = "MODERATOR";
     const c = await register("carol");
     const d = await register("carol");
     const e = await register("bob");
@@ -313,7 +315,8 @@ describe("groups, commits and the epoch compare-and-swap", () => {
     const statuses = results.map((r) => r.status).sort();
     expect(statuses).toEqual([201, 409, 409]);
     const loser = results.find((r) => r.status === 409)!;
-    expect(loser.data).toMatchObject({ error: "The group has moved on", epoch: 2 });
+    expect(loser.data).toMatchObject({ error: "The group has moved on", code: "epoch_stale", epoch: 2 });
+    expect(loser.data.commits).toEqual([expect.objectContaining({ epoch: 1 })]);
     // one commit stored for epoch 1, the group in epoch 2, and only the winner's device was added
     expect(db.current.tables.e2eeCommit.rows.filter((r) => r.epoch === BigInt(1))).toHaveLength(1);
     expect((await call(group.GET, "alice", { url: `${BASE}/groups/${groupId}`, params: { groupId } })).data.epoch).toBe(2);

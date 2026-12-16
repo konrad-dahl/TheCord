@@ -14,6 +14,9 @@ import {
   setChannelMembers,
   UnknownMemberError,
 } from "@/lib/channel-access";
+import { writeAudit } from "@/lib/moderation-db";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
+import { announceRemovals, closeChannelGroup } from "@/lib/e2ee-server/removal";
 import { updateChannelSchema } from "@/lib/validations/channel";
 import { publish } from "@/lib/realtime/bus";
 import { channelOrder, moveChannel, toRealtimeChannel } from "@/lib/realtime/channel";
@@ -49,7 +52,14 @@ class ChannelGoneError extends Error {
  * private channel besides the owner and the moderators (the list replaces the old one; making a channel public keeps
  * it, so making it private again brings the same people back). The flag cannot be set on the last public channel of the
  * server (409). Whoever stops reading the channel is sent channel.deleted on their own stream, so it leaves their list at once; whoever starts gets it as channel.updated.
- * Authorization: name, topic and position are for the Owner only; isPrivate and userIds are for the Owner and the moderators
+ * Authorization: name, topic and position are for the Owner only; making a channel private and the list of who reads it
+ * are for the Owner and the moderators, and making a private channel public is for the Owner only (audit F-12: a moderator
+ * who flipped it would hand its whole history to every member). Every change of who reads a channel writes one audit entry,
+ * CHANNEL_ACCESS, in the transaction of the change.
+ * With `E2EE_ENABLED=true` a private channel is a group of the devices of the people listed on it, and the owner and the
+ * moderators read it only when listed (see channel-access.ts). Making it private lists the person who did it, so the group
+ * has someone to make it, and making it public closes the group (a later private channel is a new group), so what the channel
+ * said while it was private is never readable by the people it is opened to. The answer then carries `rekey`: "create" or "close".
  */
 export const PATCH = guardMutation(withStorableParams(async function PATCH(request: NextRequest, context: RouteContext) {
   try {
@@ -117,6 +127,14 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
       return NextResponse.json({ error: "Channel not found" }, { status: 404 });
     }
 
+    // A private channel is made public by its owner alone, whatever else the request holds
+    if (channel.isPrivate && validatedData.isPrivate === false && !(await isServerOwner(user.id, serverId))) {
+      return NextResponse.json(
+        { error: "Forbidden: Only the server owner can make a private channel public" },
+        { status: 403 }
+      );
+    }
+
     // Step 5: Work out what changes. A move puts the channel at its place and numbers the list 0, 1, 2, ... again;
     // a channel that is only renamed keeps its stored position.
     const wire = channels.map(toRealtimeChannel);
@@ -128,6 +146,8 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
     // replaced only when one is sent; making a channel public leaves it as it is (a public channel is read by everyone,
     // so the rows do nothing), and making it private again brings the same people back.
     const nextPrivate = validatedData.isPrivate ?? channel.isPrivate;
+    const encrypted = e2eeEnabled();
+    const becomesPrivate = nextPrivate && !channel.isPrivate;
     let listed: string[] | null = null;
     if (nextPrivate && validatedData.userIds !== undefined) {
       try {
@@ -137,6 +157,15 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
           return NextResponse.json({ error: "A person on the list is not a member of this server" }, { status: 400 });
         }
         throw error;
+      }
+    }
+    // A private channel is a group, and a group is made by one of its members: whoever makes the channel private is listed
+    // on it (by their own act, in the list of readers anyone can see), whatever list came with the request
+    if (encrypted && becomesPrivate) {
+      const actor = await prisma.member.findFirst({ where: { userId: user.id, serverId }, select: { id: true } });
+      if (actor) {
+        const kept = listed ?? (await prisma.channelMember.findMany({ where: { channelId }, select: { memberId: true } })).map((row) => row.memberId);
+        listed = [...new Set([...kept, actor.id])];
       }
     }
 
@@ -173,6 +202,7 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
         await tx.$queryRaw`SELECT "id" FROM "Server" WHERE "id" = ${serverId} FOR UPDATE`;
 
         const audienceBefore = wantsAccess ? await channelAudience(channelId, tx) : null;
+        const listedBefore = wantsAccess ? (await tx.channelMember.findMany({ where: { channelId }, select: { memberId: true } })).map((row) => row.memberId) : [];
         if (wantsAccess && nextPrivate) {
           // The flag is read again under the lock: another change may have made this channel private since Step 4
           const current = await tx.channel.findFirst({ where: { id: channelId, serverId }, select: { isPrivate: true } });
@@ -191,7 +221,21 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
 
         if (listed) await setChannelMembers(channelId, listed, tx);
         const audienceAfter = wantsAccess ? await channelAudience(channelId, tx) : null;
-        return { rows, audienceBefore, audienceAfter };
+
+        // Who reads the channel changed: one audit entry says so, and a channel that stops being private closes its group
+        const listChanged = listed !== null && (listed.length !== listedBefore.length || listed.some((id) => !listedBefore.includes(id)));
+        let rekey: "create" | "close" | null = null;
+        if (nextPrivate !== channel.isPrivate || listChanged) {
+          const what = nextPrivate !== channel.isPrivate ? (nextPrivate ? "made private" : "made public") : "readers changed";
+          await writeAudit(tx, { serverId, action: "CHANNEL_ACCESS", actorId: user.id, targetId: null, reason: `#${validatedData.name ?? channel.name}: ${what}` });
+        }
+        if (nextPrivate !== channel.isPrivate) {
+          if (!nextPrivate) {
+            await closeChannelGroup(tx, channelId);
+            rekey = "close";
+          } else rekey = "create";
+        }
+        return { rows, audienceBefore, audienceAfter, rekey };
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -247,7 +291,11 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
     }
     if (lost.length > 0) publish(serverId, { type: "channel.deleted", channel: targetNow, audience: lost });
 
-    return NextResponse.json({ channel: targetNow });
+    // Someone who stopped being listed is still in the channel's group until a device takes them out: the server has cut them
+    // off already, and the devices that may commit are told that a commit is waiting
+    if (encrypted && accessChanged) await announceRemovals({ serverId });
+
+    return NextResponse.json({ channel: targetNow, ...(encrypted && result.rekey ? { rekey: result.rekey } : {}) });
   } catch (error) {
     console.error("PATCH /api/servers/[id]/channels/[channelId] error:", error);
     return NextResponse.json(

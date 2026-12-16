@@ -346,7 +346,7 @@ describe("muting and deafening yourself", () => {
   it("answers 400 to an empty body, to something that is not true or false, and to a body that is not JSON", async () => {
     expect((await say("lounge", {})).status).toBe(400);
     expect((await say("lounge", { muted: "yes" })).status).toBe(400);
-    const notJson = new NextRequest(url, { method: "PATCH", body: "nope" });
+    const notJson = new NextRequest(url, { method: "PATCH", body: "nope", headers: { "content-type": "application/json" } });
     expect((await STATE(notJson, ctx({ id: "s1", channelId: "lounge" }))).status).toBe(400);
     expect(events).toEqual([]);
   });

@@ -1,4 +1,5 @@
 import { withStorableParams } from "@/lib/path-params";
+import { guardMutation } from "@/lib/same-origin";
 import { channelAudience } from "@/lib/channel-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getAcceptedUser } from "@/lib/auth";
@@ -27,7 +28,7 @@ type Context = { params: Promise<{ id: string; memberId: string }> };
  * to themselves, an equal role or a higher one (403). 503 when voice is not set up, 502 when the media server did not
  * take a mute (nothing is changed then).
  */
-export const PATCH = withStorableParams(async function PATCH(request: NextRequest, context: Context) {
+export const PATCH = guardMutation(withStorableParams(async function PATCH(request: NextRequest, context: Context) {
   try {
     const { user, refusal } = await getAcceptedUser(request.headers);
     if (refusal) return refusal;
@@ -117,4 +118,4 @@ export const PATCH = withStorableParams(async function PATCH(request: NextReques
     console.error("PATCH /api/servers/[id]/members/[memberId]/voice error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

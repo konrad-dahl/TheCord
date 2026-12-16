@@ -1,4 +1,5 @@
 import { withStorableParams } from "@/lib/path-params";
+import { guardMutation } from "@/lib/same-origin";
 import { canReadChannel, channelAudience } from "@/lib/channel-access";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -28,7 +29,7 @@ interface RouteContext {
  * Joining the channel the person is already in gives a new token and changes nothing else, so a reload or a lost
  * connection can ask again. 503 when voice is not set up on this installation.
  */
-export const POST = withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
+export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const { user, refusal } = await getAcceptedUser(req.headers);
     if (refusal) return refusal;
@@ -107,7 +108,7 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
     console.error("POST /api/servers/[id]/channels/[channelId]/voice error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));
 
 /**
  * DELETE /api/servers/[id]/channels/[channelId]/voice
@@ -115,7 +116,7 @@ export const POST = withStorableParams(async function POST(req: NextRequest, con
  * the browser sends it while a page closes, when it cannot wait for an answer. It needs no membership, so a person can
  * always clear their own place.
  */
-export const DELETE = withStorableParams(async function DELETE(req: NextRequest, context: RouteContext) {
+export const DELETE = guardMutation(withStorableParams(async function DELETE(req: NextRequest, context: RouteContext) {
   try {
     const { user, refusal } = await getAcceptedUser(req.headers);
     if (refusal) return refusal;
@@ -139,7 +140,7 @@ export const DELETE = withStorableParams(async function DELETE(req: NextRequest,
     console.error("DELETE /api/servers/[id]/channels/[channelId]/voice error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));
 
 /**
  * PATCH /api/servers/[id]/channels/[channelId]/voice
@@ -150,7 +151,7 @@ export const DELETE = withStorableParams(async function DELETE(req: NextRequest,
  * closing the microphone ends the speaking at once. A "started speaking" faster than one every 250 ms answers 429 with
  * Retry-After; a "stopped" is never held back. 404 when the person is not in this room.
  */
-export const PATCH = withStorableParams(async function PATCH(req: NextRequest, context: RouteContext) {
+export const PATCH = guardMutation(withStorableParams(async function PATCH(req: NextRequest, context: RouteContext) {
   try {
     const { user, refusal } = await getAcceptedUser(req.headers);
     if (refusal) return refusal;
@@ -223,4 +224,4 @@ export const PATCH = withStorableParams(async function PATCH(req: NextRequest, c
     console.error("PATCH /api/servers/[id]/channels/[channelId]/voice error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
-});
+}));

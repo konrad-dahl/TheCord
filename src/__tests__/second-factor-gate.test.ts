@@ -99,6 +99,7 @@ for (const { file, path } of routes) {
 const NOT_GATED: Record<string, string> = {
   "/api/health": "reads no person",
   "/api/waitlist": "reads no person: the closed beta's newsletter sign-up is open to anyone",
+  "/api/voice/webhook": "reads no person: the media server calls it, and it is refused unless the call is signed with the API secret",
   "/api/user/second-factor/verify": "gives the proof (getFactorUser, unproven)",
   "/api/user/second-factor/totp/setup": "the factor's own gate (getFactorUser)",
   "/api/user/second-factor/totp/confirm": "the factor's own gate (getFactorUser)",
@@ -183,7 +184,7 @@ describe("every route under src/app/api", () => {
   it("reads its person through a gate that includes the second factor, in source", () => {
     for (const { file, path } of routes) {
       const source = readFileSync(file, "utf8");
-      if (path === "/api/health" || path === "/api/waitlist") {
+      if (path === "/api/health" || path === "/api/waitlist" || path === "/api/voice/webhook") {
         expect(source, path).not.toMatch(/get(Accepted|Verified|Factor|Authenticated)User\(/);
       } else if (path.startsWith("/api/user/second-factor/")) {
         expect(source, path).toMatch(/getFactorUser\(/);
@@ -451,7 +452,8 @@ describe("the pages", () => {
 // route, whatever their factor and proof, and nothing of the data is read. Every route of the table above is walked, and
 // the ones the table leaves out because they are the factor's own are walked too: those are refused as well.
 describe("the closed beta", () => {
-  const everyRoute = entries.filter((e) => e.path !== "/api/health" && e.path !== "/api/waitlist");
+  // The routes that read no person have no tester to turn away (the media server's webhook proves itself by its signature)
+  const everyRoute = entries.filter((e) => e.path !== "/api/health" && e.path !== "/api/waitlist" && e.path !== "/api/voice/webhook");
   const asPerson = (email: string) => {
     session.person = { ...person(), email };
   };

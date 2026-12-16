@@ -2,7 +2,7 @@
 // The guard on every route that changes something: a request from another origin, or with a body that is not JSON, is
 // refused with 403 before the route reads who is asking. A table posts a cross-origin text/plain request to every
 // mutating route under src/app/api, and a second test fails when a mutating export is not behind the guard.
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -45,7 +45,16 @@ async function mutatingHandlers(): Promise<Mutating[]> {
   return found;
 }
 
-const exported = await mutatingHandlers();
+/**
+ * The routes a browser never calls: another server does, with no Origin and no session, and the call proves itself by a
+ * signature over its body. They are left out of the guard's table with the reason, and a test below holds each one to
+ * the check that stands in for it.
+ */
+const NOT_FROM_A_BROWSER: Record<string, string> = {
+  "/api/voice/webhook": "the media server calls it; refused (401) unless signed with the API secret, which readWebhook checks",
+};
+
+const exported = (await mutatingHandlers()).filter((route) => !(route.path in NOT_FROM_A_BROWSER));
 const contextFor = (path: string) => ({
   params: Promise.resolve(Object.fromEntries([...path.matchAll(/\[(\w+)\]/g)].map((m) => [m[1], "x"]))),
 });
@@ -84,9 +93,21 @@ describe("the routes under src/app/api", () => {
     },
   );
 
+  it("leave out only the routes a browser never calls, and check the signature on each of them instead", () => {
+    for (const path of Object.keys(NOT_FROM_A_BROWSER)) {
+      const route = routes.find((r) => r.path === path);
+      expect(route, path).toBeTruthy();
+      const source = readFileSync(route!.file, "utf8");
+      expect(source, path).toMatch(/readWebhook\(/);
+      expect(source, path).toMatch(/status: 401/);
+      expect(source, path).not.toMatch(/getAcceptedUser|getAuthenticatedUser/);
+    }
+  });
+
   it("export no mutating method the guard test did not see", async () => {
     // A route file may export other verbs (GET) freely; any other export named like a method is a mistake
-    for (const { file } of routes) {
+    for (const { file, path } of routes) {
+      if (path in NOT_FROM_A_BROWSER) continue;
       const routeModule = (await import(/* @vite-ignore */ file)) as Record<string, unknown>;
       for (const name of Object.keys(routeModule)) {
         if (/^(POST|PUT|PATCH|DELETE|OPTIONS)$/.test(name)) {

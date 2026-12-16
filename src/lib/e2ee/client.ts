@@ -2,7 +2,8 @@ import type { ContactStatus, DeviceState, GroupSummary, Received } from "./engin
 import type { ConversationView, ExportDocument, MessageView, ReportEvidence, SearchHit } from "./dm";
 import type { FileRef } from "./dm-protocol";
 import type { ChannelMessageView, ChannelSearchHit, OpenResult, ServerUnread } from "./channels";
-import type { ChannelMethod, DmMethod } from "./rpc";
+import type { ChannelMethod, DmMethod, NamesMethod } from "./rpc";
+import type { ListedChannel, NamedChannel, NameKind, SwitchNames } from "./names";
 import { E2eeDisabledError, requireE2ee } from "./flag";
 import type { Reply, Request } from "./rpc";
 
@@ -109,7 +110,34 @@ export class E2eeClient {
     exportAll: () => this.callDm("exportAll") as Promise<ExportDocument>,
     /** What a report of the other person's message carries: the message as they signed it and their key log (see `POST /api/reports`, kind `e2eeMessage`). */
     reportEvidence: (conversationId: string, messageId: string) => this.callDm("reportEvidence", conversationId, messageId) as Promise<ReportEvidence>,
+    /** On a new device of the person (already added to their own group): asks their other devices for the history. Nothing is sent until one approves. */
+    requestHistory: () => this.callDm("requestHistory") as Promise<{ id: string }>,
+    /** On a device that holds the history: the requests of the person's other devices that wait for an answer. */
+    historyRequests: () => this.callDm("historyRequests") as Promise<{ id: string; deviceId: string; at: number }[]>,
+    /** The person approved a request on this device: builds the bundle, seals it in pieces and sends it to the asking device. */
+    approveHistory: (requestId: string) => this.callDm("approveHistory", requestId) as Promise<{ conversations: number; messages: number; pieces: number }>,
+    /** On the new device: takes in the answer, if one came. */
+    receiveHistory: () => this.callDm("receiveHistory") as Promise<{ imported: boolean; conversations: number; messages: number }>,
   };
+
+  /** The sealed names of a server on end-to-end encryption (D-0423): every call is answered by the worker, where the name key is. See src/lib/e2ee/names.ts. */
+  readonly names = {
+    hasKey: (serverId: string) => this.callNames("hasKey", serverId) as Promise<boolean>,
+    createKey: (serverId: string) => this.callNames("createKey", serverId) as Promise<number>,
+    rotateKey: (serverId: string) => this.callNames("rotateKey", serverId) as Promise<number>,
+    seal: (serverId: string, kind: NameKind, id: string, name: string) => this.callNames("seal", serverId, kind, id, name) as Promise<string>,
+    /** What the owner sends with the switch: the server's name and each channel's name, sealed. */
+    switchNames: (server: { id: string; name: string }, channels: { id: string; name: string }[]) => this.callNames("switchNames", server, channels) as Promise<SwitchNames>,
+    serverName: (serverId: string, nameSealed: string | null | undefined) => this.callNames("serverName", serverId, nameSealed) as Promise<string | null>,
+    channelNames: <T extends ListedChannel>(serverId: string, channels: T[]) => this.callNames("channelNames", serverId, channels) as Promise<NamedChannel<T>[]>,
+    searchChannels: <T extends ListedChannel>(serverId: string, channels: T[], query: string) => this.callNames("searchChannels", serverId, channels, query) as Promise<T[]>,
+    publishKey: (groupId: string, serverId: string) => this.callNames("publishKey", groupId, serverId) as Promise<{ version: number }>,
+    receiveKeys: (groupId: string, serverId: string) => this.callNames("receiveKeys", groupId, serverId) as Promise<{ versions: number[] }>,
+  };
+
+  private callNames(method: NamesMethod, ...args: unknown[]): Promise<unknown> {
+    return this.call({ method: `names.${method}`, args });
+  }
 
   private callDm(method: DmMethod, ...args: unknown[]): Promise<unknown> {
     return this.call({ method: `dm.${method}`, args });

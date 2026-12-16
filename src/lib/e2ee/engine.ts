@@ -33,6 +33,7 @@ import { E2eeDisabledError, requireE2ee } from "./flag";
 import { lockName, type LockMode, type LockProvider } from "./locks";
 import { DirectMessages, type FileTransport } from "./dm";
 import { ChannelMessages } from "./channels";
+import { ServerNames } from "./names";
 import { DM_DOMAIN, signedBytes } from "./dm-protocol";
 import type { StateStore } from "./store";
 import type { Vault } from "./vault";
@@ -221,9 +222,14 @@ export class E2eeEngine {
   /** The messages of a server's channels: the server's one group, files, read markers, search and mentions (src/lib/e2ee/channels.ts). */
   readonly channels: ChannelMessages;
 
+
+  /** The sealed names of a server on end-to-end encryption: sealing, opening, the key between members, search by name (src/lib/e2ee/names.ts). */
+  readonly names: ServerNames;
+
   private constructor(private deps: EngineDeps) {
     this.dm = new DirectMessages(this, deps.api, deps.files ?? null, { now: deps.now, randomUUID: deps.randomUUID });
     this.channels = new ChannelMessages(this, deps.api, deps.files ?? null, this.dm, { now: deps.now, randomUUID: deps.randomUUID });
+    this.names = new ServerNames(this, deps.api);
   }
 
   /** Every way into the engine starts here, and stops here while the switch is off. */

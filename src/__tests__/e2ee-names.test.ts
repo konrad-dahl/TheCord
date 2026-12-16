@@ -208,3 +208,17 @@ describe("what the server holds", () => {
     expect(toB64u(fromB64u(payload.server))).toBe(payload.server);
   });
 });
+
+describe("what the page may ask of the worker", () => {
+  it("is the listed name methods only: the private ones of the service are refused by name", async () => {
+    const { NAMES_METHODS } = await import("@/lib/e2ee/rpc");
+    const { createHandler } = await import("@/lib/e2ee/handler");
+    for (const name of NAMES_METHODS) expect(typeof (ServerNames.prototype as unknown as Record<string, unknown>)[name], name).toBe("function");
+    const handle = createHandler(async () => ({ names: { seal: async () => "sealed", read: async () => "private", update: async () => "private" } }) as never);
+    await handle({ id: 1, method: "start", args: [{ enabled: true, profile: "p" }] });
+    expect(await handle({ id: 2, method: "names.seal", args: [] })).toMatchObject({ ok: true, value: "sealed" });
+    for (const hidden of ["names.read", "names.update", "names.engine", "names.constructor", "names.__proto__"]) {
+      expect(await handle({ id: 3, method: hidden as never, args: [] }), hidden).toMatchObject({ ok: false, error: { message: expect.stringMatching(/Unknown method/) } });
+    }
+  });
+});

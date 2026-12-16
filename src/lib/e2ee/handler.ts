@@ -1,6 +1,6 @@
 import type { E2eeEngine } from "./engine";
 import { requireE2ee } from "./flag";
-import { CHANNEL_METHODS, DM_METHODS, METHODS, type ChannelMethod, type DmMethod, type Method, type Reply, type Request, type StartOptions } from "./rpc";
+import { CHANNEL_METHODS, DM_METHODS, METHODS, NAMES_METHODS, type ChannelMethod, type DmMethod, type NamesMethod, type Method, type Reply, type Request, type StartOptions } from "./rpc";
 
 /**
  * What the worker does with a request, apart from the worker itself, so it can be run and tested anywhere. `start` makes the
@@ -31,6 +31,13 @@ export function createHandler(start: (options: StartOptions) => Promise<E2eeEngi
       if (!CHANNEL_METHODS.includes(name as ChannelMethod)) throw new Error(`Unknown method ${request.method}`);
       const channels = engine.channels as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
       return channels[name].apply(engine.channels, request.args);
+    }
+    // The names of a server are the engine's `names`: "names.seal" is `engine.names.seal`
+    if (request.method.startsWith("names.")) {
+      const name = request.method.slice(6);
+      if (!NAMES_METHODS.includes(name as NamesMethod)) throw new Error(`Unknown method ${request.method}`);
+      const names = engine.names as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+      return names[name].apply(engine.names, request.args);
     }
     if (!METHODS.includes(request.method as Method)) throw new Error(`Unknown method ${request.method}`);
     const call = engine[request.method as Method] as (...args: unknown[]) => Promise<unknown>;

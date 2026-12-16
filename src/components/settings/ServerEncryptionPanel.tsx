@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/i18n/I18nProvider";
 import { fetchWithReverification } from "@/lib/reverify-client";
 import type { CutoverStatus, LegacyCounts } from "@/lib/legacy-cutover";
+import type { SwitchNames } from "@/lib/e2ee/names";
 
 interface ServerEncryptionPanelProps {
   serverId: string;
@@ -12,6 +13,12 @@ interface ServerEncryptionPanelProps {
   /** What a deletion would remove, counted when the page was made. */
   legacy: LegacyCounts;
   backupWindowDays: number;
+  /**
+   * Seals the server's name and its channels' names on this device (`ServerNames.switchNames`, src/lib/e2ee/names.ts). Only a page
+   * that runs the encryption in the browser has one; a page without it cannot switch the server, because the names would have to be
+   * sent in plain text for the server to seal them, which is what the switch is there to end.
+   */
+  sealNames?: () => Promise<SwitchNames>;
 }
 
 /** A size in bytes the way a person reads it. */
@@ -28,7 +35,7 @@ function sizeText(bytes: number): string {
  * button stays off until the owner has ticked that they understood. After the switch it says the earlier messages are frozen and
  * offers the deletion with the same confirmation; after the deletion it says when the backups roll over.
  */
-export default function ServerEncryptionPanel({ serverId, status, legacy, backupWindowDays }: ServerEncryptionPanelProps) {
+export default function ServerEncryptionPanel({ serverId, status, legacy, backupWindowDays, sealNames }: ServerEncryptionPanelProps) {
   const router = useRouter();
   const { t, err } = useI18n();
   const e = t.encryption;
@@ -42,11 +49,12 @@ export default function ServerEncryptionPanel({ serverId, status, legacy, backup
     setBusy(true);
     setError(null);
     try {
+      const names = path === "switch" ? await sealNames?.() : undefined;
       const res = await fetchWithReverification(`/api/servers/${serverId}/e2ee/${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ acknowledged: true }),
+        body: JSON.stringify({ acknowledged: true, ...(names && { names }) }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -77,10 +85,11 @@ export default function ServerEncryptionPanel({ serverId, status, legacy, backup
         <input id={checkId} type="checkbox" checked={understood} onChange={(event) => setUnderstood(event.target.checked)} disabled={busy} /> {e.understood}
       </label>
       <div className="picture-control-actions">
-        <button type="button" className="btn btn-danger btn-sm" disabled={!understood || busy} onClick={() => act(path, failed)}>
+        <button type="button" className="btn btn-danger btn-sm" disabled={!understood || busy || (path === "switch" && !sealNames)} onClick={() => act(path, failed)}>
           {busy ? doing : label}
         </button>
       </div>
+      {path === "switch" && !sealNames && <p className="settings-lead">{e.needsEncryptedApp}</p>}
       <p className={error ? "inline-error" : undefined} role={error ? "alert" : undefined}>
         {error}
       </p>

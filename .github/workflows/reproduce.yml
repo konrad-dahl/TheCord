@@ -1,0 +1,62 @@
+name: Reproduce the build
+
+# Builds one commit twice, in two separate jobs on two fresh machines, each inside the Node image pinned by digest in
+# Dockerfile.deploy, and fails unless both write a manifest with the same hash. The second job is the same thing a second party
+# does by hand (docs/verify-build.md). The Clerk publishable key is public (it is in the main site's page); it is the repository
+# variable NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY, or the input when run by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The full sha of the commit to build (default is the commit the workflow runs on)
+        required: false
+      clerk_key:
+        description: The publishable Clerk key the build is made with (default is the repository variable)
+        required: false
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.run }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        run: [a, b]
+    container:
+      image: node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+    steps:
+      - name: Tools the image does not carry
+        run: apt-get update -qq && apt-get install -y -qq git openssl ca-certificates && corepack enable && corepack prepare pnpm@10 --activate
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Rebuild the commit from nothing
+        env:
+          COMMIT: ${{ inputs.commit || github.sha }}
+          CLERK_KEY: ${{ inputs.clerk_key || vars.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          node scripts/reproduce-build.mjs --commit "$COMMIT" --clerk-key "$CLERK_KEY" --work "$RUNNER_TEMP/rebuild-${{ matrix.run }}" | tee rebuild.log
+          cp "$RUNNER_TEMP/rebuild-${{ matrix.run }}/out/build-manifest.json" "build-manifest-${{ matrix.run }}.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manifest-${{ matrix.run }}
+          path: build-manifest-${{ matrix.run }}.json
+
+  compare:
+    name: Both builds are the same
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: manifest-*
+          merge-multiple: true
+      - name: Compare the two manifests
+        run: |
+          sha256sum build-manifest-a.json build-manifest-b.json
+          cmp build-manifest-a.json build-manifest-b.json

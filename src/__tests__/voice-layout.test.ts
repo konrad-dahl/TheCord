@@ -6,7 +6,10 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const scss = readFileSync(resolve(process.cwd(), "src/styles/theme.scss"), "utf8");
-const voice = scss.slice(scss.indexOf("// Voice: a voice channel in the list"));
+const voiceStart = scss.indexOf("// Voice: a voice channel in the list");
+const voiceEnd = scss.indexOf("// End of the voice styles", voiceStart);
+if (voiceStart < 0 || voiceEnd < 0) throw new Error("the voice styles are not marked in theme.scss");
+const voice = scss.slice(voiceStart, voiceEnd);
 
 /** The body of the first rule that starts with `selector` in the voice part of the sheet. */
 function rule(selector: string): string {

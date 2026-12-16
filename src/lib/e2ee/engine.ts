@@ -1009,7 +1009,8 @@ export class E2eeEngine {
       }
       const [commit, welcome] = readFrames(s.mls.add_members(utf8(groupId), putFrames(claimed.devices.map((d) => fromB64u(d.keyPackage)))));
       added = claimed.devices.map((d) => d.deviceId);
-      return { commit, adds: claimed.devices.map((d) => ({ deviceId: d.deviceId, welcome: toB64u(welcome) })), removes: [] as string[] };
+      // One welcome serves every device the commit adds (RFC 9420): it is sent once, with the devices it is for
+      return { commit, welcome: toB64u(welcome), adds: claimed.devices.map((d) => ({ deviceId: d.deviceId })), removes: [] as string[] };
     });
     return { epoch, added, missing };
   }
@@ -1219,14 +1220,21 @@ export class E2eeEngine {
   private async commitLoop(
     s: Session,
     groupId: string,
-    build: () => Promise<{ commit: Uint8Array; adds: { deviceId: string; welcome: string }[]; removes: string[] } | null>,
+    build: () => Promise<{ commit: Uint8Array; welcome?: string; adds: { deviceId: string }[]; removes: string[] } | null>,
   ): Promise<number> {
     const gm = this.group(s, groupId);
     const gid = utf8(groupId);
     for (let attempt = 0; attempt < TRIES; attempt++) {
       const made = await build();
       if (!made) return Number(s.mls.epoch(gid));
-      const body: CommitBody = { deviceId: s.meta.deviceId, epoch: Number(s.mls.epoch(gid)), commit: toB64u(made.commit), adds: made.adds, removes: made.removes };
+      const body: CommitBody = {
+        deviceId: s.meta.deviceId,
+        epoch: Number(s.mls.epoch(gid)),
+        commit: toB64u(made.commit),
+        ...(made.welcome !== undefined ? { welcome: made.welcome } : {}),
+        adds: made.adds,
+        removes: made.removes,
+      };
       gm.pending = body;
       await this.save(s);
       let result;

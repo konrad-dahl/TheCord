@@ -68,7 +68,7 @@ const bind = (who: Who, conversationId: string, groupId: string, deviceId: strin
 const send = (who: Who, groupId: string, deviceId: string, epoch = 0, clientId = randomUUID()) =>
   call(messages.POST, who, { method: "POST", url: `${BASE}/groups/${groupId}/messages`, params: { groupId }, body: { deviceId, epoch, clientId, ciphertext: b64(noise(120)) } });
 const commitAdding = (who: Who, groupId: string, deviceId: string, epoch: number, add: string) =>
-  call(commits.POST, who, { method: "POST", url: `${BASE}/groups/${groupId}/commits`, params: { groupId }, body: { deviceId, epoch, commit: b64(noise(200)), adds: [{ deviceId: add, welcome: b64(noise(300)) }], removes: [] } });
+  call(commits.POST, who, { method: "POST", url: `${BASE}/groups/${groupId}/commits`, params: { groupId }, body: { deviceId, epoch, commit: b64(noise(200)), welcome: b64(noise(300)), adds: [{ deviceId: add }], removes: [] } });
 
 async function pair() {
   const a = await register("alice");

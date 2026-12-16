@@ -51,7 +51,8 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
 });
 
 /**
- * POST /api/e2ee/groups/[groupId]/commits { deviceId, epoch, commit, adds: [{ deviceId, welcome }], removes: [deviceId] }
+ * POST /api/e2ee/groups/[groupId]/commits { deviceId, epoch, commit, welcome, adds: [{ deviceId }], removes: [deviceId] }
+ * (`welcome` is one message for every device in `adds`, and is sent only when `adds` is not empty; it is stored once per device.)
  * Stores a commit made in `epoch` and moves the group to epoch + 1, only if the group is still in `epoch`: the update is
  * `WHERE epoch = <epoch>`, so of two commits made in one epoch exactly one is stored and the other gets 409 { epoch } and
  * must fetch what happened and make its commit again. In the same transaction the devices in `adds` join the group's list
@@ -80,7 +81,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     if (!read.ok) return read.response;
     const parsed = commitSchema.safeParse(read.data);
     if (!parsed.success) return invalid(parsed.error);
-    const { deviceId, epoch, commit, adds, removes } = parsed.data;
+    const { deviceId, epoch, commit, welcome, adds, removes } = parsed.data;
 
     const group = await groupFor(user.id, groupId);
     if (!group) return notFound("Group not found");
@@ -138,9 +139,9 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
           for (const device of incoming) {
             const waiting = await tx.e2eeWelcome.count({ where: { deviceId: device.id } });
             if (waiting >= MAX_WELCOMES_PER_DEVICE) throw new Refused(refuse("A device to add has too many welcomes waiting", 409));
-            const welcome = adds.find((a) => a.deviceId === device.id)!.welcome;
             await tx.e2eeGroupMember.create({ data: { groupId, deviceId: device.id, userId: device.userId, addedEpoch: next } });
-            await tx.e2eeWelcome.create({ data: { groupId, deviceId: device.id, epoch: next, welcome } });
+            // The schema holds the welcome to be present whenever a device is added, so this is never empty here
+            await tx.e2eeWelcome.create({ data: { groupId, deviceId: device.id, epoch: next, welcome: welcome! } });
           }
           await tx.e2eePendingJoin.deleteMany({ where: { groupId, deviceId: { in: addIds } } });
         }

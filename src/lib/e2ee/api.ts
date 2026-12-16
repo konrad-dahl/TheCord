@@ -33,7 +33,9 @@ export interface CommitBody {
   deviceId: string;
   epoch: number;
   commit: string;
-  adds: { deviceId: string; welcome: string }[];
+  /** The one welcome of the commit, sent exactly when `adds` is not empty. */
+  welcome?: string;
+  adds: { deviceId: string }[];
   removes: string[];
 }
 export interface StoredMessage {

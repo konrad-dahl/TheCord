@@ -380,9 +380,11 @@ export class MockE2eeService {
     }
     const deviceId = String(body.deviceId ?? "");
     const epoch = body.epoch;
-    const adds = (body.adds ?? []) as { deviceId: string; welcome: string }[];
+    const adds = (body.adds ?? []) as { deviceId: string }[];
     const removes = (body.removes ?? []) as string[];
+    const welcome = typeof body.welcome === "string" ? body.welcome : undefined;
     if (!UUID.test(deviceId) || typeof epoch !== "number" || !Number.isInteger(epoch) || typeof body.commit !== "string" || !body.commit) return fail(400, "Invalid input");
+    if ((adds.length > 0) !== (welcome !== undefined)) return fail(400, "Invalid input");
     if (!this.live(user, deviceId) || !g.members.some((m) => m.deviceId === deviceId)) return fail(403, "That device is not in the group");
     const addIds = adds.map((x) => x.deviceId);
     if (new Set(addIds).size !== addIds.length || new Set(removes).size !== removes.length || addIds.some((i) => removes.includes(i))) return fail(400, "A device is named twice");
@@ -408,7 +410,7 @@ export class MockE2eeService {
     this.welcomes = this.welcomes.filter((w) => !(w.groupId === g.id && removes.includes(w.deviceId)));
     for (const device of incoming) {
       g.members.push({ deviceId: device.id, userId: device.userId, addedEpoch: g.epoch });
-      this.welcomes.push({ id: this.id(), groupId: g.id, deviceId: device.id, epoch: g.epoch, welcome: adds.find((x) => x.deviceId === device.id)!.welcome, createdAt: new Date().toISOString() });
+      this.welcomes.push({ id: this.id(), groupId: g.id, deviceId: device.id, epoch: g.epoch, welcome: welcome!, createdAt: new Date().toISOString() });
     }
     g.pending = g.pending.filter((p) => !addIds.includes(p.deviceId));
     return json({ epoch: g.epoch }, 201);

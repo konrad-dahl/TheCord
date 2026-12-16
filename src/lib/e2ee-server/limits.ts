@@ -26,15 +26,21 @@ export const KEY_PACKAGE_MAX_LIFETIME_MS = 90 * 24 * 60 * 60_000;
 
 /** Groups one person may be in at once (through any device). */
 export const MAX_GROUPS_PER_DEVICE = 500;
-/** Devices in one group (leaves of the tree): 100 members, a handful of devices each. */
-export const MAX_GROUP_DEVICES = 500;
-/** Added or removed by one commit. */
-export const MAX_ADDS_PER_COMMIT = 100;
+/**
+ * Devices in one group (leaves of the tree). The hybrid suite 0x004F makes every key and path node about 1.2 KB, so a welcome,
+ * which carries the whole tree, is about 2.7 KB per device in the group: 250 devices make a welcome of about 670 KB. The proxy cuts
+ * a request at 1 MB of base64 (src/lib/body-limit.ts), which is about 700 KB of bytes, and a commit travels with its welcome
+ * in one request. Measured 12-16: 499 devices give a welcome of 1.32 MB, which no route can take.
+ */
+export const MAX_GROUP_DEVICES = 250;
+/** Added or removed by one commit. Each added device costs about 2.7 KB of key package in the commit, and a commit with 10 adds
+ * and the welcome of a 250-device group stays inside the proxy cut. */
+export const MAX_ADDS_PER_COMMIT = 10;
 export const MAX_REMOVES_PER_COMMIT = 100;
-/** One commit, 128 KiB: a commit with a path for 100 members and the proposals it holds. */
-export const COMMIT_MAX_BYTES = 128 * 1024;
-/** One welcome, 128 KiB: it carries the group's tree for a new device. */
-export const WELCOME_MAX_BYTES = 128 * 1024;
+/** One commit, 680 KiB: a path update for 250 devices measured 304 KB; the largest commit of a batch of adds is measured by e2ee-scale-200. */
+export const COMMIT_MAX_BYTES = 680 * 1024;
+/** One welcome, 680 KiB: the tree of a group of 250 devices, 667 KB measured. One welcome serves every device the commit adds. */
+export const WELCOME_MAX_BYTES = 680 * 1024;
 /** Welcomes waiting for one device. */
 export const MAX_WELCOMES_PER_DEVICE = 200;
 

@@ -62,8 +62,12 @@ export const commitSchema = z.strictObject({
   /** The epoch the sender saw the group in: the commit applies only if the group is still in it. */
   epoch: count,
   commit: bytesSchema(COMMIT_MAX_BYTES),
-  adds: z.array(z.strictObject({ deviceId: uuidSchema, welcome: bytesSchema(WELCOME_MAX_BYTES) })).max(MAX_ADDS_PER_COMMIT).default([]),
+  /** The one welcome of the commit, the same message for every device it adds (RFC 9420). Sent exactly when `adds` is not empty. */
+  welcome: bytesSchema(WELCOME_MAX_BYTES).optional(),
+  adds: z.array(z.strictObject({ deviceId: uuidSchema })).max(MAX_ADDS_PER_COMMIT).default([]),
   removes: z.array(uuidSchema).max(MAX_REMOVES_PER_COMMIT).default([]),
+}).refine((body) => (body.adds.length > 0) === (body.welcome !== undefined), {
+  message: "a welcome comes with the devices a commit adds, and only then",
 });
 
 export const sendMessageSchema = z.strictObject({

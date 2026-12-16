@@ -13,8 +13,10 @@ crate-type = ["cdylib"]
 vectors = ["dep:serde", "dep:serde_json", "dep:hex", "openmls/test-utils"]
 
 [dependencies]
-openmls = { version = "=0.9.2", features = ["js"] }
-openmls_rust_crypto = "0.6"
+# The hybrid suite 0x004F is shipped by OpenMLS only behind this draft feature (draft-ietf-mls-pq-ciphersuites).
+openmls = { version = "=0.9.2", features = ["js", "draft-ietf-mls-pq-ciphersuites"] }
+# The libcrux provider. Its ML-KEM and X-Wing HPKE arms sit behind the same draft feature; without it the match in hpke_kem does not compile.
+openmls_libcrux_crypto = { version = "=0.4.0", features = ["draft-ietf-mls-pq-ciphersuites"] }
 openmls_basic_credential = "0.6"
 openmls_memory_storage = "0.6"
 openmls_traits = "0.6"

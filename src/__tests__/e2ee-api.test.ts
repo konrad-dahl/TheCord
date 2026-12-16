@@ -39,6 +39,7 @@ import {
   COMMIT_MAX_BYTES,
   KEY_LOG_START,
   KEY_PACKAGE_MAX_BYTES,
+  MAX_ADDS_PER_COMMIT,
   MAX_LIVE_DEVICES,
   MAX_UNCLAIMED_KEY_PACKAGES,
   MESSAGE_MAX_BYTES,
@@ -84,7 +85,7 @@ const commitTo = (who: Who, groupId: string, body: Record<string, unknown>) =>
 const send = (who: Who, groupId: string, body: Record<string, unknown>) =>
   call(messages.POST, who, { method: "POST", url: `${BASE}/groups/${groupId}/messages`, params: { groupId }, body });
 const addDevice = (who: Who, from: Device, groupId: string, epoch: number, to: Device) =>
-  commitTo(who, groupId, { deviceId: from.deviceId, epoch, commit: b64(noise(400)), adds: [{ deviceId: to.deviceId, welcome: b64(noise(600)) }], removes: [] });
+  commitTo(who, groupId, { deviceId: from.deviceId, epoch, commit: b64(noise(400)), welcome: b64(noise(600)), adds: [{ deviceId: to.deviceId }], removes: [] });
 
 /** Alice and Bob each with a device and key packages, Alice's group in epoch 1 with both in it. */
 async function pair() {
@@ -343,7 +344,8 @@ describe("groups, commits and the epoch compare-and-swap", () => {
       deviceId: a.deviceId,
       epoch: 1,
       commit: b64(noise(100)),
-      adds: [{ deviceId: c.deviceId, welcome: b64(noise(50)) }, { deviceId: b.deviceId, welcome: b64(noise(50)) }], // b is in already
+      welcome: b64(noise(50)),
+      adds: [{ deviceId: c.deviceId }, { deviceId: b.deviceId }], // b is in already
       removes: [],
     });
     expect(second.status).toBe(409);
@@ -417,10 +419,13 @@ describe("groups, commits and the epoch compare-and-swap", () => {
     const c = await register("carol");
     const base = { deviceId: a.deviceId, epoch: 1, adds: [], removes: [] };
     expect((await commitTo("alice", groupId, { ...base, commit: b64(noise(COMMIT_MAX_BYTES + 1)) })).status).toBe(400);
-    expect((await commitTo("alice", groupId, { ...base, commit: b64(noise(10)), adds: [{ deviceId: c.deviceId, welcome: b64(noise(WELCOME_MAX_BYTES + 1)) }] })).status).toBe(400);
+    expect((await commitTo("alice", groupId, { ...base, commit: b64(noise(10)), welcome: b64(noise(WELCOME_MAX_BYTES + 1)), adds: [{ deviceId: c.deviceId }] })).status).toBe(400);
     expect((await commitTo("alice", groupId, { ...base, commit: b64(noise(10)), removes: Array.from({ length: 101 }, () => randomUUID()) })).status).toBe(400);
-    expect((await commitTo("alice", groupId, { ...base, commit: b64(noise(10)), adds: Array.from({ length: 101 }, () => ({ deviceId: randomUUID(), welcome: b64(noise(5)) })) })).status).toBe(400);
-    expect((await commitTo("alice", groupId, { ...base, commit: b64(noise(10)), adds: [{ deviceId: c.deviceId, welcome: b64(noise(5)) }, { deviceId: c.deviceId, welcome: b64(noise(5)) }] })).status).toBe(400);
+    expect((await commitTo("alice", groupId, { ...base, commit: b64(noise(10)), welcome: b64(noise(5)), adds: Array.from({ length: MAX_ADDS_PER_COMMIT + 1 }, () => ({ deviceId: randomUUID() })) })).status).toBe(400);
+    expect((await commitTo("alice", groupId, { ...base, commit: b64(noise(10)), welcome: b64(noise(5)), adds: [{ deviceId: c.deviceId }, { deviceId: c.deviceId }] })).status).toBe(400);
+    // one welcome travels with the devices a commit adds, and only then
+    expect((await commitTo("alice", groupId, { ...base, commit: b64(noise(10)), adds: [{ deviceId: c.deviceId }] })).status).toBe(400);
+    expect((await commitTo("alice", groupId, { ...base, commit: b64(noise(10)), welcome: b64(noise(5)) })).status).toBe(400);
     expect((await commitTo("alice", groupId, { ...base, commit: b64(noise(COMMIT_MAX_BYTES)) })).status).toBe(201);
   });
 });

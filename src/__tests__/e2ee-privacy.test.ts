@@ -65,7 +65,7 @@ async function conversation() {
   const groupId = created.data.groupId as string;
   const claimed = await ok(call(claim.POST, "alice", { method: "POST", url: `${BASE}/x`, params: { userId: people.bob.id }, body: {} }), 200);
   expect(claimed.data.devices).toHaveLength(1);
-  await ok(call(commits.POST, "alice", { method: "POST", url: `${BASE}/x`, params: { groupId }, body: { deviceId: a.deviceId, epoch: 0, commit: b64(noise(500)), adds: [{ deviceId: b.deviceId, welcome: b64(noise(700)) }], removes: [] } }));
+  await ok(call(commits.POST, "alice", { method: "POST", url: `${BASE}/x`, params: { groupId }, body: { deviceId: a.deviceId, epoch: 0, commit: b64(noise(500)), welcome: b64(noise(700)), adds: [{ deviceId: b.deviceId }], removes: [] } }));
   const welcome = await ok(call(welcomes.GET, "bob", { url: `${BASE}/welcomes?deviceId=${b.deviceId}` }), 200);
   expect(welcome.data.welcomes).toHaveLength(1);
 

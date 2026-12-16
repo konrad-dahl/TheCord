@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The scale test of the server group: 200 members' devices in one group (the design scale is 100 members to a server; this is twice
-// that), on the real OpenMLS module. They are added by commits of the size the route takes (at most 100 adds in one), a message
+// that), on the real OpenMLS module. They are added by commits of the size the route takes (at most MAX_ADDS_PER_COMMIT adds in one), a message
 // reaches all of them, and then a device is removed by a commit: the commit and the welcomes stay under the sizes the routes accept,
 // every remaining device moves to the new epoch, a message sent after it opens on all of them, and the removed device cannot open it.
 import { describe, expect, it } from "vitest";
@@ -31,7 +31,7 @@ describe("a group of 200 members", () => {
     expect(MEMBERS - 1).toBeGreaterThan(MAX_ADDS_PER_COMMIT);
     expect(MEMBERS).toBeLessThanOrEqual(MAX_GROUP_DEVICES);
 
-    // Added by commits of at most the size the commit route takes: 100, then 99
+    // Added by commits of at most the size the commit route takes: MAX_ADDS_PER_COMMIT at a time
     let welcomed = 0;
     let largest = { commit: 0, welcome: 0 };
     const commits: Uint8Array[] = [];
@@ -87,5 +87,5 @@ describe("a group of 200 members", () => {
     }
     // (the commit that removed it holds a path secret that was never encrypted to its leaf: the new epoch's secrets are not its)
     expect(() => gone.process(GROUP, after)).toThrow();
-  }, 120_000);
+  }, 600_000); // batches of MAX_ADDS_PER_COMMIT: every device processes every add commit, so the test takes longer than a batch of 100 did
 });

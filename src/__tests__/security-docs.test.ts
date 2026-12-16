@@ -57,7 +57,7 @@ describe("docs/security", () => {
     const wasm = readFileSync(path.join(ROOT, "src/lib/e2ee/wasm/src/lib.rs"), "utf8");
     const limits = readFileSync(path.join(ROOT, "src/lib/e2ee-server/limits.ts"), "utf8");
     expect(wasm).toContain("padding_size(64)");
-    expect(wasm).toContain("MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519");
+    expect(wasm).toContain("MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519");
     expect(wasm).toMatch(/MAX_PAST_EPOCHS: usize = 8;/);
     expect(limits).toContain("MAX_LIVE_DEVICES = 10");
     expect(limits).toContain("BLOB_MAX_BYTES = 960 * 1024");

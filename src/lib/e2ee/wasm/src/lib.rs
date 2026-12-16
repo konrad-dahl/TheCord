@@ -1,5 +1,5 @@
-//! The end-to-end encryption core of the browser: OpenMLS (RFC 9420), ciphersuite 0x0001
-//! (MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519), compiled to wasm.
+//! The end-to-end encryption core of the browser: OpenMLS (RFC 9420), ciphersuite 0x004F
+//! (MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519), compiled to wasm.
 //!
 //! The module keeps no state of its own between calls except what is in `Mls`; the state is one blob
 //! (`export_state`) that the TypeScript side encrypts and stores. Byte lists cross the boundary as
@@ -11,8 +11,7 @@ use std::sync::RwLock;
 
 use openmls::prelude::{tls_codec::*, *};
 use openmls_basic_credential::SignatureKeyPair;
-use openmls_memory_storage::MemoryStorage;
-use openmls_rust_crypto::RustCrypto;
+use openmls_libcrux_crypto::Provider;
 use openmls_traits::types::SignatureScheme;
 use openmls_traits::OpenMlsProvider;
 use wasm_bindgen::prelude::*;
@@ -20,33 +19,14 @@ use wasm_bindgen::prelude::*;
 #[cfg(feature = "vectors")]
 mod vectors;
 
-const SUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+/// The hybrid key agreement of ML-KEM-768 and X25519, with the AEAD, hash and signature of suite 0x0001. Key packages,
+/// commits and welcomes all carry it, so every group this module makes is post-quantum.
+const SUITE: Ciphersuite = Ciphersuite::MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519;
 const SCHEME: SignatureScheme = SignatureScheme::ED25519;
 const MAGIC: &[u8; 4] = b"TCM1";
 const MAX_PAST_EPOCHS: usize = 8;
 /// A key package is good for 80 days (the server takes at most 90).
 const KEY_PACKAGE_SECONDS: u64 = 80 * 24 * 3600;
-
-#[derive(Default)]
-pub(crate) struct Provider {
-    crypto: RustCrypto,
-    storage: MemoryStorage,
-}
-
-impl OpenMlsProvider for Provider {
-    type CryptoProvider = RustCrypto;
-    type RandProvider = RustCrypto;
-    type StorageProvider = MemoryStorage;
-    fn storage(&self) -> &Self::StorageProvider {
-        &self.storage
-    }
-    fn crypto(&self) -> &Self::CryptoProvider {
-        &self.crypto
-    }
-    fn rand(&self) -> &Self::RandProvider {
-        &self.crypto
-    }
-}
 
 fn err<E: Display>(e: E) -> JsError {
     JsError::new(&e.to_string())
@@ -136,7 +116,7 @@ impl Mls {
     /// A new, empty module, or one restored from `export_state`.
     #[wasm_bindgen(constructor)]
     pub fn new(state: Option<Vec<u8>>) -> Result<Mls, JsError> {
-        let mut mls = Mls { provider: Provider::default(), identity: Vec::new(), signer: None };
+        let mut mls = Mls { provider: Provider::new().map_err(err)?, identity: Vec::new(), signer: None };
         if let Some(state) = state {
             mls.restore(&state)?;
         }
@@ -158,7 +138,7 @@ impl Mls {
         while let (Some(k), Some(v)) = (rest.next(), rest.next()) {
             map.insert(k.to_vec(), v.to_vec());
         }
-        *self.provider.storage.values.write().map_err(|_| JsError::new("lock"))? = map;
+        *self.provider.storage().values.write().map_err(|_| JsError::new("lock"))? = map;
         if !public.is_empty() {
             let signer = SignatureKeyPair::read(self.provider.storage(), &public, SCHEME)
                 .ok_or_else(|| JsError::new("the signing key is missing from the state"))?;
@@ -176,7 +156,7 @@ impl Mls {
             Some(s) => put_frame(&mut out, &s.to_public_vec()),
             None => put_frame(&mut out, &[]),
         }
-        let values: &RwLock<HashMap<Vec<u8>, Vec<u8>>> = &self.provider.storage.values;
+        let values: &RwLock<HashMap<Vec<u8>, Vec<u8>>> = &self.provider.storage().values;
         let values = values.read().map_err(|_| JsError::new("lock"))?;
         let mut keys: Vec<&Vec<u8>> = values.keys().collect();
         keys.sort();

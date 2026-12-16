@@ -52,7 +52,7 @@ Voice is protected on the same terms as text: the media keys for a voice room co
 
 ## Moderation without reading
 
-The design is that moderation never needs the text. A server's owner and moderators keep their powers over membership (removing, banning, timing out), which act on who is in a group and not on what was said. A report is signed by the reporter's device and carries only what the reporter chooses to show; reports go to contact@konradsystems.se and are kept for 90 days. **No moderator can read a group they are not in, and nobody has hidden access.** This arrives with the cut-over: today's reports hold a copy of the reported text (`Report.targetText`) and belong to the plaintext app, which the cut-over replaces.
+The design is that moderation never needs the text. A server's owner and moderators keep their powers over membership (removing, banning, timing out), which act on who is in a group and not on what was said. A report is signed by the reporter's device and carries only what the reporter chooses to show; reports go to contact@konradsystems.se, and the copy of the message that comes with a report is deleted 90 days after the report was made while the report itself stays. **No moderator can read a group they are not in, and nobody has hidden access.** This arrives with the cut-over: today's reports hold a copy of the reported text (`Report.targetText`) and belong to the plaintext app, which the cut-over replaces.
 
 ## The code that does it
 

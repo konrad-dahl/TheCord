@@ -259,6 +259,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
     initialTimeout: ownTimeout ? toTimeoutWire(ownTimeout) : null,
     initialMessageId: linkedMessageId,
     voiceAvailable: readVoiceConfig() !== null,
+    legacyFrozen: !!server.e2eeEnabledAt,
   };
 
   return (

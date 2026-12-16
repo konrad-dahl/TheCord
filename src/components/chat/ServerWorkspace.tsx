@@ -71,6 +71,8 @@ export interface ServerWorkspaceProps {
    * request below goes to the routes as it always did. Made by EncryptedServerWorkspace, which is the only part that holds keys.
    */
   sealed?: SealedServer;
+  /** The owner switched the server to end-to-end encryption: its earlier messages are read-only. */
+  legacyFrozen?: boolean;
 }
 
 /** What a (re)connect fetches: the server's channels, its members, what is unread and the recent messages of the channel on show. */
@@ -148,6 +150,7 @@ export default function ServerWorkspace({
   initialMessageId = null,
   voiceAvailable = false,
   sealed,
+  legacyFrozen = false,
 }: ServerWorkspaceProps) {
   const router = useRouter();
   const { lang, t } = useI18n();
@@ -973,6 +976,7 @@ export default function ServerWorkspace({
                 onAtBottomChange={setAtBottom}
                 timedOut={timedOut}
                 onTimedOut={setTimedOut}
+                legacyFrozen={legacyFrozen}
                 canPin={!sealed && canPinMessages(currentMember.role)}
                 anchor={anchor && anchor.channelId === active.id ? { id: anchor.id, n: anchor.n } : null}
                 readAt={openedAt?.channelId === active.id ? openedAt.readAt : null}

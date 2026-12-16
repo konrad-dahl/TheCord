@@ -14,6 +14,9 @@ import ServerIdentityForm from "@/components/settings/ServerIdentityForm";
 import ServerTransferForm from "@/components/settings/ServerTransferForm";
 import ServerRenameForm from "@/components/settings/ServerRenameForm";
 import ServerDangerZone from "@/components/settings/ServerDangerZone";
+import ServerEncryptionPanel from "@/components/settings/ServerEncryptionPanel";
+import { countLegacy, LEGACY_BACKUP_WINDOW_DAYS, toCutoverStatus } from "@/lib/legacy-cutover";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
@@ -96,6 +99,9 @@ export default async function ServerSettingsPage({ lang, params, searchParams }:
 
   const nameOf = (person: { name: string } | null) => person?.name ?? s.deletedUser;
 
+  // The owner's switch to end-to-end encryption, shown only while the encryption is on
+  const cutover = member.role === "OWNER" && e2eeEnabled() ? { status: toCutoverStatus(member.server), legacy: await countLegacy(serverId) } : null;
+
   return (
     <div className="page server-settings">
       <header className="page-header">
@@ -151,6 +157,17 @@ export default async function ServerSettingsPage({ lang, params, searchParams }:
         </section>
       )}
 
+      {cutover && (
+        <section className="settings-section" aria-labelledby="encryption-heading">
+          <h2 id="encryption-heading" className="settings-heading">
+            {t.encryption.title}
+          </h2>
+          <div className="settings-body">
+            <ServerEncryptionPanel serverId={serverId} status={cutover.status} legacy={cutover.legacy} backupWindowDays={LEGACY_BACKUP_WINDOW_DAYS} />
+          </div>
+        </section>
+      )}
+
       <section className="settings-section" aria-labelledby="approval-heading">
         <h2 id="approval-heading" className="settings-heading">
           {s.approvalTitle}
@@ -194,7 +211,7 @@ export default async function ServerSettingsPage({ lang, params, searchParams }:
                       <dt>{s.actor}</dt>
                       <dd>{nameOf(entry.actor)}</dd>
                     </div>
-                    {entry.action !== "INVITE_REGENERATED" && entry.action !== "CHANNEL_ACCESS" && (
+                    {!["INVITE_REGENERATED", "CHANNEL_ACCESS", "E2EE_SWITCH", "LEGACY_PURGE"].includes(entry.action) && (
                       <div>
                         <dt>{s.target}</dt>
                         <dd>{nameOf(entry.target)}</dd>

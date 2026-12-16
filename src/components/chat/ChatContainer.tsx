@@ -94,6 +94,8 @@ interface ChatContainerProps {
   readAt?: string | null;
   /** The time-out the person is under (when it ends and why): the composer shows it in place of the box, and nothing can be posted. */
   timedOut?: { until: string; reason: string } | null;
+  /** The server is switched to end-to-end encryption: its earlier messages are read-only and the composer says so. */
+  legacyFrozen?: boolean;
   /** The server refused a post because of a time-out the page did not know of (403 `timed_out`): it says when it ends and why. */
   onTimedOut?: (timeout: { until: string; reason: string }) => void;
   /**
@@ -138,6 +140,7 @@ export default function ChatContainer({
   canPin = false,
   readAt = null,
   timedOut = null,
+  legacyFrozen = false,
   onTimedOut,
   sealed,
   sealedHint,
@@ -156,9 +159,11 @@ export default function ChatContainer({
         timedOut.reason,
       )
     : null;
+  // A server that is switched to end-to-end encryption keeps its plaintext history read-only: the composer is replaced by a note
+  const legacyNote = !direct && legacyFrozen ? t.encryption.frozenNote : null;
   const canPost = direct
     ? direct.blockedNote === null
-    : timeoutNote === null && (!isRestricted || currentMember.role !== MemberRole.GUEST);
+    : timeoutNote === null && legacyNote === null && (!isRestricted || currentMember.role !== MemberRole.GUEST);
   const messageSequenceRef = useRef(0);
   const messagesPath = direct?.messagesPath ?? `/api/servers/${serverId}/channels/${channelId}/messages`;
   const attachmentsPath = direct?.attachmentsPath ?? `/api/servers/${serverId}/channels/${channelId}/attachments`;
@@ -404,7 +409,7 @@ export default function ChatContainer({
           onCancelReply={() => setReplyingTo(null)}
           hint={direct?.hint ?? sealedHint}
           draftScope={draftScopeOf(currentMember.user.id, channelId, !!direct)}
-          blockedNote={direct?.blockedNote ?? timeoutNote}
+          blockedNote={direct?.blockedNote ?? timeoutNote ?? legacyNote}
         />
       </div>
 

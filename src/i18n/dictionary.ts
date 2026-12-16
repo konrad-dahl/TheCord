@@ -162,6 +162,13 @@ const privacyEn: LegalDoc = {
       ],
     },
     {
+      title: "Security email and Brevo",
+      blocks: [
+        "When a new device signs in to your account, or a second factor, a passkey or your backup codes are added, removed or made, we send you an email about it. Brevo (Sendinblue SAS, France) sends it for us as a processor, under a data processing agreement. Brevo receives your email address and the text of the email, which holds the kind of change, the name of the browser (such as Firefox on Linux), the country and city of the request as Cloudflare reports them, and a link to your security log. The IP address itself is not sent to Brevo, and the place is not stored by us; it is only in the email.",
+        "The email is sent when the change is seen, and if the first try fails we try once more. The change is in your security log whether or not the email arrives. We use Brevo for this email only, never for news or advertising.",
+      ],
+    },
+    {
       title: "Hosting and logs",
       blocks: [
         "We run TheCord on a server in Germany (Nuremberg) at Hetzner Online GmbH, which is a processor under a data processing agreement. Konrad Dahl administers the server. Servers, memberships and messages sit in the database there and are not sent to any other service.",
@@ -578,6 +585,13 @@ const privacySv: LegalDoc = {
         ],
         "Clerk laddas på varje sida hos oss, även när du inte är inloggad. Din webbläsare kontaktar då Clerks värdar `clerk.konradsystems.se`, `cdn.protect.clerk.com` och `*.client.protect.clerk.com` (inloggning och skydd mot missbruk), och på sidor där du är inloggad också `img.clerk.com` (din profilbild). Clerk får därför din IP-adress och tekniska signaler från din webbläsare vid varje besök.",
         "Överföringen till USA sker enligt Clerk med EU:s standardavtalsklausuler, och Clerk omfattas av EU–US Data Privacy Framework.",
+      ],
+    },
+    {
+      title: "Säkerhetsmejl och Brevo",
+      blocks: [
+        "När en ny enhet loggar in på ditt konto, eller en andra faktor, en passkey eller dina reservkoder läggs till, tas bort eller skapas, skickar vi ett mejl om det. Brevo (Sendinblue SAS, Frankrike) skickar det åt oss som personuppgiftsbiträde, med ett personuppgiftsbiträdesavtal. Brevo får din e-postadress och mejlets text, som innehåller vilken sorts ändring det var, webbläsarens namn (till exempel Firefox on Linux), anropets land och stad så som Cloudflare anger dem och en länk till din säkerhetslogg. IP-adressen skickas inte till Brevo, och platsen sparas inte hos oss; den finns bara i mejlet.",
+        "Mejlet skickas när ändringen upptäcks, och misslyckas första försöket provar vi en gång till. Ändringen står i din säkerhetslogg oavsett om mejlet kommer fram. Vi använder Brevo bara för det här mejlet, aldrig för nyheter eller reklam.",
       ],
     },
     {

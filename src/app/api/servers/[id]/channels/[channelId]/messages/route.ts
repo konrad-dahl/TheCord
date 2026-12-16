@@ -4,6 +4,7 @@ import { isStorableText, readJson } from "@/lib/read-body";
 import { parseLimit } from "@/lib/validations/page";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
+import { plaintextRefused } from "@/lib/e2ee-server/flag";
 import { prisma } from "@/lib/prisma";
 import { getServerMember, canPost } from "@/lib/rbac";
 import { channelAudience, findReadableChannel } from "@/lib/channel-access";
@@ -202,6 +203,9 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
     if (refusal) return refusal;
+    // From the cut-over no plaintext message is stored: the encrypted route takes the message as ciphertext
+    const frozen = plaintextRefused();
+    if (frozen) return frozen;
 
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

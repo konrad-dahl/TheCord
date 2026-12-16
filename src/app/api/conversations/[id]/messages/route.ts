@@ -21,6 +21,7 @@ import { markBlockedAuthors } from "@/lib/blocks";
 import { MESSAGE_RATE, rateRefusal } from "@/lib/limits";
 import { guardMutation } from "@/lib/same-origin";
 import { boundGroupId } from "@/lib/e2ee-server/direct";
+import { plaintextRefused } from "@/lib/e2ee-server/flag";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -94,6 +95,9 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
     if (refusal) return refusal;
+    // From the cut-over no plaintext message is stored: the encrypted route takes the message as ciphertext
+    const frozen = plaintextRefused();
+    if (frozen) return frozen;
 
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

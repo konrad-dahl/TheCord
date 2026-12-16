@@ -203,10 +203,10 @@ describe("the plaintext route", () => {
     expect(refused).toMatchObject({ status: 409, data: { code: "end_to_end_required" } });
   });
 
-  it("is not asked about a conversation without one: it goes on to its own checks", async () => {
-    // conv-ac is bound to nothing, so the answer comes from the plaintext route's own code and not from the refusal above
+  it("is refused for a conversation without a group too: from the cut-over no plaintext is stored", async () => {
+    // conv-ac is bound to nothing; the switch-on freeze answers before the route's own checks
     const r = await sendPlain("alice", "conv-ac").catch((error) => ({ status: 500, data: { error: String(error) } }));
-    expect(r.data?.code).not.toBe("end_to_end_required");
+    expect(r.data?.code).toBe("end_to_end_required");
   });
 });
 

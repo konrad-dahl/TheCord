@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { getAcceptedUser } from "@/lib/auth";
+import { plaintextRefused } from "@/lib/e2ee-server/flag";
 import { prisma } from "@/lib/prisma";
 import { canPost, getMessageRemoval } from "@/lib/rbac";
 import { channelAudience, findReadableChannel } from "@/lib/channel-access";
@@ -33,6 +34,9 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
     // Step 1: Authenticate user
     const { user, refusal } = await getAcceptedUser(request.headers);
     if (refusal) return refusal;
+    // From the cut-over no plaintext is written, edits included
+    const frozen = plaintextRefused();
+    if (frozen) return frozen;
 
     if (!user) {
       return NextResponse.json(

@@ -13,3 +13,13 @@ export function e2eeEnabled(env: Record<string, string | undefined> = process.en
 export function e2eeOff(): NextResponse | null {
   return e2eeEnabled() ? null : NextResponse.json({ error: "Not found" }, { status: 404 });
 }
+
+/**
+ * The 409 a plaintext write gets once the switch is on. From the cut-over every message is sent as ciphertext to the
+ * encrypted routes, and the plaintext routes store nothing new that could be read; null while the switch is off.
+ */
+export function plaintextRefused(): NextResponse | null {
+  return e2eeEnabled()
+    ? NextResponse.json({ error: "This service is end-to-end encrypted: send the message as ciphertext", code: "end_to_end_required" }, { status: 409 })
+    : null;
+}

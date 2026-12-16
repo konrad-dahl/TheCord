@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { getAcceptedUser } from "@/lib/auth";
+import { plaintextRefused } from "@/lib/e2ee-server/flag";
 import { prisma } from "@/lib/prisma";
 import { directMessageWithAuthor, findConversationFor, toDirectMessageWire } from "@/lib/direct";
 import { publishToUsers } from "@/lib/realtime/direct";
@@ -24,6 +25,9 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
 
     const { user, refusal } = await getAcceptedUser(request.headers);
     if (refusal) return refusal;
+    // From the cut-over no plaintext is written, edits included
+    const frozen = plaintextRefused();
+    if (frozen) return frozen;
 
     if (!user) {
       return NextResponse.json({ error: "Unauthorized: No valid session" }, { status: 401 });

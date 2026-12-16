@@ -282,7 +282,7 @@ The app runs as a container on a Linux server I administer myself, with PostgreS
 
 TheCord is being built so that only the members of a group can read what the group says or shares, text, files and voice, and so that the server's owner is no exception: keys live on members' devices only, there is no master key, and a lost key means lost history. The design is MLS (RFC 9420) per set of readers, in the browser, with a chat client on its own origin and a signed, verifiable build.
 
-It ships as **one cut-over**. The code is in this repository and dark behind `E2EE_ENABLED`; **today messages and files are still stored readable and voice is not encrypted**, and the privacy policy says so. One flip turns the encrypted clients on, and the same release deletes every stored readable message and file. The pages in [docs/security](docs/security/README.md) say, in plain English, what exists now and what arrives with the switch:
+It ships as **one cut-over**. The code is in this repository and dark behind `E2EE_ENABLED`; **today messages and files are still stored readable and voice is not encrypted**, and the privacy policy says so. One flip turns the encrypted clients on: from that moment the plaintext message routes refuse a new readable message or edit with a 409 (`end_to_end_required`), and the same release deletes every stored readable message and file. The pages in [docs/security](docs/security/README.md) say, in plain English, what exists now and what arrives with the switch:
 
 - [Design](docs/security/design.md): MLS per group of readers, devices and the identity key, files, voice, the recovery key.
 - [Threat model](docs/security/threat-model.md): each adversary and what they get, and what no design can promise.

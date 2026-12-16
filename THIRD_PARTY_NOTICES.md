@@ -233,7 +233,7 @@ The MLS engine is OpenMLS 0.9.2 (MIT) with its RustCrypto back end (`openmls_rus
 
 ## Packages the app runs on (npm)
 
-Every package the production dependencies of `package.json` reach, direct and transitive. 152 packages.
+Every package the production dependencies of `package.json` reach, direct and transitive. 164 packages.
 
 | Package | Version | License |
 | --- | --- | --- |
@@ -295,15 +295,27 @@ Every package the production dependencies of `package.json` reach, direct and tr
 | @konrad-dahl/clerk-kit | 0.11.0 (github:konrad-dahl/clerk-kit#v0.11.0) | none declared; the maintainer's own module |
 | @livekit/mutex | 1.1.1 | Apache-2.0 |
 | @livekit/protocol | 1.56.0 | Apache-2.0 |
-| @next/env | 16.4.6 | MIT |
-| @next/swc-darwin-arm64 | 16.4.6 | MIT |
-| @next/swc-darwin-x64 | 16.4.6 | MIT |
-| @next/swc-linux-arm64-gnu | 16.4.6 | MIT |
-| @next/swc-linux-arm64-musl | 16.4.6 | MIT |
-| @next/swc-linux-x64-gnu | 16.4.6 | MIT |
-| @next/swc-linux-x64-musl | 16.4.6 | MIT |
-| @next/swc-win32-arm64-msvc | 16.4.6 | MIT |
-| @next/swc-win32-x64-msvc | 16.4.6 | MIT |
+| @next/env | 16.5.2 | MIT |
+| @next/safe-image-optimization | 0.0.5 | MIT |
+| @next/safe-image-optimization-darwin-arm64 | 0.0.5 | MIT |
+| @next/safe-image-optimization-darwin-x64 | 0.0.5 | MIT |
+| @next/safe-image-optimization-freebsd-wasm | 0.0.5 | MIT |
+| @next/safe-image-optimization-linux-arm64-gnu | 0.0.5 | MIT |
+| @next/safe-image-optimization-linux-arm64-musl | 0.0.5 | MIT |
+| @next/safe-image-optimization-linux-riscv64-gnu | 0.0.5 | MIT |
+| @next/safe-image-optimization-linux-x64-gnu | 0.0.5 | MIT |
+| @next/safe-image-optimization-linux-x64-musl | 0.0.5 | MIT |
+| @next/safe-image-optimization-webcontainers-wasm | 0.0.5 | MIT |
+| @next/safe-image-optimization-win32-arm64-msvc | 0.0.5 | MIT |
+| @next/safe-image-optimization-win32-x64-msvc | 0.0.5 | MIT |
+| @next/swc-darwin-arm64 | 16.5.2 | MIT |
+| @next/swc-darwin-x64 | 16.5.2 | MIT |
+| @next/swc-linux-arm64-gnu | 16.5.2 | MIT |
+| @next/swc-linux-arm64-musl | 16.5.2 | MIT |
+| @next/swc-linux-x64-gnu | 16.5.2 | MIT |
+| @next/swc-linux-x64-musl | 16.5.2 | MIT |
+| @next/swc-win32-arm64-msvc | 16.5.2 | MIT |
+| @next/swc-win32-x64-msvc | 16.5.2 | MIT |
 | @parcel/watcher | 2.6.0 | MIT |
 | @parcel/watcher-android-arm64 | 2.6.0 | MIT |
 | @parcel/watcher-darwin-arm64 | 2.6.0 | MIT |
@@ -324,7 +336,7 @@ Every package the production dependencies of `package.json` reach, direct and tr
 | @prisma/fetch-engine | 5.22.0 | Apache-2.0 |
 | @prisma/get-platform | 5.22.0 | Apache-2.0 |
 | @stablelib/base64 | 1.0.1 | MIT |
-| @swc/helpers | 0.5.23 | Apache-2.0 |
+| @swc/helpers | 0.5.24 | Apache-2.0 |
 | @tanstack/query-core | 5.104.2 | MIT |
 | @types/dom-mediacapture-record | 1.0.22 | MIT |
 | @types/node | 20.19.43 | MIT |
@@ -360,7 +372,7 @@ Every package the production dependencies of `package.json` reach, direct and tr
 | ms | 2.1.3 | MIT |
 | nanoid | 3.3.20 | MIT |
 | nanoid | 5.1.16 | MIT |
-| next | 16.4.6 | MIT |
+| next | 16.5.2 | MIT |
 | node-addon-api | 7.1.1 | MIT |
 | node-releases | 2.0.58 | MIT |
 | picocolors | 1.1.1 | ISC |

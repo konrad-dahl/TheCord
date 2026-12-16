@@ -61,7 +61,9 @@ export type Body =
   // key that opens them, for one device), `hack` the new device saying it has taken them in.
   | { k: "hreq"; id: string; device: string; ts: number }
   | { k: "hsend"; id: string; to: string; key: string; blobs: HistoryPiece[]; ts: number }
-  | { k: "hack"; id: string; ts: number };
+  | { k: "hack"; id: string; ts: number }
+  // The key that opens the sealed names of a server (names.ts), sent in the server's group by an owner or a moderator.
+  | { k: "nkey"; server: string; v: number; key: string; ts: number };
 
 /** One encrypted piece of a history bundle: the id of the blob that holds it and its size. */
 export interface HistoryPiece {
@@ -190,6 +192,13 @@ export function parseBody(value: unknown): Body {
     }
     case "hack":
       return { k: "hack", id: uuid(value.id, "a request id"), ts: time(value.ts) };
+    case "nkey": {
+      const key = typeof value.key === "string" && /^[A-Za-z0-9_-]{43}$/.test(value.key) ? value.key : fail("a name key is not 32 bytes");
+      if (fromB64u(key as string).length !== FILE_KEY_BYTES) fail("a name key is not 32 bytes");
+      const v = value.v;
+      if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 1 || v > 1_000_000) return fail("a key version out of range");
+      return { k: "nkey", server: uuid(value.server, "a server id"), v: v as number, key: key as string, ts: time(value.ts) };
+    }
     default:
       return fail("an unknown kind of message");
   }

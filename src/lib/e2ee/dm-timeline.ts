@@ -104,6 +104,7 @@ export function apply(state: ConversationState, from: string, seq: number, body:
     case "hreq":
     case "hsend":
     case "hack":
+    case "nkey":
       return "ignored";
   }
 }

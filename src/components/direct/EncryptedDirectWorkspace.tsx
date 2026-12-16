@@ -375,13 +375,13 @@ function ConversationPane({
 
   // Open the conversation's group (make it, or join it), check the other person's key, then read
   useEffect(() => {
-    if (!other) {
-      // An account that is gone: nothing to open, the device may still hold what it read
-      void load();
-      return;
-    }
     let live = true;
     void (async () => {
+      if (!other) {
+        // An account that is gone: nothing to open, the device may still hold what it read
+        await load();
+        return;
+      }
       setStatus("opening");
       let next: PaneStatus = "ready";
       try {

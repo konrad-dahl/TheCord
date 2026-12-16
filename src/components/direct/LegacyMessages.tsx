@@ -43,8 +43,9 @@ export default function LegacyMessages({ conversationId, names }: { conversation
     // The first page is fetched from an external system and its state set after the await, never during the effect itself
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
+    const request = latest;
     return () => {
-      latest.current++;
+      request.current++;
     };
   }, [load]);
 

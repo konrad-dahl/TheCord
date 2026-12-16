@@ -13,6 +13,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "test:scale": "E2EE_SCALE=1 vitest run src/__tests__/e2ee-scale-200.test.ts",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
     "postinstall": "prisma generate"

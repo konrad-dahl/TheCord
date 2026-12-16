@@ -195,6 +195,10 @@ export class E2eeClient {
   joinWelcomes() {
     return this.call({ method: "joinWelcomesNow", args: [] }) as Promise<GroupSummary[]>;
   }
+  /** After the server's owner or a moderator approved the request to join (`e2ee.join.approved`): asks this device into the server's groups. */
+  requestJoinServer(serverId: string) {
+    return this.call({ method: "requestJoinServer", args: [serverId] }) as Promise<string[]>;
+  }
   requestJoin(groupId: string) {
     return this.call({ method: "requestJoin", args: [groupId] }) as Promise<void>;
   }

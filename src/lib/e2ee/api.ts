@@ -177,6 +177,10 @@ export class E2eeApi {
   async createGroup(deviceId: string, serverId?: string | null, channelId?: string | null): Promise<{ groupId: string; serverId: string | null; epoch: number }> {
     return (await this.call<{ groupId: string; serverId: string | null; epoch: number }>("POST", "/groups", { deviceId, ...(serverId ? { serverId } : {}), ...(serverId && channelId ? { channelId } : {}) })).data;
   }
+  /** The open groups of a server the caller may ask into: the group of the whole server and the group of each private channel they are listed on. */
+  async serverGroups(serverId: string): Promise<{ groupId: string; channelId: string | null; epoch: number }[]> {
+    return (await this.call<{ groups: { groupId: string; channelId: string | null; epoch: number }[] }>("GET", `/servers/${serverId}/groups`)).data.groups;
+  }
   async group(groupId: string): Promise<GroupState> {
     return (await this.call<GroupState>("GET", `/groups/${groupId}`)).data;
   }

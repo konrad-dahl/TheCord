@@ -8,8 +8,9 @@ import { fromB64u, toB64u, utf8, text } from "./bytes";
  * with the key, sees the name, and can only ask: the request is approved by an owner or a moderator, and that approval is what
  * lets a device ask for a place in the group, so a link that leaks yields a pending request and nothing a member reads.
  *
- * The card is AES-256-GCM under the key; the associated data names this use and the token, so a card cannot be moved to another
- * link; the bytes are the 12-byte nonce and the sealed text.
+ * The card is AES-256-GCM under the key, with associated data that names this use; the bytes are the 12-byte nonce and the sealed
+ * text. The key is made for one link, so a card moved to another link does not open there. The card is sealed before the link
+ * exists (the server makes the token and the key is the client's), so the token is not part of what it binds.
  */
 
 const DOMAIN = "thecord/invite-preview/v1";
@@ -37,7 +38,7 @@ async function aesKey(key: Uint8Array, usage: "encrypt" | "decrypt"): Promise<Cr
   return subtle().importKey("raw", key as BufferSource, "AES-GCM", false, [usage]);
 }
 
-const aad = (token: string) => utf8(`${DOMAIN}|${token}`) as BufferSource;
+const aad = () => utf8(DOMAIN) as BufferSource;
 
 /** A new key for a link (the token is the one the server made). */
 export function newInviteKey(): Uint8Array {
@@ -45,9 +46,9 @@ export function newInviteKey(): Uint8Array {
 }
 
 /** Seals the card of the invite with the key. Send the result as `preview` in the body of `POST /api/servers/[id]/invite/regenerate`. */
-export async function sealInviteCard(link: InviteLink, card: Omit<InviteCard, "v">): Promise<Uint8Array> {
+export async function sealInviteCard(key: Uint8Array, card: Omit<InviteCard, "v">): Promise<Uint8Array> {
   const nonce = globalThis.crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
-  const sealed = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv: nonce as BufferSource, additionalData: aad(link.token) }, await aesKey(link.key, "encrypt"), utf8(JSON.stringify({ v: 1, name: card.name })) as BufferSource));
+  const sealed = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv: nonce as BufferSource, additionalData: aad() }, await aesKey(key, "encrypt"), utf8(JSON.stringify({ v: 1, name: card.name })) as BufferSource));
   const out = new Uint8Array(nonce.length + sealed.length);
   out.set(nonce);
   out.set(sealed, nonce.length);
@@ -55,12 +56,12 @@ export async function sealInviteCard(link: InviteLink, card: Omit<InviteCard, "v
 }
 
 /** Opens the card the server answered a preview with (`encryptedPreview`, base64url). Throws when it is not the card of this link. */
-export async function openInviteCard(link: InviteLink, encryptedPreview: string): Promise<InviteCard> {
+export async function openInviteCard(key: Uint8Array, encryptedPreview: string): Promise<InviteCard> {
   const bytes = fromB64u(encryptedPreview);
   if (bytes.length < NONCE_BYTES + 16) throw new Error("The card of the invite is too short");
   const plain = await subtle().decrypt(
-    { name: "AES-GCM", iv: bytes.slice(0, NONCE_BYTES) as BufferSource, additionalData: aad(link.token) },
-    await aesKey(link.key, "decrypt"),
+    { name: "AES-GCM", iv: bytes.slice(0, NONCE_BYTES) as BufferSource, additionalData: aad() },
+    await aesKey(key, "decrypt"),
     bytes.slice(NONCE_BYTES) as BufferSource,
   );
   const card = JSON.parse(text(new Uint8Array(plain))) as Partial<InviteCard>;

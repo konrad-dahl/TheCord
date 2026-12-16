@@ -5,6 +5,7 @@ export const METHODS = [
   "createGroup",
   "groups",
   "requestJoin",
+  "requestJoinServer",
   "addDevices",
   "removeDevices",
   "commit",

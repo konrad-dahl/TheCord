@@ -10,7 +10,7 @@ import { pendingJoinSchema } from "@/lib/e2ee-server/schemas";
 import { MAX_PENDING_JOINS_PER_GROUP, WRITE_RATE } from "@/lib/e2ee-server/limits";
 import { groupAdmins, mayBeInGroup } from "@/lib/e2ee-server/removal";
 import { publishToUsers } from "@/lib/realtime/direct";
-import { groupFor, invalid, isServerMember, isUniqueViolation, limited, liveDevice, notFound, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
+import { groupFor, invalid, isUniqueViolation, limited, liveDevice, notFound, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
 
 interface RouteContext {
   params: Promise<{ groupId: string }>;

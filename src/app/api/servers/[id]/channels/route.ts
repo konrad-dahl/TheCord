@@ -13,6 +13,7 @@ import { publish } from "@/lib/realtime/bus";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { MAX_CHANNELS_PER_SERVER, TOO_MANY_CHANNELS } from "@/lib/limits";
 import { guardMutation } from "@/lib/same-origin";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -112,7 +113,12 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
         // create reads the position the one before it took; the unique index stays as the backstop
         channel = await prisma.$transaction(async (tx) => {
           await tx.$queryRaw`SELECT "id" FROM "Server" WHERE "id" = ${serverId} FOR UPDATE`;
-          const listed = isPrivate ? await listedMemberIds(serverId, validatedData.userIds ?? [], tx) : [];
+          let listed = isPrivate ? await listedMemberIds(serverId, validatedData.userIds ?? [], tx) : [];
+          // With the encryption on, a private channel is a group made by one of its members: the owner who creates it is listed on it
+          if (isPrivate && e2eeEnabled()) {
+            const actor = await tx.member.findFirst({ where: { userId: user.id, serverId }, select: { id: true } });
+            if (actor) listed = [...new Set([...listed, actor.id])];
+          }
           const last = await tx.channel.aggregate({
             where: { serverId },
             _max: { position: true },

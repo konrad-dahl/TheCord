@@ -900,7 +900,9 @@ export class E2eeEngine {
         try {
           const id = text(s.mls.join(fromB64u(w.welcome)));
           if (id !== w.groupId) throw new Error("The welcome is for another group");
-          s.meta.groups[id] = { serverId: null, cursor: 0, joinedEpoch: Number(s.mls.epoch(utf8(id))), removed: false };
+          // The server and the channel the group belongs to are the server's to say (best effort: a failure leaves them unknown, as before)
+          const state = await api.group(id).catch(() => null);
+          s.meta.groups[id] = { serverId: state?.serverId ?? null, channelId: state?.channelId ?? null, cursor: 0, joinedEpoch: Number(s.mls.epoch(utf8(id))), removed: false };
           await this.save(s);
         } catch (error) {
           // A welcome that cannot be opened never will be; it is not kept waiting.
@@ -952,6 +954,24 @@ export class E2eeEngine {
   /** Asks to be added to a group of a server this person is in; a member admits it with `admitPending`. */
   requestJoin(groupId: string): Promise<void> {
     return this.txn("shared", async (s) => this.deps.api.requestJoin(groupId, s.meta.deviceId));
+  }
+
+  /**
+   * After an owner or a moderator approved this person's request to join a server: asks this device into the groups the server
+   * names for it (the group of the whole server and the group of each private channel the person is listed on), the ones it is not
+   * in yet. Answers the groups asked. An admin's device admits it with `admitPending`; until then it reads nothing.
+   */
+  requestJoinServer(serverId: string): Promise<string[]> {
+    return this.txn("shared", async (s) => {
+      const { api } = this.deps;
+      const asked: string[] = [];
+      for (const g of await api.serverGroups(serverId)) {
+        if (s.meta.groups[g.groupId] && !s.meta.groups[g.groupId].removed) continue;
+        await api.requestJoin(g.groupId, s.meta.deviceId);
+        asked.push(g.groupId);
+      }
+      return asked;
+    });
   }
 
   /** Adds the devices of one person to a group (all their live devices, or the ones named). */
@@ -1031,13 +1051,14 @@ export class E2eeEngine {
   }
 
   /** The devices of the group's tree that are owed a removal: the server's list, and the leaves that no row of the server's names. */
-  private async owedRemovals(s: Session, groupId: string): Promise<{ owed: string[]; admins: string[] }> {
+  private async owedRemovals(s: Session, groupId: string): Promise<{ owed: string[]; pending: string[]; admins: string[] }> {
     const state = await this.deps.api.group(groupId);
     const roster = new Set(state.devices.map((d) => d.deviceId));
-    const owed = new Set((state.pendingRemovals ?? []).map((r) => r.deviceId));
+    const pending = (state.pendingRemovals ?? []).map((r) => r.deviceId).filter((id) => id !== s.meta.deviceId);
+    const owed = new Set(pending);
     for (const id of readFrames(s.mls.members(utf8(groupId))).map(text)) if (!roster.has(id)) owed.add(id);
     owed.delete(s.meta.deviceId);
-    return { owed: [...owed], admins: state.admins ?? [] };
+    return { owed: [...owed], pending, admins: state.admins ?? [] };
   }
 
   private async removeOwed(s: Session, groupId: string): Promise<{ epoch: number; removed: string[] }> {
@@ -1095,18 +1116,16 @@ export class E2eeEngine {
   private async settleRemovals(s: Session, groupId: string): Promise<boolean> {
     const gm = this.group(s, groupId);
     if (!gm.serverId) return false;
-    const { owed, admins } = await this.owedRemovals(s, groupId);
-    if (owed.length === 0) {
-      gm.updatePending = false;
-      return false;
-    }
-    if (admins.includes(this.userId(s))) {
+    const { owed, pending, admins } = await this.owedRemovals(s, groupId);
+    // An admin's device makes whatever is owed, the server's list and the leaves of accounts and devices that went; any other
+    // device waits only for what the server says it has cut off (a leaf left by a deleted account does not hold a send)
+    if (owed.length > 0 && admins.includes(this.userId(s))) {
       await this.removeOwed(s, groupId);
       gm.updatePending = false;
       return false;
     }
-    gm.updatePending = true;
-    return true;
+    gm.updatePending = pending.length > 0;
+    return gm.updatePending;
   }
 
   /** Renews this device's keys in the group with a commit of its own. */

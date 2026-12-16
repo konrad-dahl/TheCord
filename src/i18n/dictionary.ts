@@ -70,7 +70,7 @@ const privacyEn: LegalDoc = {
           "**Pictures** can be opened by people who are signed in: a profile picture by you and by everyone who shares a server or a conversation with you, a server icon by the members of the server. A picture has no public address: the service checks every time who is asking, and answers anyone else as if it did not exist. A description and a topic are shown to the members of the server.",
           "**Presence and typing:** while you are connected, the members of your servers see whether you are online, idle or offline, and when you are typing in a channel. None of it is stored: it exists only while you are connected and is gone a few seconds after you close the last tab.",
           "**Your email address** is shown to no other user, neither in the interface nor in the data the server sends to members' browsers. Other members see your name. If you have no name, they see the part of the address before the @.",
-          "**Outside the server** nobody sees your messages in the service. They are not end-to-end encrypted, and Konrad Dahl, who runs the service, can reach the database as its administrator.",
+          "**Outside the server** nobody sees your messages in the service. They are not end-to-end encrypted: Konrad Dahl, who runs the service, can reach the database as its administrator, and Cloudflare, which relays the traffic to the server, handles it on the way (see Hosting and logs).",
         ],
         "We do not sell the data and do not use it for advertising.",
       ],
@@ -87,14 +87,14 @@ const privacyEn: LegalDoc = {
           "**Read markers:** until you are removed from the server, the channel is deleted or you delete the account. A conversation's read marker goes with the conversation or with the account.",
           "**Presence and typing:** not stored. They exist while you are connected, and a few seconds after you close the last tab nothing is left.",
           "**Reactions:** until you take them back, the message is deleted or you delete the account.",
-          "**Messages:** until you, a moderator or an owner deletes them, or until the server is deleted. When you edit a message the old text is overwritten and no earlier version is kept, except when a report of the message was open at the time: then the text it had before is kept for as long as the message exists, and goes when the message is deleted. If you are removed from a server, your messages stay there with your name on them, so the people who moderate it can see who wrote what. If you delete your account, they stay without any link to you.",
+          "**Messages:** until you, a moderator or an owner deletes them, or until the server is deleted. When you edit a message the old text is overwritten in the table where messages live and the service keeps no earlier version, except when a report of the message was open at the time: then the text it had before is kept for as long as the message exists, and goes when the message is deleted. The database may still hold the overwritten text in its storage until it is cleaned out, and the backups hold it for up to 7 days (see Backups below). If you are removed from a server, your messages stay there with your name on them, so the people who moderate it can see who wrote what. If you delete your account, they stay without any link to you.",
           "**Direct messages:** until the author deletes them or the conversation is deleted. If you delete your account, your direct messages stay in the other person's conversation without any link to you and show as Deleted user. A conversation is deleted, with all its messages, when both people's accounts are gone.",
           "**Files:** as long as the message they are on. They are deleted with the message, the channel, the server or the conversation, and when you delete your account: every file you uploaded goes, wherever it ended up, and so does every file in a server you own. A file you attached and never sent is removed once it is more than a day old; the clean-up runs when the next file is uploaded to the service, so on a quiet day it can take longer.",
           "**Pictures:** until you change or remove them, and when you delete your account (your profile picture) or the server is deleted (its icon). Replacing a picture removes the old file at once.",
           "**Bans and time-outs:** a ban stays until an owner or a moderator lifts it, the server is deleted or you delete your account. A time-out stops having any effect at the time it ends, at most a week after it was given, and its record stays until a new time-out replaces it or the server or your account is deleted.",
           "**Moderation log:** as long as the server exists. If you delete your account, the entries that name you stay in the log without any link to you and show as Deleted user.",
           "**Blocks:** until you take the block back or either of you deletes the account. **Reports:** a report of a server stays as long as the server exists, and one outside any server until the person who runs TheCord has handled it and removes it. If you delete your account, the reports you made stay without any link to you and show as Deleted user, and the reports about you stay without any link to you. A report is part of how a server and the site look after their members, and is not deleted at the request of the person it is about.",
-          "**Servers:** until the owner deletes them or deletes their account.",
+          "**Servers:** until the owner deletes them, or deletes their account while nobody else is a member.",
           "**Notification settings:** until you change them, you are removed from the server, the channel is deleted or you delete the account.",
           "**Limit counters:** a row is removed once its window ended more than a day ago (the clean-up runs when someone next uses one of the four actions, so on a quiet day it can take longer), and with your account.",
           "**Newsletter sign-up:** until the announcement that TheCord has opened has been sent plus 12 months, or until you ask us to delete it at [contact@konradsystems.se](mail).",
@@ -126,7 +126,7 @@ const privacyEn: LegalDoc = {
         [
           "We delete you at Clerk. If that fails the deletion stops and nothing has been removed here, so you can try again.",
           "We delete your account, your memberships, your notification settings, your limit counters, your read markers, your reactions, the bans and time-outs you are under and the links that record who a message mentions, and every file you uploaded, from the database and from the server's disk.",
-          "Servers you own are deleted with all their members, messages and files and their icon, other people's included. Your profile picture is deleted with your account.",
+          "A server you own is deleted with its messages, files and icon when you are the only member in it. While it has other members the deletion stops, with a list of those servers and a link to each one's settings: hand the server over to another member, or delete it there, and then delete the account. Your profile picture is deleted with your account.",
           "Your messages in other servers stay with their text but without any link to you, and show as Deleted user; the files you attached to them are deleted with the account. After that nobody can delete them one by one; they go when the server is deleted. If you want any of them gone, delete it first.",
           "The entries in a server's moderation log that name you stay there with no link to you, as Deleted user. They hold the action and the reason and no message text.",
           "Your blocks go with the account. The reports you made stay in the queue where they were made, with no link to you.",
@@ -173,6 +173,7 @@ const privacyEn: LegalDoc = {
       blocks: [
         "We run TheCord on a server in Germany (Nuremberg) at Hetzner Online GmbH, which is a processor under a data processing agreement. Konrad Dahl administers the server. Servers, memberships and messages sit in the database there and are not sent to any other service.",
         "As web services usually do, our web server logs every request: time, IP address, method, the address of the page without its query string, status code, size and response time. No headers, cookies or content are logged. The log is used to detect and investigate abuse and attacks.",
+        "The address of the service runs through Cloudflare, which relays each request to our server and so sees the IP address of everyone who visits, and the traffic itself, which until messages are end-to-end encrypted includes the messages. Cloudflare also tells the server the country and city of a request, which we use only in the security email described above.",
         "The server is backed up: the database every night, and the whole server every day at Hetzner. How long the log and the copies are kept is stated under How long we keep the data.",
       ],
     },
@@ -206,6 +207,7 @@ const termsEn: LegalDoc = {
       title: "Account and sign-in",
       blocks: [
         "To use TheCord you sign in through Clerk, with Google. The first time you sign in we create an account for you in TheCord. The account is personal, and you are responsible for the details being your own and for your sign-in. You must be at least 13 years old to use TheCord.",
+        "After Clerk has signed you in, TheCord asks for its own second step, an authenticator app or a passkey, before the app opens. It protects your account in TheCord alone, and you are responsible for keeping it, and your backup codes, to yourself.",
         "By signing in and using TheCord you accept these terms. How we handle personal data is described in the [privacy policy](privacy).",
       ],
     },
@@ -313,7 +315,7 @@ const guidelinesEn: LegalDoc = {
     {
       title: "See something that breaks the rules",
       blocks: [
-        "Read how to tell us on the page [Report a problem](report).",
+        "Read how to tell us on the page [Report a problem](report). Content you think is illegal can also be reported on [Notice and action](notice).",
       ],
     },
   ],
@@ -335,6 +337,7 @@ const reportEn: LegalDoc = {
           "a description of what happened and why you think it breaks the [community guidelines](guidelines) or the [terms](terms)",
         ],
         "A screenshot helps.",
+        "The page [Notice and action](notice) says what a notice about illegal content should hold, what we do with it and how to disagree with what we decide.",
       ],
     },
     {
@@ -440,6 +443,71 @@ const accessibilityEn: LegalDoc = {
   ],
 };
 
+const noticeEn: LegalDoc = {
+  title: "Notice and action",
+  description: "How to tell us about illegal content on TheCord, what a notice should hold, what we do with it and how to disagree.",
+  applies: "Applies from 2026-12-17",
+  sections: [
+    {
+      title: "Who to tell",
+      blocks: [
+        "Write to [contact@konradsystems.se](mail). It is the one address for notices of illegal content, for people who use TheCord and for authorities. Konrad Dahl runs the service as a private person and reads it himself, in Swedish or English.",
+        "For an ordinary rule break in a server, its owner or moderators can often act fastest, and you can report a message or a person inside the app, as [Report a problem](report) describes. This page is for content you think is illegal.",
+      ],
+    },
+    {
+      title: "What a notice should hold",
+      blocks: [
+        [
+          "**Where it is:** the name of the server, the invite link to it, and the message or person it concerns (who wrote it, roughly when, what it said). A report made inside the app holds this for you.",
+          "**Why it is illegal:** your own explanation of which content you mean and why you think it breaks the law.",
+          "**Who you are:** your name and an email address we can answer to. You need not give your name when the notice concerns a child sexual abuse offence.",
+          "**That you mean it:** a line saying that you believe in good faith that what you wrote is accurate and complete.",
+        ],
+        "A notice without these is still read. We may write back and ask for what is missing.",
+      ],
+    },
+    {
+      title: "What we do",
+      blocks: [
+        "We confirm that we have received the notice. We then look at the content and decide, with care and without delay, under the [terms](terms) and Swedish law. The decision is one of these: remove the content, remove a member from a server, suspend or delete an account, delete a server, or take no action.",
+        "We tell you what we decided and why. When we remove content or an account, we tell the person it concerns what we removed and why, unless the law or an authority forbids it or it would put someone at risk.",
+        "TheCord is run by one person, so we cannot promise how fast we answer. Content that involves a child, or a threat to someone's life, comes first.",
+      ],
+    },
+    {
+      title: "What we can see",
+      blocks: [
+        "Messages are stored readably on our server today, so we can look at the content a notice points to. Messages in direct conversations are read only to handle a report about them.",
+      ],
+    },
+    {
+      title: "If you disagree",
+      blocks: [
+        "If we decide against you, you can answer with more information and we will look at it again; write to the same address. You also have the right to complain to the Swedish Authority for Privacy Protection (IMY) at [imy.se](imy) when the matter is about your personal data.",
+      ],
+    },
+    {
+      title: "Notices that are not true",
+      blocks: [
+        "A notice that is plainly unfounded, or sent again and again to harass someone, can be left unanswered, and we can act against the account that sends it.",
+      ],
+    },
+    {
+      title: "Authorities",
+      blocks: [
+        "An authority that has a legal basis can ask us for information or for action at the same address. We answer what the law requires and no more.",
+      ],
+    },
+    {
+      title: "If someone is in danger",
+      blocks: [
+        "If someone is in immediate danger or a crime is under way, call the police first: **112** in Sweden. TheCord is not an emergency service.",
+      ],
+    },
+  ],
+};
+
 const privacySv: LegalDoc = {
   title: "Integritetspolicy",
   description: "Vad TheCord sparar om dig, varför, hur länge och hur du exporterar eller raderar det.",
@@ -496,7 +564,7 @@ const privacySv: LegalDoc = {
           "**Bilder** kan öppnas av den som är inloggad: en profilbild av dig och av alla som delar en server eller en konversation med dig, en serverikon av serverns medlemmar. En bild har ingen offentlig adress: tjänsten kontrollerar varje gång vem som frågar och svarar alla andra som om bilden inte fanns. En beskrivning och ett ämne visas för serverns medlemmar.",
           "**Närvaro och skrivning:** medan du är ansluten ser medlemmarna i dina servrar om du är online, inaktiv eller offline, och när du skriver i en kanal. Inget av det sparas: det finns bara medan du är ansluten och är borta några sekunder efter att du stängt den sista fliken.",
           "**Din e-postadress** visas för ingen annan användare, varken i gränssnittet eller i de uppgifter servern skickar till medlemmarnas webbläsare. Andra medlemmar ser ditt namn. Har du inget namn ser de delen av adressen före @.",
-          "**Utanför servern** ser ingen dina meddelanden i tjänsten. De är inte end-to-end-krypterade, och Konrad Dahl, som driver tjänsten, når databasen som administratör.",
+          "**Utanför servern** ser ingen dina meddelanden i tjänsten. De är inte end-to-end-krypterade: Konrad Dahl, som driver tjänsten, når databasen som administratör, och Cloudflare, som skickar trafiken vidare till servern, hanterar den på vägen (se Drift och loggar).",
         ],
         "Vi säljer inte uppgifterna och använder dem inte till reklam.",
       ],
@@ -513,14 +581,14 @@ const privacySv: LegalDoc = {
           "**Läsmarkörer:** tills du tas bort ur servern, kanalen raderas eller du raderar kontot. En konversations läsmarkör försvinner med konversationen eller med kontot.",
           "**Närvaro och skrivning:** sparas inte. De finns medan du är ansluten, och några sekunder efter att du stängt den sista fliken finns inget kvar.",
           "**Reaktioner:** tills du tar tillbaka dem, meddelandet raderas eller du raderar kontot.",
-          "**Meddelanden:** tills du, en moderator eller en ägare raderar dem, eller tills servern raderas. Redigerar du ett meddelande skrivs den gamla texten över, och ingen tidigare version sparas, utom när en rapport om meddelandet var öppen vid redigeringen: då sparas texten det hade före så länge meddelandet finns, och den försvinner när meddelandet raderas. Tas du bort ur en server ligger dina meddelanden kvar där med ditt namn på, så att de som modererar servern kan se vem som skrev vad. Raderar du kontot ligger de kvar utan koppling till dig.",
+          "**Meddelanden:** tills du, en moderator eller en ägare raderar dem, eller tills servern raderas. Redigerar du ett meddelande skrivs den gamla texten över i tabellen där meddelandena ligger, och tjänsten sparar ingen tidigare version, utom när en rapport om meddelandet var öppen vid redigeringen: då sparas texten det hade före så länge meddelandet finns, och den försvinner när meddelandet raderas. Databasen kan ändå ha kvar den överskrivna texten i sin lagring tills den städas bort, och säkerhetskopiorna har den i upp till 7 dagar (se Säkerhetskopior nedan). Tas du bort ur en server ligger dina meddelanden kvar där med ditt namn på, så att de som modererar servern kan se vem som skrev vad. Raderar du kontot ligger de kvar utan koppling till dig.",
           "**Direktmeddelanden:** tills författaren raderar dem eller konversationen raderas. Raderar du kontot ligger dina direktmeddelanden kvar i den andra personens konversation utan koppling till dig och visas som Raderad användare. En konversation raderas, med alla sina meddelanden, när båda personernas konton är borta.",
           "**Filer:** så länge meddelandet de sitter på finns. De raderas med meddelandet, kanalen, servern eller konversationen, och när du raderar kontot: varje fil du har laddat upp försvinner, var den än hamnat, och likaså varje fil i en server du äger. En fil du har bifogat och aldrig skickat tas bort när den är mer än ett dygn gammal; städningen sker när nästa fil laddas upp i tjänsten, så en lugn dag kan det dröja längre.",
           "**Bilder:** tills du byter eller tar bort dem, och när du raderar kontot (din profilbild) eller servern raderas (dess ikon). När en bild byts tas den gamla filen bort direkt.",
           "**Bannlysningar och tystningar:** en bannlysning finns kvar tills en ägare eller en moderator häver den, servern raderas eller du raderar kontot. En tystning har ingen verkan längre när den upphör, högst en vecka efter att den gavs, och dess post finns kvar tills en ny tystning ersätter den eller servern eller ditt konto raderas.",
           "**Moderationslogg:** så länge servern finns. Raderar du kontot ligger de poster som nämner dig kvar i loggen utan koppling till dig och visas som Raderad användare.",
           "**Blockeringar:** tills du tar tillbaka blockeringen eller någon av er raderar kontot. **Rapporter:** en rapport i en server ligger kvar så länge servern finns, och en rapport utanför servrar tills den som driver TheCord har hanterat den och tar bort den. Raderar du kontot ligger de rapporter du har gjort kvar utan koppling till dig och visas som Raderad användare, och rapporterna om dig ligger kvar utan koppling till dig. En rapport är en del av hur en server och sajten tar hand om sina medlemmar och raderas inte på begäran av den som rapporten gäller.",
-          "**Servrar:** tills ägaren raderar dem eller raderar sitt konto.",
+          "**Servrar:** tills ägaren raderar dem, eller raderar sitt konto medan ingen annan är medlem.",
           "**Aviseringsinställningar:** tills du ändrar dem, du tas bort ur servern, kanalen raderas eller du raderar kontot.",
           "**Gränsräknare:** en rad tas bort när dess tidsfönster tog slut för mer än ett dygn sedan (städningen körs när någon nästa gång använder en av de fyra åtgärderna, så en lugn dag kan det dröja längre), och tillsammans med ditt konto.",
           "**Anmälan till nyhetsbrevet:** tills meddelandet om att TheCord har öppnat har skickats plus 12 månader, eller tills du ber oss radera den på [contact@konradsystems.se](mail).",
@@ -552,7 +620,7 @@ const privacySv: LegalDoc = {
         [
           "Vi raderar dig hos Clerk. Misslyckas det stoppas raderingen och inget har tagits bort hos oss, så du kan försöka igen.",
           "Vi raderar ditt konto, dina medlemskap, dina aviseringsinställningar, dina gränsräknare, dina läsmarkörer, dina reaktioner, de bannlysningar och tystningar du står under och kopplingarna som visar vem ett meddelande nämner, och varje fil du har laddat upp, ur databasen och från serverns disk.",
-          "Servrar du äger raderas med alla sina medlemmar, meddelanden och filer och sin ikon, även andras. Din profilbild raderas med kontot.",
+          "En server du äger raderas med sina meddelanden, filer och sin ikon när du är den enda medlemmen i den. Har servern andra medlemmar stoppas raderingen, med en lista över de servrarna och en länk till var och ens inställningar: lämna över servern till en annan medlem, eller radera den där, och radera sedan kontot. Din profilbild raderas med kontot.",
           "Dina meddelanden i andra servrar blir kvar med sin text men utan koppling till dig, och visas som Raderad användare; filerna du bifogade till dem raderas med kontot. Därefter kan ingen radera dem ett och ett; de försvinner när servern raderas. Vill du bli av med något av dem, radera det först.",
           "Posterna i en servers moderationslogg som nämner dig ligger kvar där utan koppling till dig, som Raderad användare. De innehåller åtgärden och orsaken och ingen text från något meddelande.",
           "Dina blockeringar försvinner med kontot. De rapporter du har gjort ligger kvar i kön där de gjordes, utan koppling till dig.",
@@ -599,6 +667,7 @@ const privacySv: LegalDoc = {
       blocks: [
         "Vi kör TheCord på en server i Tyskland (Nürnberg) hos Hetzner Online GmbH, som är personuppgiftsbiträde enligt ett personuppgiftsbiträdesavtal. Konrad Dahl administrerar servern. Servrar, medlemskap och meddelanden ligger i databasen där och skickas inte till någon annan tjänst.",
         "Som webbtjänster brukar göra loggar vår webbserver varje anrop: tid, IP-adress, metod, sidans adress utan frågedel, svarskod, storlek och svarstid. Inga rubriker, cookies eller innehåll loggas. Loggen används för att upptäcka och utreda missbruk och attacker.",
+        "Tjänstens adress går via Cloudflare, som skickar varje anrop vidare till vår server och därför ser IP-adressen för alla som besöker den, och själva trafiken, som tills meddelandena är end-to-end-krypterade innehåller meddelandena. Cloudflare talar också om för servern vilket land och vilken stad ett anrop kommer från, vilket vi bara använder i säkerhetsmejlet som beskrivs ovan.",
         "Servern säkerhetskopieras: databasen varje natt och hela servern varje dag hos Hetzner. Hur länge loggen och kopiorna sparas står under Hur länge vi sparar uppgifterna.",
       ],
     },
@@ -632,6 +701,7 @@ const termsSv: LegalDoc = {
       title: "Konto och inloggning",
       blocks: [
         "För att använda TheCord loggar du in via Clerk, med Google. Första gången du loggar in skapar vi ett konto åt dig i TheCord. Kontot är personligt, och du ansvarar för att uppgifterna är dina egna och för din inloggning. Du måste ha fyllt 13 år för att använda TheCord.",
+        "När Clerk har loggat in dig ber TheCord om sitt eget andra steg, en autentiseringsapp eller en passkey, innan appen öppnas. Det skyddar ditt konto i TheCord och bara där, och du ansvarar för att hålla det, och dina reservkoder, för dig själv.",
         "Genom att logga in och använda TheCord godkänner du de här villkoren. Hur vi behandlar personuppgifter beskrivs i [integritetspolicyn](privacy).",
       ],
     },
@@ -739,7 +809,7 @@ const guidelinesSv: LegalDoc = {
     {
       title: "Ser du något som bryter mot reglerna",
       blocks: [
-        "Så här berättar du det för oss: läs sidan [Rapportera ett problem](report).",
+        "Så här berättar du det för oss: läs sidan [Rapportera ett problem](report). Innehåll som du tycker är olagligt kan du också anmäla på [Anmäl innehåll](notice).",
       ],
     },
   ],
@@ -761,6 +831,7 @@ const reportSv: LegalDoc = {
           "en beskrivning av vad som hände och varför du tycker att det bryter mot [riktlinjerna för gemenskapen](guidelines) eller [villkoren](terms)",
         ],
         "En skärmbild hjälper.",
+        "Sidan [Anmäl innehåll](notice) säger vad en anmälan om olagligt innehåll bör innehålla, vad vi gör med den och hur du säger emot ett beslut.",
       ],
     },
     {
@@ -867,6 +938,71 @@ const accessibilitySv: LegalDoc = {
 };
 
 /** The biggest whole unit a length of time fits: 604800 s is 1 week, 90 s is 2 minutes (rounded). */
+const noticeSv: LegalDoc = {
+  title: "Anmäl innehåll",
+  description: "Så berättar du för oss om olagligt innehåll på TheCord, vad en anmälan bör innehålla, vad vi gör med den och hur du säger emot.",
+  applies: "Gäller från 2026-12-17",
+  sections: [
+    {
+      title: "Vem du berättar för",
+      blocks: [
+        "Skriv till [contact@konradsystems.se](mail). Det är den enda adressen för anmälningar om olagligt innehåll, för dig som använder TheCord och för myndigheter. Konrad Dahl driver tjänsten som privatperson och läser den själv, på svenska eller engelska.",
+        "Vid en vanlig regelöverträdelse i en server kan ägaren eller moderatorerna ofta agera snabbast, och du kan rapportera ett meddelande eller en person i appen, som [Rapportera ett problem](report) beskriver. Den här sidan är till för innehåll som du tycker är olagligt.",
+      ],
+    },
+    {
+      title: "Vad en anmälan bör innehålla",
+      blocks: [
+        [
+          "**Var det finns:** serverns namn, inbjudningslänken till den och meddelandet eller personen det gäller (vem som skrev det, ungefär när och vad det sa). En rapport som görs i appen innehåller det åt dig.",
+          "**Varför det är olagligt:** din egen förklaring av vilket innehåll du menar och varför du tycker att det bryter mot lagen.",
+          "**Vem du är:** ditt namn och en e-postadress som vi kan svara till. Du behöver inte ange ditt namn när anmälan gäller ett brott som rör sexuella övergrepp mot barn.",
+          "**Att du menar det:** en rad som säger att du i god tro anser att det du skrivit är riktigt och fullständigt.",
+        ],
+        "En anmälan utan allt det här läses ändå. Vi kan skriva tillbaka och be om det som saknas.",
+      ],
+    },
+    {
+      title: "Vad vi gör",
+      blocks: [
+        "Vi bekräftar att vi har tagit emot anmälan. Sedan tittar vi på innehållet och beslutar, noggrant och utan dröjsmål, enligt [villkoren](terms) och svensk lag. Beslutet blir ett av dessa: ta bort innehållet, ta bort en medlem ur en server, stänga av eller radera ett konto, radera en server eller inte göra något.",
+        "Vi berättar vad vi beslutade och varför. När vi tar bort innehåll eller ett konto berättar vi för den det gäller vad vi tog bort och varför, utom när lagen eller en myndighet förbjuder det eller när det skulle utsätta någon för fara.",
+        "TheCord drivs av en person, så vi kan inte lova hur snabbt vi svarar. Innehåll som rör barn, eller hot mot någons liv, går först.",
+      ],
+    },
+    {
+      title: "Vad vi kan se",
+      blocks: [
+        "Meddelanden sparas läsbara på vår server i dag, så vi kan titta på innehållet som en anmälan pekar på. Meddelanden i direktkonversationer läser vi bara för att hantera en rapport om dem.",
+      ],
+    },
+    {
+      title: "Om du inte håller med",
+      blocks: [
+        "Om vi beslutar mot dig kan du svara med mer information så tittar vi på det igen; skriv till samma adress. Du har också rätt att klaga hos Integritetsskyddsmyndigheten (IMY) på [imy.se](imy) när saken gäller dina personuppgifter.",
+      ],
+    },
+    {
+      title: "Anmälningar som inte stämmer",
+      blocks: [
+        "En anmälan som uppenbart är obefogad, eller som skickas gång på gång för att trakassera någon, kan lämnas obesvarad, och vi kan agera mot kontot som skickar den.",
+      ],
+    },
+    {
+      title: "Myndigheter",
+      blocks: [
+        "En myndighet som har lagstöd kan be oss om uppgifter eller åtgärder på samma adress. Vi svarar på det lagen kräver och inte mer.",
+      ],
+    },
+    {
+      title: "Om någon är i fara",
+      blocks: [
+        "Om någon är i omedelbar fara eller ett brott pågår, ring polisen först: **112** i Sverige. TheCord är ingen larmtjänst.",
+      ],
+    },
+  ],
+};
+
 export function durationUnit(seconds: number): { n: number; unit: "week" | "day" | "hour" | "minute" } {
   if (seconds >= 604800 && seconds % 604800 === 0) return { n: seconds / 604800, unit: "week" };
   if (seconds >= 86400 && seconds % 86400 === 0) return { n: seconds / 86400, unit: "day" };
@@ -899,7 +1035,7 @@ const en = {
     demoSignedOut: "Signed out",
     profile: (name: string) => `Your profile picture, ${name}. Opens settings.`,
   },
-  footer: { builtBy: "Built by", about: "About TheCord", source: "Source on GitHub", privacy: "Privacy policy", terms: "Terms of use", guidelines: "Community guidelines", report: "Report a problem", accessibility: "Accessibility" },
+  footer: { builtBy: "Built by", about: "About TheCord", source: "Source on GitHub", privacy: "Privacy policy", terms: "Terms of use", guidelines: "Community guidelines", report: "Report a problem", notice: "Notice and action", accessibility: "Accessibility" },
   notFound: {
     title: "Page not found",
     text: "The address is wrong, or the page was removed.",
@@ -1749,6 +1885,7 @@ const en = {
   guidelines: guidelinesEn,
   report: reportEn,
   accessibility: accessibilityEn,
+  notice: noticeEn,
 };
 
 export type Dict = typeof en;
@@ -1779,7 +1916,7 @@ const sv: Dict = {
     demoSignedOut: "Utloggad",
     profile: (name) => `Din profilbild, ${name}. Öppnar inställningarna.`,
   },
-  footer: { builtBy: "Byggd av", about: "Om TheCord", source: "Källkod på GitHub", privacy: "Integritetspolicy", terms: "Användarvillkor", guidelines: "Riktlinjer", report: "Rapportera ett problem", accessibility: "Tillgänglighet" },
+  footer: { builtBy: "Byggd av", about: "Om TheCord", source: "Källkod på GitHub", privacy: "Integritetspolicy", terms: "Användarvillkor", guidelines: "Riktlinjer", report: "Rapportera ett problem", notice: "Anmäl innehåll", accessibility: "Tillgänglighet" },
   notFound: {
     title: "Sidan hittades inte",
     text: "Adressen är fel, eller så har sidan tagits bort.",
@@ -2630,6 +2767,7 @@ const sv: Dict = {
   guidelines: guidelinesSv,
   report: reportSv,
   accessibility: accessibilitySv,
+  notice: noticeSv,
 };
 
 export const dictionary: Record<Lang, Dict> = { en, sv };

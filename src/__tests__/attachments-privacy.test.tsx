@@ -50,7 +50,7 @@ describe.each(["en", "sv"] as Lang[])("the privacy policy in %s", (lang) => {
     expect(text).toMatch(lang === "en" ? /the files you have uploaded/ : /filerna du har laddat upp/);
     expect(text).toMatch(lang === "en" ? /contents of the files are not in the JSON file/ : /filernas innehåll finns inte i JSON-filen/);
     expect(text).toMatch(lang === "en" ? /every file you uploaded, from the database and from the server's disk/ : /varje fil du har laddat upp, ur databasen och från serverns disk/);
-    expect(text).toMatch(lang === "en" ? /members, messages and files/ : /medlemmar, meddelanden och filer/);
+    expect(text).toMatch(lang === "en" ? /its messages, files and icon when you are the only member/ : /sina meddelanden, filer och sin ikon när du är den enda medlemmen/);
     expect(text).toMatch(lang === "en" ? /files you attached to them are deleted/ : /filerna du bifogade till dem raderas/);
     expect(text).toMatch(lang === "en" ? /without the files you attached/ : /utan filerna du bifogade/);
   });

@@ -11,7 +11,8 @@ export const SITE = "https://thecord.konradsystems.se"; // the site's public add
 // (/om and /en/about): it shows the start page's explanation to a person who is signed in and whose home is the app.
 // The privacy policy, the terms, the community guidelines, the report page and the accessibility statement have a slug of
 // their own in each language (/integritet and /en/privacy, /villkor and /en/terms, /riktlinjer and /en/guidelines,
-// /rapportera and /en/report, /tillganglighet and /en/accessibility).
+// /rapportera and /en/report, /tillganglighet and /en/accessibility). The notice-and-action page, where a person tells us of
+// illegal content and says what happens next, is /anmalan and /en/notice.
 // An invite's secret is in the fragment of the address (/invite#<secret>) and never in a path: a browser does not send a
 // fragment to a server, so an access log holds none of it. `inviteLegacy` is the first kind of link, /invite/<code>, which still
 // works for one release and sends the visitor on to the new form.
@@ -43,6 +44,7 @@ const en = {
   guidelines: "/en/guidelines",
   report: "/en/report",
   accessibility: "/en/accessibility",
+  notice: "/en/notice",
 } as const;
 
 export type RouteKey = keyof typeof en;
@@ -68,6 +70,7 @@ const sv: Record<RouteKey, string> = {
   guidelines: "/riktlinjer",
   report: "/rapportera",
   accessibility: "/tillganglighet",
+  notice: "/anmalan",
 };
 
 export const routes = { en, sv };
@@ -77,7 +80,7 @@ type Pair = { en?: string; sv?: string };
 // The pages the sitemap and the alternate links list: the public ones. The app pages (servers, a server, settings,
 // invite, a channel, the messages and a conversation) sit behind the sign-in and carry noindex; /demo is a redirect and holds no content; `about` repeats the
 // home page's text and names the home page as its canonical address, so the home page stands for both. The privacy
-// policy, the terms, the guidelines, the report page and the accessibility statement are public pages of their own.
+// policy, the terms, the guidelines, the report page, the notice-and-action page and the accessibility statement are public pages of their own.
 export const pages: Pair[] = [
   { en: en.home, sv: sv.home },
   { en: en.privacy, sv: sv.privacy },
@@ -85,6 +88,7 @@ export const pages: Pair[] = [
   { en: en.guidelines, sv: sv.guidelines },
   { en: en.report, sv: sv.report },
   { en: en.accessibility, sv: sv.accessibility },
+  { en: en.notice, sv: sv.notice },
 ];
 
 type Params = {

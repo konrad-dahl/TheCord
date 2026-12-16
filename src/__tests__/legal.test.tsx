@@ -7,6 +7,7 @@ import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang, type LegalDoc } from "@/i18n/dictionary";
 import AccessibilityPage from "@/site/pages/AccessibilityPage";
 import GuidelinesPage from "@/site/pages/GuidelinesPage";
+import NoticePage from "@/site/pages/NoticePage";
 import PrivacyPage from "@/site/pages/PrivacyPage";
 import ReportPage from "@/site/pages/ReportPage";
 import TermsPage from "@/site/pages/TermsPage";
@@ -23,22 +24,23 @@ const pages = (lang: Lang): [string, LegalDoc][] => [
   ...docs(lang),
   ["guidelines", dictionary[lang].guidelines],
   ["report", dictionary[lang].report],
+  ["notice", dictionary[lang].notice],
   ["accessibility", dictionary[lang].accessibility],
 ];
 const sentences = (doc: LegalDoc) => doc.sections.flatMap((s) => s.blocks.flat());
 
 describe("legal texts", () => {
   it("hold the same sections, blocks and list lengths in both languages", () => {
-    for (const key of ["privacy", "terms", "guidelines", "report", "accessibility"] as const) {
+    for (const key of ["privacy", "terms", "guidelines", "report", "notice", "accessibility"] as const) {
       const shape = (doc: LegalDoc) =>
         doc.sections.map((s) => s.blocks.map((b) => (Array.isArray(b) ? b.length : 0)));
       expect(shape(dictionary.sv[key])).toEqual(shape(dictionary.en[key]));
     }
   });
-  it("apply from their date in both languages: the privacy policy and the terms from 2026-12-15, the rest from 2026-12-14", () => {
+  it("apply from their date in both languages: the privacy policy and the terms from 2026-12-15, the notice page from 2026-12-17, the rest from 2026-12-14", () => {
     for (const lang of langs) {
       for (const [name, doc] of pages(lang)) {
-        expect(doc.applies).toContain(name === "privacy" || name === "terms" ? "2026-12-15" : "2026-12-14");
+        expect(doc.applies).toContain(name === "privacy" || name === "terms" ? "2026-12-15" : name === "notice" ? "2026-12-17" : "2026-12-14");
       }
     }
   });
@@ -91,6 +93,7 @@ describe("legal pages", () => {
         ["terms", TermsPage],
         ["guidelines", GuidelinesPage],
         ["report", ReportPage],
+        ["notice", NoticePage],
         ["accessibility", AccessibilityPage],
       ] as const) {
         const html = renderToStaticMarkup(<Page lang={lang} />);
@@ -118,7 +121,7 @@ describe("legal pages", () => {
     }
   });
   it("are public pages with their own canonical address and both languages as alternates", () => {
-    for (const key of ["privacy", "terms", "guidelines", "report", "accessibility"] as const) {
+    for (const key of ["privacy", "terms", "guidelines", "report", "notice", "accessibility"] as const) {
       const meta = pageMetadata("en", key, { title: "T", description: "D" });
       expect(meta.robots).toBeUndefined();
       expect(meta.alternates?.canonical).toBe(routes.en[key]);
@@ -148,7 +151,7 @@ describe("footer", () => {
       expect(row).toContain(`href="${pathTo(lang, "terms")}"`);
       expect(row).toContain(t.privacy);
       expect(row).toContain(t.terms);
-      for (const key of ["guidelines", "report", "accessibility"] as const) {
+      for (const key of ["guidelines", "report", "notice", "accessibility"] as const) {
         expect(row).toContain(`href="${pathTo(lang, key)}"`);
         expect(row).toContain(t[key]);
       }

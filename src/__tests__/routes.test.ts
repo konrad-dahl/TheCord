@@ -55,6 +55,11 @@ describe("routes", () => {
       expect(pages).toContainEqual({ en: routes.en[key], sv: routes.sv[key] });
     }
   });
+  it("gives the notice-and-action page an address of its own in each language and lists it", () => {
+    expect(routes.sv.notice).toBe("/anmalan");
+    expect(routes.en.notice).toBe("/en/notice");
+    expect(pages).toContainEqual({ en: "/en/notice", sv: "/anmalan" });
+  });
   it("gives the guidelines, the report page and the accessibility statement an address of their own in each language and lists them", () => {
     expect(routes.sv.guidelines).toBe("/riktlinjer");
     expect(routes.en.guidelines).toBe("/en/guidelines");
@@ -163,6 +168,7 @@ describe("otherLang", () => {
     guidelines: undefined,
     report: undefined,
     accessibility: undefined,
+    notice: undefined,
   };
   const at = (lang: "en" | "sv", key: RouteKey) =>
     (pathTo as (l: "en" | "sv", k: RouteKey, p?: Record<string, string>) => string)(lang, key, sample[key]);

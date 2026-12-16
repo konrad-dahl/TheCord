@@ -291,6 +291,7 @@ It ships as **one cut-over**. The code is in this repository and dark behind `E2
 - [Threat model](docs/security/threat-model.md): each adversary and what they get, and what no design can promise.
 - [What the server still sees](docs/security/server-visible-data.md): the exact list (membership, presence, typing, read markers, timing, sizes, addresses).
 - [The limit of the web client](docs/security/web-client-limit.md): an operator who ships altered code can read one person's messages, and how the signed manifest, subresource integrity and a rebuild by anyone narrow that.
+- [The cut-over of a server](docs/security/legacy-purge.md): the owner's switch, the freeze of the readable history, the purge and the 7 days the backups still hold it, the sealed names.
 - [Lost keys mean lost history](docs/security/lost-keys.md): the decision.
 - [Verifying the build](docs/security/verify-build.md): the steps to check that what the chat origin serves is the code here.
 

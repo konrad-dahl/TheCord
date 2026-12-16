@@ -8,6 +8,7 @@ TheCord is built so that the people in a group are the only ones who can read wh
 | [Threat model](threat-model.md) | Who might attack, what each one gets, and what nobody can promise |
 | [What the server still sees](server-visible-data.md) | The exact list of what is not hidden: who is in which group, when, how big, from which address |
 | [The limit of the web client](web-client-limit.md) | Why a web page is weaker than an installed app, in one honest paragraph, and what narrows the gap |
+| [The cut-over of a server](legacy-purge.md) | The switch, the freeze of the old messages, the purge and its 7-day window, the sealed names, and the production run |
 | [Lost keys mean lost history](lost-keys.md) | The decision that nobody, the owner included, can restore what a person loses with every device and the recovery key |
 | [Verifying the build](verify-build.md) | Steps to check that the code the chat origin serves is the code in this repository |
 
@@ -25,7 +26,10 @@ These pages describe the design as it will run after the cut-over. So that nothi
 | The recovery key, its blob on the server, passkey unlock, restoring a device, adding a device through an old one | Built and tested, behind the switch |
 | The chat origin with no third-party script, a strict policy, the signed build manifest, the service worker that pins it | Built, behind the switch and `CHAT_ORIGIN` |
 | Channel and direct messages, replies, reactions, edits, mentions and files sent through MLS | Arrives with the cut-over. Today they are the plaintext messages of the app |
-| Deleting the readable columns and every stored readable message and file | Arrives with the cut-over |
+| The owner's switch of one server, the freeze of its readable history and the purge of it ([how](legacy-purge.md)) | Built and tested, behind the switch. The production run waits for a go |
+| The names of a server on encryption kept as sealed bytes, with the row's id as the plain name, and opened on the device | Built and tested, behind the switch. The screens that show them are the encrypted app's, which arrives with the cut-over |
+| A person's new device reading the same history as their first, on the person's approval | Built and tested for direct messages, behind the switch |
+| Dropping the readable columns for every server and deleting every stored readable message and file at once | Arrives with the cut-over |
 | Voice keys taken from the MLS group | Arrives with the cut-over. The code has no voice yet |
 | Moderation by signed reports | Arrives with the cut-over. Today's reports hold a copy of the reported text and are read by the server |
 | The privacy policy's end-to-end text | Arrives with the cut-over. Today's policy says messages are not end-to-end encrypted, which is true until then |

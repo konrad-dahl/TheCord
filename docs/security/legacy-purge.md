@@ -1,0 +1,55 @@
+# The cut-over of a server, and what happens to what was said before
+
+Before end-to-end encryption, TheCord stored every message, file and name readable. This page says what happens to that, server by server, in what order, what the owner is told first, and when the sentence "nobody at TheCord can read this server's history" becomes true. It describes the code in `src/lib/legacy-cutover.ts` and `src/lib/sealed-names.ts`. All of it answers 404 while `E2EE_ENABLED` is off.
+
+## The three steps
+
+1. **The switch** (`POST /api/servers/[id]/e2ee/switch`). The owner, and only the owner, switches one server, once. It cannot be undone. The page first shows what disappears (`GET /api/servers/[id]/e2ee` carries the counts: messages, files and their size, earlier texts of edited messages, reactions, copies of reported text), and the switch is refused unless the request says `acknowledged: true` and carries the sealed names (below). A proof of the second factor younger than ten minutes is required, as for handing a server over.
+2. **The freeze.** From the switch on, every route that would write plaintext into the server answers `409 legacy_frozen`: a new message, an edit, a new reaction, a file for a plaintext message and a new pin. What is said now is said encrypted. The old messages stay readable, in a list that is read-only, and the place of the composer says that the earlier messages are read-only and not encrypted. Deleting a message, taking a reaction back and lifting a pin still work, because they only take something away. Nothing is copied into the encrypted server: there is no migrate-by-admin path, because an admin could only post the old text under their own name, and D-0417 deletes it instead.
+3. **The purge** (`POST /api/servers/[id]/e2ee/purge`). Whenever the owner chooses after the switch, again once and again with the acknowledgement and a fresh proof, the frozen plaintext is deleted in one transaction: every message of the server with its reactions, mentions, edit trails and file rows, the files uploaded and never sent, and the copy of the reported text in the server's reports (`Report.targetText`; the report's reason and the reporter's own note stay). The search vector is a generated column of the message, so it goes with the row. After the commit the files are removed from the disk, then `VACUUM` runs on `Message`, `MessageEdit`, `Reaction`, `Mention`, `Attachment` and `Report`, which frees the dead rows and removes their entries from the indexes, the GIN index of the search vector among them. A purge that fails halfway leaves nothing deleted and no log entry, and the owner can run it again.
+
+Both acts write one entry in the moderation log (`E2EE_SWITCH`, `LEGACY_PURGE`), shown to the owners and moderators.
+
+## The window
+
+Deleting a row does not delete it from a backup. The database is backed up for 7 days (`LEGACY_BACKUP_WINDOW_DAYS` in `src/lib/legacy-cutover.ts`; the privacy text names the same 7 days), and the nightly dump holds the old rows until it is replaced. So the claim "the operator cannot read this server's history" is **false on the day of the purge and true 7 days after it**. The status the owner reads (`GET /api/servers/[id]/e2ee`) carries `purgedAt`, `backupsRollAt` (the purge plus 7 days) and `backupsRolled`, and the settings page says which of the three it is. The date is computed from `Server.legacyPurgedAt`; no job runs for it, because nothing has to happen at that moment.
+
+## The names
+
+A server's name and its channels' names are text a person typed, so the switch seals them too (`ServerNames.switchNames` in `src/lib/e2ee/names.ts`). The owner's device makes a 32-byte name key that no server ever holds, seals the server's name and each channel's name with AES-256-GCM (the kind and the row's id are in the authenticated data, so a server that moves a sealed name to another channel is found out when it is opened), and the switch stores the sealed bytes in `nameSealed` and overwrites each plain `name` with the row's own id, in the same transaction. A switch whose names do not match the server's channels is refused (409 `names_mismatch`) and writes nothing. The moderation log's earlier entries about who reads a channel carried the channel's name as text; the switch clears it, and a later one carries only what changed. After the switch, a channel is made and renamed with `sealedName`, and the server is renamed with `sealedName`; a plain `name` is refused (`sealed_name_required`).
+
+The key reaches the other members inside the server's group, as a signed message from an owner or a moderator, and a device accepts it only from a person who is an admin of that group. A member who joins later gets it when an admin's device sends it again after admitting them. The channel list, the card of a server and the search by name run on the opened names, on the device; the server is never asked, so it learns no query. An invite already carries the server's name sealed under a key in the link's fragment (`Invite.preview`).
+
+## History on a person's own new device
+
+A device added to a group reads nothing from before it joined; that is the rule for a new member and for a new device alike (MLS gives it no key of an earlier epoch). A person's own new device may ask for the history, and only another device of the same person can give it, after the person approves on that device (`requestHistory`, `approveHistory`, `receiveHistory` in `src/lib/e2ee/dm.ts`; the format is in `src/lib/e2ee/dm-history.ts`). The pieces are sealed under a key made for that transfer, stored as blobs of the group of the person's own devices, which nobody else is in, and deleted when the new device says it has them. A person who joins a conversation or a server reads nothing from before their join, whatever a device of the other person holds.
+
+## What the purge does not delete
+
+- The direct messages. They are legacy per conversation and have their own cut-over (the conversation list labels a conversation that still holds plaintext).
+- A channel's topic and a server's description. They are text a person typed and are not yet sealed.
+- The reason a moderator typed on a ban, a time-out or a removal, and the reporter's own note on a report.
+- Anything in a backup made before the purge, for the window above.
+
+## The production run
+
+The switch and the purge cannot be undone on live data, so the first run is for one test server, by its owner, and waits for a go. Nothing in the repository runs it. The steps:
+
+1. The migrations `20261218090000_server_e2ee_cutover` and `20261218100000_sealed_names` are applied (`prisma migrate status`), and `E2EE_ENABLED=true` is set for the instance.
+2. The owner opens the test server's settings in the encrypted app and reads the counts, or reads `GET /api/servers/<id>/e2ee`.
+3. The owner switches. The request is `{ "acknowledged": true, "names": … }` with the names from `names.switchNames`.
+4. Check the freeze: a `POST` of a message to the server answers 409 `legacy_frozen`.
+5. The owner purges (`{ "acknowledged": true }`). The answer lists what was deleted and which tables were vacuumed.
+6. Check, read-only, that nothing is left (replace `<id>` with the server's id):
+
+```sql
+SELECT count(*) FROM "Message" WHERE "serverId" = '<id>';                                  -- 0
+SELECT count(*) FROM "Attachment" a JOIN "Channel" c ON c.id = a."channelId" WHERE c."serverId" = '<id>' AND NOT a.e2ee; -- 0
+SELECT count(*) FROM "Report" WHERE "serverId" = '<id>' AND "targetText" IS NOT NULL;      -- 0
+SELECT "name" FROM "Server" WHERE id = '<id>';                                             -- the id, not a name
+SELECT "name" FROM "Channel" WHERE "serverId" = '<id>';                                    -- ids, not names
+```
+
+7. Seven days later, `GET /api/servers/<id>/e2ee` says `backupsRolled: true`, and the nightly dump taken before the purge has been replaced. Only then is the claim for that server true.
+
+A dump or an upload folder that was copied before step 5 holds the old rows and files; the second sentence of the window is about those too.

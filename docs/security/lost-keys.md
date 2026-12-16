@@ -1,0 +1,29 @@
+# Lost keys mean lost history
+
+**Decision (the owner, 2026-12-15, D-0423):** TheCord's end-to-end encryption is complete. The data lives on devices, nobody holds a master key, and if a person loses all their devices and their recovery key their history is gone. Nobody can bring it back, the server's owner included.
+
+## Why
+
+A recovery path that lets the server help (a copy of the key, a reset the operator can approve, a "forgot your key" mail that restores messages) is a path for anyone who can act as the operator, and for a court, an attacker with the operator's access or a bug. To be able to say "not even we can read it", we cannot have that path. This is a product choice: some people will lose history, and the design says so before it happens, not after.
+
+## What exactly is lost, and what is not
+
+| | After losing every device **and** the recovery key | After losing a device but keeping another, or the recovery key |
+|---|---|---|
+| Message history | Gone. It was stored on the lost devices, sealed, and no copy exists anywhere else | Kept on the devices that remain; a new device sees only what is sent after it is added |
+| Identity (the key that proves who you are to your contacts) | Gone. You can start over with a new one; every contact is warned that your key changed and has to accept it | Restored with the recovery key: same identity, same safety numbers, no warning to contacts |
+| Account, memberships, roles | Kept. They belong to your sign-in, not to the keys | Kept |
+| Messages others sent you | Others still have theirs; yours cannot be re-sent to you | Kept on the devices that remain |
+
+A new device never receives earlier history, even from your other devices; the history on a device stays on that device.
+
+## How the product makes it plain
+
+- **Setting up refuses to finish until the person confirms it.** When the first device makes the recovery key, the screen (`RecoveryKeySetup`) shows that losing every device and the key loses the history, and keeps the button off until the box is ticked. The text is in `src/i18n/recovery-warning.ts`, in both languages.
+- **The server enforces the confirmation too.** `POST /api/e2ee/recovery` answers 400 `acknowledgement_required` without it, so nothing about a person's recovery exists on the server for someone who has not confirmed (`src/lib/e2ee-server/recovery.ts`).
+- **The recovery key is shown once**, as eleven groups of five characters with a check so a typing mistake is found at once. The server never sees it, only a sealed blob it cannot open and a hash of a value derived from the key.
+- **Two ways to unlock**: the recovery key, or a passkey registered with TheCord that supports the PRF extension and wraps the recovery key. A person who keeps a second device signed in has a third way: approving a new device through it.
+
+## What the owner cannot do
+
+The owner cannot read a person's messages, cannot restore them, cannot reset a person's identity without the contacts being warned, and cannot make a device of their own join a group: adding a device needs a commit made by a member's device, and every reader checks the device's certificate against the person's signed list. What an operator can do to a person's account is remove it from the service, which leaves them with what is on their own devices. Nothing in the server turns that into reading.

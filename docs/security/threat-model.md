@@ -1,0 +1,48 @@
+# Threat model
+
+This page says what TheCord protects, against whom, and what no design can promise. It describes TheCord after the cut-over; see [what is in the code today](README.md#what-is-in-the-code-today-and-what-arrives-with-the-switch) for what exists now.
+
+## What is required
+
+1. Only the members of a group read or hear what the group says or shares: text, files and voice.
+2. Each group has its own key, and everything meant for the group is encrypted with it.
+3. A person who loses access loses it at once, through a key change.
+4. Not the server, the database or the owner can read it.
+5. The encryption is between the clients; the server holds no key.
+6. Abuse is handled without reading content.
+
+## Four things that need plain words
+
+1. **"Not even the owner" holds against an operator who only watches. Against an operator who serves changed code, the web client fails.** The server serves the web client's JavaScript. An operator who ships altered code to one person can read that person's messages, whatever the cryptography underneath. Against database, disk, backup, log, voice-server and network access, the encryption fully delivers. Against code delivery, only an independently verified client delivers it. [The web client's limit](web-client-limit.md) says what narrows this and what does not.
+2. **"Lose access immediately" means: nothing sent after the removal is readable by the removed person.** What they already received stays readable to them. Nothing can recall text from a device. Forward secrecy protects past network traffic against a later key theft; it cannot protect a local message store against its own device.
+3. **"The server holds no access to the data" means content.** The server still routes ciphertext, so it keeps the membership graph, who sends and fetches what and when, the sizes and the addresses. [The exact list](server-visible-data.md).
+4. **A lost key is final.** [The decision](lost-keys.md): with every device and the recovery key gone, nobody can restore the history.
+
+## Adversaries and the verdict for each
+
+| Adversary | What they get |
+|---|---|
+| **Someone who reads the database, a disk, a backup or a log**, including through an injection flaw | Ciphertext and the metadata on [the list](server-visible-data.md), for everything written after the cut-over. Before it, messages are readable, and the cut-over deletes them |
+| **The operator on the machine** (root, a shell in the container, a database client) | The same. They can also read the secrets the server holds, such as the sign-in provider's key, and so open sessions as any person, which yields ciphertext and metadata only, since keys are on devices. They cannot make the readers accept a device of their own: adding one needs a certificate signed by the person's identity key, which the server never holds |
+| **An operator or attacker who can change the JavaScript the server serves** | Can read the plaintext of any person who loads the altered code. Detectable only by someone who verifies the build ([steps](verify-build.md)); the service worker's pin catches a change after a person's first visit. This is the web's limit, not something the web client can fix from inside |
+| **The voice server's host** | Sees the room, identities, timing and packet sizes, not the audio. Arrives with voice at the cut-over |
+| **A former member** | Gets no keys for anything after their removal. Keeps everything they received before it |
+| **A malicious member** | Can leak anything they can read, by screenshot, by copying or by sharing a key. No technique stops that. What exists is accountability: at the cut-over, reports are signed by the reporter's device, and a member can report what they receive |
+| **A compromised device** | Reads what that device holds and what it receives until it is removed. An update commit gives the group new keys afterwards, so the thief stops reading once the device's keys are renewed or the device is removed |
+| **A network attacker** | Sees TLS-protected traffic. The ciphertext inside is protected again by MLS |
+| **A server that withholds or reorders commits or messages** | Can cause delay and splits, because it decides what is delivered and when. It cannot read new epochs. A commit is accepted only if it is built on the group's current epoch (`POST /api/e2ee/groups/[groupId]/commits`), so two commits cannot take one epoch, and a client that loses the race catches up and makes its commit again |
+| **A server that substitutes a person's key** | The readers pin the first identity key they see for a person and check every device against that person's signed, hash-chained key log; a change blocks adding that person until the reader accepts it, and the client shows the old and the new safety number to compare. The first sight of a person is trust on first use, and a log cut short cannot be told from one that has not grown (there are no witnesses yet) |
+| **Someone who steals a person's sign-in** | The sign-in provider's session is not enough for TheCord: a second step (authenticator app or passkey) is required for every account, and the recovery blob needs a fresh second-step proof, a rate limit and a lock. Keys stay on devices, so a stolen session yields ciphertext. Registering a device needs a fresh proof, and a new device is certified by a device that already holds the identity |
+
+## What the encryption does not do
+
+- It does not hide that people talk ([the list](server-visible-data.md)).
+- It does not protect a device. Someone with the unlocked device, or malware on it, reads what the person reads.
+- It does not recall anything. A message that was delivered cannot be unread.
+- It does not stop a member from copying what they see.
+- It does not make the web client as strong as a verified app; there is none yet.
+- It does not cover the sign-in provider (Clerk): the provider holds email, name, sessions and device signals for all of the owner's sites. That is outside TheCord's control, and the privacy policy says so.
+
+## Abuse without reading
+
+The server enforces what it can see: who may join, roles, bans, time-outs, rate limits on keys, commits, messages and files, and size limits (`src/lib/e2ee-server/limits.ts`). A person can block another and report a message; at the cut-over a report is signed by the reporter's device and carries what the reporter shows, and goes to contact@konradsystems.se, kept 90 days. No one reads a group they are not in.

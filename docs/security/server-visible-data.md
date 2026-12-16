@@ -1,0 +1,34 @@
+# What the server still sees
+
+End-to-end encryption hides **content**. It does not hide that people talk. The server has to route ciphertext, enforce who may fetch what and keep the app working, so it sees the items below. This list is meant to be exact: if you find something the server sees that is not here, that is a bug in this page.
+
+The list describes TheCord after the cut-over. Until the switch is on, the server also holds the readable messages and files, which the cut-over deletes (see [what is in the code today](README.md#what-is-in-the-code-today-and-what-arrives-with-the-switch)).
+
+## What is hidden, for contrast
+
+The text of messages, file contents and file names, the type of a message, replies, reactions, mentions, edits (all inside the ciphertext), and the keys. The `E2ee*` tables hold bytes a browser made, ids, numbers and times, and no column for text, a name or the kind of a message; `src/__tests__/e2ee-privacy.test.ts` fails if one is added and searches a dump taken after a conversation for the text.
+
+## What the server sees
+
+| What | Where it comes from | What reduces it |
+|---|---|---|
+| **Membership**: who is in which server, channel and direct message (and, once voice exists, voice room); each person's role; when they joined | The `Member`, `ChannelMember`, `Conversation` and `E2eeGroupMember` tables. The server needs them to route and to enforce. The devices of a group, with their certificates, are listed in `E2eeGroupMember` and `E2eeDevice` | Roles are kept to three. Hiding membership from the server would need anonymous credentials, a heavy change TheCord does not make now |
+| **Presence and typing**: whether a person is online, idle or typing, and in which channel | Kept in the running server's memory while a person is connected and never written to the database (`src/lib/realtime/presence.ts`, `typing.ts`); the server also sends them on to the other members, so it sees them in the clear | None yet. They stop when the connection closes |
+| **Read markers**: how far a person has read each channel and conversation, so unread counts work | `ChannelRead` and `ConversationRead`: a time per person and channel | None yet |
+| **Timing**: when each message, commit, file piece and key request happens, and from which account | The `createdAt` of each row, and the request itself: the server knows which signed-in person asked for what | None. A message row has no sender column, but the request that stored it came from a known session |
+| **Sizes**: how large each ciphertext and each file piece is | `E2eeMessage.ciphertext`, `E2eeBlob.size` | Each message is padded to a multiple of 64 bytes (`padding_size(64)` in `src/lib/e2ee/wasm/src/lib.rs`), so the server sees a bucket, not an exact length. Files are cut in pieces of at most 960 KiB |
+| **Who fetches what, and when** | The routes know the caller and the group they fetch from | None |
+| **Network addresses** | The web server's access log: time, IP address, method, path without its query string, status, size and response time, kept at most 14 days (as the privacy policy says). The hosting provider's backups. Clerk, for sign-in. The voice server, for calls | The log keeps no headers, cookies or content. The app and its database hold no IP addresses. A VPN or Tor on your side helps and is not in our control |
+| **Names, profile pictures, server names and icons** | Stored in the database, readable. Other members see your name; nobody sees your email address | Not hidden in the first version |
+| **Your email address and sign-in** | Clerk, which handles sign-in for all of the owner's sites, holds email, name, sessions and device signals; TheCord copies the email and name when you first sign in | Outside TheCord's control; the privacy policy says so |
+| **Second step** | Whether a person has an authenticator app or passkeys, their public keys and use counters; the authenticator secret is stored encrypted and the backup codes as one-way hashes | These are access controls, not content |
+| **The key log and device lists** | Each person's signed list of devices and identity public key, in `E2eeKeyLogEntry` and `E2eeDevice`. Public by design: readers need them to check each other | Signed and chained, so a change cannot be hidden from the reader's own device |
+| **The recovery blob and its use** | The sealed blob, a hash of a value derived from the recovery key, when it was acknowledged and the count of wrong tries. It cannot be opened without the recovery key, which the server never sees | Fresh second-step proof, rate limit, lock |
+| **Invite links** | An invite's secret travels in the fragment of the address (`/invite#<token>`), which a browser never sends to a server, and in the body of a POST. No access log holds it | By design |
+| **Voice** | The room, who joins, when, and the size and timing of packets. Not the audio. Arrives with the cut-over | Voice keys come from the MLS group; the media server relays packets it cannot decode |
+
+## What it means
+
+- Someone who reads the database, a backup or the logs learns **who is in which groups, roughly when they are active, roughly how much they write** and from which addresses, and nothing of what was said.
+- Metadata can say a lot. Padding hides exact lengths, not that a message was sent. A statistical attack that watches who sends when across several groups can link senders and recipients; padding does not stop it. The honest limit is that TheCord protects content, not the fact of communication.
+- A server that is trusted to enforce roles can be asked by its owner or a court for the above, and has nothing else to give. That is what [no master key](lost-keys.md) means in practice.

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/i18n/I18nProvider";
 import { fetchWithReverification } from "@/lib/reverify-client";
 import type { CutoverStatus, LegacyCounts } from "@/lib/legacy-cutover";
-import type { SwitchNames } from "@/lib/e2ee/names";
+import type { SwitchNames } from "@/lib/sealed-names";
 
 interface ServerEncryptionPanelProps {
   serverId: string;

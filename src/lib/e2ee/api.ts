@@ -51,9 +51,17 @@ export interface StoredCommit {
 export interface GroupState {
   groupId: string;
   serverId: string | null;
+  /** The private channel this group is the readers of, if it is one. */
+  channelId?: string | null;
+  /** A group of a channel that stopped being private: nothing more is accepted in it. */
+  closed?: boolean;
   epoch: number;
   lastSeq: number;
   devices: { deviceId: string; userId: string; addedEpoch: number }[];
+  /** The owners and moderators of the server in the group: the people whose devices may add and remove others. */
+  admins?: string[];
+  /** Devices in the tree whose people no longer qualify (kicked, banned, left, taken off the channel's list): a Remove commit is owed. */
+  pendingRemovals?: { deviceId: string; userId: string }[];
 }
 export interface WaitingWelcome {
   id: string;
@@ -166,8 +174,8 @@ export class E2eeApi {
   async groups(deviceId: string): Promise<{ groupId: string; serverId: string | null; epoch: number }[]> {
     return (await this.call<{ groups: { groupId: string; serverId: string | null; epoch: number }[] }>("GET", `/groups?deviceId=${deviceId}`)).data.groups;
   }
-  async createGroup(deviceId: string, serverId?: string | null): Promise<{ groupId: string; serverId: string | null; epoch: number }> {
-    return (await this.call<{ groupId: string; serverId: string | null; epoch: number }>("POST", "/groups", serverId ? { deviceId, serverId } : { deviceId })).data;
+  async createGroup(deviceId: string, serverId?: string | null, channelId?: string | null): Promise<{ groupId: string; serverId: string | null; epoch: number }> {
+    return (await this.call<{ groupId: string; serverId: string | null; epoch: number }>("POST", "/groups", { deviceId, ...(serverId ? { serverId } : {}), ...(serverId && channelId ? { channelId } : {}) })).data;
   }
   async group(groupId: string): Promise<GroupState> {
     return (await this.call<GroupState>("GET", `/groups/${groupId}`)).data;

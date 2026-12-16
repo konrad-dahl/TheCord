@@ -8,6 +8,7 @@ import { writeAudit } from "@/lib/moderation-db";
 import { guardMutation } from "@/lib/same-origin";
 import { readJson } from "@/lib/read-body";
 import { newInviteSchema } from "@/lib/validations/invite";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { DEFAULT_INVITE_EXPIRY, INVITE_EXPIRIES, newInviteToken, toInviteView } from "@/lib/invites";
 
 /**
@@ -17,6 +18,9 @@ import { DEFAULT_INVITE_EXPIRY, INVITE_EXPIRIES, newInviteToken, toInviteView } 
  * the default, or "30d") and admits `maxUses` people at most (a whole number, null or left out for no limit). Returns
  * `{ inviteCode, inviteExpiresAt, inviteMaxUses, inviteUses }`, where `inviteCode` is the secret of the new link (it belongs
  * in the fragment of the address, /invite#<inviteCode>). One audit entry, INVITE_REGENERATED, in the same transaction as the change.
+ * With `E2EE_ENABLED=true` the body may also carry `preview`, the card of the link (the server's name) sealed in the browser under a
+ * key that is in the fragment next to the token (src/lib/e2ee/invite.ts); the server keeps the bytes and never the key, and the
+ * preview of the link answers with them in place of the name. Without the switch a `preview` is a 400.
  * Authorization: the rule that shows the link, Owner and Moderator (403 for anyone else, a guest and a stranger alike).
  */
 export const POST = guardMutation(withStorableParams(async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
@@ -38,13 +42,14 @@ export const POST = guardMutation(withStorableParams(async function POST(request
     }
 
     // The body is optional: a press with nothing in it asks for the defaults (a week, no limit)
-    let options: { expiresIn?: keyof typeof INVITE_EXPIRIES; maxUses?: number | null } = {};
+    let options: { expiresIn?: keyof typeof INVITE_EXPIRIES; maxUses?: number | null; preview?: Buffer } = {};
     if ((await request.clone().text()).trim() !== "") {
       const read = await readJson(request);
       if (!read.ok) return read.response;
       const parsed = newInviteSchema.safeParse(read.data);
       if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0].message }, { status: 400 });
       options = parsed.data;
+      if (options.preview && !e2eeEnabled()) return NextResponse.json({ error: "A sealed preview is not available" }, { status: 400 });
     }
     const lifetime = INVITE_EXPIRIES[options.expiresIn ?? DEFAULT_INVITE_EXPIRY];
 
@@ -59,6 +64,7 @@ export const POST = guardMutation(withStorableParams(async function POST(request
             createdById: user.id,
             expiresAt: new Date(now.getTime() + lifetime * 1000),
             maxUses: options.maxUses ?? null,
+            ...(options.preview ? { preview: options.preview } : {}),
           },
         });
         await writeAudit(tx, { serverId, action: "INVITE_REGENERATED", actorId: user.id, targetId: null });

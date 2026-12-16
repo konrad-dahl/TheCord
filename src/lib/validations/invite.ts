@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { INVITE_EXPIRIES, MAX_INVITE_USES } from "@/lib/invites";
+import { bytesSchema } from "@/lib/e2ee-server/bytes";
+import { INVITE_PREVIEW_MAX_BYTES, INVITE_PREVIEW_MIN_BYTES } from "@/lib/e2ee-server/limits";
 
 /** POST /api/invites/preview and POST /api/servers/join: the secret of the invite, as it stood in the fragment of the link. */
 export const inviteTokenSchema = z.object({
@@ -19,6 +21,8 @@ export const newInviteSchema = z
       .max(MAX_INVITE_USES, `The use limit must be at most ${MAX_INVITE_USES}`)
       .nullable()
       .optional(),
+    /** With the encryption on: the card of the link sealed in the browser (see src/lib/e2ee/invite.ts); the key is in the fragment, not here. */
+    preview: bytesSchema(INVITE_PREVIEW_MAX_BYTES, INVITE_PREVIEW_MIN_BYTES).optional(),
   })
   .strict();
 

@@ -52,6 +52,10 @@ export const BLOB_MAX_BYTES = 960 * 1024;
 export const BLOB_QUOTA_BYTES = 256 * 1024 * 1024;
 export const BLOB_QUOTA_COUNT = 1000;
 
+/** The sealed card of an invite (the server's name under a key that is in the fragment of the link): a nonce, a short text and a tag. */
+export const INVITE_PREVIEW_MAX_BYTES = 512;
+export const INVITE_PREVIEW_MIN_BYTES = 28;
+
 /** Devices waiting to be added to one group. */
 export const MAX_PENDING_JOINS_PER_GROUP = 100;
 

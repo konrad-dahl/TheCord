@@ -38,6 +38,19 @@ const { db, session } = await vi.hoisted(async () => {
     return gone;
   });
   models.attachment = { findMany: vi.fn(async () => []) };
+  // The groups of the encryption, as far as the channel route touches them: the open group of a channel, and what closing it does
+  const groups: { id: string; serverId: string; channelId: string | null; closedAt: Date | null }[] = [];
+  (db as unknown as { groups: typeof groups }).groups = groups;
+  models.e2eeGroup = {
+    findFirst: vi.fn(async ({ where }: { where: Row }) => groups.find((g) => g.channelId === where.channelId && g.closedAt === null) ?? null),
+    findMany: vi.fn(async ({ where }: { where: Row }) => groups.filter((g) => g.serverId === where.serverId && g.closedAt === null)),
+    updateMany: vi.fn(async ({ where, data }: { where: { id: string }; data: Row }) => {
+      for (const g of groups.filter((x) => x.id === where.id)) Object.assign(g, data);
+      return { count: 1 };
+    }),
+  };
+  models.e2eePendingJoin = { deleteMany: vi.fn(async () => ({ count: 0 })) };
+  models.e2eeGroupMember = { findMany: vi.fn(async () => []) };
   models.member.update = vi.fn(async ({ where, data }: { where: { id: string }; data: Row }) => {
     const row = db.members.find((m) => m.id === where.id)!;
     Object.assign(row, data);
@@ -390,5 +403,100 @@ describe("the list of channels, once more, after each change", () => {
     await patch(PRIVATE, { userIds: [cast.outsider] });
     expect(await visible("outsider")).toEqual([PUBLIC, PRIVATE]);
     expect(await visible("member")).toEqual([PUBLIC]);
+  });
+});
+
+describe("who may make a private channel public, and what a change of access leaves behind", () => {
+  const audit = () => db.moderation.audit.filter((entry) => entry.action === "CHANNEL_ACCESS");
+
+  it("is the owner's alone: a moderator who sends isPrivate false is refused, and nothing changes or is written", async () => {
+    withSecondPublic();
+    as("moderator");
+    const res = await patch(PRIVATE, { isPrivate: false });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/owner/i);
+    expect(db.channels.find((c) => c.id === PRIVATE)!.isPrivate).toBe(true);
+    expect(audit()).toEqual([]);
+    expect(heard).toEqual([]);
+  });
+
+  it("still lets a moderator make a channel private and change who reads it, and says so in the log", async () => {
+    withSecondPublic();
+    as("moderator");
+    expect((await patch(PUBLIC, { isPrivate: true, userIds: [cast.member] })).status).toBe(200);
+    expect((await patch(PRIVATE, { userIds: [cast.member, cast.outsider] })).status).toBe(200);
+    expect(audit().map((e) => [e.actorId, e.reason])).toEqual([
+      [cast.moderator, "#pub: made private"],
+      [cast.moderator, "#priv: readers changed"],
+    ]);
+  });
+
+  it("writes one CHANNEL_ACCESS entry when the owner makes it public, and none for a request that changes nothing", async () => {
+    withSecondPublic();
+    as("owner");
+    expect((await patch(PRIVATE, { isPrivate: false })).status).toBe(200);
+    expect(audit()).toHaveLength(1);
+    expect(audit()[0]).toMatchObject({ serverId: SERVER, action: "CHANNEL_ACCESS", actorId: cast.owner, targetId: null, reason: "#priv: made public" });
+    expect((await patch(PRIVATE, { isPrivate: false })).status).toBe(200);
+    expect((await patch(PRIVATE, { name: "renamed" })).status).toBe(200);
+    expect(audit()).toHaveLength(1);
+  });
+
+  it("answers 500 and writes no entry when the entry cannot be written (the real transaction rolls the change back with it)", async () => {
+    withSecondPublic();
+    as("owner");
+    const create = vi.spyOn(db.prisma.auditEntry, "create").mockRejectedValueOnce(new Error("disk full"));
+    expect((await patch(PRIVATE, { isPrivate: false })).status).toBe(500);
+    create.mockRestore();
+  });
+
+  describe("with the encryption on", () => {
+    beforeEach(() => {
+      vi.stubEnv("E2EE_ENABLED", "true");
+    });
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("lists the person who makes a channel private, so its group has someone to make it, and tells the client to make one", async () => {
+      withSecondPublic();
+      as("moderator");
+      const res = await patch(PUBLIC, { isPrivate: true, userIds: [cast.member] });
+      expect(res.status).toBe(200);
+      expect((await res.json()).rekey).toBe("create");
+      expect(listedOn(PUBLIC).sort()).toEqual([memberOf("member"), memberOf("moderator")].sort());
+    });
+
+    it("lists the owner too when the owner makes it private, and keeps a list the request did not send", async () => {
+      withSecondPublic();
+      db.listOn(PUBLIC, cast.outsider);
+      as("owner");
+      expect((await patch(PUBLIC, { isPrivate: true })).status).toBe(200);
+      expect(listedOn(PUBLIC).sort()).toEqual([memberOf("outsider"), memberOf("owner")].sort());
+    });
+
+    it("closes the group of the channel when the owner makes it public: the channel has no group, the closed one takes nothing", async () => {
+      withSecondPublic();
+      (db as unknown as { groups: { id: string; serverId: string; channelId: string | null; closedAt: Date | null }[] }).groups.push({ id: "g-priv", serverId: SERVER, channelId: PRIVATE, closedAt: null });
+      as("owner");
+      const res = await patch(PRIVATE, { isPrivate: false });
+      expect(res.status).toBe(200);
+      expect((await res.json()).rekey).toBe("close");
+      const group = (db as unknown as { groups: { id: string; channelId: string | null; closedAt: Date | null }[] }).groups[0];
+      expect(group.channelId).toBeNull();
+      expect(group.closedAt).toBeInstanceOf(Date);
+    });
+
+    it("says nothing of a rekey when the access did not change between private and public", async () => {
+      as("owner");
+      const res = await patch(PRIVATE, { userIds: [cast.member, cast.outsider] });
+      expect((await res.json()).rekey).toBeUndefined();
+    });
+
+    it("lists the owner and a moderator on a list as asked: no role reads it by role, so the list is what lets them in", async () => {
+      as("owner");
+      expect((await patch(PRIVATE, { userIds: [cast.member, cast.moderator] })).status).toBe(200);
+      expect(listedOn(PRIVATE).sort()).toEqual([memberOf("member"), memberOf("moderator")].sort());
+    });
   });
 });

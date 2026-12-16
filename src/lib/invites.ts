@@ -2,6 +2,7 @@ import { nanoid } from "nanoid";
 import { MemberRole, Prisma, type Invite, type JoinRequestStatus } from "@prisma/client";
 import { prisma } from "./prisma";
 import { getBan } from "./moderation-db";
+import { e2eeEnabled } from "./e2ee-server/flag";
 
 /**
  * Invites: a way into a server that expires, can be limited in uses and, on a server that asks for it, lands the person in a
@@ -80,7 +81,7 @@ export type InvitePreview =
   | { state: "member"; serverId: string }
   | { state: "banned"; serverName: string; reason: string }
   | { state: "pending"; serverName: string }
-  | { state: "ok"; serverId: string; serverName: string; memberCount: number; needsApproval: boolean };
+  | { state: "ok"; serverId: string; serverName: string; memberCount: number; needsApproval: boolean; encryptedPreview?: string };
 
 export type InviteOutcome =
   | { outcome: "invalid" }
@@ -107,11 +108,22 @@ export async function previewInvite(userId: string, token: string): Promise<Invi
   const { server } = invite;
   const member = await prisma.member.findFirst({ where: { userId, serverId: server.id }, select: { id: true } });
   if (member) return { state: "member", serverId: server.id };
+  // A link with a sealed card names the server to nobody who has only the link: the name is in the card, under a key in the fragment
+  const sealed = e2eeEnabled() && invite.preview !== null && invite.preview !== undefined;
+  const name = sealed ? "" : server.name;
   const ban = await getBan(userId, server.id);
-  if (ban) return { state: "banned", serverName: server.name, reason: ban.reason };
+  if (ban) return { state: "banned", serverName: name, reason: ban.reason };
   const waiting = await prisma.joinRequest.findUnique({ where: { serverId_userId: { serverId: server.id, userId } }, select: { id: true } });
-  if (waiting) return { state: "pending", serverName: server.name };
-  return { state: "ok", serverId: server.id, serverName: server.name, memberCount: server._count.members, needsApproval: server.requireApproval };
+  if (waiting) return { state: "pending", serverName: name };
+  return {
+    state: "ok",
+    serverId: server.id,
+    serverName: name,
+    memberCount: sealed ? 0 : server._count.members,
+    // With the encryption on every link needs an owner's or a moderator's approval: a leaked link yields a request and nothing more
+    needsApproval: server.requireApproval || e2eeEnabled(),
+    ...(sealed ? { encryptedPreview: Buffer.from(invite.preview!).toString("base64url") } : {}),
+  };
 }
 
 /**
@@ -126,13 +138,14 @@ export async function redeemInvite(userId: string, token: string): Promise<Invit
   const invite = await findInvite(token);
   if (!invite || !inviteUsable(invite)) return { outcome: "invalid" };
   const { server } = invite;
+  const sealed = e2eeEnabled() && invite.preview !== null && invite.preview !== undefined;
 
   const member = await prisma.member.findFirst({ where: { userId, serverId: server.id }, select: { id: true } });
   if (member) return { outcome: "member", serverId: server.id };
   const ban = await getBan(userId, server.id);
-  if (ban) return { outcome: "banned", serverName: server.name, reason: ban.reason };
+  if (ban) return { outcome: "banned", serverName: sealed ? "" : server.name, reason: ban.reason };
   const waiting = await prisma.joinRequest.findUnique({ where: { serverId_userId: { serverId: server.id, userId } }, select: { id: true } });
-  if (waiting) return { outcome: "pending", serverName: server.name };
+  if (waiting) return { outcome: "pending", serverName: sealed ? "" : server.name };
 
   try {
     return await prisma.$transaction(async (tx) => {
@@ -147,9 +160,9 @@ export async function redeemInvite(userId: string, token: string): Promise<Invit
         data: { uses: { increment: 1 } },
       });
       if (counted.count === 0) return { outcome: "invalid" as const };
-      if (server.requireApproval) {
+      if (server.requireApproval || e2eeEnabled()) {
         await tx.joinRequest.create({ data: { serverId: server.id, userId } });
-        return { outcome: "pending" as const, serverName: server.name };
+        return { outcome: "pending" as const, serverName: sealed ? "" : server.name };
       }
       await tx.member.create({ data: { userId, serverId: server.id, role: MemberRole.GUEST } });
       return { outcome: "joined" as const, serverId: server.id };
@@ -159,7 +172,7 @@ export async function redeemInvite(userId: string, token: string): Promise<Invit
     // membership or on the request lets one win. The transaction of the other is rolled back, its use with it.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const joined = await prisma.member.findFirst({ where: { userId, serverId: server.id }, select: { id: true } });
-      return joined ? { outcome: "member", serverId: server.id } : { outcome: "pending", serverName: server.name };
+      return joined ? { outcome: "member", serverId: server.id } : { outcome: "pending", serverName: sealed ? "" : server.name };
     }
     throw error;
   }

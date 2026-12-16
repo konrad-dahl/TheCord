@@ -30,6 +30,7 @@ const EXPECTED = [
   "GET /api/e2ee/groups/[groupId]/commits",
   "GET /api/e2ee/groups/[groupId]/messages",
   "GET /api/e2ee/groups/[groupId]/pending-joins",
+  "GET /api/e2ee/servers/[serverId]/groups",
   "GET /api/e2ee/recovery",
   "GET /api/e2ee/self-group",
   "GET /api/e2ee/users/[userId]/devices",

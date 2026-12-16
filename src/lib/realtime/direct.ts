@@ -83,7 +83,9 @@ export type DirectEvent =
    */
   | { type: "e2ee.removal"; groupId: string }
   /** A person asked to join a group (through an invite that was approved): the admins of the group admit their devices with a commit. */
-  | { type: "e2ee.join.requested"; groupId: string };
+  | { type: "e2ee.join.requested"; groupId: string }
+  /** An owner or a moderator approved this person's request to join a server: their device asks into its groups (`GET /api/e2ee/servers/[serverId]/groups`, then `requestJoin`). */
+  | { type: "e2ee.join.approved"; serverId: string };
 
 export type DirectHandler = (event: DirectEvent) => void;
 

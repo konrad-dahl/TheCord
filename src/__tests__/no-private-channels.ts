@@ -6,6 +6,7 @@
 export function noPrivateChannels(readable: string[] = []) {
   return {
     mayReadChannel: () => true,
+    staffReadByRole: () => true,
     canReadChannel: async () => true,
     findReadableChannel: async (_userId: string, serverId: string, channelId: string) => {
       const { prisma } = await import("@/lib/prisma");

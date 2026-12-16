@@ -117,6 +117,7 @@ export function createFakeChatDb() {
       }),
     },
     channelMember: {
+      findMany: vi.fn(async ({ where }: { where: { channelId: string } }) => channelMembers.filter((cm) => cm.channelId === where.channelId).map((cm) => ({ memberId: cm.memberId }))),
       findUnique: vi.fn(async ({ where }: { where: { channelId_memberId: { channelId: string; memberId: string } } }) =>
         channelMembers.find((cm) => cm.channelId === where.channelId_memberId.channelId && cm.memberId === where.channelId_memberId.memberId) ?? null,
       ),

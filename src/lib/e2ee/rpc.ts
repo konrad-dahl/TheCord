@@ -9,6 +9,8 @@ export const METHODS = [
   "removeDevices",
   "commit",
   "admitPending",
+  "applyRemovals",
+  "syncChannel",
   "send",
   "receive",
   "ack",

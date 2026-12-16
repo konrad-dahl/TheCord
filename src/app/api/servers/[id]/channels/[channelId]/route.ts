@@ -230,10 +230,10 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
           await writeAudit(tx, { serverId, action: "CHANNEL_ACCESS", actorId: user.id, targetId: null, reason: `#${validatedData.name ?? channel.name}: ${what}` });
         }
         if (nextPrivate !== channel.isPrivate) {
-          if (!nextPrivate) {
-            await closeChannelGroup(tx, channelId);
-            rekey = "close";
-          } else rekey = "create";
+          if (encrypted) {
+            if (!nextPrivate) await closeChannelGroup(tx, channelId);
+            rekey = nextPrivate ? "create" : "close";
+          }
         }
         return { rows, audienceBefore, audienceAfter, rekey };
       });

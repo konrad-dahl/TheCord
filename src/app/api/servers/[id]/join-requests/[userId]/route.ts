@@ -6,6 +6,8 @@ import { decideJoinRequest } from "@/lib/invites";
 import { guardMutation } from "@/lib/same-origin";
 import { readJson } from "@/lib/read-body";
 import { joinDecisionSchema } from "@/lib/validations/invite";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
+import { publishToUsers } from "@/lib/realtime/direct";
 
 /**
  * POST /api/servers/[id]/join-requests/[userId]  (body: `{ decision: "accept" | "refuse" }`)
@@ -33,6 +35,8 @@ export const POST = guardMutation(withStorableParams(async function POST(request
     if (result.status === "banned") {
       return NextResponse.json({ error: "This person is banned from the server: lift the ban first" }, { status: 409 });
     }
+    // The approval is what lets the person's devices ask for a place in the server's groups: they are told on their own stream
+    if (result.status === "accepted" && e2eeEnabled()) publishToUsers([userId], { type: "e2ee.join.approved", serverId });
     return NextResponse.json({ status: result.status });
   } catch (error) {
     console.error("POST /api/servers/[id]/join-requests/[userId] error:", error);

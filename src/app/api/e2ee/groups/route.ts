@@ -39,8 +39,8 @@ export async function GET(req: NextRequest) {
 
 /**
  * POST /api/e2ee/groups { deviceId, serverId? }
- * Makes a group in epoch 0 with the caller's device as its only member. With a `serverId` the caller must be a member of that
- * server, and the group is for its members only. With a `channelId` as well it is the group of that private channel, for the people
+ * Makes a group in epoch 0 with the caller's device as its only member. With a `serverId` the caller must be an owner or a moderator
+ * of that server, and the group is for its members only. With a `channelId` as well it is the group of that private channel, for the people
  * listed on it: the caller must be listed, and an owner or a moderator of the server (the admins make the groups), and a channel has
  * one open group (409 `{ groupId }` when it has one already; a channel that is not private has none, 404). A device is in at most MAX_GROUPS_PER_DEVICE groups. Answers 201
  * { groupId, serverId, epoch: 0 }.
@@ -63,6 +63,11 @@ export const POST = guardMutation(async function POST(req: NextRequest) {
 
     if (!(await liveDevice(user.id, deviceId))) return notFound("Device not found");
     if (serverId && !(await isServerMember(user.id, serverId))) return notFound("Server not found");
+    if (serverId && !channelId) {
+      // The group of a whole server is made by an owner or a moderator: the admins are who commit the people in
+      const role = await roleInGroup({ id: "", serverId, channelId: null }, user.id);
+      if (role === null || !isAdminRole(role)) return refuse("Only the owner or a moderator of the server makes the group of the server", 403);
+    }
     if (channelId) {
       if (!serverId) return refuse("A channel's group needs its server", 400);
       const channel = await prisma.channel.findFirst({ where: { id: channelId, serverId, isPrivate: true }, select: { id: true } });

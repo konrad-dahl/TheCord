@@ -185,8 +185,8 @@ export class E2eeClient {
   }
 
   /** Makes a group with this device alone in it. */
-  createGroup(serverId?: string | null) {
-    return this.call({ method: "createGroup", args: [serverId] }) as Promise<{ groupId: string; epoch: number }>;
+  createGroup(serverId?: string | null, channelId?: string | null) {
+    return this.call({ method: "createGroup", args: [serverId, channelId] }) as Promise<{ groupId: string; epoch: number }>;
   }
   groups() {
     return this.call({ method: "groups", args: [] }) as Promise<GroupSummary[]>;
@@ -212,8 +212,16 @@ export class E2eeClient {
   admitPending(groupId: string) {
     return this.call({ method: "admitPending", args: [groupId] }) as Promise<{ added: string[] }>;
   }
+  /** Takes out of the group the devices of people who no longer qualify (an admin's device; on `e2ee.removal`). */
+  applyRemovals(groupId: string) {
+    return this.call({ method: "applyRemovals", args: [groupId] }) as Promise<{ epoch: number; removed: string[] }>;
+  }
+  /** Brings a private channel's group in line with the people listed on it: adds who is missing, removes who is owed. */
+  syncChannel(groupId: string, listedUserIds: string[]) {
+    return this.call({ method: "syncChannel", args: [groupId, listedUserIds] }) as Promise<{ epoch: number; added: string[]; removed: string[] }>;
+  }
   send(groupId: string, plaintext: Uint8Array) {
-    return this.call({ method: "send", args: [groupId, plaintext] }) as Promise<{ clientId: string; seq: number }>;
+    return this.call({ method: "send", args: [groupId, plaintext] }) as Promise<{ clientId: string; seq: number; queued?: boolean }>;
   }
   /** Catches up with the group and answers the messages not yet acknowledged. */
   receive(groupId: string) {

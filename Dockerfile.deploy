@@ -1,4 +1,7 @@
-FROM node:22-slim AS build
+# The image the build runs in. A build whose manifest is signed is only as repeatable as this line: set NODE_IMAGE to the
+# image with its digest (node:22-slim@sha256:...), read from the registry at release time (docs/build-verification.md).
+ARG NODE_IMAGE=node:22-slim
+FROM ${NODE_IMAGE} AS build
 RUN apt-get update -qq && apt-get install -y -qq openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN corepack enable && corepack prepare pnpm@10 --activate
 WORKDIR /app
@@ -10,8 +13,15 @@ RUN pnpm install --frozen-lockfile
 # Gate: a known-vulnerable tree must not become an image.
 RUN pnpm audit --prod --audit-level high
 RUN npx prisma generate && pnpm run build
+# The manifest of what this build serves, and the hashes Next puts on its script tags. SOURCE_COMMIT and SOURCE_SEQUENCE are the
+# commit and its time in seconds (git rev-parse HEAD; git show -s --format=%ct HEAD), which the .git-less context cannot give.
+# Without them no manifest is written and the chat origin runs unpinned. The manifest lands in the standalone folder, so it
+# is served from /app/build-manifest; the signature is made off the server and put beside it (BUILD_MANIFEST_DIR).
+ARG SOURCE_COMMIT
+ARG SOURCE_SEQUENCE
+RUN if [ -n "$SOURCE_COMMIT" ] && [ -n "$SOURCE_SEQUENCE" ]; then node scripts/build-manifest.mjs --out .next/standalone/build-manifest; fi
 
-FROM node:22-slim AS runner
+FROM ${NODE_IMAGE} AS runner
 RUN apt-get update -qq && apt-get install -y -qq openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000

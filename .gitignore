@@ -40,3 +40,5 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 /.next-test-build/
+/build-manifest/
+/.next-chat-build-test/

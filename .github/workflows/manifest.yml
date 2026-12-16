@@ -1,0 +1,53 @@
+name: Sign the build
+
+# Signs what is deployed, with the owner's key, and publishes the signed manifest to a git tag. It runs by hand, after a deploy
+# (docs/build-verification.md): it takes the manifest the chat origin serves, checks that every file the origin serves hashes as
+# that manifest says, signs it, and tags it. The key is the repository secret BUILD_MANIFEST_SIGNING_KEY (the PEM text of the
+# Ed25519 key `node scripts/manifest-keygen.mjs` made elsewhere); it never enters the repository, the tag or a log. The server
+# cannot sign anything, so a signature on the tag is proof that the key's owner saw these files being served.
+on:
+  workflow_dispatch:
+    inputs:
+      origin:
+        description: The chat origin to sign, as an address (https://chat.thecord.konradsystems.se)
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  sign:
+    name: Verify, sign and tag the served build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Read the manifest the origin serves, and check the files
+        env:
+          ORIGIN: ${{ inputs.origin }}
+        run: |
+          mkdir -p build-manifest
+          curl --fail --silent --show-error "$ORIGIN/.well-known/thecord/build-manifest.json" -o build-manifest/build-manifest.json
+          node scripts/verify-manifest.mjs --origin "$ORIGIN" --unsigned
+      - name: Sign
+        env:
+          BUILD_MANIFEST_SIGNING_KEY: ${{ secrets.BUILD_MANIFEST_SIGNING_KEY }}
+        run: node scripts/sign-manifest.mjs --manifest build-manifest/build-manifest.json
+      - name: Publish to the tag build-<sequence>
+        run: |
+          sequence=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("build-manifest/build-manifest.json","utf8")).sequence)')
+          mkdir -p build
+          cp build-manifest/build-manifest.json build-manifest/build-manifest.sig build-manifest/build-key build/
+          git config user.name "build signer"
+          git config user.email "noreply@users.noreply.github.com"
+          git checkout --detach
+          git add -f build
+          git commit -m "Signed build manifest $sequence"
+          git tag "build-$sequence"
+          git push origin "build-$sequence"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-manifest
+          path: build-manifest/

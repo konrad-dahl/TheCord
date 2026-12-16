@@ -24,6 +24,8 @@ describe("page addresses", () => {
     const hits: string[] = [];
     for (const file of files(SRC)) {
       if (file.endsWith(join("site", "routes.ts"))) continue;
+      // The e2ee client holds API paths only, relative to /api/e2ee, and no page address.
+      if (file.endsWith(join("e2ee", "api.ts"))) continue;
       readFileSync(file, "utf8")
         .split("\n")
         .forEach((line, i) => {

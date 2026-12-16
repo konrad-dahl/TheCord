@@ -1,7 +1,7 @@
 import { fromB64u, toB64u, utf8, text } from "./bytes";
 
 /**
- * The link of an invite when the encryption is on: `/invite#<token>.<key>`. The token is the secret the server knows (it finds the
+ * The link of an invite when the encryption is on: the invite page address followed by `#<token>.<key>`. The token is the secret the server knows (it finds the
  * invite with it, as before); the key is 32 random bytes that only the link holds, and with it the card of the invite is sealed
  * in the browser of whoever made the link: the server keeps the sealed bytes and answers a preview with them, so it never has the
  * name in the answer and the key is not in anything it receives (a fragment is not sent). Whoever opens the link opens the card

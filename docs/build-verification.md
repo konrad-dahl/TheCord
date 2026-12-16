@@ -53,7 +53,7 @@ git checkout build-<sequence>
 node scripts/verify-manifest.mjs --manifest build/build-manifest.json --sig build/build-manifest.sig --key <public key> --dist .next --public public
 ```
 
-with `.next` from your own build of the commit in the manifest (`pnpm install --frozen-lockfile`, `pnpm build`, in the same Node image as `Dockerfile.deploy`'s). The build is only repeatable to the byte when the image is pinned by digest: set `NODE_IMAGE` in `Dockerfile.deploy` to `node:22-slim@sha256:...` at release. Until then a rebuild may differ in a file; the check then says which, and a browser that pinned the signed build refuses that file.
+with `.next` from your own build of the commit in the manifest. Rebuilding the commit from nothing, in the pinned image, and comparing the hash of the manifest with the signed one is its own page: [verify-build.md](verify-build.md). The Node image is pinned by digest in `Dockerfile.deploy` (`NODE_IMAGE`), the build is named after its commit, and two builds of one commit give the same manifest.
 
 ## What the browser does
 

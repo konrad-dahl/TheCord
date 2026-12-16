@@ -1,0 +1,267 @@
+// @vitest-environment node
+// The cut-over of a server to end-to-end encryption through the real routes over an in-memory database: the owner is told what
+// disappears, the switch freezes the legacy history, the purge deletes every legacy row, file, search vector and report copy of
+// that server and no other, once, in one transaction, and the backups' window is named in the answer.
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { NextRequest, NextResponse } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { db, session, gate } = await vi.hoisted(async () => {
+  const { createFakeCutoverDb } = await import("./fake-cutover-db");
+  return { db: createFakeCutoverDb(), session: { userId: null as string | null }, gate: { stale: false } };
+});
+
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("@/lib/prisma", () => ({ prisma: db.prisma }));
+vi.mock("@/lib/auth", () => ({
+  getAcceptedUser: async () => ({ user: db.state.users.find((u) => u.id === session.userId) ?? null, refusal: null }),
+}));
+vi.mock("@/lib/second-factor/gate", () => ({
+  requireFreshProof: async () => (gate.stale ? NextResponse.json({ error: "reverification_required" }, { status: 403 }) : null),
+}));
+vi.mock("@/lib/realtime/bus", () => ({ publish: vi.fn() }));
+
+import { GET as STATUS } from "@/app/api/servers/[id]/e2ee/route";
+import { POST as SWITCH } from "@/app/api/servers/[id]/e2ee/switch/route";
+import { POST as PURGE } from "@/app/api/servers/[id]/e2ee/purge/route";
+import { backupRollAt, LEGACY_BACKUP_WINDOW_DAYS, PURGED_TABLES, toCutoverStatus } from "@/lib/legacy-cutover";
+
+const ctx = (id = "s1") => ({ params: Promise.resolve({ id }) });
+const post = (body: unknown) =>
+  new NextRequest("http://localhost/api", { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost" }, body: JSON.stringify(body) });
+
+async function call(handler: (req: NextRequest, c: ReturnType<typeof ctx>) => Promise<Response>, userId: string | null, body?: unknown, serverId = "s1") {
+  session.userId = userId;
+  const res = await handler(body === undefined ? new NextRequest("http://localhost/api") : post(body), ctx(serverId));
+  return { status: res.status, body: await res.json() };
+}
+const status = (userId: string | null, serverId = "s1") => call(STATUS as never, userId, undefined, serverId);
+const switchIt = (userId: string | null, body: unknown = { acknowledged: true }) => call(SWITCH as never, userId, body);
+const purge = (userId: string | null, body: unknown = { acknowledged: true }) => call(PURGE as never, userId, body);
+
+let dir: string;
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  vi.stubEnv("E2EE_ENABLED", "true");
+  dir = await mkdtemp(join(tmpdir(), "thecord-cutover-"));
+  vi.stubEnv("UPLOADS_DIR", dir);
+  gate.stale = false;
+  for (const key of Object.keys(db.state) as (keyof typeof db.state)[]) {
+    const value = db.state[key];
+    if (Array.isArray(value)) value.length = 0;
+  }
+  db.state.failVacuum = false;
+  for (const u of ["owen", "mona", "gus", "stranger"]) db.addUser(u);
+  db.addServer("s1", "owen");
+  db.addMember("s1", "mona", "MODERATOR");
+  db.addMember("s1", "gus", "GUEST");
+  db.addChannel("s1", "s1-second");
+  db.addServer("s2", "stranger");
+});
+
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await rm(dir, { recursive: true, force: true });
+});
+
+const files = async () => (await readdir(dir)).sort();
+const ID = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/** Two servers with history: s1 is the one under test, s2 must come out untouched. */
+async function fill() {
+  db.addMessage("s1", "s1-general", "the launch code is hunter2", { file: { id: ID(1), size: 1000 } });
+  db.addMessage("s1", "s1-second", "second channel text", { file: { id: ID(2), size: 500 } });
+  db.addPendingFile("s1-general", ID(3), 250);
+  db.addReport("s1", "the launch code is hunter2");
+  db.addMessage("s2", "s2-general", "another server's text", { file: { id: ID(4), size: 77 } });
+  db.addReport("s2", "another server's reported text");
+  for (const n of [1, 2, 3, 4]) await writeFile(join(dir, ID(n)), "bytes");
+}
+
+describe("the switch is off unless the encryption is on", () => {
+  it("answers 404 on all three routes while E2EE_ENABLED is not true, and changes nothing", async () => {
+    vi.stubEnv("E2EE_ENABLED", "false");
+    await fill();
+    expect((await status("owen")).status).toBe(404);
+    expect((await switchIt("owen")).status).toBe(404);
+    expect((await purge("owen")).status).toBe(404);
+    expect(db.state.servers[0].e2eeEnabledAt).toBeNull();
+    expect(db.state.messages).toHaveLength(3);
+  });
+});
+
+describe("what the owner is told before the switch", () => {
+  it("gives the owner the counts of what disappears and the length of the backup window, and a member only the state", async () => {
+    await fill();
+    const owner = await status("owen");
+    expect(owner.status).toBe(200);
+    expect(owner.body.status).toMatchObject({ enabledAt: null, frozen: false, purgedAt: null, backupsRollAt: null, backupsRolled: false });
+    expect(owner.body.backupWindowDays).toBe(7);
+    expect(owner.body.legacy).toEqual({ messages: 2, files: 3, fileBytes: 1750, editTrails: 2, reactions: 2, reportCopies: 1 });
+    const guest = await status("gus");
+    expect(guest.status).toBe(200);
+    expect(guest.body.legacy).toBeUndefined();
+    expect(guest.body.status.frozen).toBe(false);
+  });
+
+  it("is a missing server to a person who is not in it", async () => {
+    expect((await status("stranger")).status).toBe(404);
+    expect((await status(null)).status).toBe(401);
+  });
+});
+
+describe("the switch", () => {
+  it("is the owner's alone, needs the acknowledgement and a fresh proof, and deletes nothing", async () => {
+    await fill();
+    expect((await switchIt("mona")).status).toBe(403);
+    expect((await switchIt("gus")).status).toBe(403);
+    expect((await switchIt("stranger")).status).toBe(403);
+    expect((await switchIt(null)).status).toBe(401);
+    expect((await switchIt("owen", {})).status).toBe(400);
+    expect((await switchIt("owen", { acknowledged: false })).status).toBe(400);
+    expect((await switchIt("owen", { acknowledged: true, extra: 1 })).status).toBe(400);
+    gate.stale = true;
+    expect((await switchIt("owen")).status).toBe(403);
+    expect(db.state.servers[0].e2eeEnabledAt).toBeNull();
+    expect(db.state.audit).toEqual([]);
+    gate.stale = false;
+
+    const done = await switchIt("owen");
+    expect(done.status).toBe(200);
+    expect(done.body.status.frozen).toBe(true);
+    expect(done.body.status.enabledAt).toBe(db.state.servers[0].e2eeEnabledAt.toISOString());
+    expect(db.state.audit.map((a) => [a.action, a.actorId, a.serverId])).toEqual([["E2EE_SWITCH", "owen", "s1"]]);
+    expect(db.state.messages).toHaveLength(3);
+    expect(await files()).toHaveLength(4);
+    expect(db.state.servers[1].e2eeEnabledAt).toBeNull();
+  });
+
+  it("is one way: a second switch is a 409 and writes no second entry", async () => {
+    await switchIt("owen");
+    const at = db.state.servers[0].e2eeEnabledAt;
+    const again = await switchIt("owen");
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe("already_switched");
+    expect(db.state.servers[0].e2eeEnabledAt).toBe(at);
+    expect(db.state.audit).toHaveLength(1);
+  });
+});
+
+describe("the purge", () => {
+  it("refuses a server that is not switched, and anyone but the owner", async () => {
+    await fill();
+    const early = await purge("owen");
+    expect(early.status).toBe(409);
+    expect(early.body.error).toBe("not_switched");
+    await switchIt("owen");
+    expect((await purge("mona")).status).toBe(403);
+    expect((await purge("gus")).status).toBe(403);
+    expect((await purge("stranger")).status).toBe(403);
+    expect((await purge("owen", {})).status).toBe(400);
+    gate.stale = true;
+    expect((await purge("owen")).status).toBe(403);
+    expect(db.state.messages).toHaveLength(3);
+    expect(db.state.servers[0].legacyPurgedAt).toBeNull();
+  });
+
+  it("leaves a migrated server with no plaintext row, file, edit trail, reaction, mention, search vector or report copy", async () => {
+    await fill();
+    await switchIt("owen");
+    const result = await purge("owen");
+    expect(result.status).toBe(200);
+    expect(result.body.deleted).toEqual({ messages: 2, files: 3, fileBytes: 1750, editTrails: 2, reactions: 2, reportCopies: 1 });
+    expect(result.body.backupWindowDays).toBe(7);
+
+    const s1Messages = db.state.messages.filter((m) => m.serverId === "s1");
+    expect(s1Messages).toEqual([]);
+    expect(db.state.messages.some((m) => m.searchVector?.includes("hunter2"))).toBe(false);
+    expect(db.state.attachments.filter((a) => ["s1-general", "s1-second"].includes(a.channelId))).toEqual([]);
+    const gone = new Set(["s1-general", "s1-second"]);
+    expect(db.state.messageEdits.every((e) => db.state.messages.some((m) => m.id === e.messageId))).toBe(true);
+    expect(db.state.reactions.every((r) => db.state.messages.some((m) => m.id === r.messageId))).toBe(true);
+    expect(db.state.mentions.every((r) => db.state.messages.some((m) => m.id === r.messageId))).toBe(true);
+    void gone;
+    const s1Report = db.state.reports.find((r) => r.serverId === "s1")!;
+    expect(s1Report.targetText).toBeNull();
+    expect(s1Report.note).toBe("my own line");
+    expect(JSON.stringify(db.state.messages)).not.toContain("hunter2");
+
+    // The files left the disk, and the other server's file and rows did not
+    expect(await files()).toEqual([ID(4)]);
+    expect(db.state.messages.map((m) => m.serverId)).toEqual(["s2"]);
+    expect(db.state.attachments.map((a) => a.id)).toEqual([ID(4)]);
+    expect(db.state.reports.find((r) => r.serverId === "s2")!.targetText).toBe("another server's reported text");
+    expect(db.state.servers[1].legacyPurgedAt).toBeNull();
+  });
+
+  it("is audited once, vacuums each emptied table by its fixed name, and names when the backups roll over", async () => {
+    await fill();
+    await switchIt("owen");
+    const result = await purge("owen");
+    expect(db.state.audit.map((a) => a.action)).toEqual(["E2EE_SWITCH", "LEGACY_PURGE"]);
+    expect(db.state.raw).toEqual(PURGED_TABLES.map((t) => `VACUUM "${t}"`));
+    expect(result.body.vacuumed).toEqual([...PURGED_TABLES]);
+    const purgedAt = db.state.servers[0].legacyPurgedAt as Date;
+    expect(result.body.status.purgedAt).toBe(purgedAt.toISOString());
+    expect(result.body.status.backupsRollAt).toBe(backupRollAt(purgedAt).toISOString());
+    expect(backupRollAt(purgedAt).getTime() - purgedAt.getTime()).toBe(LEGACY_BACKUP_WINDOW_DAYS * 24 * 60 * 60_000);
+    expect(result.body.status.backupsRolled).toBe(false);
+    expect(LEGACY_BACKUP_WINDOW_DAYS).toBe(7);
+  });
+
+  it("is once: a second purge is a 409 that deletes nothing and writes nothing", async () => {
+    await fill();
+    await switchIt("owen");
+    await purge("owen");
+    db.addMessage("s1", "s1-general", "said after the purge, by a path that should not exist");
+    const again = await purge("owen");
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe("already_purged");
+    expect(db.state.messages.filter((m) => m.serverId === "s1")).toHaveLength(1);
+    expect(db.state.audit.filter((a) => a.action === "LEGACY_PURGE")).toHaveLength(1);
+  });
+
+  it("still deletes when a VACUUM is refused: the rows are gone and the answer lists what was vacuumed", async () => {
+    await fill();
+    await switchIt("owen");
+    db.state.failVacuum = true;
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await purge("owen");
+    spy.mockRestore();
+    expect(result.status).toBe(200);
+    expect(result.body.vacuumed).toEqual([]);
+    expect(db.state.messages.filter((m) => m.serverId === "s1")).toEqual([]);
+  });
+
+  it("is one transaction: when a delete fails nothing is deleted, no file is removed and no entry is written", async () => {
+    await fill();
+    await switchIt("owen");
+    db.prisma.attachment.deleteMany.mockRejectedValueOnce(new Error("disk full"));
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const result = await purge("owen");
+    spy.mockRestore();
+    expect(result.status).toBe(500);
+    expect(db.state.messages.filter((m) => m.serverId === "s1")).toHaveLength(2);
+    expect(db.state.servers[0].legacyPurgedAt).toBeNull();
+    expect(db.state.audit.map((a) => a.action)).toEqual(["E2EE_SWITCH"]);
+    expect(await files()).toHaveLength(4);
+    expect(db.state.reports.find((r) => r.serverId === "s1")!.targetText).toBe("the launch code is hunter2");
+    // And the owner can try again
+    const retry = await purge("owen");
+    expect(retry.status).toBe(200);
+  });
+});
+
+describe("the claim the privacy text makes", () => {
+  it("is true only once the backups have rolled past the purge", () => {
+    const purgedAt = new Date("2026-12-20T10:00:00Z");
+    const server = { e2eeEnabledAt: new Date("2026-12-19T10:00:00Z"), legacyPurgedAt: purgedAt };
+    expect(toCutoverStatus(server, new Date("2026-12-26T09:59:59Z")).backupsRolled).toBe(false);
+    expect(toCutoverStatus(server, new Date("2026-12-27T10:00:00Z")).backupsRolled).toBe(true);
+    expect(toCutoverStatus({ e2eeEnabledAt: new Date(), legacyPurgedAt: null }).backupsRolled).toBe(false);
+    expect(toCutoverStatus({ e2eeEnabledAt: null, legacyPurgedAt: null }).frozen).toBe(false);
+  });
+});

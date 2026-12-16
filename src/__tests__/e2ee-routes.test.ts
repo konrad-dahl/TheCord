@@ -21,6 +21,7 @@ const EXPECTED = [
   "DELETE /api/e2ee/welcomes/[id]",
   "GET /api/e2ee/blobs/[id]",
   "GET /api/e2ee/devices",
+  "GET /api/e2ee/direct",
   "GET /api/e2ee/devices/[deviceId]/key-packages",
   "GET /api/e2ee/enrolments",
   "GET /api/e2ee/enrolments/[id]",
@@ -30,6 +31,7 @@ const EXPECTED = [
   "GET /api/e2ee/groups/[groupId]/messages",
   "GET /api/e2ee/groups/[groupId]/pending-joins",
   "GET /api/e2ee/recovery",
+  "GET /api/e2ee/self-group",
   "GET /api/e2ee/users/[userId]/devices",
   "GET /api/e2ee/users/[userId]/key-log",
   "GET /api/e2ee/welcomes",
@@ -46,7 +48,9 @@ const EXPECTED = [
   "POST /api/e2ee/recovery",
   "POST /api/e2ee/recovery/blob",
   "POST /api/e2ee/users/[userId]/key-packages/claim",
+  "PUT /api/e2ee/direct/[conversationId]",
   "PUT /api/e2ee/recovery/passkeys/[passkeyId]",
+  "PUT /api/e2ee/self-group",
 ];
 const handlers = routes.flatMap((r) => [...r.source.matchAll(/^export (?:const|async function) (GET|POST|PUT|PATCH|DELETE)\b/gm)].map((m) => ({ ...r, method: m[1] })));
 

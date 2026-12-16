@@ -292,9 +292,19 @@ export async function getReadableAttachment(userId: string, attachmentId: string
       channelId: true,
       messageId: true,
       directMessageId: true,
+      e2ee: true,
+      e2eeSentAt: true,
     },
   });
   if (!attachment) return null;
+
+  // A file of an encrypted conversation is on no message row: the sender says when its message was stored, and from then on
+  // the conversation's two people read it; before that, only whoever uploaded it
+  if (attachment.e2ee && attachment.conversationId) {
+    if (attachment.uploaderId === userId) return attachment;
+    if (!attachment.e2eeSentAt) return null;
+    return (await findConversationFor(userId, attachment.conversationId)) ? attachment : null;
+  }
 
   if (!attachment.messageId && !attachment.directMessageId) {
     return attachment.uploaderId === userId ? attachment : null;

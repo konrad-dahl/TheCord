@@ -10,6 +10,8 @@ import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { encodeBytes } from "@/lib/e2ee-server/bytes";
 import { sendMessageSchema } from "@/lib/e2ee-server/schemas";
 import { MESSAGE_PAGE_DEFAULT, MESSAGE_PAGE_MAX } from "@/lib/e2ee-server/limits";
+import { publishToUsers } from "@/lib/realtime/direct";
+import { mayMessageInGroup } from "@/lib/e2ee-server/direct";
 import { groupFor, invalid, isUniqueViolation, limited, liveDevice, notFound, num, queryInt, Refused, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
 
 interface RouteContext {
@@ -74,6 +76,8 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     if (!(await liveDevice(user.id, deviceId)) || !(await prisma.e2eeGroupMember.findFirst({ where: { groupId, deviceId } }))) {
       return refuse("That device is not in the group", 403);
     }
+    // A group of a direct conversation takes a message only while the two may message each other (a block ends it, as it ends a plaintext send)
+    if (!(await mayMessageInGroup(groupId, user.id))) return refuse("You cannot message this person", 403);
     const answerWithStored = async () => {
       const stored = await prisma.e2eeMessage.findFirst({ where: { groupId, clientId } });
       return stored ? NextResponse.json({ id: stored.id, seq: num(stored.seq), epoch: num(stored.epoch) }) : null;
@@ -92,6 +96,9 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
         const group = await tx.e2eeGroup.findUnique({ where: { id: groupId } });
         return tx.e2eeMessage.create({ data: { groupId, seq: group!.nextSeq, epoch: BigInt(epoch), clientId, ciphertext } });
       });
+      // Told to every person with a device in the group, and the event carries the group and the number only
+      const people = await prisma.e2eeGroupMember.findMany({ where: { groupId }, select: { userId: true } });
+      publishToUsers(people.map((p) => p.userId), { type: "e2ee.message", groupId, seq: num(stored.seq) });
       return NextResponse.json({ id: stored.id, seq: num(stored.seq), epoch: num(stored.epoch) }, { status: 201 });
     } catch (error) {
       if (error instanceof Refused) return error.response;

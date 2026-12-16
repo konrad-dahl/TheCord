@@ -5,6 +5,8 @@ import { excerpt } from "@/lib/reply";
 import { isBlockedEitherWay } from "@/lib/blocks";
 import { ATTACHMENT_SELECT, toAttachmentWire } from "@/lib/attachments";
 import type { DirectMessageWire } from "@/lib/realtime/direct";
+import { boundConversations } from "@/lib/e2ee-server/direct";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 
 /**
  * Direct messages: the rules and the shapes shared by the routes under /api/conversations, the user stream and the
@@ -104,6 +106,13 @@ export interface ConversationSummary {
   last: { excerpt: string; sentAt: string; authorId: string | null } | null;
   /** How many messages from the other person the viewer has not read. */
   unread: number;
+  /**
+   * End-to-end encryption (E2EE_ENABLED): the group the conversation's new messages are in, or null. When it is set the
+   * server holds no text of those messages, so `last` and `unread` speak only of the plaintext ones that came before.
+   */
+  e2eeGroupId?: string | null;
+  /** A conversation that holds plaintext messages while the switch is on: shown labelled "not end-to-end encrypted" until the cutover. */
+  legacy?: boolean;
 }
 
 /** How many unread messages a person has in each of their conversations; a conversation with none is absent. */
@@ -146,9 +155,15 @@ export async function unreadTotal(userId: string): Promise<number> {
  * member list and never written in is not listed until someone writes.
  */
 export async function listConversations(userId: string): Promise<ConversationSummary[]> {
+  const bound = await boundConversations(userId);
+  const groupOf = new Map(bound.map((b) => [b.conversationId, b.groupId]));
   const [conversations, unread] = await Promise.all([
     prisma.conversation.findMany({
-      where: { OR: [{ userOneId: userId }, { userTwoId: userId }], messages: { some: {} } },
+      where: {
+        OR: [{ userOneId: userId }, { userTwoId: userId }],
+        // An encrypted conversation is listed from the first message: the server cannot see whether it holds one
+        ...(bound.length > 0 ? { AND: [{ OR: [{ messages: { some: {} } }, { id: { in: bound.map((b) => b.conversationId) } }] }] } : { messages: { some: {} } }),
+      },
       select: {
         id: true,
         userOneId: true,
@@ -173,6 +188,8 @@ export async function listConversations(userId: string): Promise<ConversationSum
       other: other ? toPublicUser(other) : null,
       last: last ? { excerpt: excerpt(last.content), sentAt: last.sentAt.toISOString(), authorId: last.authorId } : null,
       unread: unread.get(conversation.id) ?? 0,
+      // Present only while the switch is on, so the answer is what it always was until then
+      ...(e2eeEnabled() ? { e2eeGroupId: groupOf.get(conversation.id) ?? null, legacy: last !== null } : {}),
     };
   });
   return rows.sort((a, b) => (b.last?.sentAt ?? "").localeCompare(a.last?.sentAt ?? ""));

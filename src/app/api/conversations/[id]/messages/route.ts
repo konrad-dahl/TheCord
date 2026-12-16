@@ -20,6 +20,7 @@ import { AttachmentClaimError, claimUploads } from "@/lib/attachments-db";
 import { markBlockedAuthors } from "@/lib/blocks";
 import { MESSAGE_RATE, rateRefusal } from "@/lib/limits";
 import { guardMutation } from "@/lib/same-origin";
+import { boundGroupId } from "@/lib/e2ee-server/direct";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -106,6 +107,11 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     const conversation = await findConversationFor(user.id, conversationId);
     if (!conversation) {
       return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
+    }
+
+    // An encrypted conversation takes no plaintext: its messages are sent as ciphertext to /api/e2ee/groups/[groupId]/messages
+    if (await boundGroupId(conversationId)) {
+      return NextResponse.json({ error: "This conversation is end-to-end encrypted", code: "end_to_end_required" }, { status: 409 });
     }
 
     const read = await readJson(req);

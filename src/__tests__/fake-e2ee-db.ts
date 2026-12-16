@@ -20,6 +20,8 @@ const order = (a: any, b: any) => (a instanceof Date ? a.getTime() - b.getTime()
 function matches(row: Row, where: Row | undefined): boolean {
   if (!where) return true;
   return Object.entries(where).every(([key, want]) => {
+    if (key === "OR") return (want as Row[]).some((w) => matches(row, w));
+    if (key === "AND") return (want as Row[]).every((w) => matches(row, w));
     const have = row[key];
     if (want !== null && typeof want === "object" && !(want instanceof Date) && !Buffer.isBuffer(want)) {
       return Object.entries(want as Row).every(([op, value]) => {
@@ -145,6 +147,10 @@ export function createFakeE2eeDb() {
     e2eeEnrolment: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), answer: null, approvedAt: null, createdAt: now() }) }),
     passkey: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), prfEnabled: false }) }),
     member: table({ unique: [["id"], ["userId", "serverId"]], defaults: () => ({ id: randomUUID(), role: "GUEST" }) }),
+    // The direct conversations (the pair, as the existing table holds it) and the two tables that bind groups to them
+    conversation: table({ unique: [["id"], ["userOneId", "userTwoId"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
+    e2eeDirect: table({ unique: [["conversationId"], ["groupId"]], defaults: () => ({ createdAt: now() }) }),
+    e2eeSelfGroup: table({ unique: [["userId"], ["groupId"]], defaults: () => ({ createdAt: now() }) }),
   };
 
   // Transactions run one after another, which is what the row lock the compare-and-swap takes comes to in the real database
@@ -176,7 +182,7 @@ export function createFakeE2eeDb() {
   function dump(): string {
     const lines: string[] = [];
     for (const [name, t] of Object.entries(tables)) {
-      if (name === "member" || name === "passkey") continue; // the existing table of server memberships, which is not part of this store
+      if (name === "member" || name === "passkey" || name === "conversation") continue; // the existing table of server memberships, which is not part of this store
       for (const row of t.rows) {
         lines.push(Object.values(row).map((v) => (Buffer.isBuffer(v) ? v.toString("hex") : v instanceof Date ? v.toISOString() : String(v))).join("\t"));
       }

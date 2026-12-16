@@ -32,7 +32,7 @@ const SWEEP_BATCH = 50;
  */
 export async function sweepStaleUploads(now: Date = new Date()): Promise<number> {
   const stale = await prisma.attachment.findMany({
-    where: { messageId: null, directMessageId: null, createdAt: { lt: new Date(now.getTime() - PENDING_TTL_MS) } },
+    where: { messageId: null, directMessageId: null, e2eeSentAt: null, createdAt: { lt: new Date(now.getTime() - PENDING_TTL_MS) } },
     select: { id: true },
     orderBy: { createdAt: "asc" },
     take: SWEEP_BATCH,
@@ -40,7 +40,7 @@ export async function sweepStaleUploads(now: Date = new Date()): Promise<number>
 
   let removed = 0;
   for (const { id } of stale) {
-    const { count } = await prisma.attachment.deleteMany({ where: { id, messageId: null, directMessageId: null } });
+    const { count } = await prisma.attachment.deleteMany({ where: { id, messageId: null, directMessageId: null, e2eeSentAt: null } });
     if (count === 1) {
       await removeStoredFiles([id]);
       removed++;

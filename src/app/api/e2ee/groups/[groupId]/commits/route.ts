@@ -7,6 +7,7 @@ import { readJson } from "@/lib/read-body";
 import { guardMutation } from "@/lib/same-origin";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { encodeBytes } from "@/lib/e2ee-server/bytes";
+import { mayJoinDirect } from "@/lib/e2ee-server/direct";
 import { commitSchema } from "@/lib/e2ee-server/schemas";
 import { COMMIT_PAGE_MAX, COMMIT_RATE, MAX_GROUP_DEVICES, MAX_WELCOMES_PER_DEVICE } from "@/lib/e2ee-server/limits";
 import { groupFor, invalid, limited, liveDevice, notFound, num, queryInt, Refused, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
@@ -56,7 +57,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * must fetch what happened and make its commit again. In the same transaction the devices in `adds` join the group's list
  * (each gets its welcome, and a pending join of its is closed) and the devices in `removes` leave it, with their waiting
  * welcomes. A device may be added only if its person is a member of the group's server (a group with no server takes only
- * the caller's own devices), and removed only by its own person or by an owner or a moderator of the server.
+ * the caller's own devices, and one bound to a direct conversation also the devices of the other person of it), and removed only by its own person or by an owner or a moderator of the server.
  * Answers 201 { epoch: <the new epoch> }.
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
@@ -91,7 +92,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     const incoming = addIds.length ? await prisma.e2eeDevice.findMany({ where: { id: { in: addIds }, revokedAt: null } }) : [];
     if (incoming.length !== addIds.length) return refuse("A device to add does not exist or is revoked", 400);
     for (const device of incoming) {
-      const allowed = group.serverId ? await prisma.member.findFirst({ where: { userId: device.userId, serverId: group.serverId }, select: { id: true } }) : device.userId === user.id ? {} : null;
+      const allowed = group.serverId ? await prisma.member.findFirst({ where: { userId: device.userId, serverId: group.serverId }, select: { id: true } }) : device.userId === user.id ? {} : await mayJoinDirect(groupId, user.id, device.userId);
       if (!allowed) return refuse("A device to add belongs to someone who may not join this group", 403);
     }
     if (removes.length > 0) {

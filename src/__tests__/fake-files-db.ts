@@ -20,6 +20,8 @@ export function createFakeFilesDb() {
   const conversations: Row[] = [];
   const directMessages: Row[] = [];
   const attachments: Row[] = [];
+  // The conversations bound to an encrypted group (E2eeDirect); rows are { conversationId, groupId }
+  const e2eeDirects: Row[] = [];
   let nextId = 1;
   // Rows start an hour before the run, so an upload is never older than the 24 h after which an unsent one is swept.
   let clock = Date.now() - 60 * 60 * 1000;
@@ -218,6 +220,11 @@ export function createFakeFilesDb() {
         return gone;
       }),
     },
+    e2eeDirect: {
+      findUnique: vi.fn(async ({ where }: { where: { conversationId?: string; groupId?: string } }) =>
+        e2eeDirects.find((d) => (where.conversationId !== undefined ? d.conversationId === where.conversationId : d.groupId === where.groupId)) ?? null,
+      ),
+    },
     conversation: {
       findFirst: vi.fn(async ({ where }: { where: Row }) => find("conversation", conversations, where)[0] ?? null),
       deleteMany: vi.fn(async ({ where }: { where: Row }) => {
@@ -283,6 +290,8 @@ export function createFakeFilesDb() {
           conversationId: null,
           messageId: null,
           directMessageId: null,
+          e2ee: false,
+          e2eeSentAt: null,
           ...data,
           createdAt: tick(),
         };
@@ -355,8 +364,9 @@ export function createFakeFilesDb() {
     conversations,
     directMessages,
     attachments,
+    e2eeDirects,
     reset() {
-      for (const table of [users, servers, members, channels, channelMembers, messages, conversations, directMessages, attachments]) table.length = 0;
+      for (const table of [users, servers, members, channels, channelMembers, messages, conversations, directMessages, attachments, e2eeDirects]) table.length = 0;
       nextId = 1;
     },
     addUser(id: string, name: string | null) {
@@ -384,7 +394,7 @@ export function createFakeFilesDb() {
     },
     /** A file row as an upload would leave it (the bytes are the test's to write). */
     addAttachment(row: Row) {
-      attachments.push({ channelId: null, conversationId: null, messageId: null, directMessageId: null, createdAt: tick(), ...row });
+      attachments.push({ channelId: null, conversationId: null, messageId: null, directMessageId: null, e2ee: false, e2eeSentAt: null, createdAt: tick(), ...row });
     },
     tick,
   };

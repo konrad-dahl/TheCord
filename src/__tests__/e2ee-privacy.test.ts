@@ -151,12 +151,13 @@ describe("the schema of the end-to-end tables", () => {
       }),
   }));
 
-  it("finds the thirteen tables: the ten of the store, and the recovery of an identity, a passkey's wrap of it and the enrolment requests", () => {
+  it("finds the fifteen tables: the ten of the store, the recovery of an identity, a passkey's wrap of it, the enrolment requests, and the two that bind a group to a conversation or to a person's own devices", () => {
     expect(models.map((m) => m.name).sort()).toEqual(
       [
         "E2eeBlob",
         "E2eeCommit",
         "E2eeDevice",
+        "E2eeDirect",
         "E2eeEnrolment",
         "E2eeGroup",
         "E2eeGroupMember",
@@ -166,6 +167,7 @@ describe("the schema of the end-to-end tables", () => {
         "E2eePendingJoin",
         "E2eeRecovery",
         "E2eeRecoveryPasskey",
+        "E2eeSelfGroup",
         "E2eeWelcome",
       ].sort(),
     );
@@ -187,7 +189,7 @@ describe("the schema of the end-to-end tables", () => {
 
   it("holds only ids, bytes, numbers, times, a flag and relations", () => {
     const allowed = new Set(["String", "Bytes", "BigInt", "Int", "Boolean", "DateTime"]);
-    const modelNames = new Set(models.map((m) => m.name).concat(["User", "Server", "Passkey"]));
+    const modelNames = new Set(models.map((m) => m.name).concat(["User", "Server", "Passkey", "Conversation"]));
     for (const { name, fields } of models) for (const { field, type } of fields) expect(allowed.has(type) || modelNames.has(type), `${name}.${field}: ${type}`).toBe(true);
   });
 });

@@ -163,6 +163,7 @@ model User {
   e2eeRecovery        E2eeRecovery?
   e2eeRecoveryPasskeys E2eeRecoveryPasskey[]
   e2eeEnrolments      E2eeEnrolment[]
+  e2eeSelfGroup       E2eeSelfGroup?
 
   createdAt DateTime @default(now())
 
@@ -528,6 +529,7 @@ model Conversation {
   messages    DirectMessage[]
   reads       ConversationRead[]
   attachments Attachment[]
+  e2eeDirect  E2eeDirect?
 
   createdAt DateTime @default(now())
 
@@ -618,6 +620,13 @@ model Attachment {
 
   directMessageId String?
   directMessage   DirectMessage? @relation(fields: [directMessageId], references: [id], onDelete: Cascade)
+
+  // End-to-end encrypted conversation: the file is ciphertext (chunked AEAD, padded to a size bucket), fileName and
+  // contentType are fixed placeholders because the real ones are inside the encrypted message, and `size` counts the
+  // ciphertext bytes on disk. Such a file lands on no DirectMessage: `e2eeSentAt` is set when the sender says the message
+  // naming it was stored, and until then it is a waiting upload like any other.
+  e2ee       Boolean   @default(false)
+  e2eeSentAt DateTime?
 
   createdAt DateTime @default(now())
 
@@ -929,6 +938,8 @@ model E2eeGroup {
   messages     E2eeMessage[]
   blobs        E2eeBlob[]
   pendingJoins E2eePendingJoin[]
+  direct       E2eeDirect?
+  self         E2eeSelfGroup?
 
   @@index([serverId])
 }
@@ -1114,4 +1125,26 @@ model CallerRateCounter {
 
   @@id([callerKey, bucket])
   @@index([windowStart])
+}
+
+// A direct conversation that is end-to-end encrypted: the group its messages are in. One row per conversation, one group
+// per row. This row says only which conversation a group belongs to, which the server already knows (it holds the pair).
+// A conversation with no row here is a legacy one (plaintext messages) or has not been written in since the switch. The
+// row goes with the conversation and with the group.
+model E2eeDirect {
+  conversationId String       @id
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  groupId        String       @unique
+  group          E2eeGroup    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+}
+
+// The group of one person's own devices: where their read markers live, encrypted, so a second device shows what the first
+// has read. The server holds the id so a new device finds it; what is in the group is ciphertext like any other group's.
+model E2eeSelfGroup {
+  userId    String    @id
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  groupId   String    @unique
+  group     E2eeGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
 }

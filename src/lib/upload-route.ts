@@ -22,10 +22,14 @@ import {
   USER_BUDGET_REACHED,
   withBudgetLock,
 } from "@/lib/storage-budget";
+import { ENCRYPTED_FILE_NAME, ENCRYPTED_FILE_TYPE, isBucketSize, MAX_ENCRYPTED_FILE_BYTES } from "@/lib/e2ee-server/files";
 import { EmptyUploadError, freeUploadBytes, removeStoredFiles, storeUpload, UploadTooLargeError } from "@/lib/uploads";
 
 /** Where an upload is for: the channel or the conversation whose composer holds it. */
-export type UploadPlace = { channelId: string; conversationId?: never } | { conversationId: string; channelId?: never };
+export type UploadPlace = { channelId: string; conversationId?: never; e2ee?: never } | { conversationId: string; channelId?: never; e2ee?: boolean };
+
+/** The error text for an encrypted file whose size is not one of the buckets (the browser pads every file to one). */
+export const NOT_A_BUCKET = "An encrypted file has to be padded to one of the sizes the app uses";
 
 /** The error text for a file over the limit; the Swedish text is in the dictionary's error list. */
 export const TOO_LARGE = "The file is larger than 25 MB";
@@ -60,8 +64,10 @@ export async function receiveUpload(req: NextRequest, uploaderId: string, place:
     return NextResponse.json({ error: "Channel not found" }, { status: 404 });
   }
 
+  // An encrypted file is ciphertext padded to a bucket: its limit is the last bucket, and it is stored as it comes, never read for a type
+  const fileLimit = place.e2ee ? MAX_ENCRYPTED_FILE_BYTES : MAX_FILE_BYTES;
   const declared = Number(req.headers.get("content-length"));
-  if (Number.isFinite(declared) && declared > MAX_FILE_BYTES) {
+  if (Number.isFinite(declared) && declared > fileLimit) {
     return NextResponse.json({ error: TOO_LARGE }, { status: 413 });
   }
   if (!req.body) {
@@ -70,7 +76,7 @@ export async function receiveUpload(req: NextRequest, uploaderId: string, place:
 
   // An upload that was never sent is removed here, so it does not count against the limit below
   await sweepStaleUploads();
-  const waiting = await prisma.attachment.count({ where: { uploaderId, messageId: null, directMessageId: null } });
+  const waiting = await prisma.attachment.count({ where: { uploaderId, messageId: null, directMessageId: null, e2eeSentAt: null } });
   if (waiting >= MAX_PENDING_PER_USER) {
     return NextResponse.json({ error: "Too many files are waiting to be sent" }, { status: 429 });
   }
@@ -86,18 +92,19 @@ export async function receiveUpload(req: NextRequest, uploaderId: string, place:
     return NextResponse.json({ error: DISK_ALMOST_FULL }, { status: 507 });
   }
 
-  const name = cleanFileName(new URL(req.url).searchParams.get("name") ?? "");
+  // The name a person gave is inside the encrypted message; the server is given none and stores a fixed one
+  const name = place.e2ee ? ENCRYPTED_FILE_NAME : cleanFileName(new URL(req.url).searchParams.get("name") ?? "");
   const id = randomUUID();
 
   let stored: { size: number; head: Uint8Array };
   try {
     // The read stops at the file limit, or sooner at what is left of the person's budget or the server's
-    stored = await storeUpload(req.body, id, Math.min(MAX_FILE_BYTES, left.user, left.server));
+    stored = await storeUpload(req.body, id, Math.min(fileLimit, left.user, left.server));
   } catch (error) {
     if (error instanceof UploadTooLargeError) {
       // Over the file limit, or over what the budgets leave, whichever was the smaller when the read began
       const budgetLeft = Math.min(left.user, left.server);
-      if (budgetLeft < MAX_FILE_BYTES) {
+      if (budgetLeft < fileLimit) {
         return NextResponse.json({ error: left.user <= left.server ? USER_BUDGET_REACHED : SERVER_BUDGET_REACHED }, { status: 413 });
       }
       return NextResponse.json({ error: TOO_LARGE }, { status: 413 });
@@ -109,6 +116,10 @@ export async function receiveUpload(req: NextRequest, uploaderId: string, place:
   try {
     // The totals are read again with the file's real size, and the row is written before the next upload reads them
     return await withBudgetLock(uploaderId, serverId, async () => {
+      if (place.e2ee && !isBucketSize(stored.size)) {
+        await removeStoredFiles([id]);
+        return NextResponse.json({ error: NOT_A_BUCKET }, { status: 400 });
+      }
       const over = budgetRefusal(await storageUsed(uploaderId, serverId), stored.size);
       if (over) {
         await removeStoredFiles([id]);
@@ -118,8 +129,9 @@ export async function receiveUpload(req: NextRequest, uploaderId: string, place:
         data: {
           id,
           fileName: name,
-          contentType: sniffType(stored.head),
+          contentType: place.e2ee ? ENCRYPTED_FILE_TYPE : sniffType(stored.head),
           size: stored.size,
+          ...(place.e2ee ? { e2ee: true } : {}),
           uploaderId,
           ...(place.channelId ? { channelId: place.channelId } : { conversationId: place.conversationId }),
         },

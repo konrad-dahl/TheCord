@@ -81,7 +81,8 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
 /**
  * DELETE /api/attachments/[id]
  * Take back a file that was uploaded and not sent: the composer's remove button. Only the person who uploaded it, and
- * only while it is on no message (a sent file goes with its message). Anything else answers 404.
+ * only while it is on no message (a sent file goes with its message). Anything else answers 404. A file of an encrypted
+ * conversation is the uploader's to delete whenever they like: its message is ciphertext the server cannot tie to it.
  */
 export const DELETE = guardMutation(withStorableParams(async function DELETE(req: NextRequest, context: RouteContext) {
   try {
@@ -98,8 +99,9 @@ export const DELETE = guardMutation(withStorableParams(async function DELETE(req
       return NextResponse.json({ error: "Attachment not found" }, { status: 404 });
     }
 
+    // An encrypted file is on no message row, so the uploader may delete it at any time (the client does when its message is deleted)
     const { count } = await prisma.attachment.deleteMany({
-      where: { id, uploaderId: user.id, messageId: null, directMessageId: null },
+      where: { id, uploaderId: user.id, OR: [{ messageId: null, directMessageId: null, e2ee: false }, { e2ee: true }] },
     });
     if (count === 0) {
       return NextResponse.json({ error: "Attachment not found" }, { status: 404 });

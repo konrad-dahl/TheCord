@@ -69,7 +69,13 @@ export type DirectEvent =
    */
   | { type: "e2ee.enrolment.requested"; id: string }
   /** A device approved the request: the device that made it fetches the answer. */
-  | { type: "e2ee.enrolment.approved"; id: string };
+  | { type: "e2ee.enrolment.approved"; id: string }
+  /**
+   * A message was stored in an encrypted group the person has a device in. It names the group and the message's number and
+   * nothing else: no sender, no kind, no text, so it is as empty of content as a push notification must be. The device opens the
+   * group (`receive`) and decrypts what is there.
+   */
+  | { type: "e2ee.message"; groupId: string; seq: number };
 
 export type DirectHandler = (event: DirectEvent) => void;
 

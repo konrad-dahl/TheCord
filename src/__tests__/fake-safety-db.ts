@@ -29,7 +29,8 @@ export function createFakeSafetyTables() {
   const blocks: Row[] = [];
   const reports: Row[] = [];
   let next = 1;
-  let clock = Date.UTC(2026, 11, 15, 15, 0, 0);
+  // An hour before now, so a row made here counts in the day's window the code reads with the real clock (a fixed date went stale)
+  let clock = Date.now() - 60 * 60 * 1000;
   const stamp = () => new Date((clock += 1000));
 
   const models = {

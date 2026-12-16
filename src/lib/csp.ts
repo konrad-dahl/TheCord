@@ -128,3 +128,49 @@ export function pageCsp({ nonce, publishableKey, voiceUrl, development }: PageCs
     .join("; ");
   return development ? policy : `${policy}; upgrade-insecure-requests`;
 }
+
+export interface ChatCspOptions {
+  nonce: string;
+  /** The voice server's address (ws, wss, http or https), when there is one. */
+  voiceUrl?: string;
+  /** Development needs eval for React's debugging; a production build never gets it. */
+  development?: boolean;
+}
+
+/**
+ * The policy of a page on the chat origin, the one that holds the key store. No third party appears in it: scripts come
+ * from this origin or carry the nonce (and WebAssembly may compile), and the page may talk to this origin and the voice
+ * server only, so there is no Clerk host in any directive. `base-uri` is closed and so are frames, in and out.
+ */
+export function chatCsp({ nonce, voiceUrl, development }: ChatCspOptions): string {
+  const voice = originOf(voiceUrl);
+  const voiceSources = voice ? (/^(https|wss):/.test(voice) ? ["https:", "wss:"] : ["http:", "ws:"]).map((scheme) => voice.replace(/^[a-z]+:/, scheme)) : [];
+  const directives: Record<string, string[]> = {
+    "default-src": ["'self'"],
+    "script-src": ["'self'", `'nonce-${nonce}'`, "'wasm-unsafe-eval'", ...(development ? ["'unsafe-eval'"] : [])],
+    "style-src": ["'self'", "'unsafe-inline'"],
+    "img-src": ["'self'", "data:", "blob:"],
+    "font-src": ["'self'"],
+    "media-src": ["'self'", "blob:"],
+    "connect-src": ["'self'", ...voiceSources],
+    "frame-src": ["'none'"],
+    "worker-src": ["'self'", "blob:"],
+    "manifest-src": ["'self'"],
+    "object-src": ["'none'"],
+    "base-uri": ["'none'"],
+    "form-action": ["'self'"],
+    "frame-ancestors": ["'none'"],
+  };
+  const policy = Object.entries(directives)
+    .map(([name, sources]) => `${name} ${sources.join(" ")}`)
+    .join("; ");
+  return development ? policy : `${policy}; upgrade-insecure-requests`;
+}
+
+/**
+ * What the chat origin says in place of the main origin's value, on every page the proxy answers. The main origin lets a
+ * sign-in provider's popup keep its own group; the chat origin opens none and shares no window with anything.
+ */
+export const CHAT_HEADERS: ReadonlyArray<{ key: string; value: string }> = [
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+];

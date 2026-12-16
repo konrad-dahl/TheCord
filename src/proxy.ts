@@ -4,7 +4,8 @@ import { API_NO_STORE } from '@/lib/api-cache';
 import { declaresTooLargeBody } from '@/lib/body-limit';
 import { withPath } from '@/site/request-path';
 import { BROWSER_COOKIE, BROWSER_COOKIE_MAX_AGE, browserIdFor, withBrowserId } from '@/lib/browser-id';
-import { DATA_CSP, PAGE_CSP_HEADER, generateNonce, pageCsp } from '@/lib/csp';
+import { CHAT_HEADERS, DATA_CSP, PAGE_CSP_HEADER, chatCsp, generateNonce, pageCsp } from '@/lib/csp';
+import { CHAT_HEADER, CHAT_TREE, chatServes, chatSplit, chatTarget, isChatPath, originOfRequest } from '@/lib/chat-origin';
 
 // Clerk's proxy, or a pass-through in demo mode (the kit decides). It needs no store, so this file never imports the database.
 // Every request also carries its pathname in a header, which the 404 page reads to pick the language of the address.
@@ -26,21 +27,60 @@ function withBrowserCookie(response: NextResponse, browser: { id: string; fresh:
   return response;
 }
 
+// The chat client runs on its own origin that loads no Clerk script (docs/decisions/chat-origin.md). With the split on,
+// a page of the chat client asked for on the main origin goes to the chat origin, and a page of the main origin asked
+// for on the chat origin goes back. A redirect carries the path and the query and nothing else.
+function crossOrigin(request: NextRequest): NextResponse | null {
+  const split = chatSplit();
+  const side = split ? originOfRequest(request.headers, split) : null;
+  if (!split || !side) return null;
+  const { pathname, search } = request.nextUrl;
+  if (side === 'chat' && !chatServes(pathname)) return NextResponse.redirect(`${split.main}${pathname}${search}`, 307);
+  if (side === 'main' && isChatPath(pathname) && (request.method === 'GET' || request.method === 'HEAD')) {
+    return NextResponse.redirect(`${split.chat}${pathname}${search}`, 307);
+  }
+  return null;
+}
+
+// The pages the chat origin draws live under CHAT_TREE, in a frame with no Clerk in it (src/app/chat-origin). A request is
+// rewritten to them by this file and by nothing else, so the address itself answers 404 to anyone who asks for it.
 const clerkProxy = createClerkProxy().withMiddleware((request) => {
+  if (request.nextUrl.pathname === CHAT_TREE || request.nextUrl.pathname.startsWith(`${CHAT_TREE}/`)) {
+    return NextResponse.json({ error: 'Not found' }, { status: 404, headers: { 'Content-Security-Policy': DATA_CSP } });
+  }
+  const moved = crossOrigin(request);
+  if (moved) return moved;
+  const split = chatSplit();
+  const onChat = split !== null && originOfRequest(request.headers, split) === 'chat';
   const browser = browserIdFor(request.cookies.get(BROWSER_COOKIE)?.value);
   const headers = withBrowserId(withPath(request.headers, request.nextUrl.pathname), browser.id);
+  // Which origin a page is rendered for is decided here and nowhere else: a value a client sends is dropped first
+  headers.delete(CHAT_HEADER);
+  if (onChat) headers.set(CHAT_HEADER, '1');
   // The newsletter sign-up is open to anyone and sets no cookie, the browser's id included
   if (request.nextUrl.pathname === '/api/waitlist') return NextResponse.next({ request: { headers } });
   if (request.nextUrl.pathname.startsWith('/api/')) return withBrowserCookie(NextResponse.next({ request: { headers } }), browser);
-  const csp = pageCsp({
-    nonce: generateNonce(),
-    publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
-    voiceUrl: process.env.NEXT_PUBLIC_LIVEKIT_URL,
-    development: process.env.NODE_ENV !== 'production',
-  });
+  const nonce = generateNonce();
+  const development = process.env.NODE_ENV !== 'production';
+  // The chat origin's policy has no Clerk host in it at all
+  const csp = onChat
+    ? chatCsp({ nonce, voiceUrl: process.env.NEXT_PUBLIC_LIVEKIT_URL, development })
+    : pageCsp({
+        nonce,
+        publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+        voiceUrl: process.env.NEXT_PUBLIC_LIVEKIT_URL,
+        development,
+      });
   headers.set('content-security-policy', csp);
-  const response = NextResponse.next({ request: { headers } });
+  let response: NextResponse;
+  if (onChat && isChatPath(request.nextUrl.pathname)) {
+    const target = chatTarget(request.nextUrl.pathname);
+    response = NextResponse.rewrite(new URL(`${target.path}${request.nextUrl.search}`, request.url), { request: { headers }, status: target.status });
+  } else {
+    response = NextResponse.next({ request: { headers } });
+  }
   response.headers.set(PAGE_CSP_HEADER, csp);
+  if (onChat) for (const { key, value } of CHAT_HEADERS) response.headers.set(key, value);
   return withBrowserCookie(response, browser);
 });
 
@@ -76,7 +116,8 @@ export const config = {
   matcher: [
     // Every path but Next's own assets and the upload routes: the layout's ClerkProvider reads auth on every page, the
     // not-found page for an unknown file-like path (a stray /sw.js) included, so Clerk's context has to exist there too.
-    // The API paths are in this pattern as well.
-    '/((?!_next|api/user/avatar/?$|api/servers/[^/]+/icon/?$|api/servers/[^/]+/channels/[^/]+/attachments/?$|api/conversations/[^/]+/attachments/?$).*)',
+    // The API paths are in this pattern as well. The chat client's service worker and the published build manifest
+    // (/.well-known/thecord) are public files that must answer the same to everyone, with no sign-in redirect or handshake.
+    '/((?!_next|chat-sw\\.js$|\\.well-known/thecord/|api/user/avatar/?$|api/servers/[^/]+/icon/?$|api/servers/[^/]+/channels/[^/]+/attachments/?$|api/conversations/[^/]+/attachments/?$).*)',
   ],
 };

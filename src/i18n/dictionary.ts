@@ -1223,6 +1223,15 @@ const en = {
     deviceRemoved: "This device has been removed from your account.",
     identityReplaced: "Your key log now names another identity than the one this device holds. Do not use this device until you know why.",
   },
+  buildGuard: {
+    updateTitle: "A new version of TheCord is ready",
+    updateBody: "The chat has been changed since you last opened it. The change is signed by TheCord's owner key, and nothing of it has been loaded yet.",
+    updateButton: "Update and reload",
+    refusedTitle: "This version of TheCord was refused",
+    refusedBody: "The files this page was sent are not the ones you installed, and the change is not signed by TheCord's owner key. Nothing of it was loaded. Do not enter anything here.",
+    unverifiedNotice: "This browser could not check the signature of this version of TheCord.",
+    webLimit: "The web version of TheCord protects your messages from our database, backups, logs and media server. A person who controls our web server can ship altered code to the web client, so for the strongest guarantee use the verified desktop or mobile app.",
+  },
   termsGate: {
     title: "Before you continue",
     lead: "TheCord asks every account to accept the terms and the privacy policy once, and again when they change.",
@@ -2091,6 +2100,15 @@ const sv: Dict = {
     safetyMarkVerified: "Numren stämmer",
     deviceRemoved: "Den här enheten har tagits bort från ditt konto.",
     identityReplaced: "Din nyckellogg nämner nu en annan identitet än den den här enheten har. Använd inte enheten innan du vet varför.",
+  },
+  buildGuard: {
+    updateTitle: "En ny version av TheCord är redo",
+    updateBody: "Chatten har ändrats sedan du senast öppnade den. Ändringen är signerad med TheCords ägarnyckel och inget av den har laddats än.",
+    updateButton: "Uppdatera och ladda om",
+    refusedTitle: "Den här versionen av TheCord nekades",
+    refusedBody: "Filerna som sidan skickades med är inte de du installerade, och ändringen är inte signerad med TheCords ägarnyckel. Inget av dem laddades. Skriv inte in något här.",
+    unverifiedNotice: "Den här webbläsaren kunde inte kontrollera signaturen på den här versionen av TheCord.",
+    webLimit: "Webbversionen av TheCord skyddar dina meddelanden från vår databas, våra säkerhetskopior, loggar och mediaserver. Den som styr vår webbserver kan skicka ändrad kod till webbklienten, så för den starkaste garantin ska du använda den verifierade datorappen eller mobilappen.",
   },
   termsGate: {
     title: "Innan du fortsätter",

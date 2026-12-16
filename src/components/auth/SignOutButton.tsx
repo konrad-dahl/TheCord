@@ -1,28 +1,14 @@
 "use client";
 
-import { useClerk } from "@clerk/nextjs";
+import dynamic from "next/dynamic";
 import { DEMO_SIGNED_OUT, isDemoAuth } from "@/lib/auth-mode";
 import { useI18n } from "@/i18n/I18nProvider";
+import { useChatOrigin } from "@/contexts/ChatOriginContext";
 import { pathTo } from "@/site/routes";
 import { clearDrafts } from "@/components/chat/draftStore";
 
-/** Clerk's sign-out, back to the page the person was on (which shows the sign-in to someone who is signed out). The drafts in this browser go first. */
-function ClerkSignOut() {
-  const { signOut } = useClerk();
-  const { t } = useI18n();
-  return (
-    <button
-      type="button"
-      className="btn btn-ghost"
-      onClick={() => {
-        clearDrafts();
-        void signOut({ redirectUrl: window.location.pathname });
-      }}
-    >
-      {t.termsGate.signOut}
-    </button>
-  );
-}
+// Loaded only where it is rendered: the chat origin loads no Clerk code, so nothing there may import it up front
+const ClerkSignOut = dynamic(() => import("./ClerkSignOut"));
 
 /** The demo login has no session to end: signing out is the demo_user cookie's "signed out" value. */
 function DemoSignOut() {
@@ -42,7 +28,23 @@ function DemoSignOut() {
   );
 }
 
+/** The chat origin cannot end a Clerk session (Clerk is not loaded there): the sign-out is on the main origin, where the account menu is. */
+function MainOriginSignOut({ main }: { main: string }) {
+  const { lang, t } = useI18n();
+  return (
+    <a
+      className="btn btn-ghost"
+      href={`${main}${pathTo(lang, "settings")}`}
+      onClick={() => clearDrafts()}
+    >
+      {t.termsGate.signOut}
+    </a>
+  );
+}
+
 export default function SignOutButton() {
+  const chat = useChatOrigin();
+  if (chat) return <MainOriginSignOut main={chat.main} />;
   // The NODE_ENV test is written here as well as inside isDemoAuth: the bundler folds it where it stands, and does not follow an
   // imported constant, so only this form takes DemoSignOut out of a production build
   return process.env.NODE_ENV !== "production" && isDemoAuth ? <DemoSignOut /> : <ClerkSignOut />;

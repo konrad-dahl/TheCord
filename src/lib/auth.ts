@@ -17,6 +17,8 @@ import { currentSessionId } from "./session-id";
 import { isClerkUserId } from "./clerk-api";
 import { syncSession } from "./session-sync";
 import { Prisma } from "@prisma/client";
+import { enterUrl } from "./chat-origin";
+import { chatRequest } from "./chat-origin-server";
 import { BetaClosedError, betaClosedRefusal, betaExempt, isBetaClosed, isBetaRefused } from "./beta";
 
 /**
@@ -283,6 +285,9 @@ export async function redirectToSignIn(returnBackUrl: string): Promise<never> {
   // A Clerk session with no app user is a refused sign-in. Clerk's sign-in would send the person straight back here,
   // in a loop, so they go to the home page, which says what happened and offers a sign-out.
   if (session.userId) redirect(pathTo(langOf(returnBackUrl), "home"));
+  // The chat origin has no Clerk to send anyone to: the main origin signs the visitor in and sends them back (/chat-enter)
+  const chat = await chatRequest();
+  if (chat) redirect(enterUrl(chat, returnBackUrl));
   return session.redirectToSignIn({ returnBackUrl }) as never;
 }
 

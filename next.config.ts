@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { NextConfig } from "next";
 
 import { API_NO_STORE, API_NO_STORE_SOURCE } from "./src/lib/api-cache";
@@ -7,6 +8,13 @@ import { BASE_HEADERS, DATA_CSP } from "./src/lib/csp";
 // nonce for each request, so the proxy sets it (src/proxy.ts); the routes under /api answer data and get the policy
 // that allows nothing, which also reaches the four upload routes that run outside the proxy.
 
+// Next draws a random key for each build and salts the names of its server actions with it (the long ids in the client scripts), so
+// two builds of one commit differed in one script. This app has no server action of its own, so the key encrypts nothing of ours; a
+// build given its commit takes a key derived from the commit instead, and rebuilding the commit gives the same files.
+if (process.env.SOURCE_COMMIT && !process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY) {
+  process.env.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY = createHash("sha256").update(`thecord build ${process.env.SOURCE_COMMIT}`).digest("base64");
+}
+
 const nextConfig: NextConfig = {
   // The test that builds the app in production mode (src/__tests__/production-build.test.ts) builds into a folder of its own, so it
   // never overwrites the .next of a running dev server, and leaves the type check to `tsc` and the image build.
@@ -14,6 +22,10 @@ const nextConfig: NextConfig = {
   typescript: { ignoreBuildErrors: Boolean(process.env.THECORD_BUILD_TEST_DIR) },
   // A self-contained server bundle: the production image copies .next/standalone and runs server.js.
   output: "standalone",
+  // Next names a build with a random string, which is written into the names and the contents of the static files, so two builds
+  // of one commit never matched. A build given its commit (SOURCE_COMMIT, as the image build and scripts/reproduce-build.mjs do)
+  // is named by it, and rebuilding that commit gives the same files (docs/verify-build.md). Without it Next keeps its own name.
+  generateBuildId: async () => process.env.SOURCE_COMMIT || null,
   // One 404 page above the separate Swedish and English root layouts (see src/app/global-not-found.tsx).
   experimental: {
     globalNotFound: true,

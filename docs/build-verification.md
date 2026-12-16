@@ -1,0 +1,73 @@
+# Verifying the chat client's build
+
+The chat client is served from its own origin (`CHAT_ORIGIN`, `chat.thecord.konradsystems.se`), which loads no third-party script. This page is for the person who runs TheCord and for anyone who wants to check what the chat origin serves. The reasons and the limits are in [the decision](decisions/chat-origin.md).
+
+## What is published
+
+At `/.well-known/thecord/` on the chat origin (404 while `E2EE_ENABLED` is off):
+
+| File | What it is |
+|---|---|
+| `build-manifest.json` | Every file of the build the browser can be sent (`_next/static/...` and `public/`) with its sha384, the commit and a sequence number (the commit's time in seconds). Written in one canonical form, so the signed bytes are the bytes served |
+| `build-manifest.sig` | The base64 Ed25519 signature of those bytes, made with the owner's key. Absent until someone has signed the build |
+| `build-key` | The owner's public key, base64 of its SPKI. From `BUILD_MANIFEST_PUBLIC_KEY` when that is set, else from the folder |
+
+The three are read from `BUILD_MANIFEST_DIR` (default `./build-manifest` beside the server; in the image `/app/build-manifest`). The server only relays them. The signed pair is also published to the git tag `build-<sequence>` of the repository, under `build/`; the public key is on every such tag.
+
+## How a build gets its manifest and its signature
+
+1. **The image build** (`Dockerfile.deploy`) runs `node scripts/build-manifest.mjs` after `next build` when it is given `SOURCE_COMMIT` and `SOURCE_SEQUENCE` as build arguments (`git rev-parse HEAD` and `git show -s --format=%ct HEAD`; the build context has no `.git`). It writes the manifest into the image, and writes `.next/server/subresource-integrity-manifest.json`, the hashes Next puts on the scripts it writes into a page (`experimental.sri` in `next.config.ts`; its own plugin only exists for webpack, and this app builds with Turbopack). Without the two arguments nothing is written and the chat origin runs unpinned.
+2. **After the deploy, the owner signs what is deployed.** Either the workflow *Sign the build* (Actions, run by hand with the chat origin as input; the key is the repository secret `BUILD_MANIFEST_SIGNING_KEY`) or the same steps on the owner's machine:
+
+   ```
+   node scripts/verify-manifest.mjs --origin https://chat.thecord.konradsystems.se --unsigned
+   curl -o build-manifest.json https://chat.thecord.konradsystems.se/.well-known/thecord/build-manifest.json
+   node scripts/sign-manifest.mjs --manifest build-manifest.json --key ~/keys/thecord-owner.pem
+   ```
+
+   The first line fetches every file the origin serves and checks that each hashes as the manifest says; only then is the manifest signed. `sign-manifest.mjs` writes `build-manifest.sig` and `build-key` beside it.
+3. **The signature is put where the server reads it**: `build-manifest.sig` and `build-key` into `BUILD_MANIFEST_DIR` next to `build-manifest.json` (the same bytes: the signature covers them exactly), or `BUILD_MANIFEST_PUBLIC_KEY` set in the environment for the key. The server cannot make a signature, so a hostile server can withhold it or serve an old pair, and cannot forge one. An old pair has a lower sequence than the one a browser pinned and is refused.
+
+### The key
+
+Made once, on a machine that is not the server, and never inside this repository (the script refuses a path in it):
+
+```
+node scripts/manifest-keygen.mjs ~/keys/thecord-owner.pem
+```
+
+It writes the private key (mode 0600) and prints the public key. Put the private key's PEM text in the repository secret `BUILD_MANIFEST_SIGNING_KEY` if the workflow signs, and nowhere else; publish the public key in the README and with each release, so a verifier has a key that does not come from the server. Nothing here rotates a key: a browser pins the first key it saw. To change it, publish the new key, and have people clear TheCord's site data (the worker, its caches) once.
+
+## Checking a build yourself
+
+Take the public key from the repository (not from the origin), and:
+
+```
+node scripts/verify-manifest.mjs --origin https://chat.thecord.konradsystems.se --key <public key>
+```
+
+The signature verifies against your key, and every file the origin serves hashes as the manifest says. Or against a tag you cloned:
+
+```
+git checkout build-<sequence>
+node scripts/verify-manifest.mjs --manifest build/build-manifest.json --sig build/build-manifest.sig --key <public key> --dist .next --public public
+```
+
+with `.next` from your own build of the commit in the manifest (`pnpm install --frozen-lockfile`, `pnpm build`, in the same Node image as `Dockerfile.deploy`'s). The build is only repeatable to the byte when the image is pinned by digest: set `NODE_IMAGE` in `Dockerfile.deploy` to `node:22-slim@sha256:...` at release. Until then a rebuild may differ in a file; the check then says which, and a browser that pinned the signed build refuses that file.
+
+## What the browser does
+
+`public/chat-sw.js` (registered by `BuildGuard` on the chat origin only):
+
+- **First visit**: fetches the manifest, signature and key, and if the signature verifies (Web Crypto Ed25519: Chrome 137, Firefox 129, Safari 17) pins the manifest and the key. Otherwise it pins nothing, the chat runs as it would without the worker, and the page says the signature could not be checked.
+- **Every script, style and wasm file under `/_next/static`** is hashed as it arrives and answered only when it is in the pinned manifest; a file that is not, or differs, gets a 503.
+- **Every navigation** fetches the published manifest. The same one: nothing happens. A newer one signed by the pinned key: the worker answers the navigation with its own page (a form, no script) asking the person to update, and the new files stay refused until they press the button, which moves the pin and goes back to the page they asked for. One that does not verify, is older, or whose worker file differs from the one it names: refused, with a page that says nothing of it was loaded. An open page is told by message and shows the same prompt.
+- Nothing runs on a timer.
+
+## Turning the chat origin on (and the first thing to check)
+
+Set `E2EE_ENABLED=true`, `CHAT_ORIGIN=https://chat.thecord.konradsystems.se` and list both origins in `AUTH_ALLOWED_ORIGINS` (the server refuses to start otherwise). Then, once, with a real sign-in:
+
+1. Sign in on the main origin, open `https://chat.thecord.konradsystems.se/servers`. You should land in the chat with no redirect to `/chat-enter` in a loop. If the browser is sent round `/chat-enter` and back, the `__session` cookie is not reaching the chat host: Clerk's session cookie is not set for the whole domain on this instance, or the handshake is refused for the subdomain. No Clerk setting is to be changed (D-0417); turn `CHAT_ORIGIN` off and report it.
+2. In the browser's network panel, no request goes to Clerk's hosts from the chat origin, and the page's `Content-Security-Policy` has none.
+3. `node scripts/verify-manifest.mjs --origin ... --key ...` ends with the three "verifies / matches / serves" lines.

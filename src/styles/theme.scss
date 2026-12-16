@@ -7950,8 +7950,12 @@ a.attachment-file {
   text-underline-offset: 0.2em;
   cursor: pointer;
 
-  &:hover {
+  // The global button rule fills a hovered or pressed button with the accent, which would sit under this accent text
+  &:hover,
+  &:active {
+    background: none;
     color: var(--color-accent);
+    transform: none;
   }
 }
 

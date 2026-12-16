@@ -37,10 +37,10 @@ describe("legal texts", () => {
       expect(shape(dictionary.sv[key])).toEqual(shape(dictionary.en[key]));
     }
   });
-  it("apply from their date in both languages: the privacy policy and the terms from 2026-12-15, the notice page from 2026-12-17, the rest from 2026-12-14", () => {
+  it("apply from their date in both languages: the privacy policy and the terms from 2026-12-16, the notice page from 2026-12-17, the rest from 2026-12-14", () => {
     for (const lang of langs) {
       for (const [name, doc] of pages(lang)) {
-        expect(doc.applies).toContain(name === "privacy" || name === "terms" ? "2026-12-15" : name === "notice" ? "2026-12-17" : "2026-12-14");
+        expect(doc.applies).toContain(name === "privacy" || name === "terms" ? "2026-12-16" : name === "notice" ? "2026-12-17" : "2026-12-14");
       }
     }
   });

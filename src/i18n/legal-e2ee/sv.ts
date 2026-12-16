@@ -45,7 +45,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           pick(storeList, "**Aviseringsinställningar:**"),
           pick(storeList, "**Gränser:**"),
         ],
-        "Vi sparar inget lösenord. Appen och dess databas innehåller inga IP-adresser, platsuppgifter eller enhetsavtryck; webbserverns logg, Cloudflare och röstservern gör det, som det beskrivs under Drift och loggar och Röst och LiveKit. Vad servern ändå kan se av hur du använder TheCord står under Vad servern fortfarande ser.",
+        "Vi sparar inget lösenord. Appen och dess databas innehåller inga IP-adresser och inga platsuppgifter; där en nätverksadress måste räknas sparas bara en enkelriktad hash av den, och säkerhetsloggen sparar en enkelriktad hash av varje webbläsares eget id. Webbserverns logg, Cloudflare och röstservern ser adresser, som det beskrivs under Drift och loggar och Röst och LiveKit. Vad servern ändå kan se av hur du använder TheCord står under Vad servern fortfarande ser.",
       ],
     },
     "Varför vi behandlar uppgifterna": {

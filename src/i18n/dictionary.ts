@@ -17,7 +17,7 @@ export type LegalDoc = {
 const privacyEn: LegalDoc = {
   title: "Privacy policy",
   description: "What TheCord stores about you, why, for how long, and how to export or delete it.",
-  applies: "Applies from 2026-12-15",
+  applies: "Applies from 2026-12-16",
   sections: [
     {
       title: "Controller",
@@ -46,7 +46,7 @@ const privacyEn: LegalDoc = {
           "**Notification settings:** for each server and channel where you have chosen to hear everything, only mentions or nothing, that choice.",
           "**Limits:** so that nobody can flood the service, we count how many times you have opened a conversation, set a profile picture, exported your data and used an invite to join a server within the current window (an hour, ten minutes for joining). For each kind there is one row with your account, the time the window opened and the number of times. How fast you send messages, react, search and open live connections is counted in the memory of the running server and is not stored.",
         ],
-        "We store no password. The app and its database hold no IP addresses, location data or device fingerprints. Whether you are online, idle or typing is kept in the memory of the running server while you are connected and is never written to the database or the backups. The web server keeps a log, described under Hosting and logs.",
+        "We store no password. The app and its database hold no IP addresses and no location data. Where a network address has to be counted, only a one-way hash of it is kept, and it is removed a day after its hour has ended (see What we store). The security log keeps a one-way hash of each browser's own id, so it can tell a sign-in from a browser the account has used before. Whether you are online, idle or typing is kept in the memory of the running server while you are connected and is never written to the database or the backups. The web server keeps a log, described under Hosting and logs.",
       ],
     },
     {
@@ -196,7 +196,7 @@ const privacyEn: LegalDoc = {
 const termsEn: LegalDoc = {
   title: "Terms of use",
   description: "The terms for using TheCord: your account, content and conduct, and what we are responsible for.",
-  applies: "Applies from 2026-12-15",
+  applies: "Applies from 2026-12-16",
   sections: [
     {
       title: "Who provides the service",
@@ -512,7 +512,7 @@ const noticeEn: LegalDoc = {
 const privacySv: LegalDoc = {
   title: "Integritetspolicy",
   description: "Vad TheCord sparar om dig, varför, hur länge och hur du exporterar eller raderar det.",
-  applies: "Gäller från 2026-12-15",
+  applies: "Gäller från 2026-12-16",
   sections: [
     {
       title: "Personuppgiftsansvarig",
@@ -541,7 +541,7 @@ const privacySv: LegalDoc = {
           "**Aviseringsinställningar:** för varje server och kanal där du har valt att höra allt, bara omnämnanden eller ingenting, det valet.",
           "**Gränser:** för att ingen ska kunna översvämma tjänsten räknar vi hur många gånger du har öppnat en konversation, valt en profilbild, exporterat dina uppgifter och använt en inbjudan för att gå med i en server under det pågående tidsfönstret (en timme, tio minuter för att gå med). För varje slag finns en rad med ditt konto, tidpunkten då fönstret öppnades och antalet gånger. Hur fort du skickar meddelanden, reagerar, söker och öppnar live-anslutningar räknas i den körande serverns minne och sparas inte.",
         ],
-        "Vi sparar inget lösenord. Appen och databasen innehåller inga IP-adresser, positionsuppgifter eller enhetsavtryck. Uppgiften om du är online, inaktiv eller håller på att skriva finns bara i den körande serverns minne medan du är ansluten och skrivs aldrig till databasen eller säkerhetskopiorna. Webbservern för en logg, som beskrivs under Drift och loggar.",
+        "Vi sparar inget lösenord. Appen och databasen innehåller inga IP-adresser och inga positionsuppgifter. Där en nätverksadress måste räknas sparas bara en enkelriktad hash av den, och den tas bort ett dygn efter att dess timme har tagit slut (se Vilka uppgifter vi sparar). Säkerhetsloggen sparar en enkelriktad hash av varje webbläsares eget id, så att den kan skilja en inloggning från en webbläsare som kontot använt förut. Uppgiften om du är online, inaktiv eller håller på att skriva finns bara i den körande serverns minne medan du är ansluten och skrivs aldrig till databasen eller säkerhetskopiorna. Webbservern för en logg, som beskrivs under Drift och loggar.",
       ],
     },
     {
@@ -691,7 +691,7 @@ const privacySv: LegalDoc = {
 const termsSv: LegalDoc = {
   title: "Användarvillkor",
   description: "Villkoren för att använda TheCord: konto, innehåll och uppförande, och vad vi ansvarar för.",
-  applies: "Gäller från 2026-12-15",
+  applies: "Gäller från 2026-12-16",
   sections: [
     {
       title: "Vem som tillhandahåller tjänsten",

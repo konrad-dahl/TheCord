@@ -3,7 +3,7 @@
  * privacy policy beside them) take effect, the same date the dictionary shows as "Applies from". A material change
  * to either text moves both together: a test fails when they differ, and every account is asked to accept again.
  */
-export const TERMS_VERSION = "2026-12-15";
+export const TERMS_VERSION = "2026-12-16";
 
 /**
  * The version of the terms and the privacy policy that describe the encrypted service (src/i18n/legal-e2ee.ts). They are what a

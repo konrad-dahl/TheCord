@@ -44,7 +44,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           item(storeList, 13, "**Notification settings:**"),
           item(storeList, 14, "**Limits:**"),
         ],
-        "We store no password. The app and its database hold no IP addresses, location data or device fingerprints; the web server's log, Cloudflare and the voice server do, as described under Hosting and logs and Voice and LiveKit. What the server can still see of how you use TheCord is listed under What the server still sees.",
+        "We store no password. The app and its database hold no IP addresses and no location data; where a network address has to be counted, only a one-way hash of it is kept, and the security log keeps a one-way hash of each browser's own id. The web server's log, Cloudflare and the voice server do see addresses, as described under Hosting and logs and Voice and LiveKit. What the server can still see of how you use TheCord is listed under What the server still sees.",
       ],
     },
     "Why we process the data": {

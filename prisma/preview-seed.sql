@@ -6,14 +6,14 @@
 -- seed runs, so the chat always looks recent.
 
 -- termsVersion and termsAcceptedAt: the terms gate (src/lib/terms.ts, TERMS_VERSION). Everyone has accepted the current
--- version (2026-12-15) except two, who see the acceptance screen when picked: Eun accepted an older version (2026-12-01,
+-- version (2026-12-16) except two, who see the acceptance screen when picked: Eun accepted an older version (2026-12-01,
 -- the terms have changed since), Frida is a new account that has accepted nothing.
 INSERT INTO "User" (id, "azureId", email, name, "createdAt", "termsVersion", "termsAcceptedAt") VALUES
-  ('00000000-0000-4000-8000-0000000000a1', 'mock-dev',    'dev@localhost.local',    'Dev User', now() - interval '30 days', '2026-12-15', now() - interval '29 days'),
-  ('00000000-0000-4000-8000-0000000000a2', 'mock-alice',  'alice@localhost.local',  'Alice',    now() - interval '28 days', '2026-12-15', now() - interval '28 days'),
-  ('00000000-0000-4000-8000-0000000000a3', 'mock-bob',    'bob@localhost.local',    'Bob',      now() - interval '27 days', '2026-12-15', now() - interval '27 days'),
-  ('00000000-0000-4000-8000-0000000000a4', 'mock-carla',  'carla@localhost.local',  'Carla',    now() - interval '21 days', '2026-12-15', now() - interval '21 days'),
-  ('00000000-0000-4000-8000-0000000000a5', 'mock-dmitri', 'dmitri@localhost.local', 'Dmitri',   now() - interval '14 days', '2026-12-15', now() - interval '14 days'),
+  ('00000000-0000-4000-8000-0000000000a1', 'mock-dev',    'dev@localhost.local',    'Dev User', now() - interval '30 days', '2026-12-16', now() - interval '29 days'),
+  ('00000000-0000-4000-8000-0000000000a2', 'mock-alice',  'alice@localhost.local',  'Alice',    now() - interval '28 days', '2026-12-16', now() - interval '28 days'),
+  ('00000000-0000-4000-8000-0000000000a3', 'mock-bob',    'bob@localhost.local',    'Bob',      now() - interval '27 days', '2026-12-16', now() - interval '27 days'),
+  ('00000000-0000-4000-8000-0000000000a4', 'mock-carla',  'carla@localhost.local',  'Carla',    now() - interval '21 days', '2026-12-16', now() - interval '21 days'),
+  ('00000000-0000-4000-8000-0000000000a5', 'mock-dmitri', 'dmitri@localhost.local', 'Dmitri',   now() - interval '14 days', '2026-12-16', now() - interval '14 days'),
   -- Eun accepted an older version of the terms: the gate asks again.
   ('00000000-0000-4000-8000-0000000000a6', 'mock-eun',    'eun@localhost.local',    'Eun',      now() - interval '9 days',  '2026-12-01', now() - interval '9 days'),
   -- Frida belongs to no server and has accepted nothing: she shows the acceptance screen, and after it the first-run screen.

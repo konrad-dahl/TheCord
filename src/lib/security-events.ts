@@ -1,6 +1,7 @@
 import type { Prisma, SecurityEvent, SecurityEventKind } from "@prisma/client";
 import { hashBrowserId } from "./browser-id";
 import { prisma } from "./prisma";
+import { queueSecurityAlert } from "./security-mail";
 
 export { hashBrowserId };
 
@@ -41,11 +42,15 @@ const MAX_DETAIL = 120;
 /**
  * Writes one event for an account. `detail` is a short plain line (never an address, token or code). A failure to write is
  * logged and swallowed: the log must never be the reason a sign-in or a request fails.
+ *
+ * An event of an alert kind (SECURITY_ALERT_KINDS in lib/security-mail.ts) is also mailed to the person, with the `device` and
+ * `place` of the request that saw it (neither is stored): the mail is queued after the row is written and is never waited for.
+ * `mail: false` writes the row and sends nothing (the first browser of an account that has just been made).
  */
 export async function recordSecurityEvent(
   userId: string,
   kind: SecurityEventKind,
-  options: { detail?: string | null; browserHash?: string | null } = {},
+  options: { detail?: string | null; browserHash?: string | null; device?: string | null; place?: string | null; mail?: boolean } = {},
   db: Pick<Prisma.TransactionClient, "securityEvent"> = prisma,
 ): Promise<void> {
   try {
@@ -59,7 +64,9 @@ export async function recordSecurityEvent(
     });
   } catch (error) {
     console.error("security event not written:", kind, error);
+    return;
   }
+  if (options.mail !== false) queueSecurityAlert(userId, kind, { device: options.device ?? null, place: options.place ?? null });
 }
 
 /** What a browser calls itself, as a short label for the log: "Firefox on Linux". Nothing else of the header is kept. */

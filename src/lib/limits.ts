@@ -116,6 +116,9 @@ export interface StreamMeta {
   sessionId?: string | null;
   /** The SHA-256 of the browser's id, for the security event written when the session turns out to be over. */
   browserHash?: string | null;
+  /** The browser's name and the place of the request that opened the stream, for the mail about a change the guard sees. */
+  device?: string | null;
+  place?: string | null;
 }
 
 /** A stream in the list, as the guard reads it. */

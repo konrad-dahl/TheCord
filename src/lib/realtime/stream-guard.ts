@@ -36,7 +36,7 @@ export interface GuardHooks {
   /** A session that held streams is over. Called once per session, with the browser it was opened in. */
   sessionEnded?: (stream: OpenStream) => void | Promise<void>;
   /** A Clerk user was read for a person who holds streams; the sign-in methods are compared with what was seen last. */
-  userRead?: (personId: string, clerk: ClerkUserState) => void | Promise<void>;
+  userRead?: (personId: string, clerk: ClerkUserState, stream?: OpenStream) => void | Promise<void>;
 }
 
 let hooks: GuardHooks | undefined;
@@ -51,11 +51,11 @@ async function defaultSessionEnded(stream: OpenStream): Promise<void> {
   await recordSecurityEvent(stream.personId, "SESSION_ENDED", { browserHash: stream.browserHash ?? null });
 }
 
-async function defaultUserRead(personId: string, clerk: ClerkUserState): Promise<void> {
+async function defaultUserRead(personId: string, clerk: ClerkUserState, stream?: OpenStream): Promise<void> {
   const { prisma } = await import("@/lib/prisma");
   const { recordSecurityChanges } = await import("@/lib/session-sync");
   const row = await prisma.user.findUnique({ where: { id: personId }, select: { id: true, securityState: true } });
-  if (row) await recordSecurityChanges(row, clerk);
+  if (row) await recordSecurityChanges(row, clerk, { device: stream?.device ?? null, place: stream?.place ?? null });
 }
 
 const globalForGuard = globalThis as unknown as {
@@ -169,15 +169,15 @@ async function ask(key: string, stream: OpenStream, now: number): Promise<void> 
     for (const s of affected) closeStream(s);
     await runHook("sessionEnded", stream);
   }
-  if (user.status === "found") await runHook("userRead", stream.personId, user.user);
+  if (user.status === "found") await runHook("userRead", stream.personId, user.user, stream);
 }
 
 async function runHook(name: "sessionEnded", stream: OpenStream): Promise<void>;
-async function runHook(name: "userRead", personId: string, clerk: ClerkUserState): Promise<void>;
-async function runHook(name: "sessionEnded" | "userRead", a: OpenStream | string, b?: ClerkUserState): Promise<void> {
+async function runHook(name: "userRead", personId: string, clerk: ClerkUserState, stream: OpenStream): Promise<void>;
+async function runHook(name: "sessionEnded" | "userRead", a: OpenStream | string, b?: ClerkUserState, c?: OpenStream): Promise<void> {
   try {
     if (name === "sessionEnded") await (hooks?.sessionEnded ?? defaultSessionEnded)(a as OpenStream);
-    else await (hooks?.userRead ?? defaultUserRead)(a as string, b as ClerkUserState);
+    else await (hooks?.userRead ?? defaultUserRead)(a as string, b as ClerkUserState, c);
   } catch (error) {
     console.error(`stream guard hook ${name} failed:`, error);
   }

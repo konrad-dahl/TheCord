@@ -3,6 +3,7 @@ import { prisma } from "./prisma";
 import { clerkApi, isClerkUserId, type ClerkUserState } from "./clerk-api";
 import { hashBrowserId } from "./browser-id";
 import { browserLabel, recordSecurityEvent } from "./security-events";
+import type { RequestOrigin } from "./security-mail";
 
 /**
  * What the app does the first time it sees a Clerk session, which is what "at sign-in" means here (the kit that maps a
@@ -32,6 +33,8 @@ export interface SessionContext {
   /** The id in the browser's own cookie, as the proxy forwarded it; null when there is none. */
   browserId: string | null;
   userAgent: string | null;
+  /** The country and city Cloudflare put on the request (requestPlace), for the mail about a new device; null when unknown. */
+  place?: string | null;
 }
 
 /** What was found of a session: whether it may have an account, and the row as it is after the copy (for the call that looked). */
@@ -69,7 +72,11 @@ function readState(value: Prisma.JsonValue | null | undefined): SecurityState | 
  * seen now. The first look (nothing kept yet) only keeps. A passkey list Clerk does not give is neither compared nor kept
  * over one that was. Returns the events it wrote, in the order it wrote them, for the tests.
  */
-export async function recordSecurityChanges(user: Pick<User, "id" | "securityState">, clerk: ClerkUserState): Promise<string[]> {
+export async function recordSecurityChanges(
+  user: Pick<User, "id" | "securityState">,
+  clerk: ClerkUserState,
+  origin: RequestOrigin = { device: null, place: null },
+): Promise<string[]> {
   const before = readState(user.securityState);
   const now: SecurityState = {
     secondFactor: clerk.secondFactor,
@@ -79,7 +86,7 @@ export async function recordSecurityChanges(user: Pick<User, "id" | "securitySta
   const written: string[] = [];
   const write = async (kind: Parameters<typeof recordSecurityEvent>[1]) => {
     written.push(kind);
-    await recordSecurityEvent(user.id, kind);
+    await recordSecurityEvent(user.id, kind, origin);
   };
   if (before) {
     if (!before.secondFactor && now.secondFactor) await write("SECOND_FACTOR_ADDED");
@@ -128,7 +135,15 @@ async function noteBrowser(user: User, context: SessionContext): Promise<void> {
   const browserHash = hashBrowserId(context.browserId);
   const known = await prisma.securityEvent.findFirst({ where: { userId: user.id, browserHash }, select: { id: true } });
   if (known) return;
-  await recordSecurityEvent(user.id, "SIGN_IN_NEW_BROWSER", { detail: browserLabel(context.userAgent), browserHash });
+  const device = browserLabel(context.userAgent);
+  // An account whose sign-in methods have not been read yet is new: its first browser is logged and is not mailed
+  await recordSecurityEvent(user.id, "SIGN_IN_NEW_BROWSER", {
+    detail: device,
+    browserHash,
+    device,
+    place: context.place ?? null,
+    mail: user.securityState != null,
+  });
 }
 
 async function look(user: User, context: SessionContext): Promise<Verdict> {
@@ -145,7 +160,7 @@ async function look(user: User, context: SessionContext): Promise<Verdict> {
   }
   const row = await copyProfile(user, clerk);
   await noteBrowser(row, context);
-  await recordSecurityChanges(row, clerk);
+  await recordSecurityChanges(row, clerk, { device: browserLabel(context.userAgent), place: context.place ?? null });
   return { allowed: true, row, until: Date.now() + SEEN_FOR_MS };
 }
 

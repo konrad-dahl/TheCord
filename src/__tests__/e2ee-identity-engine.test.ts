@@ -191,6 +191,8 @@ describe("losing every device", () => {
     // and Bob, who saw it before, sees the same identity, certifies the new device and talks to it
     const again = await b.contact(A);
     expect(again).toMatchObject({ status: "unchanged", safetyNumber: seen.safetyNumber });
+    // (a server has one open group of its own, so the first one is closed before Bob makes the group the new device is added to)
+    for (const row of db.current.tables.e2eeGroup.rows) row.closedAt = new Date();
     const g2 = await b.createGroup("s1");
     expect((await b.addDevices(g2.groupId, A)).added).toEqual([opened.deviceId]);
     await fresh.joinWelcomesNow();

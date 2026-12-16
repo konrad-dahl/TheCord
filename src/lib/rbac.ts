@@ -278,7 +278,7 @@ export async function canDeleteChannel(
  * Whether someone with this role sends sound in a voice channel. The rule of canPost: a guest of a restricted server
  * listens and does not speak. A member an owner or a moderator muted listens too, until it is lifted.
  */
-export function canSpeakInVoice(role: MemberRole, isRestricted: boolean, voiceMuted: boolean): boolean {
+export function canSpeakInCall(role: MemberRole, isRestricted: boolean, voiceMuted: boolean): boolean {
   if (voiceMuted) return false;
   return !(isRestricted && role === MemberRole.GUEST);
 }
@@ -294,8 +294,8 @@ export async function getVoiceAccess(userId: string, serverId: string) {
   if (!member) return null;
   return {
     member,
-    canSpeak: canSpeakInVoice(member.role, member.server.isRestricted, member.voiceMuted),
-    canSpeakIfUnmuted: canSpeakInVoice(member.role, member.server.isRestricted, false),
+    canSpeak: canSpeakInCall(member.role, member.server.isRestricted, member.voiceMuted),
+    canSpeakIfUnmuted: canSpeakInCall(member.role, member.server.isRestricted, false),
   };
 }
 

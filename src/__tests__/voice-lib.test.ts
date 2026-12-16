@@ -16,7 +16,7 @@ import {
 } from "@/lib/voice/livekit";
 import { clearSpeaking, noteSpeaking, resetSpeaking, SPEAKING_INTERVAL_MS } from "@/lib/voice/speaking";
 import { applyVoiceEvent, emptyVoice, micOpen, participantsIn, voiceFromList } from "@/lib/voice/state";
-import { canSpeakInVoice } from "@/lib/rbac";
+import { canSpeakInCall } from "@/lib/rbac";
 import type { RealtimeVoiceParticipant, WireEvent } from "@/lib/realtime/bus";
 
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
@@ -207,7 +207,7 @@ describe("the speaking limit", () => {
   });
 });
 
-describe("canSpeakInVoice", () => {
+describe("canSpeakInCall", () => {
   it.each([
     ["OWNER", false, false, true],
     ["MODERATOR", false, false, true],
@@ -218,7 +218,7 @@ describe("canSpeakInVoice", () => {
     ["GUEST", false, true, false],
     ["MODERATOR", false, true, false],
   ] as const)("%s, restricted %s, muted by a moderator %s: speaks %s", (role, restricted, muted, speaks) => {
-    expect(canSpeakInVoice(role, restricted, muted)).toBe(speaks);
+    expect(canSpeakInCall(role, restricted, muted)).toBe(speaks);
   });
 });
 

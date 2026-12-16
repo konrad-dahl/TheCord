@@ -780,8 +780,8 @@ export default function ServerWorkspace({
                 href={channelPath(voiceRoom.id)}
                 prefetch={false}
                 className="btn btn-ghost btn-icon chat-bar-button chat-bar-voice"
-                aria-label={t.voice.inVoice(voiceRoom.name)}
-                title={t.voice.inVoice(voiceRoom.name)}
+                aria-label={t.voice.joinedRoom(voiceRoom.name)}
+                title={t.voice.joinedRoom(voiceRoom.name)}
               >
                 <Icon name="volume" size={22} />
               </Link>

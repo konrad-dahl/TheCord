@@ -4,7 +4,7 @@ import { channelAudience } from "@/lib/channel-access";
 import { NextRequest, NextResponse } from "next/server";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { canSpeakInVoice, resolveVoiceAction } from "@/lib/rbac";
+import { canSpeakInCall, resolveVoiceAction } from "@/lib/rbac";
 import { publish } from "@/lib/realtime/bus";
 import { toVoiceWire } from "@/lib/voice-db";
 import { readVoiceConfig } from "@/lib/voice/config";
@@ -80,7 +80,7 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
     if (muted !== undefined) {
       if (row) {
         try {
-          await setCanPublish(config, row.channelId, targetUserId, canSpeakInVoice(target.role, action.actor.server.isRestricted, muted));
+          await setCanPublish(config, row.channelId, targetUserId, canSpeakInCall(target.role, action.actor.server.isRestricted, muted));
         } catch (error) {
           if (error instanceof MediaServerError) {
             return NextResponse.json({ error: "The media server did not answer" }, { status: 502 });

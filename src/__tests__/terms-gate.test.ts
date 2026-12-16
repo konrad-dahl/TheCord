@@ -41,7 +41,7 @@ vi.mock("@/lib/rbac", () => ({
   getReadableAttachment: vi.fn(),
   getVoiceAccess: vi.fn(),
   resolveVoiceAction: vi.fn(),
-  canSpeakInVoice: vi.fn(),
+  canSpeakInCall: vi.fn(),
 }));
 vi.mock("@/lib/rbac-message-edit", () => ({ canEditMessage: vi.fn() }));
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());

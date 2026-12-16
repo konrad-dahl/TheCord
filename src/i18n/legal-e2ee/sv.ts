@@ -98,6 +98,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           pick(keepList, "**Anmälan till nyhetsbrevet:**"),
           pick(keepList, "**Säkerhetslogg:**"),
           pick(keepList, "**Serverlogg:**"),
+          pick(keepList, "**Databasloggen:**"),
           pick(keepList, "**Säkerhetskopior:**"),
         ],
       ],

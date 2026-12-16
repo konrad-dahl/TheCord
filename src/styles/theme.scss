@@ -6976,6 +6976,19 @@ a.attachment-file {
   color: var(--color-text-secondary);
 }
 
+// The browser's autoplay rule is holding the sound back: the sentence and the tap that starts it
+.voice-sound-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+
+  .btn {
+    min-height: 44px;
+    gap: var(--space-sm);
+  }
+}
+
 .voice-controls {
   display: flex;
   flex-wrap: wrap;

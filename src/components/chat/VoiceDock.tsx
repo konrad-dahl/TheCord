@@ -32,6 +32,11 @@ export default function VoiceDock({ serverId, channel, self, connection }: Voice
           <span className="voice-dock-label">{channel.name}</span>
         </span>
       </Link>
+      {connected && connection.audioBlocked && (
+        <button type="button" className="btn btn-ghost btn-icon voice-dock-sound" aria-label={t.voice.enableSound} title={t.voice.soundBlocked} onClick={connection.enableAudio}>
+          <Icon name="volume" />
+        </button>
+      )}
       <button
         type="button"
         className="btn btn-ghost btn-icon"

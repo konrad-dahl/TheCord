@@ -224,6 +224,79 @@ describe("voice in the browser", () => {
     });
   });
 
+  describe("what the browser holds back", () => {
+    it("says so when the browser refuses the microphone, and tries again when the person mutes and unmutes", async () => {
+      await mount();
+      await join();
+      const first = media.last();
+      // Closing and opening the microphone again is the retry; the browser's refusal comes on the open
+      await click(buttonByText("Mute"));
+      first.setMicrophone.mockRejectedValueOnce(new DOMException("denied", "NotAllowedError"));
+      await click(buttonByText("Unmute"));
+      expect(text()).toContain(dictionary.en.voice.microphone);
+
+      // The next open goes through and the sentence goes
+      await click(buttonByText("Mute"));
+      await click(buttonByText("Unmute"));
+      expect(first.setMicrophone).toHaveBeenLastCalledWith(true);
+      expect(text()).not.toContain(dictionary.en.voice.microphone);
+    });
+
+    it("does not call a refused close a problem: a person who muted is not asked to allow anything", async () => {
+      await mount();
+      await join();
+      media.last().setMicrophone.mockRejectedValue(new Error("no device"));
+      await click(buttonByText("Mute"));
+      expect(text()).not.toContain(dictionary.en.voice.microphone);
+    });
+
+    it("asks for a tap when the browser will not start the sound, and starts it from that tap", async () => {
+      await mount({ withDock: true });
+      await join();
+      expect(buttonByText("Turn on sound")).toBeUndefined();
+
+      await act(async () => media.last().handlers.onAudioBlocked?.(true));
+      expect(seen.connection.audioBlocked).toBe(true);
+      expect(text()).toContain(dictionary.en.voice.soundBlocked);
+
+      const startAudio = vi.fn(async () => {});
+      (media.last() as unknown as VoiceTransport).startAudio = startAudio;
+      await click(buttonByText("Turn on sound"));
+      expect(startAudio).toHaveBeenCalledTimes(1);
+
+      await act(async () => media.last().handlers.onAudioBlocked?.(false));
+      expect(seen.connection.audioBlocked).toBe(false);
+      expect(buttonByText("Turn on sound")).toBeUndefined();
+    });
+
+    it("puts the same tap in the dock, and says it in Swedish", async () => {
+      await mount({ withDock: true, lang: "sv" });
+      await click(buttonByText(dictionary.sv.voice.join));
+      await act(async () => media.last().handlers.onAudioBlocked?.(true));
+      expect(container.querySelectorAll(`button[aria-label="${dictionary.sv.voice.enableSound}"]`)).toHaveLength(1);
+      expect(buttonByText(dictionary.sv.voice.enableSound)).toBeTruthy();
+      expect(text()).toContain(dictionary.sv.voice.soundBlocked);
+    });
+
+    it("forgets the blocked sound when the person leaves", async () => {
+      await mount();
+      await join();
+      await act(async () => media.last().handlers.onAudioBlocked?.(true));
+      await click(buttonByText("Leave voice"));
+      expect(seen.connection.audioBlocked).toBe(false);
+      expect(text()).not.toContain(dictionary.en.voice.soundBlocked);
+    });
+
+    it("ignores what a connection that was let go of says about the sound", async () => {
+      await mount();
+      await join();
+      const old = media.last();
+      await click(buttonByText("Leave voice"));
+      await act(async () => old.handlers.onAudioBlocked?.(true));
+      expect(seen.connection.audioBlocked).toBe(false);
+    });
+  });
+
   describe("muting and deafening", () => {
     beforeEach(async () => {
       await mount();

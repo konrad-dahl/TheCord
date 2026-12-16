@@ -1866,6 +1866,9 @@ const en = {
     connect: "Could not reach the voice server. Check your connection and try again.",
     replaced: "You joined from another window, so this one left the voice channel.",
     lost: "The connection to the voice channel was lost.",
+    microphone: "The browser did not give access to your microphone, so no one can hear you. Allow it in the browser's settings, then mute and unmute to try again.",
+    soundBlocked: "Your browser is holding back the sound.",
+    enableSound: "Turn on sound",
   },
   search: {
     label: "Search messages",
@@ -2788,6 +2791,9 @@ const sv: Dict = {
     connect: "Det gick inte att nå röstservern. Kontrollera anslutningen och försök igen.",
     replaced: "Du gick med från ett annat fönster, så det här lämnade röstkanalen.",
     lost: "Anslutningen till röstkanalen bröts.",
+    microphone: "Webbläsaren gav inte åtkomst till din mikrofon, så ingen kan höra dig. Tillåt den i webbläsarens inställningar och slå sedan av och på mikrofonen för att försöka igen.",
+    soundBlocked: "Webbläsaren håller tillbaka ljudet.",
+    enableSound: "Starta ljudet",
   },
   search: {
     label: "Sök i meddelanden",

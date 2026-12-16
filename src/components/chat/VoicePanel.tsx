@@ -45,6 +45,8 @@ export function useProblemText() {
         return t.voice.replaced;
       case "lost":
         return t.voice.lost;
+      case "microphone":
+        return t.voice.microphone;
     }
   };
 }
@@ -198,6 +200,15 @@ export default function VoicePanel({ serverId, channel, channels, voice, members
             <Icon name="volume" />
             <span>{joining ? t.voice.joining : t.voice.join}</span>
           </button>
+        )}
+        {joined && connection.audioBlocked && (
+          <p className="voice-note voice-sound-note" role="status">
+            <span>{t.voice.soundBlocked}</span>
+            <button type="button" className="btn btn-secondary" onClick={connection.enableAudio}>
+              <Icon name="volume" />
+              <span>{t.voice.enableSound}</span>
+            </button>
+          </p>
         )}
         {joining && connection.status === "reconnecting" && (
           <p className="voice-note" role="status">

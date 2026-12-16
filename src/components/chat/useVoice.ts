@@ -13,7 +13,8 @@ export type VoiceProblem =
   | { kind: "failed"; message: string }
   | { kind: "connect" }
   | { kind: "replaced" }
-  | { kind: "lost" };
+  | { kind: "lost" }
+  | { kind: "microphone" };
 
 export type VoiceStatus = "idle" | "joining" | "connected" | "reconnecting";
 
@@ -24,8 +25,12 @@ export interface VoiceConnection {
   /** Whether the room lets them speak (a guest of a restricted server and a muted member only listen). */
   canSpeak: boolean;
   problem: VoiceProblem | null;
+  /** The browser will not play the others' sound until the person taps (enableAudio is that tap's answer). */
+  audioBlocked: boolean;
   join: (channelId: string) => void;
   leave: () => void;
+  /** Start the sound after the browser asked for a tap; call it from the tap. */
+  enableAudio: () => void;
   setMuted: (muted: boolean) => void;
   setDeafened: (deafened: boolean) => void;
   /** Feed it the stream's voice events about this person, so a move, a removal or a deleted room is followed. */
@@ -66,6 +71,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
   const [status, setStatus] = useState<VoiceStatus>("idle");
   const [canSpeak, setCanSpeak] = useState(false);
   const [problem, setProblem] = useState<VoiceProblem | null>(null);
+  const [audioBlocked, setAudioBlocked] = useState(false);
 
   const transport = useRef<VoiceTransport | null>(null);
   // Each join (and each leave) starts a new attempt; an answer that arrives for an older one is dropped
@@ -154,6 +160,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
         setChannelId(null);
         setStatus("idle");
         setCanSpeak(false);
+        setAudioBlocked(false);
         setProblem(next);
       };
 
@@ -178,9 +185,13 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
         onSpeaking: (speaking) => {
           if (transport.current === next && room.current) void patch(room.current, { speaking }).catch(() => {});
         },
+        onAudioBlocked: (blocked) => {
+          if (transport.current === next) setAudioBlocked(blocked);
+        },
         onDisconnected: (reason: VoiceDrop) => {
           if (transport.current !== next) return;
           transport.current = null;
+          setAudioBlocked(false);
           if (reason === "replaced") {
             // Another window took the place. Its join already moved the row; this one only lets go.
             room.current = null;
@@ -231,11 +242,16 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
     setStatus("idle");
     setCanSpeak(false);
     setProblem(null);
+    setAudioBlocked(false);
     void dropTransport();
     if (!target) return;
     latest.current.dispatch({ type: "voice.left", channelId: target, userId });
     void fetch(roomPath(latest.current.serverId, target), { method: "DELETE", credentials: "include", keepalive: true }).catch(() => {});
   }, [dropTransport, stopRetry, userId]);
+
+  const enableAudio = useCallback(() => {
+    void transport.current?.startAudio?.().catch(() => {});
+  }, []);
 
   const setMuted = useCallback(
     (muted: boolean) => {
@@ -273,6 +289,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
         setChannelId(null);
         setStatus("idle");
         setCanSpeak(false);
+        setAudioBlocked(false);
         void dropTransport();
       } else if (event.type === "channel.deleted" && event.channel.id === target) {
         attempt.current += 1;
@@ -281,6 +298,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
         setChannelId(null);
         setStatus("idle");
         setCanSpeak(false);
+        setAudioBlocked(false);
         void dropTransport();
       }
     },
@@ -294,9 +312,14 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
     const current = transport.current;
     if (!current || status !== "connected") return;
     current.setDeafened(wantDeaf);
-    current.setMicrophone(wantMic).catch(() => {
-      // The browser refused the microphone (no permission, none attached): the person is in the room as a listener
-    });
+    current
+      .setMicrophone(wantMic)
+      .then(() => setProblem((prev) => (prev?.kind === "microphone" ? null : prev)))
+      .catch(() => {
+        // The browser refused the microphone (no permission, none attached): the person is in the room as a listener,
+        // and is told so, since the room shows their microphone as open
+        if (wantMic && transport.current === current) setProblem({ kind: "microphone" });
+      });
   }, [wantMic, wantDeaf, status]);
 
   // A page that goes away leaves the room: the browser lets a request with keepalive finish after the page is gone
@@ -322,8 +345,10 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
     status,
     canSpeak,
     problem,
+    audioBlocked,
     join: (target) => void join(target),
     leave,
+    enableAudio,
     setMuted,
     setDeafened,
     onServerEvent,

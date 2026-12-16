@@ -113,3 +113,19 @@ export async function compareWithOrigin(manifestText, origin, fetchImpl = fetch)
   await Promise.all(Array.from({ length: 4 }, worker));
   return { bad, ok: bad.length === 0 };
 }
+
+/** The hash two builds are compared by: sha256 of the manifest's exact bytes, in hex. The manifest names the commit, the sequence and every file's sha384. */
+export function manifestHash(manifestText) {
+  return createHash("sha256").update(manifestText, "utf8").digest("hex");
+}
+
+/** Two manifests compared: the commit and sequence they name, and the files that differ, that only one holds. */
+export function compareManifests(ours, theirs) {
+  const a = JSON.parse(ours);
+  const b = JSON.parse(theirs);
+  const differ = Object.keys(a.files).filter((name) => name in b.files && a.files[name] !== b.files[name]);
+  const onlyOurs = Object.keys(a.files).filter((name) => !(name in b.files));
+  const onlyTheirs = Object.keys(b.files).filter((name) => !(name in a.files));
+  const sameCommit = a.commit === b.commit && a.sequence === b.sequence;
+  return { sameCommit, differ, onlyOurs, onlyTheirs, ok: sameCommit && differ.length + onlyOurs.length + onlyTheirs.length === 0 && manifestHash(ours) === manifestHash(theirs) };
+}

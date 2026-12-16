@@ -29,9 +29,13 @@ if (!executablePath || !existsSync(executablePath)) {
 // ---- build, and measure ----
 
 const outDir = mkdtempSync(join(tmpdir(), "e2ee-page-"));
+// The app's own imports use the "@/" alias of tsconfig (src/); the harness has no app config, so it names the alias itself
+const alias = [{ find: /^@\//, replacement: `${join(root, "src")}/` }];
+
 await build({
   root: join(root, "e2e/e2ee"),
   configFile: false,
+  resolve: { alias },
   base: "./",
   logLevel: "warn",
   build: { outDir, emptyOutDir: true, target: "es2022", assetsInlineLimit: 0 },
@@ -58,7 +62,7 @@ if (process.env.E2EE_SIZES_OUT) writeFileSync(process.env.E2EE_SIZES_OUT, JSON.s
 
 // ---- the server: the built page, and the mock service on /api/e2ee ----
 
-const vite = await createViteServer({ root, configFile: false, appType: "custom", logLevel: "error", server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+const vite = await createViteServer({ root, configFile: false, resolve: { alias }, appType: "custom", logLevel: "error", server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
 const { MockE2eeService } = await vite.ssrLoadModule("/src/lib/e2ee/mock-service.ts");
 const service = new MockE2eeService();
 service.addMember("s1", "alice", "OWNER");
@@ -139,8 +143,11 @@ try {
   check("switch off: no request reached the server", service.log.length === 0, `${service.log.length} requests`);
 
   // The switch on: two browsers, two people.
-  const aliceDevice = await alice.evaluate(() => window.e2ee.open("alice"));
-  const bobDevice = await bob.evaluate(() => window.e2ee.open("bob"));
+  // Each person's first device makes the identity and registers: open, then set up
+  await alice.evaluate(() => window.e2ee.open("alice"));
+  await bob.evaluate(() => window.e2ee.open("bob"));
+  const aliceDevice = await alice.evaluate(() => window.e2ee.setUp());
+  const bobDevice = await bob.evaluate(() => window.e2ee.setUp());
   check("both devices start in a worker (OpenMLS in wasm)", /^[0-9a-f-]{36}$/.test(aliceDevice) && /^[0-9a-f-]{36}$/.test(bobDevice) && (await alice.evaluate(() => window.workersMade)) === 1);
 
   const { groupId } = await alice.evaluate(() => window.e2ee.createGroup("s1"));

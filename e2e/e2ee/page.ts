@@ -11,6 +11,11 @@ const api = {
     client = await E2eeClient.open({ enabled, profile });
     return client.deviceId;
   },
+  /** The first device of a person: makes the identity and its recovery key, then finishes the set-up (the device registers). */
+  async setUp(): Promise<string> {
+    await client!.beginSetup();
+    return (await client!.completeSetup(true)).deviceId;
+  },
   async groups() {
     return client!.groups();
   },

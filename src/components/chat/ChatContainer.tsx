@@ -17,6 +17,16 @@ import type { AttachmentWire } from "@/lib/attachments";
 
 export type MessageStatus = "PENDING" | "SENT" | "FAILED";
 
+/**
+ * What an end-to-end encrypted conversation does in place of the routes: the text is sealed and opened on the device, so the
+ * list and the composer call these and fetch nothing. Each answers the message as the device now holds it.
+ */
+export interface SealedDirect {
+  send: (content: string) => Promise<ClientMessage>;
+  edit: (messageId: string, content: string) => Promise<{ content: string; editedAt: string }>;
+  remove: (messageId: string) => Promise<void>;
+}
+
 export interface ClientMessage {
   id: string;
   clientId: string;
@@ -97,6 +107,8 @@ interface ChatContainerProps {
     empty: { title: string; text: string };
     hint: string;
     blockedNote: string | null;
+    /** Set for an encrypted conversation: send, edit and delete go through the device, and no files are attached. */
+    sealed?: SealedDirect;
   };
 }
 
@@ -190,6 +202,11 @@ export default function ChatContainer({
 
       // Background sync
       try {
+        if (direct?.sealed) {
+          const sealed = await direct.sealed.send(content);
+          setMessages((prev) => prev.map((m) => (m.clientId === clientId ? { ...sealed, status: "SENT" as const } : m)));
+          return;
+        }
         const res = await fetch(messagesPath, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -269,6 +286,11 @@ export default function ChatContainer({
 
       // Retry sync
       try {
+        if (direct?.sealed) {
+          const sealed = await direct.sealed.send(message.content);
+          setMessages((prev) => prev.map((m) => (m.clientId === message.clientId ? { ...sealed, status: "SENT" as const } : m)));
+          return;
+        }
         const res = await fetch(messagesPath, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -352,6 +374,7 @@ export default function ChatContainer({
           isRestricted={isRestricted}
           onSendMessage={sendMessage}
           attachmentsPath={attachmentsPath}
+          noFiles={Boolean(direct?.sealed)}
           members={members}
           typingNames={typingNames}
           onTyping={canPost && !direct ? signalTyping : undefined}

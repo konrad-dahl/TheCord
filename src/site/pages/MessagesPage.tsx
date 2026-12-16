@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import DirectWorkspace, { type ActiveConversation } from "@/components/direct/DirectWorkspace";
+import EncryptedDirectWorkspace from "@/components/direct/EncryptedDirectWorkspace";
+import E2eeProvider from "@/components/e2ee/E2eeProvider";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import ServerRail from "@/components/chat/ServerRail";
 import { PanelTrack } from "@/components/chat/Panels";
 import { channelsForUnread, membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
@@ -67,16 +70,31 @@ export default async function MessagesPage({ lang, params }: { lang: Lang; param
       return [];
     });
 
+  const workspaceProps = {
+    viewer: toPublicUser(user),
+    initialConversations: conversations,
+    initialNow: new Date().toISOString(),
+    active,
+    rail: <ServerRail servers={railServers} activeId={null} messagesActive />,
+  };
+
+  // With the encryption switch on, the conversations are made and read on the person's device; with it off the page is what it was
+  if (e2eeEnabled()) {
+    return (
+      <BlocksProvider initial={blockedIds}>
+        <E2eeProvider enabled profile={user.id}>
+          <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
+            <EncryptedDirectWorkspace {...workspaceProps} />
+          </PanelTrack>
+        </E2eeProvider>
+      </BlocksProvider>
+    );
+  }
+
   return (
     <BlocksProvider initial={blockedIds}>
       <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
-        <DirectWorkspace
-          viewer={toPublicUser(user)}
-          initialConversations={conversations}
-          initialNow={new Date().toISOString()}
-          active={active}
-          rail={<ServerRail servers={railServers} activeId={null} messagesActive />}
-        />
+        <DirectWorkspace {...workspaceProps} />
       </PanelTrack>
     </BlocksProvider>
   );

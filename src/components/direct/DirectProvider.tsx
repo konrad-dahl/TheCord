@@ -42,7 +42,19 @@ const RECONNECTING_NOTE_AFTER_MS = 3_000;
 const RETRY_MIN_MS = 3_000;
 const RETRY_MAX_MS = 30_000;
 
-const EVENT_TYPES = ["dm.created", "dm.updated", "dm.deleted", "dm.read", "mention.created", "notifications.changed"] as const satisfies readonly DirectEvent["type"][];
+// The e2ee.* events are sent only while the server's encryption switch is on (they carry no content: a group, a number or an id);
+// the pages that mount the device's client listen for them here, and with the switch off none ever arrives.
+const EVENT_TYPES = [
+  "dm.created",
+  "dm.updated",
+  "dm.deleted",
+  "dm.read",
+  "mention.created",
+  "notifications.changed",
+  "e2ee.message",
+  "e2ee.enrolment.requested",
+  "e2ee.enrolment.approved",
+] as const satisfies readonly DirectEvent["type"][];
 
 /**
  * The person's one live connection to GET /api/me/stream, shared by the header (the unread total), the messages

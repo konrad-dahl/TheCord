@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useRef, Dispatch, SetStateAction, useState } from "react";
 import { MemberRole } from "@prisma/client";
-import type { ClientMessage } from "./ChatContainer";
+import type { ClientMessage, SealedDirect } from "./ChatContainer";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
 import Avatar from "@/components/Avatar";
@@ -80,6 +80,8 @@ interface MessageListProps {
     messagesPath: string;
     toClient: (raw: never) => ClientMessage;
     empty: { title: string; text: string };
+    /** An encrypted conversation: edit and delete go through the device and nothing is fetched. */
+    sealed?: SealedDirect;
   };
 }
 
@@ -383,6 +385,13 @@ export default function MessageList({
   const handleDeleteMessage = async (messageId: string, reason?: string) => {
     setDeletingMessageId(messageId);
     try {
+      if (direct?.sealed) {
+        await direct.sealed.remove(messageId);
+        setRemovingMessageId(null);
+        setConfirmingMessageId(null);
+        setMessages((prev) => withoutMessage(prev, messageId));
+        return;
+      }
       const res = await fetch(`${messagesPath}/${messageId}`, {
         method: "DELETE",
         credentials: "include",
@@ -425,6 +434,13 @@ export default function MessageList({
     }
 
     try {
+      if (direct?.sealed) {
+        const saved = await direct.sealed.edit(messageId, toTokens(editContent, editPicks));
+        setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, content: saved.content, editedAt: saved.editedAt } : m)));
+        setEditingMessageId(null);
+        setEditContent("");
+        return;
+      }
       const res = await fetch(`${messagesPath}/${messageId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },

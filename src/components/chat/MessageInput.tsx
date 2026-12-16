@@ -21,6 +21,8 @@ interface MessageInputProps {
   onSendMessage: (content: string, attachments: AttachmentWire[]) => Promise<void>;
   /** Where a picked file is uploaded: the channel's or the conversation's attachments route. */
   attachmentsPath: string;
+  /** No files can be attached (an encrypted conversation takes text only for now): the paperclip is not drawn. */
+  noFiles?: boolean;
   /** The server's members, offered when the person types @. */
   members: PublicUser[];
   /** The names of the people typing in this channel, the viewer left out: shown as a line under the box. */
@@ -54,6 +56,7 @@ export default function MessageInput({
   isRestricted,
   onSendMessage,
   attachmentsPath,
+  noFiles = false,
   members,
   typingNames = [],
   onTyping,
@@ -260,29 +263,33 @@ export default function MessageInput({
         </p>
       )}
       <div className="message-input-row">
-        <input
-          ref={pickerRef}
-          type="file"
-          multiple
-          className="composer-file-input"
-          tabIndex={-1}
-          aria-hidden="true"
-          onChange={(e) => {
-            uploads.add([...(e.target.files ?? [])]);
-            // The same file can be picked again after it was taken out
-            e.target.value = "";
-          }}
-        />
-        <button
-          type="button"
-          className="btn btn-ghost btn-icon composer-attach"
-          onClick={() => pickerRef.current?.click()}
-          disabled={uploads.taken >= MAX_FILES_PER_MESSAGE}
-          title={t.chat.attach}
-          aria-label={t.chat.attach}
-        >
-          <Icon name="paperclip" size={20} />
-        </button>
+        {!noFiles && (
+          <>
+            <input
+              ref={pickerRef}
+              type="file"
+              multiple
+              className="composer-file-input"
+              tabIndex={-1}
+              aria-hidden="true"
+              onChange={(e) => {
+                uploads.add([...(e.target.files ?? [])]);
+                // The same file can be picked again after it was taken out
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon composer-attach"
+              onClick={() => pickerRef.current?.click()}
+              disabled={uploads.taken >= MAX_FILES_PER_MESSAGE}
+              title={t.chat.attach}
+              aria-label={t.chat.attach}
+            >
+              <Icon name="paperclip" size={20} />
+            </button>
+          </>
+        )}
         <div className="message-input-box">
           {open && (
             <ul id={listId} className="mention-menu" role="listbox" aria-label={t.chat.mentionListLabel}>

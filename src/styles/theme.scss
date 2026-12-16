@@ -5661,6 +5661,97 @@ input[type="search"].emoji-picker-search {
   font-style: italic;
 }
 
+// A conversation while the encryption is on: the note above the messages, the identity screens in place of them, and the legacy list
+.direct-sealed-top {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  max-height: 45%;
+  overflow-y: auto;
+  padding: 0 var(--space-md);
+}
+
+.direct-sealed-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin: var(--space-sm) 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}
+
+.direct-sealed-state,
+.direct-identity {
+  margin: 0;
+  padding: var(--space-md);
+  overflow-y: auto;
+}
+
+.direct-legacy {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--color-bg-secondary);
+}
+
+.direct-legacy-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.direct-legacy-count,
+.direct-legacy-time {
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-normal, 400);
+  color: var(--color-text-tertiary);
+}
+
+.direct-legacy-note {
+  margin: var(--space-xs) 0 var(--space-sm);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}
+
+.direct-legacy-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.direct-legacy-item {
+  padding: var(--space-xs) 0;
+}
+
+.direct-legacy-author {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.direct-legacy-text {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.direct-encryption {
+  padding: var(--space-sm) var(--space-md);
+}
+
+.direct-encryption-summary {
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
 .direct-row-text {
   min-width: 0;
   overflow: hidden;

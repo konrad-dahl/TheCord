@@ -1,0 +1,48 @@
+"use client";
+
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { E2eeClient } from "@/lib/e2ee/client";
+
+/** Where the person's device stands: being opened, not openable in this browser, or open (its `state` says whether it is ready). */
+export type E2eePhase = { kind: "starting" } | { kind: "failed"; error: unknown } | { kind: "open"; client: E2eeClient };
+
+const E2eeContext = createContext<E2eePhase | null>(null);
+
+/** The device's client, or null on a page that is not under an `E2eeProvider` (the switch is off, so nothing was mounted). */
+export function useE2ee(): E2eePhase | null {
+  return useContext(E2eeContext);
+}
+
+/**
+ * Opens the person's device once for the pages under it and closes it when they go. Only a page that was handed the server's switch
+ * as `true` mounts it (a server component passes `e2eeEnabled()`), and the client refuses again on its own if `enabled` is false, so
+ * with the switch off no worker is started, no database opened and no request made. `profile` is the user id: two people in one
+ * browser never share a device record. `open` is for tests, to open the device some other way than a worker.
+ */
+export default function E2eeProvider({ enabled, profile, open, children }: { enabled: boolean; profile: string; open?: () => Promise<E2eeClient>; children: ReactNode }) {
+  const [phase, setPhase] = useState<E2eePhase>({ kind: "starting" });
+  const openRef = useRef(open);
+
+  useEffect(() => {
+    let cancelled = false;
+    let opened: E2eeClient | null = null;
+    (openRef.current ? openRef.current() : E2eeClient.open({ enabled, profile })).then(
+      (client) => {
+        // The page left before the device was open: close it again, and the next mount opens its own
+        if (cancelled) return client.close();
+        opened = client;
+        setPhase({ kind: "open", client });
+      },
+      (error) => {
+        if (!cancelled) setPhase({ kind: "failed", error });
+      },
+    );
+    return () => {
+      cancelled = true;
+      opened?.close();
+    };
+  }, [enabled, profile]);
+
+  const value = useMemo(() => phase, [phase]);
+  return <E2eeContext.Provider value={value}>{children}</E2eeContext.Provider>;
+}

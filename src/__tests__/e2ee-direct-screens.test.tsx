@@ -1,0 +1,490 @@
+// The direct messages through the mounted screens, with the encryption switch on: two people set their devices up on the identity
+// screens, open a conversation, exchange messages in the composer and the list, and the database holds ciphertext only. The device is the
+// real one (the wasm engine behind the page's own `E2eeClient`, the worker stood in for by a function call) and the server is the real
+// /api/e2ee routes on an in-memory database; only the session and the plaintext conversation routes are stood in for. The screens are
+// what the chat pages mount: EncryptedDirectWorkspace under the same providers the page uses, E2eeProvider, DirectProvider (its stream
+// is the real event bus the routes publish to) and BlocksProvider.
+import { webcrypto } from "node:crypto";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createFakeE2eeDb } from "./fake-e2ee-db";
+import { people, session, type Who } from "./e2ee-helpers";
+import { loadModule, newBrowser, type Browser } from "./e2ee-browser-fakes";
+import { routeFetch } from "./e2ee-route-fetch";
+import { PanelTrack } from "@/components/chat/Panels";
+import DirectProvider from "@/components/direct/DirectProvider";
+import EncryptedDirectWorkspace from "@/components/direct/EncryptedDirectWorkspace";
+import E2eeProvider from "@/components/e2ee/E2eeProvider";
+import { BlocksProvider } from "@/components/safety/BlocksProvider";
+import { DebugProvider } from "@/contexts/DebugContext";
+import { I18nProvider } from "@/i18n/I18nProvider";
+import { dictionary, type Lang } from "@/i18n/dictionary";
+import type { ConversationSummary } from "@/lib/direct";
+import { E2eeApi } from "@/lib/e2ee/api";
+import { E2eeClient } from "@/lib/e2ee/client";
+import { E2eeEngine as Engine, type E2eeEngine } from "@/lib/e2ee/engine";
+import { createHandler } from "@/lib/e2ee/handler";
+import type { Reply, Request } from "@/lib/e2ee/rpc";
+import { Vault } from "@/lib/e2ee/vault";
+import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.setConfig({ testTimeout: 120_000 });
+
+const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
+
+vi.mock("@/lib/prisma", () => ({ prisma: new Proxy({}, { get: (_target, key) => (db.current.prisma as never)[key] }) }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/meddelanden" }));
+vi.mock("@/lib/second-factor/gate", () => ({ requireFreshProof: vi.fn(async () => null) }));
+vi.mock("@/lib/auth", () => ({
+  getAcceptedUser: vi.fn(async () => (session.person ? { user: session.person, refusal: null } : { user: null, refusal: null })),
+}));
+vi.mock("@/lib/direct", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/direct")>()),
+  mayMessage: async (a: string, b: string) => {
+    const servers = (id: string) => db.current.tables.member.rows.filter((m) => m.userId === id).map((m) => m.serverId);
+    return servers(a).some((s) => servers(b).includes(s));
+  },
+}));
+
+const A = people.alice;
+const B = people.bob;
+const CONVERSATION = "11111111-1111-4111-8111-111111111111";
+const publicUser = (p: { id: string; name: string }) => ({ id: p.id, name: p.name, avatarId: null });
+
+// ---- what stands in for the browser ----
+
+/** The Worker the page's client talks to, run in this thread over the real handler. */
+class InlineWorker {
+  onmessage: ((event: MessageEvent<Reply>) => void) | null = null;
+  constructor(private handle: (request: Request) => Promise<Reply>) {}
+  postMessage(request: Request) {
+    void this.handle(request).then((reply) => setTimeout(() => this.onmessage?.({ data: reply } as MessageEvent<Reply>), 0));
+  }
+  terminate() {}
+}
+
+/** The person's stream: the real event bus the routes publish to, in the shape of an EventSource. */
+class BusEventSource {
+  static CLOSED = 2;
+  static user: string | null = null;
+  readyState = 0;
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  private listeners = new Map<string, Array<(message: { data: string }) => void>>();
+  private stop: () => void;
+  constructor(readonly url: string) {
+    this.stop = subscribeUser(BusEventSource.user!, (event: DirectEvent) => {
+      for (const listener of this.listeners.get(event.type) ?? []) listener({ data: JSON.stringify(event) });
+    });
+    setTimeout(() => {
+      this.readyState = 1;
+      this.onopen?.();
+    }, 0);
+  }
+  addEventListener(type: string, listener: (message: { data: string }) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  close() {
+    this.readyState = BusEventSource.CLOSED;
+    this.stop();
+  }
+}
+
+/** The plaintext half of the server, as far as the screens ask it: the list of conversations and the old messages. */
+const plaintext = {
+  legacy: [] as { id: string; content: string; author: { id: string; name: string; avatarId: null }; sentAt: string }[],
+  requests: [] as string[],
+};
+
+let who: Who = "alice";
+const browsers = new Map<string, Browser>();
+const mounted: { root: Root; container: HTMLDivElement }[] = [];
+
+/** One `fetch` for the page: the e2ee routes are the real ones, as the person whose screen is on. */
+function pageFetch(person: Who) {
+  const e2ee = routeFetch(person);
+  return async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    plaintext.requests.push(`${init?.method ?? "GET"} ${url}`);
+    if (url.startsWith("/api/e2ee")) return e2ee(url, init as never);
+    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    if (url.startsWith("/api/conversations/unread")) return json({ total: 0 });
+    if (url.startsWith(`/api/conversations/${CONVERSATION}/messages`)) return json({ messages: plaintext.legacy.map((m) => ({ ...m, clientId: m.id, status: "SENT", sequence: 1, conversationId: CONVERSATION, createdAt: m.sentAt, editedAt: null, attachments: [] })) });
+    if (url.startsWith("/api/conversations")) return json({ conversations: [listRow(person)], unreadTotal: 0 });
+    return json({});
+  };
+}
+
+const listRow = (person: Who): ConversationSummary => {
+  const other = person === "alice" ? B : A;
+  const old = plaintext.legacy[plaintext.legacy.length - 1];
+  return {
+    id: CONVERSATION,
+    other: publicUser(other),
+    last: old ? { excerpt: old.content, sentAt: old.sentAt, authorId: old.author.id } : null,
+    unread: 0,
+    e2eeGroupId: null,
+    legacy: plaintext.legacy.length > 0,
+  };
+};
+
+async function engineFor(person: Who, browser: Browser): Promise<E2eeEngine> {
+  return Engine.create({
+    enabled: true,
+    profile: people[person].id,
+    Mls: await loadModule(),
+    store: browser.store,
+    vault: new Vault(browser.keys),
+    locks: browser.locks,
+    api: new E2eeApi(routeFetch(person)),
+  });
+}
+
+/** The page's client over a device: what `E2eeClient.open` makes in a browser, with the worker in this thread. */
+const openDevice = (person: Who, browser: Browser) => () => E2eeClient.open({ enabled: true, profile: people[person].id, createWorker: () => new InlineWorker(createHandler(() => engineFor(person, browser))) as unknown as Worker });
+
+interface Screen {
+  container: HTMLElement;
+  unmount: () => Promise<void>;
+}
+
+/** The messages page for a person as the server draws it: the workspace under the providers, on that person's browser. */
+async function mount(person: Who, options: { browser?: string; active?: boolean; lang?: Lang; node?: ReactNode } = {}): Promise<Screen> {
+  who = person;
+  BusEventSource.user = people[person].id;
+  const browserKey = options.browser ?? person;
+  if (!browsers.has(browserKey)) browsers.set(browserKey, newBrowser());
+  const browser = browsers.get(browserKey)!;
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  mounted.push({ root, container });
+  const other = person === "alice" ? B : A;
+  const active = options.active === false ? null : { id: CONVERSATION, other: publicUser(other), canSend: true };
+  await act(async () =>
+    root.render(
+      <I18nProvider lang={options.lang ?? "en"}>
+        <DebugProvider>
+          <BlocksProvider initial={[]}>
+            <DirectProvider initialUnread={0}>
+              <E2eeProvider enabled profile={people[person].id} open={openDevice(person, browser)}>
+                <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
+                  <EncryptedDirectWorkspace viewer={publicUser(people[person])} initialConversations={[listRow(person)]} initialNow={new Date().toISOString()} active={active} />
+                </PanelTrack>
+              </E2eeProvider>
+            </DirectProvider>
+          </BlocksProvider>
+        </DebugProvider>
+      </I18nProvider>,
+    ),
+  );
+  return {
+    container,
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+      mounted.splice(mounted.findIndex((m) => m.root === root), 1);
+    },
+  };
+}
+
+/** Lets what the page started finish: the worker, the routes, the stream. */
+async function settle(until: () => boolean, what: string) {
+  for (let i = 0; i < 400; i++) {
+    if (until()) return;
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 25));
+    });
+  }
+  throw new Error(`Never reached: ${what}\n${document.body.textContent}`);
+}
+const text = () => document.body.textContent ?? "";
+const button = (label: string | RegExp) => [...document.querySelectorAll("button")].find((b) => (typeof label === "string" ? b.textContent?.includes(label) : label.test(b.textContent ?? "")));
+const click = async (el: Element | null | undefined) => {
+  if (!el) throw new Error(`nothing to click\n${text()}`);
+  await act(async () => (el as HTMLElement).click());
+};
+const typeInto = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const composer = () => document.querySelector<HTMLTextAreaElement>("textarea.message-input-field");
+const send = async (value: string) => {
+  await settle(() => !!composer(), "the composer");
+  await typeInto(composer()!, value);
+  await click(document.querySelector("button.message-send"));
+};
+
+/** The first device of a person, through the screens: the recovery key is shown, the box is ticked, the set-up finishes. */
+async function setUp(person: Who) {
+  const screen = await mount(person, { active: true });
+  await settle(() => !!document.querySelector(".e2ee-recovery code"), "the recovery key");
+  const key = document.querySelector(".e2ee-recovery code")!.textContent!;
+  expect(key).toMatch(/^([A-Z0-9]{5}-){10}[A-Z0-9]{5}$/);
+  await click(document.querySelector(".e2ee-ack input"));
+  await click(button("Finish set-up"));
+  // The device is ready when the identity screen is gone and the conversation says where it stands: a composer, or the note that the
+  // other person has not set up yet, or that this device waits to be added to a group the other made first
+  const standing = () => !!composer() || text().includes(dictionary.en.direct.sealedJoining) || /not set up encryption yet/.test(text());
+  await settle(standing, "a ready device");
+  await screen.unmount();
+  return key;
+}
+
+beforeEach(() => {
+  // jsdom has no Web Crypto of its own; the device wants the real one
+  vi.stubGlobal("crypto", webcrypto);
+  db.current = createFakeE2eeDb();
+  vi.stubEnv("E2EE_ENABLED", "true");
+  db.current.tables.member.rows.push({ id: "m1", userId: A.id, serverId: "s1", role: "OWNER" }, { id: "m2", userId: B.id, serverId: "s1", role: "GUEST" });
+  const [one, two] = [A.id, B.id].sort();
+  db.current.tables.conversation.rows.push({ id: CONVERSATION, userOneId: one, userTwoId: two });
+  browsers.clear();
+  plaintext.legacy = [];
+  plaintext.requests = [];
+  vi.stubGlobal("EventSource", BusEventSource);
+  vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => pageFetch(who)(input, init));
+  vi.stubGlobal("alert", vi.fn());
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+  window.HTMLElement.prototype.scrollTo = vi.fn();
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
+});
+afterEach(async () => {
+  for (const { root, container } of mounted.splice(0)) {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("two people exchange direct messages through the mounted screens", () => {
+  it("sets each device up on the identity screens, then sends and reads messages that the database holds only as ciphertext", async () => {
+    const aliceKey = await setUp("alice");
+    await setUp("bob");
+    expect(aliceKey).not.toBe("");
+    expect(db.current.tables.e2eeDevice.rows.filter((d) => !d.revokedAt)).toHaveLength(2);
+
+    // Alice opens the conversation: the screen makes the group, adds Bob's device and says the conversation is encrypted
+    const alice = await mount("alice");
+    await settle(() => !!composer(), "Alice's composer");
+    expect(text()).toContain(dictionary.en.direct.sealedNote);
+    expect(document.querySelector(".message-input-hint")?.textContent).toBe(dictionary.en.direct.sealedHint);
+    expect(document.querySelector(".composer-attach")).toBeNull();
+    await send("hello Bob, the secret is 7f3a-needle");
+    await settle(() => /7f3a-needle/.test(document.querySelector(".chat-feed")?.textContent ?? ""), "Alice's own message in her list");
+    await alice.unmount();
+
+    // Bob opens it on his own device: the welcome is taken, Alice's message is read and shown
+    const bob = await mount("bob");
+    await settle(() => /7f3a-needle/.test(document.querySelector(".chat-feed")?.textContent ?? ""), "Alice's message on Bob's screen");
+    await send("and hello back, answer 91c2-needle");
+    await settle(() => /91c2-needle/.test(document.querySelector(".chat-feed")?.textContent ?? ""), "Bob's reply in his list");
+    await bob.unmount();
+
+    // Alice comes back (a reload: a new page on the same browser) and reads the reply
+    const again = await mount("alice");
+    await settle(() => /91c2-needle/.test(document.querySelector(".chat-feed")?.textContent ?? ""), "Bob's reply on Alice's screen");
+    expect(document.querySelector(".chat-feed")?.textContent).toContain("7f3a-needle");
+    await again.unmount();
+
+    // The database holds the two messages as ciphertext rows and not a word of them
+    const stored = db.current.tables.e2eeMessage.rows;
+    expect(stored.length).toBeGreaterThanOrEqual(2);
+    const dump = db.current.dump();
+    for (const needle of ["7f3a-needle", "91c2-needle", "hello Bob", "hello back"]) expect(dump).not.toContain(needle);
+    for (const row of stored) expect(Buffer.isBuffer(row.ciphertext) || row.ciphertext instanceof Uint8Array).toBe(true);
+    // and no plaintext route was used to send them
+    expect(plaintext.requests.filter((r) => r.startsWith("POST /api/conversations/") && r.includes("/messages"))).toEqual([]);
+  });
+
+  it("reads a message that arrives while the screen is open, from the stream's event", async () => {
+    await setUp("alice");
+    await setUp("bob");
+    const alice = await mount("alice");
+    await settle(() => !!composer(), "Alice's composer");
+
+    // Bob's device (his own browser, no screen) writes into the conversation: the route tells Alice's stream, and her screen reads it
+    const bob = await engineFor("bob", browsers.get("bob")!);
+    await bob.open();
+    await bob.dm.open(CONVERSATION, A.id);
+    await bob.dm.send(CONVERSATION, { text: "pushed while you watch, 55d0-needle" });
+    await settle(() => /55d0-needle/.test(document.querySelector(".chat-feed")?.textContent ?? ""), "the live message on Alice's screen");
+    expect(db.current.dump()).not.toContain("55d0-needle");
+    await alice.unmount();
+  });
+
+  it("edits and deletes a message of one's own through the list, and the other person's screen follows", async () => {
+    await setUp("alice");
+    await setUp("bob");
+    const feed = () => document.querySelector(".chat-feed")?.textContent ?? "";
+    const alice = await mount("alice");
+    await send("first draft, typo 3b8e-needle");
+    await settle(() => /3b8e-needle/.test(feed()) && !!document.querySelector(".chat-feed .message-status-sent"), "the message, sent");
+
+    // Edit: the pencil on the message (shown while the pointer is over it), the new text, Save
+    const hover = async () => act(async () => document.querySelector<HTMLElement>(".chat-feed [data-message-id]")?.focus());
+    await hover();
+    await click(document.querySelector(`.chat-feed button[aria-label="${dictionary.en.chat.edit}"]`));
+    await typeInto(document.querySelector<HTMLTextAreaElement>(".message-edit-textarea")!, "second draft, fixed c9a1-needle");
+    await click(button(dictionary.en.chat.save));
+    await settle(() => /c9a1-needle/.test(feed()) && !/3b8e-needle/.test(feed()), "the edited text");
+    await alice.unmount();
+
+    // Bob reads the edited message, not the first draft
+    const bob = await mount("bob");
+    await settle(() => /c9a1-needle/.test(feed()), "the edit on Bob's screen");
+    expect(feed()).not.toContain("3b8e-needle");
+    await bob.unmount();
+
+    // Delete: the cross on the message, the question, the confirmation
+    const again = await mount("alice");
+    await settle(() => /c9a1-needle/.test(feed()), "the message after a reload");
+    await hover();
+    await click(document.querySelector(`.chat-feed button[aria-label="${dictionary.en.chat.delete}"]`));
+    await click([...document.querySelectorAll(".message-confirm button")].find((b) => b.textContent === dictionary.en.chat.delete));
+    await settle(() => !/c9a1-needle/.test(feed()), "the message gone from Alice's list");
+    await again.unmount();
+    const last = await mount("bob");
+    await settle(() => !!composer(), "Bob's composer");
+    await settle(() => !/c9a1-needle/.test(feed()), "the message gone from Bob's list");
+    await last.unmount();
+
+    const dump = db.current.dump();
+    for (const needle of ["3b8e-needle", "c9a1-needle"]) expect(dump).not.toContain(needle);
+  });
+});
+
+describe("a conversation that holds plaintext from before the switch", () => {
+  it("shows it in a list of its own, labelled legacy and not encrypted, read-only, apart from the encrypted messages", async () => {
+    plaintext.legacy = [
+      { id: "old-1", content: "an old plaintext line from Bob", author: publicUser(B), sentAt: "2026-12-01T10:00:00.000Z" },
+      { id: "old-2", content: "and another one, readable", author: publicUser(A), sentAt: "2026-12-01T10:05:00.000Z" },
+    ];
+    await setUp("alice");
+    await setUp("bob");
+    const alice = await mount("alice");
+    await settle(() => !!composer(), "the composer");
+    await send("a new encrypted one, 6d21-needle");
+    await settle(() => /6d21-needle/.test(document.querySelector(".chat-feed")?.textContent ?? ""), "the encrypted message");
+
+    const legacy = document.querySelector("[data-legacy-list]")!;
+    expect(legacy).not.toBeNull();
+    expect(legacy.textContent).toContain(dictionary.en.direct.legacyTitle);
+    expect(legacy.textContent).toContain("an old plaintext line from Bob");
+    expect(legacy.textContent).toContain("and another one, readable");
+    // read-only: no field, no button that changes a message
+    expect(legacy.querySelector("textarea, input, [contenteditable]")).toBeNull();
+    expect([...legacy.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(dictionary.en.chat.send);
+    // apart: the legacy lines are not in the encrypted list, and the encrypted line is not in the legacy one
+    expect(document.querySelector(".chat-feed")?.textContent).not.toContain("an old plaintext line");
+    expect(legacy.textContent).not.toContain("6d21-needle");
+    // the list of conversations says it is not encrypted
+    expect(document.querySelector(".direct-row-legacy")?.textContent).toBe(dictionary.en.direct.legacy);
+    await alice.unmount();
+  });
+
+  it("is labelled in Swedish on the Swedish pages", async () => {
+    plaintext.legacy = [{ id: "old-1", content: "en gammal rad", author: publicUser(B), sentAt: "2026-12-01T10:00:00.000Z" }];
+    await setUp("alice");
+    await setUp("bob");
+    const alice = await mount("alice", { lang: "sv" });
+    await settle(() => !!document.querySelector("[data-legacy-list]"), "the legacy list");
+    expect(document.querySelector("[data-legacy-list]")!.textContent).toContain(dictionary.sv.direct.legacyTitle);
+    expect(dictionary.sv.direct.legacyTitle).toMatch(/inte krypterade/);
+    await alice.unmount();
+  });
+
+  it("shows no legacy list for a conversation with none", async () => {
+    await setUp("alice");
+    await setUp("bob");
+    const alice = await mount("alice");
+    await settle(() => !!composer(), "the composer");
+    expect(document.querySelector("[data-legacy-list]")).toBeNull();
+    await alice.unmount();
+  });
+});
+
+describe("the identity screens are reachable from the page", () => {
+  it("asks a new device of a person to be approved on a device they already use", async () => {
+    await setUp("alice");
+    await setUp("bob");
+
+    // The first device is open on the page; a second browser of Alice's asks to be added
+    const first = await mount("alice", { active: false });
+    await settle(() => !!document.querySelector(".direct-encryption"), "the first device's page");
+    const second = await mount("alice", { browser: "alice-phone", active: false });
+    who = "alice";
+    await settle(() => /Ask a device I already use/.test(text()), "the new device's screen");
+    await click(button("Ask a device I already use"));
+    await settle(() => !!document.querySelector(".e2ee-digits code"), "the code");
+    const code = document.querySelector(".e2ee-digits code")!.textContent!;
+
+    // On the first device the person types the code under Encryption
+    const approve = first.container.querySelector<HTMLInputElement>(".direct-encryption input[type=text]")!;
+    await settle(() => /1 device is waiting/.test(first.container.textContent ?? ""), "the waiting request on the first device");
+    await typeInto(approve, code);
+    await click([...first.container.querySelectorAll("button")].find((b) => b.textContent === dictionary.en.e2ee.approveButton));
+    await settle(() => /The device was added/.test(first.container.textContent ?? ""), "the approval");
+    // The new device is told on its stream and becomes ready: no identity screen is left on it
+    await settle(() => !second.container.querySelector(".e2ee-new-device"), "the new device ready");
+    expect(db.current.tables.e2eeDevice.rows.filter((d) => d.userId === A.id && !d.revokedAt)).toHaveLength(2);
+    await second.unmount();
+    await first.unmount();
+  });
+
+  it("warns, with both safety numbers, when the other person's key has changed, and goes on once it is accepted", async () => {
+    await setUp("alice");
+    await setUp("bob");
+    const first = await mount("alice");
+    await settle(() => !!composer(), "the composer");
+    await send("before the change, 2c47-needle");
+    await settle(() => /2c47-needle/.test(document.querySelector(".chat-feed")?.textContent ?? ""), "the message");
+    await first.unmount();
+
+    // Bob loses everything and starts over: the log is valid and names a new identity
+    browsers.set("bob", newBrowser());
+    const fresh = await engineFor("bob", browsers.get("bob")!);
+    expect((await fresh.open()).state).toBe("enrol");
+    await fresh.beginSetup();
+    await fresh.completeSetup({ acknowledged: true });
+
+    const alice = await mount("alice");
+    await settle(() => !!document.querySelector(".e2ee-warning-box"), "the warning");
+    const warning = document.querySelector(".e2ee-warning-box")!;
+    expect(warning.textContent).toContain(dictionary.en.e2ee.contactChangedTitle(B.name));
+    expect(warning.querySelectorAll("code")).toHaveLength(2);
+    // the composer is closed while the warning stands
+    expect(composer()).toBeNull();
+    await click(button(dictionary.en.e2ee.contactAccept));
+    await settle(() => !document.querySelector(".e2ee-warning-box"), "the warning gone after accepting");
+    await alice.unmount();
+  });
+
+  it("shows the safety number with the other person from the conversation", async () => {
+    await setUp("alice");
+    await setUp("bob");
+    const alice = await mount("alice");
+    await settle(() => !!button(dictionary.en.direct.safetyButton), "the safety button");
+    await click(button(dictionary.en.direct.safetyButton));
+    await settle(() => !!document.querySelector(".e2ee-safety"), "the safety number");
+    expect(document.querySelector(".e2ee-safety code")?.textContent).toMatch(/^(\d{5} ?){12}$/);
+    await alice.unmount();
+  });
+
+  it("tells a person that the other has not set up encryption yet, and lets nothing be sent", async () => {
+    await setUp("alice");
+    const alice = await mount("alice");
+    await settle(() => new RegExp(`${B.name} has not set up encryption yet`).test(text()), "the note");
+    expect(composer()).toBeNull();
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(0);
+    await alice.unmount();
+  });
+});
+

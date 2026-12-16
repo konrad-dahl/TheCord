@@ -8,9 +8,10 @@ import type { IdentityClient, Subscribe } from "./types";
 
 /**
  * On a device that holds the identity: the person types the code the new device shows. How many devices wait is read when the page opens
- * and again when the stream says a request arrived (`e2ee.enrolment.requested`): nothing here asks on a timer.
+ * and again when the stream says a request arrived (`e2ee.enrolment.requested`): nothing here asks on a timer. `onApproved` runs once a
+ * device was certified, so the page can add it to the conversations this device holds.
  */
-export default function ApproveDevice({ client, subscribe }: { client: IdentityClient; subscribe?: Subscribe }) {
+export default function ApproveDevice({ client, subscribe, onApproved }: { client: IdentityClient; subscribe?: Subscribe; onApproved?: () => void }) {
   const { t } = useI18n();
   const s = t.e2ee;
   const id = useId();
@@ -48,6 +49,7 @@ export default function ApproveDevice({ client, subscribe }: { client: IdentityC
       setDone(true);
       setCode("");
       setWaiting((n) => Math.max(0, n - 1));
+      onApproved?.();
     } catch (failure) {
       setError(identityMessage(t, failure, s.approveFailed));
     } finally {

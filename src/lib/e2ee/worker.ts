@@ -1,4 +1,5 @@
 import { E2eeApi } from "./api";
+import { HttpFileTransport } from "./dm-http";
 import { E2eeEngine } from "./engine";
 import { createHandler } from "./handler";
 import { IdbKeyStore, IdbStateStore, openDatabase } from "./idb";
@@ -23,6 +24,7 @@ const handle = createHandler(async (options) => {
     vault: new Vault(new IdbKeyStore(db)),
     locks: webLocks(),
     api: new E2eeApi((input, init) => fetch(input, init), options.apiBase),
+    files: new HttpFileTransport((input, init) => fetch(input, init)),
   });
 });
 

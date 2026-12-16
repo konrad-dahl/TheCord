@@ -19,7 +19,9 @@ import {
   LOG_START,
   safetyNumber,
   safetyQrPayload,
+  sign,
   signLogEntry,
+  verify,
   verifyCertificate,
   type DeviceCertificate,
   type Identity,
@@ -29,6 +31,8 @@ import {
 import { newRecoveryKey, openSecretStorage, parseRecoveryKey, passkeyProof, formatRecoveryKey, recoveryProof, sealSecretStorage, unwrapWithPasskey, wrapForPasskey } from "./recovery";
 import { E2eeDisabledError, requireE2ee } from "./flag";
 import { lockName, type LockMode, type LockProvider } from "./locks";
+import { DirectMessages, type FileTransport } from "./dm";
+import { DM_DOMAIN, signedBytes } from "./dm-protocol";
 import type { StateStore } from "./store";
 import type { Vault } from "./vault";
 import type { Mls } from "./wasm/pkg/mls";
@@ -144,6 +148,8 @@ export interface EngineDeps {
   vault: Vault;
   locks: LockProvider;
   api: E2eeApi;
+  /** Where the ciphertext of a file goes and comes from (the page's own routes); a test gives its own. */
+  files?: FileTransport;
   randomUUID?: () => string;
   now?: () => number;
 }
@@ -165,6 +171,8 @@ export interface GroupSummary {
   removed: boolean;
   /** Devices in the group that no signed device list stood behind when last checked (empty when all do). */
   unverified: string[];
+  /** The number of the last message this device has gone through (opened, or skipped because it joined after it). */
+  cursor: number;
 }
 
 export interface ContactStatus {
@@ -197,8 +205,12 @@ const MAX_DEVICES = 10;
  */
 export class E2eeEngine {
   private cache: Session | null = null;
+  /** The direct messages of this device: the conversations, files, read markers, search and export (src/lib/e2ee/dm.ts). */
+  readonly dm: DirectMessages;
 
-  private constructor(private deps: EngineDeps) {}
+  private constructor(private deps: EngineDeps) {
+    this.dm = new DirectMessages(this, deps.api, deps.files ?? null, { now: deps.now, randomUUID: deps.randomUUID });
+  }
 
   /** Every way into the engine starts here, and stops here while the switch is off. */
   static create(deps: EngineDeps): E2eeEngine {
@@ -331,6 +343,73 @@ export class E2eeEngine {
     }
     s.meta.registered = true;
     await this.save(s);
+  }
+
+  // ---- who sent a message, and what this device keeps beside its state ----
+
+  /** The person's id and this device's id, once the device has been opened. */
+  whoami(): Promise<{ userId: string; deviceId: string }> {
+    return this.txn("shared", async (s) => ({ userId: this.userId(s), deviceId: s.meta.deviceId }));
+  }
+
+  /**
+   * Signs `content` for a group with the person's identity key (which every certified device holds), in the direct-message
+   * domain and bound to the group, so the signature cannot be moved to another group. The receiver's `checkAttestations` is
+   * how a message is known to be from the person it says: the group's own framing does not tell the module who sent it.
+   */
+  attest(groupId: string, content: Uint8Array): Promise<{ userId: string; signature: Uint8Array }> {
+    return this.txn("shared", async (s) => ({ userId: this.userId(s), signature: await sign(await this.identity(s), DM_DOMAIN, signedBytes(groupId, content)) }));
+  }
+
+  /**
+   * Whether each item is signed by the person it names: the signature has to check against the identity key that person's signed
+   * key log shows now, which is the key this device first saw for them (or accepted). A person whose key changed since, or who has
+   * no log, fails every item until the change is accepted. The key log is read once for each person, however many items they have.
+   */
+  checkAttestations(groupId: string, items: { userId: string; content: Uint8Array; signature: Uint8Array }[]): Promise<boolean[]> {
+    return this.txn("exclusive", async (s) => {
+      const keys = new Map<string, Uint8Array | null>();
+      for (const userId of new Set(items.map((i) => i.userId))) {
+        try {
+          const person = userId === s.meta.userId ? await this.ownKeys(s) : await this.contactKeys(s, userId);
+          keys.set(userId, fromB64u(person.identityKey));
+        } catch (error) {
+          if (!(error instanceof KeyChangedError || error instanceof SetupRequiredError || error instanceof IdentityError || error instanceof IdentityReplacedError)) throw error;
+          keys.set(userId, null);
+        }
+      }
+      await this.save(s);
+      const out: boolean[] = [];
+      for (const item of items) {
+        const key = keys.get(item.userId);
+        out.push(key ? await verify(key, DM_DOMAIN, signedBytes(groupId, item.content), item.signature) : false);
+      }
+      return out;
+    });
+  }
+
+  /** What this device keeps beside its state, sealed under the same key and under the same lock (the conversations' messages, markers and index). */
+  localRead(name: string): Promise<Uint8Array | null> {
+    return this.deps.locks.request(lockName(this.deps.profile), "shared", async () => {
+      const sealed = await this.deps.store.read(`${this.deps.profile}#${name}`);
+      return sealed ? this.deps.vault.open(this.deps.profile, sealed, name) : null;
+    });
+  }
+
+  /**
+   * Reads a record, lets `change` make the next one and writes it, all under the profile's lock, so two tabs that fold the same
+   * messages in take turns and the second starts from what the first wrote. `change` answers null to leave it as it is. It must
+   * not call anything else of the engine (the lock is not re-entrant).
+   */
+  localUpdate<T>(name: string, change: (current: Uint8Array | null) => Promise<{ data: Uint8Array | null; result: T }> | { data: Uint8Array | null; result: T }): Promise<T> {
+    return this.deps.locks.request(lockName(this.deps.profile), "exclusive", async () => {
+      const { store, vault, profile } = this.deps;
+      const key = `${profile}#${name}`;
+      const sealed = await store.read(key);
+      const { data, result } = await change(sealed ? await vault.open(profile, sealed, name) : null);
+      if (data) await store.write(key, sealed?.version ?? 0, await vault.seal(profile, (sealed?.version ?? 0) + 1, data, name));
+      return result;
+    });
   }
 
   // ---- key logs, pins and verified devices ----
@@ -837,6 +916,7 @@ export class E2eeEngine {
       devices: gm.removed ? [] : readFrames(s.mls.members(utf8(groupId))).map(text),
       removed: gm.removed,
       unverified: gm.unverified ?? [],
+      cursor: gm.cursor,
     }));
   }
 

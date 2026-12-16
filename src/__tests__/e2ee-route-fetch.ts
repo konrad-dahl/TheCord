@@ -22,6 +22,9 @@ import * as group from "@/app/api/e2ee/groups/[groupId]/route";
 import * as commits from "@/app/api/e2ee/groups/[groupId]/commits/route";
 import * as messages from "@/app/api/e2ee/groups/[groupId]/messages/route";
 import * as pending from "@/app/api/e2ee/groups/[groupId]/pending-joins/route";
+import * as direct from "@/app/api/e2ee/direct/route";
+import * as directOne from "@/app/api/e2ee/direct/[conversationId]/route";
+import * as selfGroup from "@/app/api/e2ee/self-group/route";
 import * as welcomes from "@/app/api/e2ee/welcomes/route";
 import * as welcomeOne from "@/app/api/e2ee/welcomes/[id]/route";
 
@@ -45,6 +48,9 @@ const ROUTES: Route[] = [
   { pattern: /^\/groups\/([^/]+)\/commits$/, names: ["groupId"], module: commits },
   { pattern: /^\/groups\/([^/]+)\/messages$/, names: ["groupId"], module: messages },
   { pattern: /^\/groups\/([^/]+)\/pending-joins$/, names: ["groupId"], module: pending },
+  { pattern: /^\/direct$/, names: [], module: direct },
+  { pattern: /^\/direct\/([^/]+)$/, names: ["conversationId"], module: directOne },
+  { pattern: /^\/self-group$/, names: [], module: selfGroup },
   { pattern: /^\/welcomes$/, names: [], module: welcomes },
   { pattern: /^\/welcomes\/([^/]+)$/, names: ["id"], module: welcomeOne },
 ];

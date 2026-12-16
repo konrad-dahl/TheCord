@@ -209,3 +209,23 @@ describe("the plaintext route", () => {
     expect(r.data?.code).not.toBe("end_to_end_required");
   });
 });
+
+describe("the server's part of the data export", () => {
+  it("lists the encrypted conversations with an index of their ciphertexts, and nothing readable", async () => {
+    const { encryptedConversationsExport } = await import("@/lib/e2ee-server/export");
+    const { a, b, groupId } = await pair();
+    await commitAdding("alice", groupId, a.deviceId, 0, b.deviceId);
+    await send("alice", groupId, a.deviceId, 1);
+    await send("bob", groupId, b.deviceId, 1);
+    const mine = await encryptedConversationsExport(people.alice.id);
+    expect(mine?.conversations).toHaveLength(1);
+    const [c] = mine!.conversations;
+    expect(c).toMatchObject({ conversationId: "conv-ab", groupId, otherUserId: people.bob.id, epoch: 1, messages: 2 });
+    expect(c.ciphertexts.map((x) => x.seq)).toEqual([1, 2]);
+    expect(c.ciphertexts[0]).toMatchObject({ bytes: 120, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(mine!.note).toMatch(/end-to-end encrypted/);
+    expect((await encryptedConversationsExport(people.carol.id))?.conversations).toEqual([]);
+    vi.stubEnv("E2EE_ENABLED", "");
+    expect(await encryptedConversationsExport(people.alice.id)).toBeNull();
+  });
+});

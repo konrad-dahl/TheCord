@@ -190,6 +190,23 @@ export class E2eeApi {
     return status === 409 ? { ok: false, epoch: data.epoch } : { ok: true, seq: data.seq, epoch: data.epoch };
   }
 
+  /** The caller's encrypted direct conversations (metadata only) and the group of their own devices. */
+  async directList(): Promise<{ conversations: { conversationId: string; groupId: string; otherUserId: string | null; lastSeq: number }[]; selfGroupId: string | null }> {
+    return (await this.call<{ conversations: { conversationId: string; groupId: string; otherUserId: string | null; lastSeq: number }[]; selfGroupId: string | null }>("GET", "/direct")).data;
+  }
+  /** Binds a group to a conversation: `{ ok: true }` when it stands, `{ ok: false, groupId }` when the other person's group was first (409). */
+  async bindDirect(conversationId: string, groupId: string, deviceId: string): Promise<{ ok: true } | { ok: false; groupId: string | null }> {
+    const { status, data } = await this.call<{ groupId?: string }>("PUT", `/direct/${conversationId}`, { groupId, deviceId }, [409]);
+    return status === 409 ? { ok: false, groupId: data.groupId ?? null } : { ok: true };
+  }
+  async selfGroup(): Promise<string | null> {
+    return (await this.call<{ groupId: string | null }>("GET", "/self-group")).data.groupId;
+  }
+  async bindSelfGroup(groupId: string, deviceId: string): Promise<{ ok: true } | { ok: false; groupId: string | null }> {
+    const { status, data } = await this.call<{ groupId?: string }>("PUT", "/self-group", { groupId, deviceId }, [409]);
+    return status === 409 ? { ok: false, groupId: data.groupId ?? null } : { ok: true };
+  }
+
   async welcomes(deviceId: string): Promise<WaitingWelcome[]> {
     return (await this.call<{ welcomes: WaitingWelcome[] }>("GET", `/welcomes?deviceId=${deviceId}`)).data.welcomes;
   }

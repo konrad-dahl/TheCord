@@ -90,6 +90,6 @@ describe("the schema agrees with it", () => {
       .split("\n")
       .map((line) => line.trim().match(/^(\w+)\s+\w+/)?.[1])
       .filter((field): field is string => Boolean(field) && field !== "model");
-    expect(fields).toEqual(["id", "fileName", "contentType", "size", "uploaderId", "uploader", "channelId", "channel", "conversationId", "conversation", "messageId", "message", "directMessageId", "directMessage", "createdAt"]);
+    expect(fields).toEqual(["id", "fileName", "contentType", "size", "uploaderId", "uploader", "channelId", "channel", "conversationId", "conversation", "messageId", "message", "directMessageId", "directMessage", "e2ee", "e2eeSentAt", "createdAt"]);
   });
 });

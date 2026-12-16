@@ -1,4 +1,7 @@
 import type { ContactStatus, DeviceState, GroupSummary, Received } from "./engine";
+import type { ConversationView, ExportDocument, MessageView, SearchHit } from "./dm";
+import type { FileRef } from "./dm-protocol";
+import type { DmMethod } from "./rpc";
 import { E2eeDisabledError, requireE2ee } from "./flag";
 import type { Reply, Request } from "./rpc";
 
@@ -77,6 +80,36 @@ export class E2eeClient {
     this.worker.terminate();
     for (const w of this.waiting.values()) w.reject(new Error("closed"));
     this.waiting.clear();
+  }
+
+  /**
+   * The direct messages (D-0423): every call is answered by the worker, where the keys and the decrypted messages are. The server
+   * is told ciphertext only. See src/lib/e2ee/dm.ts.
+   */
+  readonly dm = {
+    /** Makes the conversation encrypted or joins it; `joined` is false until another device adds this one. */
+    open: (conversationId: string, otherUserId: string) => this.callDm("open", conversationId, otherUserId) as Promise<{ groupId: string; joined: boolean }>,
+    /** After a device of this person was certified: adds it (and the other person's new devices) to every conversation and republishes the read markers. */
+    syncDevices: () => this.callDm("syncDevices") as Promise<{ added: string[] }>,
+    conversations: () => this.callDm("conversations") as Promise<ConversationView[]>,
+    /** Fetches and opens what a conversation holds (call it on a `e2ee.message` event, or when the person opens the conversation). */
+    receive: (conversationId: string) => this.callDm("receive", conversationId) as Promise<{ messages: MessageView[]; changes: number; rejected: number }>,
+    receiveMarkers: () => this.callDm("receiveMarkers") as Promise<{ markers: Record<string, number> }>,
+    send: (conversationId: string, input: { text: string; replyTo?: string; files?: FileRef[] }) => this.callDm("send", conversationId, input) as Promise<MessageView>,
+    edit: (conversationId: string, messageId: string, text: string) => this.callDm("edit", conversationId, messageId, text) as Promise<void>,
+    remove: (conversationId: string, messageId: string) => this.callDm("remove", conversationId, messageId) as Promise<void>,
+    react: (conversationId: string, messageId: string, emoji: string, on = true) => this.callDm("react", conversationId, messageId, emoji, on) as Promise<void>,
+    attach: (conversationId: string, name: string, type: string, data: Uint8Array) => this.callDm("attach", conversationId, name, type, data) as Promise<FileRef>,
+    download: (conversationId: string, messageId: string, index: number) => this.callDm("download", conversationId, messageId, index) as Promise<{ name: string; type: string; data: Uint8Array }>,
+    messages: (conversationId: string, options?: { before?: string; limit?: number }) => this.callDm("messages", conversationId, options) as Promise<MessageView[]>,
+    markRead: (conversationId: string, seq?: number) => this.callDm("markRead", conversationId, seq) as Promise<number>,
+    markers: () => this.callDm("markers") as Promise<Record<string, number>>,
+    search: (query: string, options?: { conversationId?: string; limit?: number }) => this.callDm("search", query, options) as Promise<SearchHit[]>,
+    exportAll: () => this.callDm("exportAll") as Promise<ExportDocument>,
+  };
+
+  private callDm(method: DmMethod, ...args: unknown[]): Promise<unknown> {
+    return this.call({ method: `dm.${method}`, args });
   }
 
   /** Opens the device again and answers where it stands now: "setup", "enrol", "pending", "removed" or "ready". */

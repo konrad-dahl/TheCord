@@ -53,11 +53,12 @@ export async function newIdentity(): Promise<Identity> {
   return identityFromSeed(crypto.getRandomValues(new Uint8Array(SEED_BYTES)));
 }
 
-async function sign(identity: Identity, domain: string, message: Uint8Array): Promise<Uint8Array> {
+/** A signature of the identity key over `message`, bound to a named `domain` so it means nothing in any other. */
+export async function sign(identity: Identity, domain: string, message: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.sign({ name: "Ed25519" }, await privateKey(identity.seed), concat(utf8(`${domain}\0`), message) as BufferSource));
 }
 
-async function verify(publicKey: Uint8Array, domain: string, message: Uint8Array, signature: Uint8Array): Promise<boolean> {
+export async function verify(publicKey: Uint8Array, domain: string, message: Uint8Array, signature: Uint8Array): Promise<boolean> {
   if (publicKey.length !== KEY_BYTES || signature.length !== SIGNATURE_BYTES) return false;
   try {
     const key = await crypto.subtle.importKey("raw", publicKey as BufferSource, { name: "Ed25519" }, false, ["verify"]);

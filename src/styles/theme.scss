@@ -5655,6 +5655,12 @@ input[type="search"].emoji-picker-search {
   font-variant-numeric: tabular-nums;
 }
 
+.direct-row-legacy {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+  font-style: italic;
+}
+
 .direct-row-text {
   min-width: 0;
   overflow: hidden;

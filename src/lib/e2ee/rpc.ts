@@ -32,13 +32,34 @@ export const METHODS = [
 ] as const;
 export type Method = (typeof METHODS)[number];
 
+/** The direct-message methods the page may call (`dm.<name>`, answered by `engine.dm`). */
+export const DM_METHODS = [
+  "open",
+  "syncDevices",
+  "conversations",
+  "receive",
+  "receiveMarkers",
+  "send",
+  "edit",
+  "remove",
+  "react",
+  "attach",
+  "download",
+  "messages",
+  "markRead",
+  "markers",
+  "search",
+  "exportAll",
+] as const;
+export type DmMethod = (typeof DM_METHODS)[number];
+
 export interface StartOptions {
   enabled: boolean;
   profile: string;
   apiBase?: string;
 }
 
-export type Request = { id: number; method: "start"; args: [StartOptions] } | { id: number; method: Method; args: unknown[] };
+export type Request = { id: number; method: "start"; args: [StartOptions] } | { id: number; method: Method | `dm.${DmMethod}`; args: unknown[] };
 
 export interface Reply {
   id: number;

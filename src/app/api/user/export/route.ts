@@ -8,6 +8,7 @@ import { readableChannelIds } from "@/lib/channel-access";
 import { EXPORT_RATE } from "@/lib/limits";
 import { storedRateRefusal } from "@/lib/stored-limits";
 import { listSecurityEvents, recordSecurityEvent } from "@/lib/security-events";
+import { encryptedConversationsExport } from "@/lib/e2ee-server/export";
 
 /**
  * GET /api/user/export
@@ -230,6 +231,7 @@ export async function GET(request: NextRequest) {
     ]);
 
     const securityLog = await listSecurityEvents(user.id);
+    const encrypted = await encryptedConversationsExport(user.id);
 
     // Format export data
     const exportData = {
@@ -365,6 +367,8 @@ export async function GET(request: NextRequest) {
       },
       // What happened to the account itself, newest first; the same list Settings shows, without its limit
       securityLog: securityLog.map((event) => ({ kind: event.kind, detail: event.detail, at: event.at })),
+      // Only while end-to-end encryption is on: the server's index of the ciphertexts, the readable part is exported on the device
+      ...(encrypted ? { encryptedConversations: encrypted } : {}),
       blocks: blocksMade.map((block) => ({ name: block.blocked.name, blockedAt: block.createdAt })),
       reports: reportsFiled.map((report) => ({
         kind: report.targetMessageId !== null || report.targetDirectMessageId !== null || report.targetText !== null ? "message" : "user",

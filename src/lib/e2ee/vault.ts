@@ -18,7 +18,7 @@ export interface KeyStore {
   key(profile: string): Promise<CryptoKey>;
 }
 
-const aad = (profile: string, version: number) => utf8(`thecord-e2ee/v1|${profile}|${version}`);
+const aad = (profile: string, version: number, label = "") => utf8(`thecord-e2ee/v1|${profile}|${version}${label ? `|${label}` : ""}`);
 
 export class Vault {
   constructor(
@@ -26,17 +26,18 @@ export class Vault {
     private subtle: SubtleCrypto = crypto.subtle,
   ) {}
 
-  async seal(profile: string, version: number, plaintext: Uint8Array): Promise<Sealed> {
+  /** `label` names a record kept next to the profile's state (the same key, its own associated data), so it does not open as another. */
+  async seal(profile: string, version: number, plaintext: Uint8Array, label = ""): Promise<Sealed> {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const key = await this.keys.key(profile);
-    const data = new Uint8Array(await this.subtle.encrypt({ name: "AES-GCM", iv: iv as BufferSource, additionalData: aad(profile, version) as BufferSource }, key, plaintext as BufferSource));
+    const data = new Uint8Array(await this.subtle.encrypt({ name: "AES-GCM", iv: iv as BufferSource, additionalData: aad(profile, version, label) as BufferSource }, key, plaintext as BufferSource));
     return { version, iv, data };
   }
 
-  async open(profile: string, sealed: Sealed): Promise<Uint8Array> {
+  async open(profile: string, sealed: Sealed, label = ""): Promise<Uint8Array> {
     const key = await this.keys.key(profile);
     const plain = await this.subtle.decrypt(
-      { name: "AES-GCM", iv: sealed.iv as BufferSource, additionalData: aad(profile, sealed.version) as BufferSource },
+      { name: "AES-GCM", iv: sealed.iv as BufferSource, additionalData: aad(profile, sealed.version, label) as BufferSource },
       key,
       sealed.data as BufferSource,
     );

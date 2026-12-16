@@ -76,6 +76,8 @@ export default function ConversationList({
                       )}
                     </span>
                     <span className="direct-row-text">{mine ? t.direct.youLast(text) : text}</span>
+                    {/* While end-to-end encryption is on, a conversation that still holds plaintext messages says so until the cutover removes them */}
+                    {conversation.legacy && <span className="direct-row-legacy">{t.direct.legacy}</span>}
                   </span>
                   {isUnread && <span className="unread-dot" role="img" aria-label={t.direct.unread} title={t.direct.unread} />}
                 </Link>

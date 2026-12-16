@@ -1,0 +1,583 @@
+import type { E2eeApi } from "./api";
+import { fromB64u, text, toB64u, utf8 } from "./bytes";
+import {
+  cleanName,
+  cleanText,
+  decodeBody,
+  encodeBody,
+  excerptOf,
+  MAX_FILES,
+  openEnvelope,
+  parseBody,
+  ProtocolError,
+  sealEnvelope,
+  type Body,
+  type FileRef,
+} from "./dm-protocol";
+import { SearchIndex } from "./dm-search";
+import { apply, newConversation, ordered, unread, type ConversationState, type StoredMessage } from "./dm-timeline";
+import type { E2eeEngine } from "./engine";
+import { decryptFile, encryptFile } from "./files";
+
+/**
+ * Direct messages on top of the engine (audit 2.2.12; D-0417, D-0423). Everything here runs where the keys are, in the worker,
+ * and the server is told only what it already holds: ciphertext, a group's number for a message, who is in a group.
+ *
+ *  - A conversation is an MLS group of the two people's devices, bound to the conversation on the server (`PUT /api/e2ee/direct`).
+ *  - A message, edit, delete, reaction and read marker are signed application messages (dm-protocol.ts); `receive` checks each
+ *    signature against the sender's identity key before it changes anything (dm-timeline.ts holds the rules).
+ *  - The messages are kept on this device only, sealed, one record per conversation with its search index; a read marker goes to
+ *    the person's own group (only their devices are in it) so a second device shows what the first has read.
+ *  - A file is encrypted here (files.ts) and the ciphertext uploaded; the key, name and type travel in the message.
+ *  - A device that joins a conversation sees nothing from before it joined (D-0417): history is not copied to it.
+ */
+
+export interface FileTransport {
+  /** Uploads ciphertext to the conversation (the attachment route); answers the stored file's id. */
+  upload(conversationId: string, ciphertext: Uint8Array): Promise<string>;
+  download(attachmentId: string): Promise<Uint8Array>;
+  /** Says the message naming the file has been stored: from then on the other person may read it. */
+  sent(attachmentId: string): Promise<void>;
+  /** Deletes the ciphertext (the uploader's). */
+  remove(attachmentId: string): Promise<void>;
+}
+
+export class ConversationUnavailableError extends Error {
+  constructor(message = "This device is not in the conversation's group yet: another device of yours or of theirs has to add it") {
+    super(message);
+    this.name = "ConversationUnavailableError";
+  }
+}
+export class DirectMessageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DirectMessageError";
+  }
+}
+
+interface IndexRecord {
+  v: 1;
+  /** Newest read number per conversation, as far as this device knows (its own and its person's other devices'). */
+  markers: Record<string, number>;
+  /** The group of the person's own devices, when this device knows it. */
+  selfGroupId: string | null;
+  /** The conversations this device has seen, so it can open each without asking. */
+  conversations: Record<string, { groupId: string; otherUserId: string }>;
+}
+const emptyIndex = (): IndexRecord => ({ v: 1, markers: {}, selfGroupId: null, conversations: {} });
+/** Extra to a conversation's state: the numbers of this device's own messages that its cursor has not passed. */
+type Local = ConversationState & { own?: number[] };
+
+const INDEX = "dm:index";
+const record = (conversationId: string) => `dm:c:${conversationId}`;
+const encode = (value: unknown) => utf8(JSON.stringify(value));
+const decode = <T>(bytes: Uint8Array | null): T | null => (bytes ? (JSON.parse(text(bytes)) as T) : null);
+
+export interface MessageView {
+  id: string;
+  from: string;
+  mine: boolean;
+  seq: number;
+  at: number;
+  text: string;
+  edited: boolean;
+  replyTo: { id: string; excerpt: string } | null;
+  files: { index: number; name: string; type: string; size: number }[];
+  reactions: { emoji: string; count: number; mine: boolean }[];
+}
+export interface ConversationView {
+  conversationId: string;
+  groupId: string;
+  otherUserId: string | null;
+  /** The newest number the server holds for the group: all it can say. */
+  lastSeq: number;
+  unread: { exact: number; pending: number; total: number };
+  /** The start of the newest message this device holds, if it holds one. */
+  last: { text: string; at: number; mine: boolean } | null;
+  /** Whether this device is in the conversation's group (a new device is not until another adds it). */
+  joined: boolean;
+}
+export interface SearchHit {
+  conversationId: string;
+  message: MessageView;
+}
+export interface ExportDocument {
+  format: "thecord-direct-messages/1";
+  exportedAt: string;
+  userId: string;
+  note: string;
+  conversations: {
+    conversationId: string;
+    with: string;
+    messages: { id: string; from: string; at: string; seq: number; text: string; replyTo?: { id: string; excerpt: string }; editedAt?: string; reactions: Record<string, string[]>; files: { name: string; type: string; size: number }[] }[];
+  }[];
+}
+
+export class DirectMessages {
+  constructor(
+    private engine: E2eeEngine,
+    private api: E2eeApi,
+    private files: FileTransport | null,
+    private clock: { now?: () => number; randomUUID?: () => string },
+  ) {}
+
+  private now() {
+    return this.clock.now?.() ?? Date.now();
+  }
+  private uuid() {
+    return (this.clock.randomUUID ?? (() => crypto.randomUUID()))();
+  }
+
+  // ---- what is kept ----
+
+  private async index(): Promise<IndexRecord> {
+    return decode<IndexRecord>(await this.engine.localRead(INDEX)) ?? emptyIndex();
+  }
+  private updateIndex<T>(change: (index: IndexRecord) => T): Promise<T> {
+    return this.engine.localUpdate(INDEX, (current) => {
+      const index = decode<IndexRecord>(current) ?? emptyIndex();
+      const result = change(index);
+      return { data: encode(index), result };
+    });
+  }
+  private async local(conversationId: string): Promise<Local> {
+    const state = decode<Local>(await this.engine.localRead(record(conversationId)));
+    if (!state) throw new DirectMessageError("This conversation is not known to this device: open it first");
+    return state;
+  }
+  /** Reads a conversation's record, changes it and writes it, under the lock. `change` must be pure (it may run on a state another tab just wrote). */
+  private updateLocal<T>(conversationId: string, change: (state: Local, index: SearchIndex) => T): Promise<T> {
+    return this.engine.localUpdate(record(conversationId), (current) => {
+      const state = decode<Local>(current);
+      if (!state) throw new DirectMessageError("This conversation is not known to this device: open it first");
+      const index = SearchIndex.from(state.index);
+      const result = change(state, index);
+      state.index = index.toJSON();
+      return { data: encode(state), result };
+    });
+  }
+
+  // ---- opening a conversation, and the devices in it ----
+
+  /**
+   * Makes the conversation encrypted, or joins it. With no group bound yet, this device makes one, binds it (the server keeps the
+   * first bind) and adds the other person's devices and this person's other ones. With one bound, it takes the welcomes waiting for
+   * it and adds whatever device of the two people is missing. `joined` is false when this device is not in the group and has to
+   * wait for another device to add it (a second device of the person, or the other person's, who made the group first).
+   */
+  async open(conversationId: string, otherUserId: string): Promise<{ groupId: string; joined: boolean }> {
+    const me = await this.engine.whoami();
+    const list = await this.api.directList();
+    let groupId = list.conversations.find((c) => c.conversationId === conversationId)?.groupId ?? null;
+    let made = false;
+    if (!groupId) {
+      const created = await this.engine.createGroup(null);
+      const bound = await this.api.bindDirect(conversationId, created.groupId, me.deviceId);
+      groupId = bound.ok ? created.groupId : bound.groupId;
+      made = bound.ok;
+      if (!groupId) throw new DirectMessageError("The conversation could not be bound to a group");
+    }
+    await this.engine.joinWelcomesNow();
+    const joined = (await this.engine.groups()).some((g) => g.groupId === groupId && !g.removed);
+    if (joined) {
+      // Adds the devices that are missing; with none missing this is a few reads and no commit
+      await this.engine.addDevices(groupId, otherUserId);
+      if (made || me.userId) await this.engine.addDevices(groupId, me.userId);
+    }
+    const group = groupId;
+    await this.updateIndex((index) => {
+      index.conversations[conversationId] = { groupId: group, otherUserId };
+    });
+    await this.engine.localUpdate(record(conversationId), (current) => {
+      if (current) return { data: null, result: undefined };
+      return { data: encode(newConversation(conversationId, group, [me.userId, otherUserId])), result: undefined };
+    });
+    return { groupId, joined };
+  }
+
+  /**
+   * After a device of this person was certified (or another person's device appeared): adds every device the signed key logs
+   * list to each conversation's group and to the person's own group, and, when a device joined the own group, publishes the read
+   * markers again so the new device starts with them. Safe to run again; with nothing to add it makes no commit.
+   */
+  async syncDevices(): Promise<{ added: string[] }> {
+    const me = await this.engine.whoami();
+    await this.engine.joinWelcomesNow();
+    const inGroups = new Set((await this.engine.groups()).filter((g) => !g.removed).map((g) => g.groupId));
+    const index = await this.index();
+    const added: string[] = [];
+    const self = await this.ensureSelfGroup(me);
+    if (self && inGroups.has(self)) {
+      const result = await this.engine.addDevices(self, me.userId);
+      added.push(...result.added);
+      if (result.added.length > 0) await this.publishMarkers(self);
+    }
+    for (const [conversationId, c] of Object.entries(index.conversations)) {
+      if (!inGroups.has(c.groupId)) continue;
+      added.push(...(await this.engine.addDevices(c.groupId, c.otherUserId)).added, ...(await this.engine.addDevices(c.groupId, me.userId)).added);
+      void conversationId;
+    }
+    return { added };
+  }
+
+  /** The person's own group: found on the server, or made and bound here. Null when it exists but this device is not in it yet. */
+  private async ensureSelfGroup(me: { userId: string; deviceId: string }): Promise<string | null> {
+    const index = await this.index();
+    let groupId = index.selfGroupId ?? (await this.api.selfGroup());
+    if (!groupId) {
+      const created = await this.engine.createGroup(null);
+      const bound = await this.api.bindSelfGroup(created.groupId, me.deviceId);
+      groupId = bound.ok ? created.groupId : bound.groupId;
+    }
+    if (!groupId) return null;
+    const own = groupId;
+    if (index.selfGroupId !== own) await this.updateIndex((i) => void (i.selfGroupId = own));
+    await this.engine.joinWelcomesNow();
+    return (await this.engine.groups()).some((g) => g.groupId === own && !g.removed) ? own : null;
+  }
+
+  // ---- the list ----
+
+  /**
+   * The person's encrypted conversations: from the server, what it holds (the group and the newest number); from this device,
+   * what it has opened. A conversation this device has not opened yet is listed with no last message. Nothing here decrypts.
+   */
+  async conversations(): Promise<ConversationView[]> {
+    const me = await this.engine.whoami();
+    const [list, index, groups] = await Promise.all([this.api.directList(), this.index(), this.engine.groups()]);
+    const views: ConversationView[] = [];
+    for (const c of list.conversations) {
+      const state = decode<Local>(await this.engine.localRead(record(c.conversationId)));
+      const group = groups.find((g) => g.groupId === c.groupId && !g.removed);
+      if (state) {
+        state.lastSeq = Math.max(state.lastSeq, c.lastSeq);
+        state.applied = Math.max(state.applied, group?.cursor ?? 0);
+      }
+      const base = state ?? { ...newConversation(c.conversationId, c.groupId, [me.userId, c.otherUserId ?? ""]), lastSeq: c.lastSeq };
+      const sorted = ordered(base);
+      const lastMessage = sorted[sorted.length - 1];
+      const own = (state?.own ?? []).filter((n) => n > base.applied && n <= c.lastSeq).length;
+      const counts = unread(base, me.userId, index.markers[c.conversationId] ?? 0);
+      const pending = Math.max(0, counts.pending - own);
+      views.push({
+        conversationId: c.conversationId,
+        groupId: c.groupId,
+        otherUserId: c.otherUserId,
+        lastSeq: c.lastSeq,
+        unread: { exact: counts.exact, pending, total: counts.exact + pending },
+        last: lastMessage ? { text: excerptOf(lastMessage.text), at: lastMessage.ts, mine: lastMessage.from === me.userId } : null,
+        joined: !!group,
+      });
+    }
+    return views;
+  }
+
+  // ---- receiving ----
+
+  /**
+   * Catches up with a conversation: fetches what the group holds, opens it, checks every signature, folds what is valid into the
+   * conversation (a message, an edit, a delete, a reaction) and drops the rest. Returns what changed. Calling it twice, or from
+   * two tabs, folds nothing twice.
+   */
+  async receive(conversationId: string): Promise<{ messages: MessageView[]; changes: number; rejected: number }> {
+    const me = await this.engine.whoami();
+    const conv = await this.local(conversationId);
+    const groups = await this.engine.groups();
+    if (!groups.some((g) => g.groupId === conv.groupId && !g.removed)) throw new ConversationUnavailableError();
+    const received = await this.engine.receive(conv.groupId);
+    const parsed: { seq: number; from: string; content: Uint8Array; signature: Uint8Array; body: Body | null }[] = [];
+    let top = 0;
+    let rejected = 0;
+    for (const r of received) {
+      top = Math.max(top, r.seq);
+      if (r.seq <= conv.applied || !r.plaintext) {
+        if (!r.plaintext) rejected++;
+        continue;
+      }
+      try {
+        const env = openEnvelope(r.plaintext);
+        parsed.push({ seq: r.seq, from: env.userId, content: env.body, signature: env.signature, body: null });
+      } catch (error) {
+        if (!(error instanceof ProtocolError)) throw error;
+        rejected++;
+      }
+    }
+    const verdicts = parsed.length ? await this.engine.checkAttestations(conv.groupId, parsed.map((p) => ({ userId: p.from, content: p.content, signature: p.signature }))) : [];
+    const valid: { seq: number; from: string; body: Body }[] = [];
+    parsed.forEach((p, i) => {
+      if (!verdicts[i]) return void rejected++;
+      try {
+        valid.push({ seq: p.seq, from: p.from, body: decodeBody(p.content) });
+      } catch (error) {
+        if (!(error instanceof ProtocolError)) throw error;
+        rejected++;
+      }
+    });
+    const cursor = (await this.engine.groups()).find((g) => g.groupId === conv.groupId)?.cursor ?? top;
+    const changes = await this.updateLocal(conversationId, (state, index) => {
+      let n = 0;
+      for (const v of valid) {
+        if (v.seq <= state.applied) continue;
+        if (apply(state, v.from, v.seq, v.body, index) !== "ignored") n++;
+      }
+      state.applied = Math.max(state.applied, cursor, top);
+      state.lastSeq = Math.max(state.lastSeq, state.applied);
+      state.own = (state.own ?? []).filter((s) => s > state.applied);
+      return n;
+    });
+    if (top > 0) await this.engine.ack(conv.groupId, top);
+    const state = await this.local(conversationId);
+    return { messages: ordered(state).map((m) => this.view(m, me.userId)), changes, rejected };
+  }
+
+  /** Opens the person's own group and folds the read markers in (`receive` for the group that is not a conversation). */
+  async receiveMarkers(): Promise<{ markers: Record<string, number> }> {
+    const me = await this.engine.whoami();
+    const own = await this.ensureSelfGroup(me);
+    if (!own) return { markers: (await this.index()).markers };
+    const received = await this.engine.receive(own);
+    let top = 0;
+    const items: { seq: number; content: Uint8Array; signature: Uint8Array; userId: string }[] = [];
+    for (const r of received) {
+      top = Math.max(top, r.seq);
+      if (!r.plaintext) continue;
+      try {
+        const env = openEnvelope(r.plaintext);
+        items.push({ seq: r.seq, content: env.body, signature: env.signature, userId: env.userId });
+      } catch (error) {
+        if (!(error instanceof ProtocolError)) throw error;
+      }
+    }
+    const verdicts = items.length ? await this.engine.checkAttestations(own, items.map(({ userId, content, signature }) => ({ userId, content, signature }))) : [];
+    const marks: { conv: string; seq: number }[] = [];
+    items.forEach((item, i) => {
+      // Only this person's own devices are in the group, and only their signature counts: a marker is the person's own
+      if (!verdicts[i] || item.userId !== me.userId) return;
+      try {
+        const body = decodeBody(item.content);
+        if (body.k === "read") marks.push({ conv: body.conv, seq: body.seq });
+      } catch (error) {
+        if (!(error instanceof ProtocolError)) throw error;
+      }
+    });
+    const markers = await this.updateIndex((index) => {
+      for (const m of marks) index.markers[m.conv] = Math.max(index.markers[m.conv] ?? 0, m.seq);
+      return { ...index.markers };
+    });
+    if (top > 0) await this.engine.ack(own, top);
+    return { markers };
+  }
+
+  // ---- sending ----
+
+  private view(m: StoredMessage, me: string): MessageView {
+    return {
+      id: m.id,
+      from: m.from,
+      mine: m.from === me,
+      seq: m.seq,
+      at: m.ts,
+      text: m.text,
+      edited: m.editedAt !== undefined,
+      replyTo: m.reply ?? null,
+      files: (m.files ?? []).map((f, index) => ({ index, name: f.name, type: f.type, size: f.size })),
+      reactions: Object.entries(m.reactions).map(([emoji, people]) => ({ emoji, count: people.length, mine: people.includes(me) })),
+    };
+  }
+
+  /** Signs, pads and sends a body to a group; answers its number. */
+  private async post(groupId: string, body: Body): Promise<number> {
+    // The same checks a receiver makes: a body this device would not take is never sent
+    const checked = parseBody(JSON.parse(JSON.stringify(body)));
+    const bytes = encodeBody(checked);
+    const { userId, signature } = await this.engine.attest(groupId, bytes);
+    return (await this.engine.send(groupId, sealEnvelope(userId, bytes, signature))).seq;
+  }
+
+  /** Sends a message; `files` are the references `attach` made. Answers the message as it now reads. */
+  async send(conversationId: string, input: { text: string; replyTo?: string; files?: FileRef[] }): Promise<MessageView> {
+    const me = await this.engine.whoami();
+    const conv = await this.local(conversationId);
+    const content = cleanText(input.text);
+    const files = input.files ?? [];
+    if (files.length > MAX_FILES) throw new DirectMessageError(`A message holds at most ${MAX_FILES} files`);
+    const target = input.replyTo ? conv.messages[input.replyTo] : undefined;
+    if (input.replyTo && !target) throw new DirectMessageError("The message replied to is not in this conversation");
+    const body: Body = {
+      k: "msg",
+      id: this.uuid(),
+      ts: this.now(),
+      text: content,
+      ...(target ? { reply: { id: target.id, excerpt: excerptOf(target.text) } } : {}),
+      ...(files.length ? { files } : {}),
+    };
+    const seq = await this.post(conv.groupId, body);
+    for (const f of files) await this.files?.sent(f.id);
+    await this.updateLocal(conversationId, (state, index) => {
+      apply(state, me.userId, seq, body, index);
+      state.own = [...(state.own ?? []), seq];
+    });
+    await this.markRead(conversationId, seq);
+    return this.view((await this.local(conversationId)).messages[body.k === "msg" ? body.id : ""], me.userId);
+  }
+
+  /** Changes a message of this person's own. */
+  async edit(conversationId: string, messageId: string, newText: string): Promise<void> {
+    const me = await this.engine.whoami();
+    const conv = await this.local(conversationId);
+    if (conv.messages[messageId]?.from !== me.userId) throw new DirectMessageError("Only the sender edits a message");
+    const body: Body = { k: "edit", id: messageId, ts: this.now(), text: cleanText(newText) };
+    const seq = await this.post(conv.groupId, body);
+    await this.updateLocal(conversationId, (state, index) => {
+      apply(state, me.userId, seq, body, index);
+      state.own = [...(state.own ?? []), seq];
+    });
+  }
+
+  /** Deletes a message of this person's own, here and, as a signed message, on the other person's devices; its files' ciphertext is removed. */
+  async remove(conversationId: string, messageId: string): Promise<void> {
+    const me = await this.engine.whoami();
+    const conv = await this.local(conversationId);
+    const message = conv.messages[messageId];
+    if (message?.from !== me.userId) throw new DirectMessageError("Only the sender deletes a message");
+    const body: Body = { k: "del", id: messageId, ts: this.now() };
+    const seq = await this.post(conv.groupId, body);
+    await this.updateLocal(conversationId, (state, index) => {
+      apply(state, me.userId, seq, body, index);
+      state.own = [...(state.own ?? []), seq];
+    });
+    for (const f of message.files ?? []) await this.files?.remove(f.id).catch(() => undefined);
+  }
+
+  /** Puts a reaction on a message, or takes this person's off. */
+  async react(conversationId: string, messageId: string, emoji: string, on = true): Promise<void> {
+    const me = await this.engine.whoami();
+    const conv = await this.local(conversationId);
+    if (!conv.messages[messageId]) throw new DirectMessageError("That message is not in this conversation");
+    const body: Body = { k: "react", id: messageId, ts: this.now(), emoji, on };
+    const seq = await this.post(conv.groupId, body);
+    await this.updateLocal(conversationId, (state, index) => {
+      apply(state, me.userId, seq, body, index);
+      state.own = [...(state.own ?? []), seq];
+    });
+  }
+
+  // ---- files ----
+
+  /** Encrypts a file here and uploads the ciphertext; answers the reference to put in the message (with the key). */
+  async attach(conversationId: string, name: string, type: string, data: Uint8Array): Promise<FileRef> {
+    if (!this.files) throw new DirectMessageError("This device has no way to upload a file");
+    await this.local(conversationId);
+    const { ciphertext, key } = await encryptFile(data);
+    const id = await this.files.upload(conversationId, ciphertext);
+    return { id, name: cleanName(name), type: type || "application/octet-stream", size: data.length, key: toB64u(key) };
+  }
+
+  /** Fetches and opens a file of a message. Throws `FileIntegrityError` when the stored bytes are not the ones that were sent. */
+  async download(conversationId: string, messageId: string, index: number): Promise<{ name: string; type: string; data: Uint8Array }> {
+    if (!this.files) throw new DirectMessageError("This device has no way to download a file");
+    const file = (await this.local(conversationId)).messages[messageId]?.files?.[index];
+    if (!file) throw new DirectMessageError("That file is not on this message");
+    const data = await decryptFile(await this.files.download(file.id), fromB64u(file.key), file.size);
+    return { name: file.name, type: file.type, data };
+  }
+
+  // ---- reading ----
+
+  /** The messages of a conversation held on this device, oldest first; `before` (a message id) and `limit` page backwards from the newest. */
+  async messages(conversationId: string, options: { before?: string; limit?: number } = {}): Promise<MessageView[]> {
+    const me = await this.engine.whoami();
+    let list = ordered(await this.local(conversationId));
+    if (options.before) {
+      const at = list.findIndex((m) => m.id === options.before);
+      if (at >= 0) list = list.slice(0, at);
+    }
+    return list.slice(-(options.limit ?? 50)).map((m) => this.view(m, me.userId));
+  }
+
+  /**
+   * This person has read the conversation up to `seq` (the newest number this device holds, when not given). The marker only
+   * moves forward, is kept here and sent to the person's own group as a signed message, which their other devices fold in.
+   */
+  async markRead(conversationId: string, seq?: number): Promise<number> {
+    const me = await this.engine.whoami();
+    const conv = await this.local(conversationId);
+    const upTo = seq ?? Math.max(conv.applied, ...(conv.own ?? [0]));
+    const moved = await this.updateIndex((index) => {
+      if (upTo <= (index.markers[conversationId] ?? 0)) return false;
+      index.markers[conversationId] = upTo;
+      return true;
+    });
+    if (moved) {
+      const own = await this.ensureSelfGroup(me).catch(() => null);
+      if (own) await this.post(own, { k: "read", conv: conversationId, seq: upTo, ts: this.now() }).catch(() => undefined);
+    }
+    return upTo;
+  }
+
+  private async publishMarkers(groupId: string): Promise<void> {
+    for (const [conv, seq] of Object.entries((await this.index()).markers)) await this.post(groupId, { k: "read", conv, seq, ts: this.now() });
+  }
+
+  /** The read marker of each conversation, as this device knows it. */
+  async markers(): Promise<Record<string, number>> {
+    return (await this.index()).markers;
+  }
+
+  // ---- search and export, on this device ----
+
+  /**
+   * Finds messages that hold every word of the query (the last as the start of a word) in the conversations this device has opened,
+   * newest first. Nothing is asked of the server. A device finds only what it has received.
+   */
+  async search(query: string, options: { conversationId?: string; limit?: number } = {}): Promise<SearchHit[]> {
+    const me = await this.engine.whoami();
+    const ids = options.conversationId ? [options.conversationId] : Object.keys((await this.index()).conversations);
+    const hits: (SearchHit & { seq: number })[] = [];
+    for (const id of ids) {
+      const state = decode<Local>(await this.engine.localRead(record(id)));
+      if (!state) continue;
+      for (const messageId of SearchIndex.from(state.index).search(query)) {
+        const m = state.messages[messageId];
+        if (m) hits.push({ conversationId: id, seq: m.ts, message: this.view(m, me.userId) });
+      }
+    }
+    return hits.sort((a, b) => b.seq - a.seq).slice(0, options.limit ?? 50).map(({ conversationId, message }) => ({ conversationId, message }));
+  }
+
+  /**
+   * Everything this device can read, as one JSON document the person can save: the server holds only ciphertext, so the readable
+   * export is made here (the server's own export lists its metadata and the ciphertext index). No key is in it.
+   */
+  async exportAll(): Promise<ExportDocument> {
+    const me = await this.engine.whoami();
+    const index = await this.index();
+    const conversations: ExportDocument["conversations"] = [];
+    for (const id of Object.keys(index.conversations)) {
+      const state = decode<Local>(await this.engine.localRead(record(id)));
+      if (!state) continue;
+      conversations.push({
+        conversationId: id,
+        with: index.conversations[id].otherUserId,
+        messages: ordered(state).map((m) => ({
+          id: m.id,
+          from: m.from,
+          at: new Date(m.ts).toISOString(),
+          seq: m.seq,
+          text: m.text,
+          ...(m.reply ? { replyTo: m.reply } : {}),
+          ...(m.editedAt !== undefined ? { editedAt: new Date(m.editedAt).toISOString() } : {}),
+          reactions: m.reactions,
+          files: (m.files ?? []).map((f) => ({ name: f.name, type: f.type, size: f.size })),
+        })),
+      });
+    }
+    return {
+      format: "thecord-direct-messages/1",
+      exportedAt: new Date(this.now()).toISOString(),
+      userId: me.userId,
+      note: "The messages this device could read. The server keeps only ciphertext, so a message sent before this device joined a conversation is not here.",
+      conversations,
+    };
+  }
+}

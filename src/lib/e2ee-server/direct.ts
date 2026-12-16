@@ -53,8 +53,7 @@ export async function mayMessageInGroup(groupId: string, userId: string): Promis
 /** The conversations of a person that are bound to a group: `{ conversationId, groupId }`. */
 export async function boundConversations(userId: string): Promise<{ conversationId: string; groupId: string }[]> {
   if (!e2eeEnabled()) return [];
-  return prisma.e2eeDirect.findMany({
-    where: { conversation: { OR: [{ userOneId: userId }, { userTwoId: userId }] } },
-    select: { conversationId: true, groupId: true },
-  });
+  const mine = await prisma.conversation.findMany({ where: { OR: [{ userOneId: userId }, { userTwoId: userId }] }, select: { id: true } });
+  if (mine.length === 0) return [];
+  return prisma.e2eeDirect.findMany({ where: { conversationId: { in: mine.map((c) => c.id) } }, select: { conversationId: true, groupId: true } });
 }

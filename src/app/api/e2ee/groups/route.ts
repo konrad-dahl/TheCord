@@ -8,7 +8,7 @@ import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { createGroupSchema, uuidSchema } from "@/lib/e2ee-server/schemas";
 import { MAX_GROUPS_PER_DEVICE, WRITE_RATE } from "@/lib/e2ee-server/limits";
 import { isAdminRole, roleInGroup } from "@/lib/e2ee-server/removal";
-import { invalid, isServerMember, isUniqueViolation, limited, liveDevice, notFound, num, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
+import { invalid, isServerMember, isUniqueViolation, limited, liveDevice, notFound, num, Refused, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
 
 /**
  * GET /api/e2ee/groups?deviceId=<id>
@@ -37,10 +37,16 @@ export async function GET(req: NextRequest) {
   }
 }
 
+/** The id of the open group of a whole server (the one that belongs to no channel), or null. */
+async function openServerGroup(serverId: string): Promise<string | null> {
+  return (await prisma.e2eeGroup.findFirst({ where: { serverId, channelId: null, closedAt: null }, select: { id: true } }))?.id ?? null;
+}
+
 /**
  * POST /api/e2ee/groups { deviceId, serverId? }
  * Makes a group in epoch 0 with the caller's device as its only member. With a `serverId` the caller must be an owner or a moderator
- * of that server, and the group is for its members only. With a `channelId` as well it is the group of that private channel, for the people
+ * of that server, and the group is for its members only; it carries the messages of the server's public channels, and a server has one
+ * open group of its own (409 `{ groupId }` when it has one already). With a `channelId` as well it is the group of that private channel, for the people
  * listed on it: the caller must be listed, and an owner or a moderator of the server (the admins make the groups), and a channel has
  * one open group (409 `{ groupId }` when it has one already; a channel that is not private has none, 404). A device is in at most MAX_GROUPS_PER_DEVICE groups. Answers 201
  * { groupId, serverId, epoch: 0 }.
@@ -67,6 +73,9 @@ export const POST = guardMutation(async function POST(req: NextRequest) {
       // The group of a whole server is made by an owner or a moderator: the admins are who commit the people in
       const role = await roleInGroup({ id: "", serverId, channelId: null }, user.id);
       if (role === null || !isAdminRole(role)) return refuse("Only the owner or a moderator of the server makes the group of the server", 403);
+      // The group of the whole server carries the messages of its public channels: a server has one open group of its own
+      const standing = await openServerGroup(serverId);
+      if (standing) return NextResponse.json({ error: "The server has a group already", groupId: standing }, { status: 409 });
     }
     if (channelId) {
       if (!serverId) return refuse("A channel's group needs its server", 400);
@@ -85,12 +94,22 @@ export const POST = guardMutation(async function POST(req: NextRequest) {
     let group;
     try {
       group = await prisma.$transaction(async (tx) => {
+        // Looked at again inside the transaction; the partial unique index of the migration is what holds when two run at once
+        if (serverId && !channelId) {
+          const raced = await tx.e2eeGroup.findFirst({ where: { serverId, channelId: null, closedAt: null }, select: { id: true } });
+          if (raced) throw new Refused(NextResponse.json({ error: "The server has a group already", groupId: raced.id }, { status: 409 }));
+        }
         const made = await tx.e2eeGroup.create({ data: { serverId, channelId } });
         await tx.e2eeGroupMember.create({ data: { groupId: made.id, deviceId, userId: user.id, addedEpoch: BigInt(0) } });
         return made;
       });
     } catch (error) {
-      // Two devices made the group of one channel at once: the unique channel id lets one win
+      if (error instanceof Refused) return error.response;
+      // Two devices made the group of one channel (or of the whole server) at once: the unique index lets one win
+      if (serverId && !channelId && isUniqueViolation(error)) {
+        const standing = await openServerGroup(serverId);
+        if (standing) return NextResponse.json({ error: "The server has a group already", groupId: standing }, { status: 409 });
+      }
       if (channelId && isUniqueViolation(error)) {
         const existing = await prisma.e2eeGroup.findFirst({ where: { channelId, closedAt: null }, select: { id: true } });
         if (existing) return NextResponse.json({ error: "The channel has a group already", groupId: existing.id }, { status: 409 });

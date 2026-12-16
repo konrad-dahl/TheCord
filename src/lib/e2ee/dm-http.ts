@@ -29,6 +29,14 @@ export class HttpFileTransport implements FileTransport {
     return ((await response.json()) as { attachment: { id: string } }).attachment.id;
   }
 
+  async uploadToChannel(serverId: string, channelId: string, ciphertext: Uint8Array): Promise<string> {
+    const response = await this.check(
+      await this.fetchFn(`/api/servers/${serverId}/channels/${channelId}/attachments`, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/octet-stream" }, body: ciphertext as unknown as BodyInit }),
+      "POST channel attachments",
+    );
+    return ((await response.json()) as { attachment: { id: string } }).attachment.id;
+  }
+
   async download(attachmentId: string): Promise<Uint8Array> {
     const response = await this.check(await this.fetchFn(`/api/attachments/${attachmentId}`, { credentials: "same-origin" }), "GET attachment");
     return new Uint8Array(await response.arrayBuffer());

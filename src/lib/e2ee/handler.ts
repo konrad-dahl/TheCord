@@ -1,6 +1,6 @@
 import type { E2eeEngine } from "./engine";
 import { requireE2ee } from "./flag";
-import { DM_METHODS, METHODS, type DmMethod, type Method, type Reply, type Request, type StartOptions } from "./rpc";
+import { CHANNEL_METHODS, DM_METHODS, METHODS, type ChannelMethod, type DmMethod, type Method, type Reply, type Request, type StartOptions } from "./rpc";
 
 /**
  * What the worker does with a request, apart from the worker itself, so it can be run and tested anywhere. `start` makes the
@@ -24,6 +24,13 @@ export function createHandler(start: (options: StartOptions) => Promise<E2eeEngi
       if (!DM_METHODS.includes(name as DmMethod)) throw new Error(`Unknown method ${request.method}`);
       const dm = engine.dm as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
       return dm[name].apply(engine.dm, request.args);
+    }
+    // The messages of a server's channels are the engine's `channels`: "channels.send" is `engine.channels.send`
+    if (request.method.startsWith("channels.")) {
+      const name = request.method.slice(9);
+      if (!CHANNEL_METHODS.includes(name as ChannelMethod)) throw new Error(`Unknown method ${request.method}`);
+      const channels = engine.channels as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+      return channels[name].apply(engine.channels, request.args);
     }
     if (!METHODS.includes(request.method as Method)) throw new Error(`Unknown method ${request.method}`);
     const call = engine[request.method as Method] as (...args: unknown[]) => Promise<unknown>;

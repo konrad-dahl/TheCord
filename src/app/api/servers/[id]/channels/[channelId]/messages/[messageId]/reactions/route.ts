@@ -3,6 +3,7 @@ import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { z } from "zod";
 import { getAcceptedUser } from "@/lib/auth";
+import { plaintextRefused } from "@/lib/e2ee-server/flag";
 import { prisma } from "@/lib/prisma";
 import { canPost, getServerMember } from "@/lib/rbac";
 import { channelAudience, findReadableChannel } from "@/lib/channel-access";
@@ -27,12 +28,15 @@ const addReactionSchema = z.object({
  * server that is read only for guests is refused with 403. The emoji is checked on the server (one Unicode emoji,
  * ZWJ sequences and skin tones allowed) and a message holds at most 20 different ones. A person reacts with a given
  * emoji once: the same request again answers 200 and changes nothing. A new reaction answers 201 and reaches every open
- * client of the server as reaction.added.
+ * client of the server as reaction.added. With `E2EE_ENABLED=true` it answers 409 `end_to_end_required` before it stores anything.
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const { user, refusal } = await getAcceptedUser(req.headers);
     if (refusal) return refusal;
+    // From the cut-over a reaction is an encrypted message of the server's group: this route stores none (taking one back still works)
+    const frozen = plaintextRefused();
+    if (frozen) return frozen;
 
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

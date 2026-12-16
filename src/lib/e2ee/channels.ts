@@ -1,0 +1,601 @@
+import { ApiError, type E2eeApi } from "./api";
+import { fromB64u, text, toB64u, utf8 } from "./bytes";
+import type { DirectMessages, FileTransport } from "./dm";
+import {
+  cleanName,
+  cleanText,
+  decodeBody,
+  encodeBody,
+  excerptOf,
+  MAX_FILES,
+  openEnvelope,
+  parseBody,
+  ProtocolError,
+  sealEnvelope,
+  type Body,
+  type FileRef,
+  type Quote,
+} from "./dm-protocol";
+import { SearchIndex, type SearchIndexData } from "./dm-search";
+import type { E2eeEngine } from "./engine";
+import { decryptFile, encryptFile } from "./files";
+import { DeviceNotCertifiedError, IdentityReplacedError, KeyChangedError, SetupRequiredError } from "./errors";
+import { IdentityError } from "./identity";
+import { MAX_MENTIONS, tokenIds } from "@/lib/mentions";
+
+/**
+ * The messages of a server's channels, end to end (audit 2.2.12, D-0417, D-0423). A server has one group, made of the devices of all
+ * its members (`E2eeGroup` with a server and no channel), and every public channel of it is carried by that group: a message,
+ * an edit, a delete, a reaction is an application message of the group whose signed body names its channel (`ch`). The server
+ * keeps the ciphertext and the number the group gave it, and knows neither the channel, the sender nor the kind. Everything below
+ * runs where the keys are, in the worker.
+ *
+ *  - Whoever may commit in the group (an owner or a moderator of the server) makes it and adds the members' devices; a member's
+ *    device asks to be added and is admitted, or is added by another device of the same person.
+ *  - A person who joins a server reads nothing from before: the keys of earlier epochs are never given to a joiner.
+ *  - Messages are kept on this device only, sealed, one record per server with its search index. Search and mentions are computed
+ *    from the decrypted text here; the server never sees a word of either.
+ *  - A delete is the author's, or an owner's or a moderator's (as the server's list of the group's admins says, read when a
+ *    message is received). An edit is the author's only. A reaction is anyone's own.
+ *  - A file is encrypted here (files.ts), the ciphertext uploaded to the channel, and the key, name and type travel in the message.
+ *  - A read marker per channel goes to the person's own group through the direct messages' `mark`, so a second device shows what the
+ *    first has read.
+ */
+
+export class ServerGroupUnavailableError extends Error {
+  constructor(message = "This device is not in the server's group yet: an owner, a moderator or another device of yours has to add it") {
+    super(message);
+    this.name = "ServerGroupUnavailableError";
+  }
+}
+export class ChannelMessageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ChannelMessageError";
+  }
+}
+
+export interface ChannelMessage {
+  id: string;
+  /** The channel the message is in, as its sender signed it. */
+  ch: string;
+  from: string;
+  seq: number;
+  ts: number;
+  text: string;
+  reply?: Quote;
+  files?: FileRef[];
+  editedAt?: number;
+  /** The people the text mentions with a `<@id>` token (at most MAX_MENTIONS), read from the decrypted text. */
+  mentions: string[];
+  reactions: Record<string, string[]>;
+}
+
+export interface ServerState {
+  v: 1;
+  serverId: string;
+  groupId: string;
+  /** The owners and moderators in the group, as the server last said: who may delete another person's message. */
+  admins: string[];
+  /** The group's messages up to this number have been taken in (or were not for this device). */
+  applied: number;
+  lastSeq: number;
+  messages: Record<string, ChannelMessage>;
+  deleted: string[];
+  index: SearchIndexData;
+  /** The numbers of this device's own messages that its cursor has not passed. */
+  own?: number[];
+}
+
+export type ChannelEffect = "message" | "edit" | "delete" | "reaction" | "ignored";
+
+const mentionsOf = (value: string) => tokenIds(value).slice(0, MAX_MENTIONS);
+
+/**
+ * Applies one signed, parsed message of a server's group. `from` is the person whose signature was checked. The rules a hostile member
+ * meets: a message names its channel; an edit, a delete and a reaction act only on a message of the channel they name; an edit is
+ * its author's; a delete is its author's or an admin's; a message the device has seen, or has seen deleted, is not made again.
+ */
+export function applyChannel(state: ServerState, from: string, seq: number, body: Body, index: SearchIndex): ChannelEffect {
+  if (body.k === "read") return "ignored";
+  const ch = body.ch;
+  if (!ch) return "ignored";
+  switch (body.k) {
+    case "msg": {
+      if (state.messages[body.id] || state.deleted.includes(body.id)) return "ignored";
+      state.messages[body.id] = {
+        id: body.id,
+        ch,
+        from,
+        seq,
+        ts: body.ts,
+        text: body.text,
+        ...(body.reply ? { reply: body.reply } : {}),
+        ...(body.files ? { files: body.files } : {}),
+        mentions: mentionsOf(body.text),
+        reactions: {},
+      };
+      index.add(body.id, body.text);
+      return "message";
+    }
+    case "edit": {
+      const target = state.messages[body.id];
+      if (!target || target.ch !== ch || target.from !== from) return "ignored";
+      index.remove(target.id, target.text);
+      target.text = body.text;
+      target.editedAt = body.ts;
+      target.mentions = mentionsOf(body.text);
+      index.add(target.id, target.text);
+      return "edit";
+    }
+    case "del": {
+      const target = state.messages[body.id];
+      if (!target || target.ch !== ch) return "ignored";
+      if (target.from !== from && !state.admins.includes(from)) return "ignored";
+      index.remove(target.id, target.text);
+      delete state.messages[body.id];
+      state.deleted.push(body.id);
+      return "delete";
+    }
+    case "react": {
+      const target = state.messages[body.id];
+      if (!target || target.ch !== ch) return "ignored";
+      const people = target.reactions[body.emoji] ?? [];
+      if (body.on === people.includes(from)) return "ignored";
+      const next = body.on ? [...people, from] : people.filter((p) => p !== from);
+      if (next.length === 0) delete target.reactions[body.emoji];
+      else target.reactions[body.emoji] = next;
+      return "reaction";
+    }
+  }
+}
+
+export interface ChannelMessageView {
+  id: string;
+  channelId: string;
+  from: string;
+  mine: boolean;
+  seq: number;
+  at: number;
+  text: string;
+  edited: boolean;
+  replyTo: Quote | null;
+  files: { index: number; name: string; type: string; size: number }[];
+  reactions: { emoji: string; count: number; mine: boolean }[];
+  /** The text mentions this person (someone else's message). */
+  mentionsMe: boolean;
+}
+
+export interface ServerUnread {
+  /** Opened messages from other people after the channel's read marker, by channel. */
+  channels: Record<string, { count: number; mentions: number }>;
+  /** Numbers the server holds in the group that this device has not opened: messages, edits and reactions, of any channel. */
+  pending: number;
+}
+
+export interface ChannelSearchHit {
+  message: ChannelMessageView;
+}
+
+export interface OpenResult {
+  /** The server's group, or null when it has none yet and this person may not make it. */
+  groupId: string | null;
+  /** Whether this device is in the group (a new one is not until it is admitted). */
+  joined: boolean;
+  /** This call made the group. */
+  made: boolean;
+  /** Members this device could not add (no device, a key that changed, a device no signed list stands behind). */
+  skipped: string[];
+}
+
+/** The messages of a server's channels, on top of the engine. */
+export class ChannelMessages {
+  constructor(
+    private engine: E2eeEngine,
+    private api: E2eeApi,
+    private files: FileTransport | null,
+    private dm: DirectMessages,
+    private clock: { now?: () => number; randomUUID?: () => string },
+  ) {}
+
+  private now() {
+    return this.clock.now?.() ?? Date.now();
+  }
+  private uuid() {
+    return (this.clock.randomUUID ?? (() => crypto.randomUUID()))();
+  }
+
+  // ---- what is kept ----
+
+  private record = (serverId: string) => `ch:s:${serverId}`;
+  private encode = (value: unknown) => utf8(JSON.stringify(value));
+  private decode = <T>(bytes: Uint8Array | null): T | null => (bytes ? (JSON.parse(text(bytes)) as T) : null);
+
+  private async local(serverId: string): Promise<ServerState> {
+    const state = this.decode<ServerState>(await this.engine.localRead(this.record(serverId)));
+    if (!state) throw new ChannelMessageError("This server is not known to this device: open it first");
+    return state;
+  }
+  /** Reads the server's record, changes it and writes it, under the lock. `change` must be pure (it may run on a state another tab just wrote). */
+  private updateLocal<T>(serverId: string, change: (state: ServerState, index: SearchIndex) => T): Promise<T> {
+    return this.engine.localUpdate(this.record(serverId), (current) => {
+      const state = this.decode<ServerState>(current);
+      if (!state) throw new ChannelMessageError("This server is not known to this device: open it first");
+      const index = SearchIndex.from(state.index);
+      const result = change(state, index);
+      state.index = index.toJSON();
+      return { data: this.encode(state), result };
+    });
+  }
+
+  // ---- opening a server, and the devices in its group ----
+
+  private async inGroup(groupId: string): Promise<boolean> {
+    await this.engine.joinWelcomesNow();
+    return (await this.engine.groups()).some((g) => g.groupId === groupId && !g.removed);
+  }
+
+  private static benign(error: unknown): boolean {
+    return (
+      error instanceof SetupRequiredError ||
+      error instanceof DeviceNotCertifiedError ||
+      error instanceof KeyChangedError ||
+      error instanceof IdentityReplacedError ||
+      error instanceof IdentityError ||
+      (error instanceof ApiError && (error.status === 404 || error.status === 409))
+    );
+  }
+
+  /**
+   * Opens a server's channels on this device. With no group yet, an owner or a moderator's device makes it (the server refuses anyone
+   * else) and adds the members' devices; anyone else is told there is none (`groupId: null`) and opens it again when an admin has
+   * made it. With a group this device is not in, it asks to be added (the admins are told; nothing polls) and takes its welcome
+   * when it arrives. A device in the group that may commit adds the devices of members that are not in it yet and makes the commit
+   * for whoever has left; any other device adds only the other devices of its own person. `members` are the server's members' ids
+   * (the page has the list).
+   */
+  async open(serverId: string, options: { members?: string[] } = {}): Promise<OpenResult> {
+    const me = await this.engine.whoami();
+    let groupId = (await this.api.serverGroups(serverId)).find((g) => !g.channelId)?.groupId ?? null;
+    let made = false;
+    if (!groupId) {
+      try {
+        groupId = (await this.engine.createGroup(serverId)).groupId;
+        made = true;
+      } catch (error) {
+        if (!(error instanceof ApiError) || (error.status !== 403 && error.status !== 409)) throw error;
+        // 403: a member who may not make it, waits for an admin. 409: another admin's device made it first
+        groupId = typeof error.body.groupId === "string" ? error.body.groupId : (await this.api.serverGroups(serverId)).find((g) => !g.channelId)?.groupId ?? null;
+        if (!groupId) return { groupId: null, joined: false, made: false, skipped: [] };
+      }
+    }
+    const joined = await this.inGroup(groupId);
+    if (!joined) {
+      try {
+        await this.engine.requestJoin(groupId);
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 409) throw error;
+      }
+      return { groupId, joined: false, made, skipped: [] };
+    }
+    const skipped = await this.addMissing(groupId, me.userId, options.members ?? [], false);
+    const state = await this.api.group(groupId);
+    if ((state.pendingRemovals?.length ?? 0) > 0 && (state.admins ?? []).includes(me.userId)) await this.engine.applyRemovals(groupId);
+    const admins = state.admins ?? [];
+    await this.engine.localUpdate(this.record(serverId), (current) => {
+      if (current) return { data: null, result: undefined };
+      const fresh: ServerState = { v: 1, serverId, groupId: groupId!, admins, applied: 0, lastSeq: 0, messages: {}, deleted: [], index: { words: {} } };
+      return { data: this.encode(fresh), result: undefined };
+    });
+    return { groupId, joined: true, made, skipped };
+  }
+
+  /**
+   * Adds the devices of people to the group: for an admin's device, every member named that is not in it (or, with `all`, every one
+   * whose devices may be missing); for another device, this person's own devices only. Answers the people it could not add.
+   */
+  private async addMissing(groupId: string, myUserId: string, members: string[], all: boolean): Promise<string[]> {
+    const state = await this.api.group(groupId);
+    const admin = (state.admins ?? []).includes(myUserId);
+    const have = new Set(state.devices.map((d) => d.userId));
+    const wanted = admin ? members.filter((id) => id !== myUserId && (all || !have.has(id))) : [];
+    const skipped: string[] = [];
+    for (const userId of [...wanted, myUserId]) {
+      try {
+        await this.engine.addDevices(groupId, userId);
+      } catch (error) {
+        if (!ChannelMessages.benign(error)) throw error;
+        if (userId !== myUserId) skipped.push(userId);
+      }
+    }
+    return skipped;
+  }
+
+  /**
+   * An owner's or a moderator's device admits the devices that asked to join the group (call it on `e2ee.join.requested`, and
+   * after `open`). Answers the devices added; a device that is not an admin's adds none.
+   */
+  async admit(serverId: string): Promise<{ added: string[] }> {
+    const conv = await this.local(serverId);
+    if (!(await this.inGroup(conv.groupId))) throw new ServerGroupUnavailableError();
+    return this.engine.admitPending(conv.groupId);
+  }
+
+  /**
+   * After a device was certified, or a member joined: adds what is missing (see `open`; this looks at every member's devices and not
+   * only at the people who are not in the group at all) and makes the commit for devices that are owed a removal.
+   */
+  async syncDevices(serverId: string, members: string[]): Promise<{ skipped: string[] }> {
+    const me = await this.engine.whoami();
+    const conv = await this.local(serverId);
+    if (!(await this.inGroup(conv.groupId))) throw new ServerGroupUnavailableError();
+    const skipped = await this.addMissing(conv.groupId, me.userId, members, true);
+    const state = await this.api.group(conv.groupId);
+    if ((state.pendingRemovals?.length ?? 0) > 0 && (state.admins ?? []).includes(me.userId)) await this.engine.applyRemovals(conv.groupId);
+    return { skipped };
+  }
+
+  // ---- receiving ----
+
+  /**
+   * Catches up with the server's group: fetches what it holds, opens it, checks every signature, folds what is valid into the
+   * channels (a message, an edit, a delete, a reaction) and drops the rest. Answers the channels that changed. Calling it twice,
+   * or from two tabs, folds nothing twice. A file of this person's that someone else deleted is removed from the server.
+   */
+  async receive(serverId: string): Promise<{ channels: string[]; changes: number; rejected: number }> {
+    const me = await this.engine.whoami();
+    const conv = await this.local(serverId);
+    if (!(await this.engine.groups()).some((g) => g.groupId === conv.groupId && !g.removed)) throw new ServerGroupUnavailableError();
+    const admins = (await this.api.group(conv.groupId).catch(() => null))?.admins ?? conv.admins;
+    const received = await this.engine.receive(conv.groupId);
+    const parsed: { seq: number; from: string; content: Uint8Array; signature: Uint8Array }[] = [];
+    let top = 0;
+    let rejected = 0;
+    for (const r of received) {
+      top = Math.max(top, r.seq);
+      if (r.seq <= conv.applied || !r.plaintext) {
+        if (!r.plaintext) rejected++;
+        continue;
+      }
+      try {
+        const env = openEnvelope(r.plaintext);
+        parsed.push({ seq: r.seq, from: env.userId, content: env.body, signature: env.signature });
+      } catch (error) {
+        if (!(error instanceof ProtocolError)) throw error;
+        rejected++;
+      }
+    }
+    const verdicts = parsed.length ? await this.engine.checkAttestations(conv.groupId, parsed.map(({ from, content, signature }) => ({ userId: from, content, signature }))) : [];
+    const valid: { seq: number; from: string; body: Body }[] = [];
+    parsed.forEach((p, i) => {
+      if (!verdicts[i]) return void rejected++;
+      try {
+        valid.push({ seq: p.seq, from: p.from, body: decodeBody(p.content) });
+      } catch (error) {
+        if (!(error instanceof ProtocolError)) throw error;
+        rejected++;
+      }
+    });
+    const cursor = (await this.engine.groups()).find((g) => g.groupId === conv.groupId)?.cursor ?? top;
+    const touched = new Set<string>();
+    const orphans: string[] = [];
+    const changes = await this.updateLocal(serverId, (state, index) => {
+      touched.clear();
+      orphans.length = 0;
+      state.admins = admins;
+      let n = 0;
+      for (const v of valid) {
+        if (v.seq <= state.applied) continue;
+        const target = "id" in v.body ? state.messages[v.body.id] : undefined;
+        const effect = applyChannel(state, v.from, v.seq, v.body, index);
+        if (effect === "ignored") continue;
+        n++;
+        if (v.body.k !== "read" && v.body.ch) touched.add(v.body.ch);
+        // A file this person uploaded for a message that is now gone is theirs to delete from the server
+        if (effect === "delete" && target?.from === me.userId) orphans.push(...(target.files ?? []).map((f) => f.id));
+      }
+      state.applied = Math.max(state.applied, cursor, top);
+      state.lastSeq = Math.max(state.lastSeq, state.applied);
+      state.own = (state.own ?? []).filter((s) => s > state.applied);
+      return n;
+    });
+    if (top > 0) await this.engine.ack(conv.groupId, top);
+    for (const id of orphans) await this.files?.remove(id).catch(() => undefined);
+    return { channels: [...touched], changes, rejected };
+  }
+
+  // ---- sending ----
+
+  private view(m: ChannelMessage, me: string): ChannelMessageView {
+    return {
+      id: m.id,
+      channelId: m.ch,
+      from: m.from,
+      mine: m.from === me,
+      seq: m.seq,
+      at: m.ts,
+      text: m.text,
+      edited: m.editedAt !== undefined,
+      replyTo: m.reply ?? null,
+      files: (m.files ?? []).map((f, index) => ({ index, name: f.name, type: f.type, size: f.size })),
+      reactions: Object.entries(m.reactions).map(([emoji, people]) => ({ emoji, count: people.length, mine: people.includes(me) })),
+      mentionsMe: m.from !== me && m.mentions.includes(me),
+    };
+  }
+
+  /** Signs, pads and sends a body to the server's group; answers its number, or 0 when it waits for an admin's commit. */
+  private async post(groupId: string, body: Body): Promise<{ seq: number; queued: boolean }> {
+    // The same checks a receiver makes: a body this device would not take is never sent
+    const checked = parseBody(JSON.parse(JSON.stringify(body)));
+    const bytes = encodeBody(checked);
+    const { userId, signature } = await this.engine.attest(groupId, bytes);
+    const sent = await this.engine.send(groupId, sealEnvelope(userId, bytes, signature));
+    return { seq: sent.seq, queued: sent.queued === true };
+  }
+
+  /** Records a body this device sent, when it was stored (a send that waits for an admin is read back from the group instead). */
+  private async took(serverId: string, me: string, body: Body, sent: { seq: number; queued: boolean }): Promise<void> {
+    if (sent.queued) return;
+    await this.updateLocal(serverId, (state, index) => {
+      applyChannel(state, me, sent.seq, body, index);
+      state.own = [...(state.own ?? []), sent.seq];
+    });
+  }
+
+  /**
+   * Sends a message to a channel; `files` are the references `attach` made. Answers the message as it now reads, or null when it
+   * waits for an owner's or a moderator's device to commit a removal first (it is sent then and read back by `receive`).
+   */
+  async send(serverId: string, channelId: string, input: { text: string; replyTo?: string; files?: FileRef[] }): Promise<{ message: ChannelMessageView | null; queued: boolean }> {
+    const me = await this.engine.whoami();
+    const conv = await this.local(serverId);
+    const content = cleanText(input.text);
+    const files = input.files ?? [];
+    if (files.length > MAX_FILES) throw new ChannelMessageError(`A message holds at most ${MAX_FILES} files`);
+    const target = input.replyTo ? conv.messages[input.replyTo] : undefined;
+    if (input.replyTo && (!target || target.ch !== channelId)) throw new ChannelMessageError("The message replied to is not in this channel");
+    const id = this.uuid();
+    const body: Body = {
+      k: "msg",
+      id,
+      ts: this.now(),
+      ch: channelId,
+      text: content,
+      ...(target ? { reply: { id: target.id, excerpt: excerptOf(target.text) } } : {}),
+      ...(files.length ? { files } : {}),
+    };
+    const sent = await this.post(conv.groupId, body);
+    for (const f of files) await this.files?.sent(f.id);
+    await this.took(serverId, me.userId, body, sent);
+    if (sent.queued) return { message: null, queued: true };
+    await this.markRead(serverId, channelId, sent.seq);
+    const stored = (await this.local(serverId)).messages[id];
+    return { message: stored ? this.view(stored, me.userId) : null, queued: false };
+  }
+
+  /** Changes a message of this person's own. */
+  async edit(serverId: string, channelId: string, messageId: string, newText: string): Promise<void> {
+    const me = await this.engine.whoami();
+    const conv = await this.local(serverId);
+    const message = conv.messages[messageId];
+    if (message?.ch !== channelId || message.from !== me.userId) throw new ChannelMessageError("Only the sender edits a message");
+    const body: Body = { k: "edit", id: messageId, ts: this.now(), ch: channelId, text: cleanText(newText) };
+    await this.took(serverId, me.userId, body, await this.post(conv.groupId, body));
+  }
+
+  /**
+   * Deletes a message, here and, as a signed message, on every member's device: the sender's own, or any message for an owner or a
+   * moderator. The ciphertext of its files is removed when they are this person's to remove.
+   */
+  async remove(serverId: string, channelId: string, messageId: string): Promise<void> {
+    const me = await this.engine.whoami();
+    const conv = await this.local(serverId);
+    const message = conv.messages[messageId];
+    if (message?.ch !== channelId) throw new ChannelMessageError("That message is not in this channel");
+    if (message.from !== me.userId && !conv.admins.includes(me.userId)) throw new ChannelMessageError("Only the sender, an owner or a moderator deletes a message");
+    const body: Body = { k: "del", id: messageId, ts: this.now(), ch: channelId };
+    await this.took(serverId, me.userId, body, await this.post(conv.groupId, body));
+    if (message.from === me.userId) for (const f of message.files ?? []) await this.files?.remove(f.id).catch(() => undefined);
+  }
+
+  /** Puts a reaction on a message, or takes this person's off. */
+  async react(serverId: string, channelId: string, messageId: string, emoji: string, on = true): Promise<void> {
+    const me = await this.engine.whoami();
+    const conv = await this.local(serverId);
+    const message = conv.messages[messageId];
+    if (message?.ch !== channelId) throw new ChannelMessageError("That message is not in this channel");
+    const body: Body = { k: "react", id: messageId, ts: this.now(), ch: channelId, emoji, on };
+    await this.took(serverId, me.userId, body, await this.post(conv.groupId, body));
+  }
+
+  // ---- files ----
+
+  /** Encrypts a file here and uploads the ciphertext to the channel; answers the reference to put in the message (with the key). */
+  async attach(serverId: string, channelId: string, name: string, type: string, data: Uint8Array): Promise<FileRef> {
+    if (!this.files?.uploadToChannel) throw new ChannelMessageError("This device has no way to upload a file");
+    await this.local(serverId);
+    const { ciphertext, key } = await encryptFile(data);
+    const id = await this.files.uploadToChannel(serverId, channelId, ciphertext);
+    return { id, name: cleanName(name), type: type || "application/octet-stream", size: data.length, key: toB64u(key) };
+  }
+
+  /** Fetches and opens a file of a message. Throws `FileIntegrityError` when the stored bytes are not the ones that were sent. */
+  async download(serverId: string, messageId: string, index: number): Promise<{ name: string; type: string; data: Uint8Array }> {
+    if (!this.files) throw new ChannelMessageError("This device has no way to download a file");
+    const file = (await this.local(serverId)).messages[messageId]?.files?.[index];
+    if (!file) throw new ChannelMessageError("That file is not on this message");
+    const data = await decryptFile(await this.files.download(file.id), fromB64u(file.key), file.size);
+    return { name: file.name, type: file.type, data };
+  }
+
+  // ---- reading ----
+
+  /** The messages of a channel held on this device, oldest first; `before` (a message id) and `limit` page backwards from the newest. */
+  async messages(serverId: string, channelId: string, options: { before?: string; limit?: number } = {}): Promise<ChannelMessageView[]> {
+    const me = await this.engine.whoami();
+    let list = Object.values((await this.local(serverId)).messages)
+      .filter((m) => m.ch === channelId)
+      .sort((a, b) => a.seq - b.seq);
+    if (options.before) {
+      const at = list.findIndex((m) => m.id === options.before);
+      if (at >= 0) list = list.slice(0, at);
+    }
+    return list.slice(-(options.limit ?? 50)).map((m) => this.view(m, me.userId));
+  }
+
+  /**
+   * What is unread, from this device's own opened messages and read markers: per channel the messages of other people after the
+   * channel's marker, and how many of them mention this person. `pending` is what the server holds that this device has not opened.
+   */
+  async unread(serverId: string): Promise<ServerUnread> {
+    const me = await this.engine.whoami();
+    const conv = await this.local(serverId);
+    const markers = await this.dm.markers();
+    const channels: ServerUnread["channels"] = {};
+    for (const m of Object.values(conv.messages)) {
+      if (m.from === me.userId || m.seq <= (markers[m.ch] ?? 0)) continue;
+      const entry = (channels[m.ch] ??= { count: 0, mentions: 0 });
+      entry.count++;
+      if (m.mentions.includes(me.userId)) entry.mentions++;
+    }
+    const lastSeq = Math.max(conv.lastSeq, (await this.api.group(conv.groupId).catch(() => null))?.lastSeq ?? 0);
+    const own = (conv.own ?? []).filter((n) => n > conv.applied && n <= lastSeq).length;
+    return { channels, pending: Math.max(0, lastSeq - conv.applied - own) };
+  }
+
+  /** This person has read a channel up to `seq` (its newest message on this device when not given); the marker moves forward only. */
+  async markRead(serverId: string, channelId: string, seq?: number): Promise<number> {
+    const conv = await this.local(serverId);
+    const newest = Math.max(0, ...Object.values(conv.messages).filter((m) => m.ch === channelId).map((m) => m.seq), ...(conv.own ?? []).filter((n) => n <= conv.applied));
+    const upTo = seq ?? newest;
+    await this.dm.mark(channelId, upTo);
+    return upTo;
+  }
+
+  // ---- search and mentions, on this device ----
+
+  /**
+   * Finds messages that hold every word of the query (the last as the start of a word) in the server's channels, or in one,
+   * newest first. Nothing is asked of the server. A device finds only what it has received.
+   */
+  async search(serverId: string, query: string, options: { channelId?: string; limit?: number } = {}): Promise<ChannelSearchHit[]> {
+    const me = await this.engine.whoami();
+    const state = await this.local(serverId);
+    const found = SearchIndex.from(state.index).search(query).map((id) => state.messages[id]).filter((m): m is ChannelMessage => !!m && (!options.channelId || m.ch === options.channelId));
+    return found
+      .sort((a, b) => b.ts - a.ts || b.seq - a.seq)
+      .slice(0, options.limit ?? 50)
+      .map((m) => ({ message: this.view(m, me.userId) }));
+  }
+
+  /** The messages of the server that mention this person, newest first (someone else's, read from the decrypted text). */
+  async mentions(serverId: string, options: { channelId?: string; limit?: number } = {}): Promise<ChannelMessageView[]> {
+    const me = await this.engine.whoami();
+    const state = await this.local(serverId);
+    return Object.values(state.messages)
+      .filter((m) => m.from !== me.userId && m.mentions.includes(me.userId) && (!options.channelId || m.ch === options.channelId))
+      .sort((a, b) => b.seq - a.seq)
+      .slice(0, options.limit ?? 50)
+      .map((m) => this.view(m, me.userId));
+  }
+}

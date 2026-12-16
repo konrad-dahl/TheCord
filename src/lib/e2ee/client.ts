@@ -1,7 +1,8 @@
 import type { ContactStatus, DeviceState, GroupSummary, Received } from "./engine";
 import type { ConversationView, ExportDocument, MessageView, ReportEvidence, SearchHit } from "./dm";
 import type { FileRef } from "./dm-protocol";
-import type { DmMethod } from "./rpc";
+import type { ChannelMessageView, ChannelSearchHit, OpenResult, ServerUnread } from "./channels";
+import type { ChannelMethod, DmMethod } from "./rpc";
 import { E2eeDisabledError, requireE2ee } from "./flag";
 import type { Reply, Request } from "./rpc";
 
@@ -112,6 +113,36 @@ export class E2eeClient {
 
   private callDm(method: DmMethod, ...args: unknown[]): Promise<unknown> {
     return this.call({ method: `dm.${method}`, args });
+  }
+
+  /**
+   * The messages of a server's channels, public ones included (D-0423): the server's one group carries them and every call is
+   * answered by the worker, where the keys and the decrypted messages are. See src/lib/e2ee/channels.ts.
+   */
+  readonly channels = {
+    /** Makes the server's group (an owner or a moderator's device) or asks into it, and adds the members' devices that are missing. */
+    open: (serverId: string, options?: { members?: string[] }) => this.callChannels("open", serverId, options) as Promise<OpenResult>,
+    /** Admits the devices that asked into the group (call it on `e2ee.join.requested`). */
+    admit: (serverId: string) => this.callChannels("admit", serverId) as Promise<{ added: string[] }>,
+    syncDevices: (serverId: string, members: string[]) => this.callChannels("syncDevices", serverId, members) as Promise<{ skipped: string[] }>,
+    /** Fetches and opens what the group holds (on a `e2ee.message` event, or when a channel is opened); answers the channels that changed. */
+    receive: (serverId: string) => this.callChannels("receive", serverId) as Promise<{ channels: string[]; changes: number; rejected: number }>,
+    send: (serverId: string, channelId: string, input: { text: string; replyTo?: string; files?: FileRef[] }) =>
+      this.callChannels("send", serverId, channelId, input) as Promise<{ message: ChannelMessageView | null; queued: boolean }>,
+    edit: (serverId: string, channelId: string, messageId: string, text: string) => this.callChannels("edit", serverId, channelId, messageId, text) as Promise<void>,
+    remove: (serverId: string, channelId: string, messageId: string) => this.callChannels("remove", serverId, channelId, messageId) as Promise<void>,
+    react: (serverId: string, channelId: string, messageId: string, emoji: string, on = true) => this.callChannels("react", serverId, channelId, messageId, emoji, on) as Promise<void>,
+    attach: (serverId: string, channelId: string, name: string, type: string, data: Uint8Array) => this.callChannels("attach", serverId, channelId, name, type, data) as Promise<FileRef>,
+    download: (serverId: string, messageId: string, index: number) => this.callChannels("download", serverId, messageId, index) as Promise<{ name: string; type: string; data: Uint8Array }>,
+    messages: (serverId: string, channelId: string, options?: { before?: string; limit?: number }) => this.callChannels("messages", serverId, channelId, options) as Promise<ChannelMessageView[]>,
+    unread: (serverId: string) => this.callChannels("unread", serverId) as Promise<ServerUnread>,
+    markRead: (serverId: string, channelId: string, seq?: number) => this.callChannels("markRead", serverId, channelId, seq) as Promise<number>,
+    search: (serverId: string, query: string, options?: { channelId?: string; limit?: number }) => this.callChannels("search", serverId, query, options) as Promise<ChannelSearchHit[]>,
+    mentions: (serverId: string, options?: { channelId?: string; limit?: number }) => this.callChannels("mentions", serverId, options) as Promise<ChannelMessageView[]>,
+  };
+
+  private callChannels(method: ChannelMethod, ...args: unknown[]): Promise<unknown> {
+    return this.call({ method: `channels.${method}`, args });
   }
 
   /** Opens the device again and answers where it stands now: "setup", "enrol", "pending", "removed" or "ready". */

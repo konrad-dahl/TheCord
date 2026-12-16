@@ -26,7 +26,7 @@ import { ENCRYPTED_FILE_NAME, ENCRYPTED_FILE_TYPE, isBucketSize, MAX_ENCRYPTED_F
 import { EmptyUploadError, freeUploadBytes, removeStoredFiles, storeUpload, UploadTooLargeError } from "@/lib/uploads";
 
 /** Where an upload is for: the channel or the conversation whose composer holds it. */
-export type UploadPlace = { channelId: string; conversationId?: never; e2ee?: never } | { conversationId: string; channelId?: never; e2ee?: boolean };
+export type UploadPlace = { channelId: string; conversationId?: never; e2ee?: boolean } | { conversationId: string; channelId?: never; e2ee?: boolean };
 
 /** The error text for an encrypted file whose size is not one of the buckets (the browser pads every file to one). */
 export const NOT_A_BUCKET = "An encrypted file has to be padded to one of the sizes the app uses";

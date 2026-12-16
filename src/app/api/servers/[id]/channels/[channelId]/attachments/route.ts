@@ -6,6 +6,7 @@ import { getServerMember, canPost } from "@/lib/rbac";
 import { findReadableChannel } from "@/lib/channel-access";
 import { timeoutRefusal } from "@/lib/moderation-db";
 import { receiveUpload } from "@/lib/upload-route";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { guardMutation } from "@/lib/same-origin";
 
 interface RouteContext {
@@ -16,7 +17,11 @@ interface RouteContext {
  * POST /api/servers/[id]/channels/[channelId]/attachments?name=<file name>
  * Upload one file for a message in this channel. The body is the file's bytes (see receiveUpload); the answer is
  * `{ attachment }`, and its id goes in `attachmentIds` of the message that carries it. The rules for writing in the
- * channel are the rules for a message: a member who may post (a guest of a restricted server may not).
+ * channel are the rules for a message: a member who may post (a guest of a restricted server may not). With `E2EE_ENABLED=true` the
+ * body is ciphertext made in the browser, padded to one of the size buckets (400 for any other size): the server stores it as it comes,
+ * keeps a fixed name and the type `application/octet-stream`, counts the ciphertext against the person's budget, and never reads a
+ * type from it. The name, the type and the key of the file are inside the encrypted message; the uploader says when that message was
+ * stored (`POST /api/attachments/[id]/sent`), and from then on the channel's readers can fetch the ciphertext.
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -49,7 +54,8 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
       return NextResponse.json({ error: "Channel not found" }, { status: 404 });
     }
 
-    return await receiveUpload(req, user.id, { channelId });
+    // With the switch on a file is ciphertext, in every channel: a plaintext file would be the one readable thing left in an encrypted channel
+    return await receiveUpload(req, user.id, e2eeEnabled() ? { channelId, e2ee: true } : { channelId });
   } catch (error) {
     console.error("POST /api/servers/[id]/channels/[channelId]/attachments error:", error);
     return NextResponse.json({ error: "Failed to upload the file" }, { status: 500 });

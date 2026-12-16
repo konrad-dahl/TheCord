@@ -339,6 +339,13 @@ export async function getReadableAttachment(userId: string, attachmentId: string
     if (!attachment.e2eeSentAt) return null;
     return (await findConversationFor(userId, attachment.conversationId)) ? attachment : null;
   }
+  // The same for a file of a channel: the ciphertext is the channel's readers' once its message is stored, and nobody's else (a
+  // person who joined later gets the bytes and none of the keys, which are in messages they cannot open)
+  if (attachment.e2ee && attachment.channelId) {
+    if (attachment.uploaderId === userId) return attachment;
+    if (!attachment.e2eeSentAt) return null;
+    return (await canReadChannel(userId, attachment.channelId)) ? attachment : null;
+  }
 
   if (!attachment.messageId && !attachment.directMessageId) {
     return attachment.uploaderId === userId ? attachment : null;

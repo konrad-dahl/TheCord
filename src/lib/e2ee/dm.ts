@@ -35,6 +35,8 @@ import { decryptFile, encryptFile } from "./files";
 export interface FileTransport {
   /** Uploads ciphertext to the conversation (the attachment route); answers the stored file's id. */
   upload(conversationId: string, ciphertext: Uint8Array): Promise<string>;
+  /** Uploads ciphertext to a channel of a server (the channel's attachment route); answers the stored file's id. */
+  uploadToChannel?(serverId: string, channelId: string, ciphertext: Uint8Array): Promise<string>;
   download(attachmentId: string): Promise<Uint8Array>;
   /** Says the message naming the file has been stored: from then on the other person may read it. */
   sent(attachmentId: string): Promise<void>;
@@ -514,19 +516,28 @@ export class DirectMessages {
    * moves forward, is kept here and sent to the person's own group as a signed message, which their other devices fold in.
    */
   async markRead(conversationId: string, seq?: number): Promise<number> {
-    const me = await this.engine.whoami();
     const conv = await this.local(conversationId);
     const upTo = seq ?? Math.max(conv.applied, ...(conv.own ?? [0]));
+    await this.mark(conversationId, upTo);
+    return upTo;
+  }
+
+  /**
+   * The marker under `key` (a conversation's id, or a channel's: the server's group is read through channels.ts) moves forward to
+   * `seq`: kept here and sent to the person's own group. True when it moved. A marker that does not move sends nothing.
+   */
+  async mark(key: string, seq: number): Promise<boolean> {
+    const me = await this.engine.whoami();
     const moved = await this.updateIndex((index) => {
-      if (upTo <= (index.markers[conversationId] ?? 0)) return false;
-      index.markers[conversationId] = upTo;
+      if (seq <= (index.markers[key] ?? 0)) return false;
+      index.markers[key] = seq;
       return true;
     });
     if (moved) {
       const own = await this.ensureSelfGroup(me).catch(() => null);
-      if (own) await this.post(own, { k: "read", conv: conversationId, seq: upTo, ts: this.now() }).catch(() => undefined);
+      if (own) await this.post(own, { k: "read", conv: key, seq, ts: this.now() }).catch(() => undefined);
     }
-    return upTo;
+    return moved;
   }
 
   private async publishMarkers(groupId: string): Promise<void> {

@@ -62,6 +62,8 @@ export type Effect = "message" | "edit" | "delete" | "reaction" | "ignored";
 /** Applies one signed, parsed message of the conversation. `from` is the person whose signature was checked. */
 export function apply(state: ConversationState, from: string, seq: number, body: Body, index: SearchIndex, proof?: { content: string; signature: string }): Effect {
   if (!state.participants.includes(from)) return "ignored";
+  // A body that names a channel is for a server's group (channels.ts), never for a conversation
+  if ("ch" in body && body.ch !== undefined) return "ignored";
   switch (body.k) {
     case "msg": {
       if (state.messages[body.id] || state.deleted.includes(body.id)) return "ignored";

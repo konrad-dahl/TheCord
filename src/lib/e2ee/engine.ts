@@ -32,6 +32,7 @@ import { newRecoveryKey, openSecretStorage, parseRecoveryKey, passkeyProof, form
 import { E2eeDisabledError, requireE2ee } from "./flag";
 import { lockName, type LockMode, type LockProvider } from "./locks";
 import { DirectMessages, type FileTransport } from "./dm";
+import { ChannelMessages } from "./channels";
 import { DM_DOMAIN, signedBytes } from "./dm-protocol";
 import type { StateStore } from "./store";
 import type { Vault } from "./vault";
@@ -215,9 +216,12 @@ export class E2eeEngine {
   private cache: Session | null = null;
   /** The direct messages of this device: the conversations, files, read markers, search and export (src/lib/e2ee/dm.ts). */
   readonly dm: DirectMessages;
+  /** The messages of a server's channels: the server's one group, files, read markers, search and mentions (src/lib/e2ee/channels.ts). */
+  readonly channels: ChannelMessages;
 
   private constructor(private deps: EngineDeps) {
     this.dm = new DirectMessages(this, deps.api, deps.files ?? null, { now: deps.now, randomUUID: deps.randomUUID });
+    this.channels = new ChannelMessages(this, deps.api, deps.files ?? null, this.dm, { now: deps.now, randomUUID: deps.randomUUID });
   }
 
   /** Every way into the engine starts here, and stops here while the switch is off. */

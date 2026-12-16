@@ -57,13 +57,33 @@ export const DM_METHODS = [
 ] as const;
 export type DmMethod = (typeof DM_METHODS)[number];
 
+/** The channel-message methods the page may call (`channels.<name>`, answered by `engine.channels`). */
+export const CHANNEL_METHODS = [
+  "open",
+  "admit",
+  "syncDevices",
+  "receive",
+  "send",
+  "edit",
+  "remove",
+  "react",
+  "attach",
+  "download",
+  "messages",
+  "unread",
+  "markRead",
+  "search",
+  "mentions",
+] as const;
+export type ChannelMethod = (typeof CHANNEL_METHODS)[number];
+
 export interface StartOptions {
   enabled: boolean;
   profile: string;
   apiBase?: string;
 }
 
-export type Request = { id: number; method: "start"; args: [StartOptions] } | { id: number; method: Method | `dm.${DmMethod}`; args: unknown[] };
+export type Request = { id: number; method: "start"; args: [StartOptions] } | { id: number; method: Method | `dm.${DmMethod}` | `channels.${ChannelMethod}`; args: unknown[] };
 
 export interface Reply {
   id: number;

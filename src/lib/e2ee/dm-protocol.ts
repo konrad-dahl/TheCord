@@ -46,11 +46,15 @@ export interface Quote {
   id: string;
   excerpt: string;
 }
+/**
+ * `ch` is the channel a message of a server's group is in (src/lib/e2ee/channels.ts): the group of a server carries all of its public
+ * channels, so the channel is inside the signed body and the server never sees it. A direct message has none.
+ */
 export type Body =
-  | { k: "msg"; id: string; ts: number; text: string; reply?: Quote; files?: FileRef[] }
-  | { k: "edit"; id: string; ts: number; text: string }
-  | { k: "del"; id: string; ts: number }
-  | { k: "react"; id: string; ts: number; emoji: string; on: boolean }
+  | { k: "msg"; id: string; ts: number; text: string; reply?: Quote; files?: FileRef[]; ch?: string }
+  | { k: "edit"; id: string; ts: number; text: string; ch?: string }
+  | { k: "del"; id: string; ts: number; ch?: string }
+  | { k: "react"; id: string; ts: number; emoji: string; on: boolean; ch?: string }
   | { k: "read"; conv: string; seq: number; ts: number };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -115,6 +119,11 @@ function file(value: unknown): FileRef {
   const type = typeof value.type === "string" && MEDIA_TYPE.test(value.type) ? (value.type as string).toLowerCase() : "application/octet-stream";
   return { id: uuid(value.id, "a file id"), name: cleanName(typeof value.name === "string" ? value.name : ""), type, size: size as number, key: key as string };
 }
+function channelOf(value: unknown): { ch?: string } {
+  if (value === undefined) return {};
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(value)) return fail("a channel id out of range");
+  return { ch: value as string };
+}
 function emoji(value: unknown): string {
   if (typeof value !== "string") return fail("an emoji is not text");
   const e = value as string;
@@ -128,7 +137,7 @@ export function parseBody(value: unknown): Body {
   if (!isObject(value)) return fail("a body is not an object");
   switch (value.k) {
     case "msg": {
-      const body: Body = { k: "msg", id: uuid(value.id, "a message id"), ts: time(value.ts), text: plain(value.text, MAX_TEXT_CHARS, true) };
+      const body: Body = { k: "msg", id: uuid(value.id, "a message id"), ts: time(value.ts), text: plain(value.text, MAX_TEXT_CHARS, true), ...channelOf(value.ch) };
       if (value.reply !== undefined) {
         if (!isObject(value.reply)) return fail("a reply is not an object");
         body.reply = { id: uuid(value.reply.id, "a reply target"), excerpt: plain(value.reply.excerpt, MAX_EXCERPT_CHARS + 1, true) };
@@ -141,11 +150,11 @@ export function parseBody(value: unknown): Body {
       return body;
     }
     case "edit":
-      return { k: "edit", id: uuid(value.id, "an edit target"), ts: time(value.ts), text: plain(value.text, MAX_TEXT_CHARS, false) };
+      return { k: "edit", id: uuid(value.id, "an edit target"), ts: time(value.ts), text: plain(value.text, MAX_TEXT_CHARS, false), ...channelOf(value.ch) };
     case "del":
-      return { k: "del", id: uuid(value.id, "a delete target"), ts: time(value.ts) };
+      return { k: "del", id: uuid(value.id, "a delete target"), ts: time(value.ts), ...channelOf(value.ch) };
     case "react":
-      return { k: "react", id: uuid(value.id, "a reaction target"), ts: time(value.ts), emoji: emoji(value.emoji), on: value.on === true };
+      return { k: "react", id: uuid(value.id, "a reaction target"), ts: time(value.ts), emoji: emoji(value.emoji), on: value.on === true, ...channelOf(value.ch) };
     case "read": {
       const seq = value.seq;
       if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0) return fail("a read marker out of range");

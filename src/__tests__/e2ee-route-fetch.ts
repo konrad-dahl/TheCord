@@ -26,6 +26,8 @@ import * as pending from "@/app/api/e2ee/groups/[groupId]/pending-joins/route";
 import * as direct from "@/app/api/e2ee/direct/route";
 import * as directOne from "@/app/api/e2ee/direct/[conversationId]/route";
 import * as selfGroup from "@/app/api/e2ee/self-group/route";
+import * as blobs from "@/app/api/e2ee/groups/[groupId]/blobs/route";
+import * as blobOne from "@/app/api/e2ee/blobs/[id]/route";
 import * as welcomes from "@/app/api/e2ee/welcomes/route";
 import * as welcomeOne from "@/app/api/e2ee/welcomes/[id]/route";
 
@@ -53,6 +55,8 @@ const ROUTES: Route[] = [
   { pattern: /^\/direct$/, names: [], module: direct },
   { pattern: /^\/direct\/([^/]+)$/, names: ["conversationId"], module: directOne },
   { pattern: /^\/self-group$/, names: [], module: selfGroup },
+  { pattern: /^\/groups\/([^/]+)\/blobs$/, names: ["groupId"], module: blobs },
+  { pattern: /^\/blobs\/([^/]+)$/, names: ["id"], module: blobOne },
   { pattern: /^\/welcomes$/, names: [], module: welcomes },
   { pattern: /^\/welcomes\/([^/]+)$/, names: ["id"], module: welcomeOne },
 ];
@@ -75,7 +79,10 @@ export function routeFetch(who: Who, intercept?: (path: string, method: string, 
         params,
         headers: { origin: "http://localhost" },
         ...(typeof init?.body === "string" ? { body: init.body } : {}),
+        ...(init?.body instanceof Uint8Array ? { raw: init.body } : {}),
       });
+      // Bytes come back as bytes (a blob), everything else as JSON
+      if (Buffer.isBuffer(result.data)) return new Response(new Uint8Array(result.data), { status: result.status, headers: { "content-type": "application/octet-stream" } });
       const lied = intercept?.(path, method, { status: result.status, data: result.data }) ?? result;
       return new Response(JSON.stringify(lied.data), { status: lied.status, headers: { "content-type": "application/json" } });
     }

@@ -55,7 +55,21 @@ export type Body =
   | { k: "edit"; id: string; ts: number; text: string; ch?: string }
   | { k: "del"; id: string; ts: number; ch?: string }
   | { k: "react"; id: string; ts: number; emoji: string; on: boolean; ch?: string }
-  | { k: "read"; conv: string; seq: number; ts: number };
+  | { k: "read"; conv: string; seq: number; ts: number }
+  // The transfer of history to a person's new device (dm-history.ts). They are sent in the group of the person's own devices only
+  // and are ignored in a conversation: `hreq` is the new device asking, `hsend` the approving device's answer (the pieces and the
+  // key that opens them, for one device), `hack` the new device saying it has taken them in.
+  | { k: "hreq"; id: string; device: string; ts: number }
+  | { k: "hsend"; id: string; to: string; key: string; blobs: HistoryPiece[]; ts: number }
+  | { k: "hack"; id: string; ts: number };
+
+/** One encrypted piece of a history bundle: the id of the blob that holds it and its size. */
+export interface HistoryPiece {
+  id: string;
+  size: number;
+}
+/** Pieces in one bundle: 40 of at most 960 KiB, so a history of tens of megabytes before compression. */
+export const MAX_HISTORY_PIECES = 40;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Control characters other than tab and line break, the direction overrides and isolates, and the byte order mark. */
@@ -90,27 +104,27 @@ export function excerptOf(value: string, max = MAX_EXCERPT_CHARS): string {
   return list.length <= max ? flat : `${list.slice(0, max).join("").trimEnd()}…`;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+export const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const fail = (what: string): never => {
   throw new ProtocolError(what);
 };
 
-function uuid(value: unknown, what: string): string {
+export function uuid(value: unknown, what: string): string {
   if (typeof value !== "string" || !UUID.test(value)) fail(`${what} is not an id`);
   return value as string;
 }
-function time(value: unknown): number {
+export function time(value: unknown): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 || value > 2 ** 42) fail("a time out of range");
   return value as number;
 }
-function plain(value: unknown, max: number, allowEmpty: boolean): string {
+export function plain(value: unknown, max: number, allowEmpty: boolean): string {
   if (typeof value !== "string") return fail("a text is not text");
   const cleaned = cleanText(value as string);
   if (chars(cleaned) > max) fail("a text is too long");
   if (!allowEmpty && cleaned === "") fail("a text is empty");
   return cleaned;
 }
-function file(value: unknown): FileRef {
+export function file(value: unknown): FileRef {
   if (!isObject(value)) return fail("a file is not an object");
   const key = typeof value.key === "string" && /^[A-Za-z0-9_-]{43}$/.test(value.key) ? value.key : fail("a file key is not 32 bytes");
   if (fromB64u(key as string).length !== FILE_KEY_BYTES) fail("a file key is not 32 bytes");
@@ -124,7 +138,7 @@ function channelOf(value: unknown): { ch?: string } {
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(value)) return fail("a channel id out of range");
   return { ch: value as string };
 }
-function emoji(value: unknown): string {
+export function emoji(value: unknown): string {
   if (typeof value !== "string") return fail("an emoji is not text");
   const e = value as string;
   const n = chars(e);
@@ -160,6 +174,22 @@ export function parseBody(value: unknown): Body {
       if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0) return fail("a read marker out of range");
       return { k: "read", conv: uuid(value.conv, "a conversation id"), seq: seq as number, ts: time(value.ts) };
     }
+    case "hreq":
+      return { k: "hreq", id: uuid(value.id, "a request id"), device: uuid(value.device, "a device id"), ts: time(value.ts) };
+    case "hsend": {
+      const key = typeof value.key === "string" && /^[A-Za-z0-9_-]{43}$/.test(value.key) ? value.key : fail("a history key is not 32 bytes");
+      if (fromB64u(key as string).length !== FILE_KEY_BYTES) fail("a history key is not 32 bytes");
+      if (!Array.isArray(value.blobs) || value.blobs.length < 1 || value.blobs.length > MAX_HISTORY_PIECES) return fail("a history has no pieces or too many");
+      const blobs = value.blobs.map((piece: unknown): HistoryPiece => {
+        if (!isObject(piece)) return fail("a piece is not an object");
+        const size = piece.size;
+        if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1 || size > 960 * 1024) return fail("a piece size is out of range");
+        return { id: uuid(piece.id, "a piece id"), size: size as number };
+      });
+      return { k: "hsend", id: uuid(value.id, "a request id"), to: uuid(value.to, "a device id"), key: key as string, blobs, ts: time(value.ts) };
+    }
+    case "hack":
+      return { k: "hack", id: uuid(value.id, "a request id"), ts: time(value.ts) };
     default:
       return fail("an unknown kind of message");
   }

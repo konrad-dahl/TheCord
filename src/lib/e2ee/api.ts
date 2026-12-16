@@ -1,6 +1,6 @@
 /**
  * The client of the /api/e2ee routes (docs/architecture.md, "End-to-end encryption store"). It speaks the routes' JSON as the
- * routes do: bytes are base64url text. Only what the engine uses is here (not the blobs or the key log). A `fetch` is given to
+ * routes do: bytes are base64url text. Only what the engine uses is here (the key log is not; the blobs are, for the transfer of history to a new device). A `fetch` is given to
  * it, so the same code runs against the real routes, a test's stand-in or the mock service.
  */
 export class ApiError extends Error {
@@ -233,5 +233,29 @@ export class E2eeApi {
   }
   async pendingJoins(groupId: string): Promise<{ deviceId: string; userId: string }[]> {
     return (await this.call<{ pending: { deviceId: string; userId: string }[] }>("GET", `/groups/${groupId}/pending-joins`)).data.pending;
+  }
+
+  /** Stores an encrypted piece in a group the device is in (the raw body of one request, at most 960 KiB); answers its id. */
+  async uploadBlob(groupId: string, deviceId: string, bytes: Uint8Array): Promise<{ id: string; size: number }> {
+    const where = `POST /groups/${groupId}/blobs`;
+    const response = await this.fetchFn(`${this.base}/groups/${groupId}/blobs?deviceId=${deviceId}`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/octet-stream" },
+      body: bytes as unknown as BodyInit,
+    });
+    const data = (await response.json().catch(() => ({}))) as { id?: string; size?: number; error?: string };
+    if (!response.ok || typeof data.id !== "string") throw new ApiError(response.status, data, where);
+    return { id: data.id, size: data.size ?? bytes.length };
+  }
+  /** The bytes of a blob in a group the caller is in. */
+  async downloadBlob(id: string): Promise<Uint8Array> {
+    const response = await this.fetchFn(`${this.base}/blobs/${id}`, { method: "GET", credentials: "same-origin" });
+    if (!response.ok) throw new ApiError(response.status, (await response.json().catch(() => ({}))) as ApiError["body"], `GET /blobs/${id}`);
+    return new Uint8Array(await response.arrayBuffer());
+  }
+  /** Deletes a blob the caller stored; one that is already gone is no error. */
+  async deleteBlob(id: string): Promise<void> {
+    await this.call("DELETE", `/blobs/${id}`, undefined, [404]);
   }
 }

@@ -13,7 +13,9 @@ import {
   sealEnvelope,
   type Body,
   type FileRef,
+  type HistoryPiece,
 } from "./dm-protocol";
+import { decodeBundle, mergeConversation, openPieces, sealBundle, HistoryError, type HistoryBundle } from "./dm-history";
 import { SearchIndex } from "./dm-search";
 import { apply, newConversation, ordered, unread, type ConversationState, type StoredMessage } from "./dm-timeline";
 import type { E2eeEngine } from "./engine";
@@ -29,7 +31,9 @@ import { decryptFile, encryptFile } from "./files";
  *  - The messages are kept on this device only, sealed, one record per conversation with its search index; a read marker goes to
  *    the person's own group (only their devices are in it) so a second device shows what the first has read.
  *  - A file is encrypted here (files.ts) and the ciphertext uploaded; the key, name and type travel in the message.
- *  - A device that joins a conversation sees nothing from before it joined (D-0417): history is not copied to it.
+ *  - A device that joins a conversation sees nothing from before it joined (D-0417): history is not copied to it by the server or by
+ *    the other person. A person's own new device may ask their approving device for it, and only through the group of their own
+ *    devices (dm-history.ts): `requestHistory`, `approveHistory`, `receiveHistory`.
  */
 
 export interface FileTransport {
@@ -67,7 +71,20 @@ interface IndexRecord {
   conversations: Record<string, { groupId: string; otherUserId: string }>;
   /** Markers kept here whose message to the person's own group has not gone out yet (a page can be left in between): sent again at the next read of that group. */
   unsent?: Record<string, number>;
+  /** The transfer of history between this person's devices: what was asked, offered and sent (dm-history.ts). */
+  history?: HistoryState;
 }
+interface HistoryState {
+  /** This device's own request, while it waits. */
+  asked?: { id: string; at: number };
+  /** The answer to it: the pieces and the key, until they are taken in. */
+  offer?: { id: string; key: string; blobs: HistoryPiece[] };
+  /** Requests of the person's other devices that this device has not answered. */
+  requests: Record<string, { device: string; at: number }>;
+  /** The blobs this device stored for a request, until the new device says it has them. */
+  sent: Record<string, string[]>;
+}
+const history = (index: IndexRecord): HistoryState => (index.history ??= { requests: {}, sent: {} });
 const emptyIndex = (): IndexRecord => ({ v: 1, markers: {}, selfGroupId: null, conversations: {} });
 /** Extra to a conversation's state: the numbers of this device's own messages that its cursor has not passed. */
 type Local = ConversationState & { own?: number[] };
@@ -348,7 +365,11 @@ export class DirectMessages {
     return { messages: ordered(state).map((m) => this.view(m, me.userId)), changes, rejected };
   }
 
-  /** Opens the person's own group and folds the read markers in (`receive` for the group that is not a conversation). */
+  /**
+   * Opens the person's own group and folds in what the person's devices said in it: read markers, and the three messages of a
+   * transfer of history (a request from another device, an answer meant for this one, a device saying it took the pieces in; the
+   * blobs of a transfer that was taken in are deleted here). Only a message the person's own identity key signed counts.
+   */
   async receiveMarkers(): Promise<{ markers: Record<string, number> }> {
     const me = await this.engine.whoami();
     const own = await this.ensureSelfGroup(me);
@@ -369,23 +390,190 @@ export class DirectMessages {
       }
     }
     const verdicts = items.length ? await this.engine.checkAttestations(own, items.map(({ userId, content, signature }) => ({ userId, content, signature }))) : [];
-    const marks: { conv: string; seq: number }[] = [];
+    const bodies: Body[] = [];
     items.forEach((item, i) => {
-      // Only this person's own devices are in the group, and only their signature counts: a marker is the person's own
+      // Only this person's own devices are in the group, and only their signature counts: a marker or a transfer is the person's own
       if (!verdicts[i] || item.userId !== me.userId) return;
       try {
-        const body = decodeBody(item.content);
-        if (body.k === "read") marks.push({ conv: body.conv, seq: body.seq });
+        bodies.push(decodeBody(item.content));
       } catch (error) {
         if (!(error instanceof ProtocolError)) throw error;
       }
     });
-    const markers = await this.updateIndex((index) => {
-      for (const m of marks) index.markers[m.conv] = Math.max(index.markers[m.conv] ?? 0, m.seq);
-      return { ...index.markers };
+    const { markers, taken } = await this.updateIndex((index) => {
+      const h = history(index);
+      const taken: string[] = [];
+      for (const body of bodies) {
+        switch (body.k) {
+          case "read":
+            index.markers[body.conv] = Math.max(index.markers[body.conv] ?? 0, body.seq);
+            break;
+          case "hreq":
+            // A request is another device's; this device's own was made to be answered elsewhere
+            if (body.device !== me.deviceId && !(body.id in h.sent)) h.requests[body.id] = { device: body.device, at: body.ts };
+            break;
+          case "hsend":
+            if (body.to === me.deviceId && h.asked?.id === body.id) h.offer = { id: body.id, key: body.key, blobs: body.blobs };
+            break;
+          case "hack":
+            delete h.requests[body.id];
+            if (h.sent[body.id]) taken.push(body.id);
+            break;
+        }
+      }
+      return { markers: { ...index.markers }, taken: taken.map((id) => ({ id, blobs: [...(h.sent[id] ?? [])] })) };
     });
+    for (const { id, blobs } of taken) {
+      // The new device has the pieces: they are not kept. One that cannot be deleted now stays on the list for the next time.
+      const left: string[] = [];
+      for (const blob of blobs) if (!(await this.api.deleteBlob(blob).then(() => true, () => false))) left.push(blob);
+      await this.updateIndex((index) => {
+        const h = history(index);
+        if (left.length > 0) h.sent[id] = left;
+        else delete h.sent[id];
+      });
+    }
     if (top > 0) await this.engine.ack(own, top);
     return { markers };
+  }
+
+  // ---- history to a new device of the same person ----
+
+  /**
+   * This device (a new one of the person's, already added to the group of their own devices) asks their other devices for the
+   * history. Nothing is sent until the person approves on a device that holds it (`approveHistory`). Asking again replaces the
+   * earlier request.
+   */
+  async requestHistory(): Promise<{ id: string }> {
+    const me = await this.engine.whoami();
+    const own = await this.ensureSelfGroup(me);
+    if (!own) throw new DirectMessageError("This device is not in the group of your own devices yet: another device of yours has to add it first");
+    const id = this.uuid();
+    const at = this.now();
+    await this.post(own, { k: "hreq", id, device: me.deviceId, ts: at });
+    await this.updateIndex((index) => {
+      const h = history(index);
+      h.asked = { id, at };
+      delete h.offer;
+    });
+    return { id };
+  }
+
+  /** The requests of the person's other devices that wait for an answer: the ones to show with the question "send my history to this device?". */
+  async historyRequests(): Promise<{ id: string; deviceId: string; at: number }[]> {
+    const me = await this.engine.whoami();
+    await this.receiveMarkers();
+    const live = new Set((await this.api.ownDevices()).filter((d) => !d.revokedAt).map((d) => d.deviceId));
+    const { requests } = history(await this.index());
+    return Object.entries(requests)
+      .filter(([, r]) => r.device !== me.deviceId && live.has(r.device))
+      .map(([id, r]) => ({ id, deviceId: r.device, at: r.at }))
+      .sort((a, b) => a.at - b.at);
+  }
+
+  /**
+   * The person approved one request on this device: it takes in what the group holds, builds a bundle of every conversation it
+   * holds (messages, edits, reactions, deletions, the signed bytes a report needs, the read markers), seals it in pieces under a key
+   * made for this transfer, stores the pieces in the group of the person's own devices and sends the key and the pieces' ids to
+   * the asking device. A request from a device that is not one of the person's live devices is refused.
+   */
+  async approveHistory(requestId: string): Promise<{ conversations: number; messages: number; pieces: number }> {
+    const me = await this.engine.whoami();
+    const own = await this.ensureSelfGroup(me);
+    if (!own) throw new DirectMessageError("This device is not in the group of your own devices");
+    await this.receiveMarkers();
+    const request = history(await this.index()).requests[requestId];
+    if (!request) throw new DirectMessageError("No request with that id is waiting");
+    const live = (await this.api.ownDevices()).find((d) => d.deviceId === request.device && !d.revokedAt);
+    if (!live || request.device === me.deviceId) throw new DirectMessageError("That request is not from another device of yours");
+
+    // The newest of every conversation this device is in, so the copy is as current as this device
+    for (const conversationId of Object.keys((await this.index()).conversations)) {
+      try {
+        await this.receive(conversationId);
+      } catch (error) {
+        if (!(error instanceof ConversationUnavailableError)) throw error;
+      }
+    }
+    const bundle = await this.bundle();
+    const { key, pieces } = await sealBundle(bundle, requestId);
+    const stored: HistoryPiece[] = [];
+    try {
+      for (const piece of pieces) {
+        const blob = await this.api.uploadBlob(own, me.deviceId, piece);
+        stored.push({ id: blob.id, size: blob.size });
+      }
+      await this.updateIndex((index) => void (history(index).sent[requestId] = stored.map((p) => p.id)));
+      await this.post(own, { k: "hsend", id: requestId, to: request.device, key: toB64u(key), blobs: stored, ts: this.now() });
+    } catch (error) {
+      for (const piece of stored) await this.api.deleteBlob(piece.id).catch(() => undefined);
+      await this.updateIndex((index) => void delete history(index).sent[requestId]);
+      throw error;
+    }
+    await this.updateIndex((index) => void delete history(index).requests[requestId]);
+    return { conversations: bundle.conversations.length, messages: bundle.conversations.reduce((n, c) => n + Object.keys(c.state.messages).length, 0), pieces: stored.length };
+  }
+
+  private async bundle(): Promise<HistoryBundle> {
+    const index = await this.index();
+    const conversations: HistoryBundle["conversations"] = [];
+    for (const [conversationId, c] of Object.entries(index.conversations)) {
+      const state = decode<Local>(await this.engine.localRead(record(conversationId)));
+      if (!state) continue;
+      // Neither this device's list of its own numbers nor its search index travels: the other device builds its own
+      const { own: _own, index: _index, ...rest } = state;
+      void _own;
+      void _index;
+      conversations.push({ conversationId, groupId: c.groupId, otherUserId: c.otherUserId, state: { ...rest, index: { words: {} } } });
+    }
+    return { v: 1, markers: { ...index.markers }, conversations };
+  }
+
+  /**
+   * On the new device: takes in the answer to its request, if one came. Downloads the pieces, opens them (a piece changed, moved or
+   * from another transfer fails), checks every field, merges each conversation into what this device holds (what it already has is
+   * kept, a deleted message is removed, its search index is rebuilt), moves the read markers forward and tells the approving
+   * device, which then deletes the pieces. Answers `imported: false` when no answer has come, and does nothing.
+   */
+  async receiveHistory(): Promise<{ imported: boolean; conversations: number; messages: number }> {
+    const me = await this.engine.whoami();
+    await this.receiveMarkers();
+    const h = history(await this.index());
+    const offer = h.offer;
+    if (!offer || h.asked?.id !== offer.id) return { imported: false, conversations: 0, messages: 0 };
+    let bundle: HistoryBundle;
+    try {
+      const pieces: Uint8Array[] = [];
+      for (const piece of offer.blobs) {
+        const bytes = await this.api.downloadBlob(piece.id);
+        if (bytes.length !== piece.size) throw new HistoryError("A piece of the history is not the size that was sent");
+        pieces.push(bytes);
+      }
+      bundle = await decodeBundle(await openPieces(fromB64u(offer.key), offer.id, pieces));
+    } catch (error) {
+      // An answer that cannot be opened never will be: the person asks again
+      if (error instanceof HistoryError) await this.updateIndex((index) => void delete history(index).offer);
+      throw error;
+    }
+    let messages = 0;
+    for (const c of bundle.conversations) {
+      messages += await this.engine.localUpdate(record(c.conversationId), (current) => {
+        const merged: Local = mergeConversation(decode<Local>(current) ?? undefined, c.state);
+        const before = decode<Local>(current);
+        if (before?.own) merged.own = before.own;
+        return { data: encode(merged), result: Object.keys(merged.messages).length };
+      });
+    }
+    await this.updateIndex((index) => {
+      for (const c of bundle.conversations) index.conversations[c.conversationId] ??= { groupId: c.groupId, otherUserId: c.otherUserId };
+      for (const [conv, seq] of Object.entries(bundle.markers)) index.markers[conv] = Math.max(index.markers[conv] ?? 0, seq);
+      const state = history(index);
+      delete state.offer;
+      delete state.asked;
+    });
+    const own = await this.ensureSelfGroup(me);
+    if (own) await this.post(own, { k: "hack", id: offer.id, ts: this.now() });
+    return { imported: true, conversations: bundle.conversations.length, messages };
   }
 
   // ---- sending ----

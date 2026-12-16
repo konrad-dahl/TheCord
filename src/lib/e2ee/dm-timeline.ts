@@ -101,6 +101,9 @@ export function apply(state: ConversationState, from: string, seq: number, body:
       return "reaction";
     }
     case "read":
+    case "hreq":
+    case "hsend":
+    case "hack":
       return "ignored";
   }
 }

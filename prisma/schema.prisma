@@ -49,6 +49,10 @@ enum ModerationAction {
   UNPIN
   // Who may read a channel changed: it was made private or public, or its list of readers was set (see the channel route)
   CHANNEL_ACCESS
+  // The owner switched the server to end-to-end encryption: its plaintext history is frozen (see src/lib/legacy-cutover.ts)
+  E2EE_SWITCH
+  // The owner had the server's frozen plaintext messages and files deleted
+  LEGACY_PURGE
 }
 
 // What happened to a person's own account that they would want to know about (see SecurityEvent). A new kind is added with
@@ -275,6 +279,14 @@ model Server {
 
   // What the server says about itself: plain text of up to 240 characters (src/lib/validations/server.ts), null for none.
   description String?
+
+  // The cut-over to end-to-end encryption, per server and one way (src/lib/legacy-cutover.ts). `e2eeEnabledAt` is when the owner
+  // switched: from then on the plaintext routes of the server refuse every write (the legacy history is frozen, read-only) and
+  // the server's new messages are encrypted. `legacyPurgedAt` is when the owner had the frozen messages, their files, edit
+  // trails, reactions, mentions and the copy of the text in reports deleted (the search vector is a column of the message, so
+  // it goes with it); backups hold the old rows until the window of LEGACY_BACKUP_WINDOW_DAYS has passed. Null: not yet.
+  e2eeEnabledAt  DateTime?
+  legacyPurgedAt DateTime?
 
   // The server icon, kept like a profile picture (see User.avatarId); the members of the server may read it, and it goes
   // with the server.

@@ -174,7 +174,14 @@ describe("nothing visible changes", () => {
         return /\.(ts|tsx|mjs|js)$/.test(entry.name) ? [full] : [];
       });
     const importers = walk(src).filter((file) => /from\s+["'](@\/lib\/e2ee|(\.\.?\/)+(lib\/)?e2ee)(\/[^"']*)?["']/.test(readFileSync(file, "utf8")));
-    expect(importers).toEqual([]);
+    // The one exception: the server checks a report's evidence with the same identity and protocol code the browsers sign with
+    expect(importers.map((file) => path.relative(src, file))).toEqual([path.join("lib", "e2ee-server", "report-evidence.ts")]);
+  });
+
+  it("lets the report check take only the plain modules of the browser package: bytes, identity and the message protocol, never the engine or the wasm", () => {
+    const source = readFileSync(path.resolve(__dirname, "../lib/e2ee-server/report-evidence.ts"), "utf8");
+    const imported = [...source.matchAll(/from\s+["'](@\/lib\/e2ee\/[^"']+)["']/g)].map((m) => m[1]).sort();
+    expect(imported).toEqual(["@/lib/e2ee/bytes", "@/lib/e2ee/dm-protocol", "@/lib/e2ee/identity"]);
   });
 
   it("has no page or route that mounts the identity screens yet", () => {

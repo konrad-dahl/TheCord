@@ -1,7 +1,7 @@
 import GdprActions from "@/components/settings/GdprActions";
 import TermsAcceptance from "@/components/auth/TermsAcceptance";
 import { getT, type Lang } from "@/i18n/dictionary";
-import { TERMS_VERSION } from "@/lib/terms";
+import { currentTermsVersion } from "@/lib/terms";
 
 /**
  * The screen a signed-in person who has not accepted the current terms sees in place of the app pages (the server
@@ -17,10 +17,10 @@ export default function TermsGate({ lang, acceptedVersion }: { lang: Lang; accep
       <header className="page-header">
         <h1 className="page-title">{t.termsGate.title}</h1>
         <p className="page-lede">{acceptedVersion ? t.termsGate.changed(acceptedVersion) : t.termsGate.lead}</p>
-        <p className="terms-version">{t.termsGate.version(TERMS_VERSION)}</p>
+        <p className="terms-version">{t.termsGate.version(currentTermsVersion())}</p>
       </header>
 
-      <TermsAcceptance version={TERMS_VERSION} />
+      <TermsAcceptance version={currentTermsVersion()} />
 
       <p className="terms-data-lead">{t.termsGate.dataLead}</p>
       <GdprActions />

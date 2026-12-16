@@ -1,0 +1,259 @@
+// The legal texts of the encrypted service (src/i18n/legal-e2ee): the same sections in both languages, every link leads
+// somewhere, they say what the card asks (the encryption, what the server still sees, the 90 days, the processors, the second
+// step, the notice-and-action path), they are shown only while the switch is on, and they carry none of the claims that stop
+// being true once the service is encrypted. A second group ties the claims of the audit's list (1.4) to the code.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { dictionary, type Lang, type LegalDoc } from "@/i18n/dictionary";
+import { LEGAL_KEYS, encryptedTexts, legalDoc, type LegalKey } from "@/i18n/legal-e2ee";
+import NoticePage from "@/site/pages/NoticePage";
+import PrivacyPage from "@/site/pages/PrivacyPage";
+import ReportPage from "@/site/pages/ReportPage";
+import TermsPage from "@/site/pages/TermsPage";
+import GuidelinesPage from "@/site/pages/GuidelinesPage";
+import { CONTACT_EMAIL, LINK_NAMES, parseInline } from "@/site/RichText";
+import { E2EE_TERMS_VERSION, TERMS_VERSION, currentTermsVersion, hasAcceptedTerms } from "@/lib/terms";
+import { REPORT_EVIDENCE_DAYS } from "@/lib/e2ee-server/report-evidence";
+
+const langs: Lang[] = ["en", "sv"];
+const sentences = (doc: LegalDoc) => doc.sections.flatMap((s) => s.blocks.flat());
+const text = (doc: LegalDoc) => sentences(doc).join("\n");
+const everything = (lang: Lang) => LEGAL_KEYS.map((key) => text(encryptedTexts[lang][key])).join("\n");
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe("the encrypted texts", () => {
+  it("hold the same sections, blocks and list lengths in both languages", () => {
+    for (const key of LEGAL_KEYS) {
+      const shape = (doc: LegalDoc) => doc.sections.map((s) => s.blocks.map((b) => (Array.isArray(b) ? b.length : 0)));
+      expect(shape(encryptedTexts.sv[key]), key).toEqual(shape(encryptedTexts.en[key]));
+    }
+  });
+
+  it("name every link they use and leave no markup behind", () => {
+    for (const lang of langs) {
+      for (const key of LEGAL_KEYS) {
+        for (const sentence of sentences(encryptedTexts[lang][key])) {
+          for (const part of parseInline(sentence)) {
+            if (part.kind === "link") expect(LINK_NAMES).toContain(part.name);
+            expect(part.text).not.toMatch(/\*\*|`|\]\(|\[/);
+          }
+        }
+      }
+    }
+  });
+
+  it("apply from the date of the encrypted service's terms, which is the version a person is asked to accept", () => {
+    for (const lang of langs) {
+      for (const key of LEGAL_KEYS) expect(encryptedTexts[lang][key].applies).toContain(E2EE_TERMS_VERSION);
+    }
+  });
+
+  it("describe the encryption and what it does not protect, in both languages", () => {
+    const en = text(encryptedTexts.en.privacy);
+    for (const phrase of ["end-to-end encrypted", "MLS (RFC 9420", "We hold no master key", "your history is gone", "the limit of a web client", "chat.thecord.konradsystems.se", "100 members", "10 people in a voice room"]) {
+      expect(en.toLowerCase(), phrase).toContain(phrase.toLowerCase());
+    }
+    const sv = text(encryptedTexts.sv.privacy);
+    for (const phrase of ["end-to-end-krypterat", "MLS (RFC 9420", "Vi har ingen huvudnyckel", "din historik borta", "gränsen för en webbklient", "chat.thecord.konradsystems.se", "100 medlemmar", "10 personer i ett röstrum"]) {
+      expect(sv.toLowerCase(), phrase).toContain(phrase.toLowerCase());
+    }
+  });
+
+  it("list what the server still sees: membership, presence, typing, read markers and timing", () => {
+    const section = (lang: Lang, title: string) => encryptedTexts[lang].privacy.sections.find((s) => s.title === title)!.blocks.flat().join("\n").toLowerCase();
+    const en = section("en", "What the server still sees");
+    for (const word of ["membership", "presence and typing", "read markers", "timing and size", "ip addresses"]) expect(en, word).toContain(word);
+    const sv = section("sv", "Vad servern fortfarande ser");
+    for (const word of ["medlemskap", "närvaro och skrivning", "läsmarkörer", "tid och storlek", "ip-adresser"]) expect(sv, word).toContain(word);
+  });
+
+  it("name the 90 days of evidence and the commitment that stays, in the privacy policy and on the report page", () => {
+    expect(REPORT_EVIDENCE_DAYS).toBe(90);
+    for (const lang of langs) {
+      for (const key of ["privacy", "report"] as const) expect(text(encryptedTexts[lang][key]), `${lang} ${key}`).toContain("90");
+    }
+    expect(text(encryptedTexts.en.report)).toMatch(/commitment/i);
+    expect(text(encryptedTexts.sv.report)).toMatch(/åtagande/i);
+  });
+
+  it("name the processors: Clerk, Brevo, Hetzner and LiveKit, and Cloudflare, which relays the traffic", () => {
+    for (const lang of langs) {
+      const privacy = text(encryptedTexts[lang].privacy);
+      for (const name of ["Clerk", "Brevo", "Hetzner", "LiveKit", "Cloudflare"]) expect(privacy, `${lang} ${name}`).toContain(name);
+    }
+  });
+
+  it("name TheCord's own second step and the recovery key", () => {
+    const en = text(encryptedTexts.en.privacy);
+    expect(en).toContain("**Second step:**");
+    expect(en).toContain("**Recovery:**");
+    expect(text(encryptedTexts.sv.privacy)).toContain("**Andra steget:**");
+    expect(text(encryptedTexts.sv.privacy)).toContain("**Återställning:**");
+    expect(text(encryptedTexts.en.terms)).toMatch(/second step/);
+    expect(text(encryptedTexts.sv.terms)).toMatch(/andra steg/);
+  });
+
+  it("give the legal contact in one place and point to the notice-and-action page from the others", () => {
+    for (const lang of langs) {
+      expect(text(encryptedTexts[lang].privacy)).toContain(CONTACT_EMAIL);
+      expect(text(encryptedTexts[lang].notice)).toContain(CONTACT_EMAIL);
+      for (const key of ["privacy", "report", "guidelines"] as const) expect(text(encryptedTexts[lang][key]), `${lang} ${key}`).toContain("](notice)");
+    }
+  });
+
+  it("say that a lost key is a lost history, in the terms as well", () => {
+    expect(text(encryptedTexts.en.terms)).toMatch(/history is lost and we cannot restore it/);
+    expect(text(encryptedTexts.sv.terms)).toMatch(/går din historik förlorad och vi kan inte återställa den/);
+  });
+
+  it("carry none of the claims that stop being true once the service is encrypted", () => {
+    const gone = [
+      /not end-to-end encrypted/i,
+      /inte end-to-end-krypterade/i,
+      /stored like other messages/i,
+      /sparas som andra meddelanden/i,
+      /We remove it at once/i,
+      /Vi tar bort det direkt/i,
+      /text of the message as it was when you reported/i,
+      /meddelandets text så som den var när du rapporterade/i,
+      /no earlier version is kept/i,
+      /ingen tidigare version sparas/i,
+      /other people's included/i,
+      /även andras/i,
+      /Whoever joins through the invite link also sees the messages already/i,
+      /We look at a direct message in the conversation/i,
+    ];
+    for (const lang of langs) for (const pattern of gone) expect(everything(lang), `${lang} ${pattern}`).not.toMatch(pattern);
+  });
+
+  it("keep no copy of an encrypted message's text on the server, and say so", () => {
+    expect(text(encryptedTexts.en.privacy)).toContain("We keep no other copy of the text of an encrypted message.");
+    expect(text(encryptedTexts.sv.privacy)).toContain("Någon annan kopia av texten i ett krypterat meddelande sparar vi inte.");
+  });
+
+  it("are written in Swedish in the Swedish version", () => {
+    const english = /\b(the|and|you|your|with|that|which|when|will|are|not)\b/i;
+    const allowed = /Data Privacy Framework|Report a vulnerability|Security|Cloudflare|LiveKit|Brevo|Clerk/g;
+    for (const key of LEGAL_KEYS) {
+      for (const sentence of sentences(encryptedTexts.sv[key])) {
+        const plain = parseInline(sentence).map((p) => (p.kind === "code" ? "" : p.text)).join("").replace(allowed, "");
+        expect(plain, `${key}: ${plain.slice(0, 80)}`).not.toMatch(english);
+      }
+    }
+  });
+});
+
+describe("which text a page shows", () => {
+  it("is today's while the switch is off and the encrypted service's once it is on", () => {
+    for (const lang of langs) {
+      for (const key of LEGAL_KEYS) {
+        expect(legalDoc(lang, key, false)).toBe(dictionary[lang][key]);
+        expect(legalDoc(lang, key, true)).toBe(encryptedTexts[lang][key]);
+        expect(encryptedTexts[lang][key]).not.toBe(dictionary[lang][key]);
+      }
+    }
+  });
+
+  it("is read from the server's environment on every render", () => {
+    const pages: [LegalKey, (props: { lang: Lang }) => React.ReactElement][] = [
+      ["privacy", PrivacyPage],
+      ["terms", TermsPage],
+      ["guidelines", GuidelinesPage],
+      ["report", ReportPage],
+      ["notice", NoticePage],
+    ];
+    for (const lang of langs) {
+      for (const [key, Page] of pages) {
+        vi.stubEnv("E2EE_ENABLED", "");
+        const off = renderToStaticMarkup(<Page lang={lang} />);
+        expect(off).toContain(`<h1 class="page-title">${dictionary[lang][key].title}</h1>`);
+        vi.stubEnv("E2EE_ENABLED", "true");
+        const on = renderToStaticMarkup(<Page lang={lang} />);
+        expect(on).toContain(`<h1 class="page-title">${encryptedTexts[lang][key].title}</h1>`);
+        expect((on.match(/<h2 /g) ?? []).length).toBe(encryptedTexts[lang][key].sections.length);
+        expect(on).not.toMatch(/\*\*|\]\(/);
+      }
+    }
+  });
+
+  it("says nothing of encryption in the live texts, which describe the service as it runs", () => {
+    for (const lang of langs) {
+      const live = text(dictionary[lang].privacy);
+      expect(live).not.toMatch(/MLS|RFC 9420|commitment|åtagande/);
+      expect(live).toMatch(lang === "en" ? /not end-to-end encrypted/ : /inte end-to-end-krypterade/);
+    }
+  });
+});
+
+describe("the version of the terms", () => {
+  it("follows the switch: today's while it is off, the encrypted service's once it is on, so everyone is asked again then", () => {
+    expect(currentTermsVersion({})).toBe(TERMS_VERSION);
+    expect(currentTermsVersion({ E2EE_ENABLED: "false" })).toBe(TERMS_VERSION);
+    expect(currentTermsVersion({ E2EE_ENABLED: "true" })).toBe(E2EE_TERMS_VERSION);
+    expect(E2EE_TERMS_VERSION > TERMS_VERSION).toBe(true);
+    expect(hasAcceptedTerms({ termsVersion: TERMS_VERSION })).toBe(true);
+    vi.stubEnv("E2EE_ENABLED", "true");
+    expect(hasAcceptedTerms({ termsVersion: TERMS_VERSION })).toBe(false);
+    expect(hasAcceptedTerms({ termsVersion: E2EE_TERMS_VERSION })).toBe(true);
+  });
+});
+
+// The claims of the audit's list (1.4), each against the code or the text that now says it
+describe("the claims of the audit", () => {
+  const src = (path: string) => readFileSync(join(__dirname, "../..", path), "utf8");
+
+  it("no longer says a server is deleted with other people's members and messages: the route refuses while it has others", () => {
+    const route = src("src/app/api/user/delete/route.ts");
+    expect(route).toMatch(/409/);
+    for (const lang of langs) {
+      for (const doc of [dictionary[lang].privacy, encryptedTexts[lang].privacy]) {
+        expect(text(doc)).not.toMatch(/with all their members, messages and files|med alla sina medlemmar, meddelanden och filer/);
+      }
+    }
+    expect(text(dictionary.en.privacy)).toContain("While it has other members the deletion stops");
+    expect(text(dictionary.sv.privacy)).toContain("Har servern andra medlemmar stoppas raderingen");
+  });
+
+  it("no longer says an edited message leaves nothing behind: the database and the backups may still hold the old text", () => {
+    expect(text(dictionary.en.privacy)).toContain("The database may still hold the overwritten text in its storage until it is cleaned out, and the backups hold it for up to 7 days");
+    expect(text(dictionary.sv.privacy)).toContain("Databasen kan ändå ha kvar den överskrivna texten i sin lagring tills den städas bort");
+    expect(text(dictionary.en.privacy)).not.toContain("no earlier version is kept");
+  });
+
+  it("says who else sees an IP address: the web server's log, Cloudflare, and the voice server once there is voice", () => {
+    for (const lang of langs) {
+      expect(text(dictionary[lang].privacy)).toContain("Cloudflare");
+      const encrypted = text(encryptedTexts[lang].privacy);
+      expect(encrypted).toContain("LiveKit");
+      expect(encrypted).toContain("Cloudflare");
+    }
+    expect(text(dictionary.en.privacy)).toContain("The app and its database hold no IP addresses");
+  });
+
+  it("keeps the export's claim about messages in servers the person left, which the export does cover", () => {
+    expect(text(dictionary.en.privacy)).toContain("also those in servers you have left or been removed or banned from");
+    expect(src("src/app/api/user/export/route.ts")).toMatch(/where: \{ authorId: user\.id \}/);
+  });
+
+  it("keeps the presence and typing claim true: no code writes them to the database", () => {
+    expect(text(dictionary.en.privacy)).toContain("never written to the database");
+    expect(src("prisma/schema.prisma")).not.toMatch(/model (Presence|Typing)/);
+  });
+
+  it("says the reported person is never told who reported, which the queue enforces for every role", () => {
+    for (const lang of langs) {
+      expect(text(dictionary[lang].report)).toMatch(lang === "en" ? /never tell the reported person who reported them/ : /berättar aldrig för den som rapporteras/);
+    }
+    expect(src("src/lib/moderation.ts")).toMatch(/report\.targetUserId !== null && report\.targetUserId === reader\.userId\) return false/);
+  });
+
+  it("states the cookies the code sets and no others", () => {
+    const privacy = text(dictionary.en.privacy);
+    expect(privacy).toContain("`thecord_2fa`");
+    expect(privacy).toContain("`tc_browser`");
+    expect(privacy).toContain("so there is no cookie banner");
+  });
+});

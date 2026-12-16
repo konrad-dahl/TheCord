@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { readJson } from "@/lib/read-body";
 import { getVerifiedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { TERMS_VERSION } from "@/lib/terms";
+import { currentTermsVersion } from "@/lib/terms";
 import { acceptTermsSchema } from "@/lib/validations/terms";
 import { guardMutation } from "@/lib/same-origin";
 
@@ -34,9 +34,10 @@ export const POST = guardMutation(async function POST(request: NextRequest) {
     return NextResponse.json({ error: issues?.[0]?.message ?? "Invalid request body" }, { status: 400 });
   }
 
-  if (input.version !== TERMS_VERSION) {
+  const version = currentTermsVersion();
+  if (input.version !== version) {
     return NextResponse.json(
-      { error: "The terms have changed. Reload to read the current version.", version: TERMS_VERSION },
+      { error: "The terms have changed. Reload to read the current version.", version },
       { status: 409 },
     );
   }
@@ -44,7 +45,7 @@ export const POST = guardMutation(async function POST(request: NextRequest) {
   try {
     const updated = await prisma.user.update({
       where: { id: user.id },
-      data: { termsVersion: TERMS_VERSION, termsAcceptedAt: new Date() },
+      data: { termsVersion: version, termsAcceptedAt: new Date() },
       select: { termsVersion: true, termsAcceptedAt: true },
     });
     return NextResponse.json(updated);

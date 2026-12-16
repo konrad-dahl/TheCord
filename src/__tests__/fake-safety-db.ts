@@ -4,7 +4,7 @@
 // vi.resetAllMocks() in a test does not empty them.
 type Row = Record<string, unknown>;
 
-/** Whether a row satisfies a where object of the shapes these tables are asked: equality, null, `not`, `in`, `gt`, AND, OR. */
+/** Whether a row satisfies a where object of the shapes these tables are asked: equality, null, `not`, `in`, `gt`, `lt`, AND, OR. */
 export function matchRow(where: unknown, row: Row): boolean {
   if (!where || typeof where !== "object") return true;
   return Object.entries(where as Row).every(([key, condition]) => {
@@ -14,10 +14,11 @@ export function matchRow(where: unknown, row: Row): boolean {
     if (condition === null) return value === null || value === undefined;
     if (condition instanceof Date) return value instanceof Date && value.getTime() === condition.getTime();
     if (typeof condition === "object") {
-      const c = condition as { not?: unknown; in?: unknown[]; gt?: Date };
+      const c = condition as { not?: unknown; in?: unknown[]; gt?: Date; lt?: Date };
       if ("not" in c) return c.not === null ? value !== null && value !== undefined : value !== c.not;
       if (c.in) return c.in.includes(value);
       if (c.gt) return value instanceof Date && value.getTime() > c.gt.getTime();
+      if (c.lt) return value instanceof Date && value.getTime() < c.lt.getTime();
       throw new Error(`fake db: unsupported condition on ${key}`);
     }
     return value === condition;

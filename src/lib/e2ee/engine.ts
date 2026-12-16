@@ -439,6 +439,25 @@ export class E2eeEngine {
     return keys;
   }
 
+  /**
+   * A person's key log from its first entry, as the server has it, checked here (every signature and rule) and against the identity
+   * key this device has pinned for them: what a report carries so the server can check a message against it. A person whose key
+   * changed since this device saw it throws `KeyChangedError` until the change is accepted.
+   */
+  signedKeyLog(userId: string): Promise<{ seq: number; prevHash: string; entry: string; hash: string }[]> {
+    return this.txn("exclusive", async (s) => {
+      await this.contactKeys(s, userId);
+      const rows: { seq: number; prevHash: string; entry: string; hash: string }[] = [];
+      for (;;) {
+        const page = await this.deps.api.keyLog(userId, rows.length ? rows[rows.length - 1].seq : 0);
+        rows.push(...page.entries.map(({ seq, prevHash, entry, hash }) => ({ seq, prevHash, entry, hash })));
+        if (!page.hasMore || page.entries.length === 0) break;
+      }
+      await foldKeyLog(userId, rows);
+      return rows;
+    });
+  }
+
   /** What the log says of a contact, once their identity key is the one this device first saw (or has been told to accept). */
   private async contactKeys(s: Session, userId: string): Promise<PersonKeys> {
     if (userId === s.meta.userId) return this.ownKeys(s);

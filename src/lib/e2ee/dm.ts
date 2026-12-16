@@ -101,6 +101,19 @@ export interface SearchHit {
   conversationId: string;
   message: MessageView;
 }
+/**
+ * What a report of the other person's message carries (`POST /api/reports` with kind `e2eeMessage`, see
+ * src/lib/e2ee-server/report-evidence.ts): the message as they signed it, and their key log from its first entry, which the server
+ * checks against its own. It is the one place a device hands the server a message's content, and only for a message the person
+ * chose to report.
+ */
+export interface ReportEvidence {
+  groupId: string;
+  senderId: string;
+  content: string;
+  signature: string;
+  keyLog: { seq: number; prevHash: string; entry: string; hash: string }[];
+}
 export interface ExportDocument {
   format: "thecord-direct-messages/1";
   exportedAt: string;
@@ -303,11 +316,11 @@ export class DirectMessages {
       }
     }
     const verdicts = parsed.length ? await this.engine.checkAttestations(conv.groupId, parsed.map((p) => ({ userId: p.from, content: p.content, signature: p.signature }))) : [];
-    const valid: { seq: number; from: string; body: Body }[] = [];
+    const valid: { seq: number; from: string; body: Body; proof: { content: string; signature: string } }[] = [];
     parsed.forEach((p, i) => {
       if (!verdicts[i]) return void rejected++;
       try {
-        valid.push({ seq: p.seq, from: p.from, body: decodeBody(p.content) });
+        valid.push({ seq: p.seq, from: p.from, body: decodeBody(p.content), proof: { content: toB64u(p.content), signature: toB64u(p.signature) } });
       } catch (error) {
         if (!(error instanceof ProtocolError)) throw error;
         rejected++;
@@ -318,7 +331,8 @@ export class DirectMessages {
       let n = 0;
       for (const v of valid) {
         if (v.seq <= state.applied) continue;
-        if (apply(state, v.from, v.seq, v.body, index) !== "ignored") n++;
+        // Only the other person's messages keep their signed bytes: they are what a report of one carries
+        if (apply(state, v.from, v.seq, v.body, index, v.from === me.userId ? undefined : v.proof) !== "ignored") n++;
       }
       state.applied = Math.max(state.applied, cursor, top);
       state.lastSeq = Math.max(state.lastSeq, state.applied);
@@ -549,6 +563,22 @@ export class DirectMessages {
    * Everything this device can read, as one JSON document the person can save: the server holds only ciphertext, so the readable
    * export is made here (the server's own export lists its metadata and the ciphertext index). No key is in it.
    */
+  /**
+   * The evidence for a report of the other person's message: its signed bytes (kept when the message was received) and their key
+   * log. Refused for a message of this person's own, for one this device never kept the signed bytes of (folded in by an earlier
+   * version), and for one that is gone from this device (deleted by its sender): a report is made from a message on the screen.
+   * The key log is read from the server and checked on this device first, against the identity key it has pinned for the person.
+   */
+  async reportEvidence(conversationId: string, messageId: string): Promise<ReportEvidence> {
+    const me = await this.engine.whoami();
+    const conv = await this.local(conversationId);
+    const message = conv.messages[messageId];
+    if (!message) throw new DirectMessageError("That message is not in this conversation");
+    if (message.from === me.userId) throw new DirectMessageError("A person does not report their own message");
+    if (!message.proof) throw new DirectMessageError("This device did not keep the signed message, so it cannot be reported from here");
+    return { groupId: conv.groupId, senderId: message.from, content: message.proof.content, signature: message.proof.signature, keyLog: await this.engine.signedKeyLog(message.from) };
+  }
+
   async exportAll(): Promise<ExportDocument> {
     const me = await this.engine.whoami();
     const index = await this.index();

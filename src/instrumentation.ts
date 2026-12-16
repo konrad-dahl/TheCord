@@ -10,5 +10,8 @@ export async function register() {
     // The security log keeps 12 months: what is older is deleted now and once a day (retention is time, so a daily job is the right shape)
     const { startSecurityEventPurge } = await import("@/lib/security-events");
     startSecurityEventPurge();
+    // The evidence of a report of an encrypted message is kept 90 days and then deleted, now and once a day
+    const { startReportEvidencePurge } = await import("@/lib/reports");
+    startReportEvidencePurge();
   }
 }

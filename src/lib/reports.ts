@@ -6,6 +6,8 @@ import { cleanMessageText } from "@/lib/validations/plain-text";
 import { mayReadReport, REPORT_TEXT_MAX, REPORTS_PER_DAY, type ReportReader } from "@/lib/moderation";
 import { isSiteOwner } from "@/lib/site-owner";
 import type { CreateReportInput } from "@/lib/validations/report";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
+import { evidenceExpiry, evidenceText, verifyEvidence } from "@/lib/e2ee-server/report-evidence";
 
 /**
  * Reports: filing one, reading the queue and closing a report. The rule for who reads a report is mayReadReport in
@@ -51,6 +53,37 @@ interface Resolved {
   targetMessageId: string | null;
   targetDirectMessageId: string | null;
   targetText: string | null;
+  /** A report of an end-to-end encrypted message: the verified evidence and what is kept of it. Never with a targetText. */
+  e2ee?: { groupId: string; messageId: string; evidence: Buffer; commitment: Buffer };
+}
+
+/**
+ * A message of an encrypted direct conversation. The server holds no text of it: the evidence the reporter's device sends is
+ * checked against the sender's key log (verifyEvidence), and what is kept is that evidence, for 90 days, and a commitment. The
+ * report goes to the site's owner (no server), and no targetText is written.
+ */
+async function resolveEncrypted(reporterId: string, input: Extract<CreateReportInput, { kind: "e2eeMessage" }>): Promise<Resolved | ReportRefusal> {
+  if (!e2eeEnabled()) return NOT_FOUND;
+  const conversation = await prisma.conversation.findUnique({ where: { id: input.conversationId }, select: { userOneId: true, userTwoId: true } });
+  if (!conversation || (conversation.userOneId !== reporterId && conversation.userTwoId !== reporterId)) return NOT_FOUND;
+  const binding = await prisma.e2eeDirect.findUnique({ where: { conversationId: input.conversationId }, select: { groupId: true } });
+  if (!binding) return NOT_FOUND;
+  const otherId = conversation.userOneId === reporterId ? conversation.userTwoId : conversation.userOneId;
+  // The other person's account is gone: there is no key log of theirs left to check the message against
+  if (otherId === null) return NOT_FOUND;
+  if (input.evidence.senderId === reporterId) return { ok: false, status: 400, error: "You cannot report your own message" };
+
+  const log = await prisma.e2eeKeyLogEntry.findMany({ where: { userId: otherId }, orderBy: { seq: "asc" }, take: 100, select: { seq: true, prevHash: true, entry: true, hash: true } });
+  const checked = await verifyEvidence(input.evidence, { groupId: binding.groupId, senderId: otherId }, log);
+  if (!checked.ok) return { ok: false, status: 400, error: checked.error };
+  return {
+    serverId: null,
+    targetUserId: otherId,
+    targetMessageId: null,
+    targetDirectMessageId: null,
+    targetText: null,
+    e2ee: { groupId: binding.groupId, messageId: checked.messageId, evidence: checked.stored, commitment: checked.commitment },
+  };
 }
 
 async function resolveTarget(reporterId: string, input: CreateReportInput): Promise<Resolved | ReportRefusal> {
@@ -77,6 +110,8 @@ async function resolveTarget(reporterId: string, input: CreateReportInput): Prom
     return { serverId: null, targetUserId: message.authorId, targetMessageId: null, targetDirectMessageId: message.id, targetText: keptText(message.content) };
   }
 
+  if (input.kind === "e2eeMessage") return resolveEncrypted(reporterId, input);
+
   if (input.userId === reporterId) return { ok: false, status: 400, error: "You cannot report yourself" };
   const serverId = input.serverId ?? null;
   if (serverId) {
@@ -97,13 +132,15 @@ export async function fileReport(reporterId: string, input: CreateReportInput, n
   const target = await resolveTarget(reporterId, input);
   if ("ok" in target) return target;
 
+  const { e2ee, ...row } = target;
   const same: Prisma.ReportWhereInput = {
     reporterId,
     handledAt: null,
-    targetMessageId: target.targetMessageId,
-    targetDirectMessageId: target.targetDirectMessageId,
-    targetUserId: target.targetUserId,
-    serverId: target.serverId,
+    targetMessageId: row.targetMessageId,
+    targetDirectMessageId: row.targetDirectMessageId,
+    targetUserId: row.targetUserId,
+    serverId: row.serverId,
+    ...(e2ee ? { e2eeGroupId: e2ee.groupId, e2eeMessageId: e2ee.messageId } : {}),
   };
   const existing = await prisma.report.findFirst({ where: same, select: { id: true } });
   if (existing) return { ok: true, created: false, id: existing.id };
@@ -112,7 +149,13 @@ export async function fileReport(reporterId: string, input: CreateReportInput, n
   if (today >= REPORTS_PER_DAY) return { ok: false, status: 429, error: "You have sent too many reports today" };
 
   const report = await prisma.report.create({
-    data: { ...target, reporterId, reason: input.reason as ReportReason, note: input.note },
+    data: {
+      ...row,
+      ...(e2ee ? { e2eeGroupId: e2ee.groupId, e2eeMessageId: e2ee.messageId, evidence: e2ee.evidence, evidenceExpiresAt: evidenceExpiry(now), commitment: e2ee.commitment } : {}),
+      reporterId,
+      reason: input.reason as ReportReason,
+      note: input.note,
+    },
     select: { id: true },
   });
   return { ok: true, created: true, id: report.id };
@@ -136,6 +179,8 @@ export interface ReportRow {
   kind: "message" | "user";
   /** Whether the reported message is still there. */
   messageGone: boolean;
+  /** A report of an encrypted message whose evidence has been deleted (90 days): the report is kept, the text is not. */
+  evidenceExpired?: true;
 }
 
 const REPORT_SELECT = {
@@ -149,6 +194,10 @@ const REPORT_SELECT = {
   targetMessageId: true,
   targetDirectMessageId: true,
   targetText: true,
+  e2eeMessageId: true,
+  evidence: true,
+  evidenceExpiresAt: true,
+  commitment: true,
   reporter: { select: { name: true } },
   handledBy: { select: { name: true } },
   targetUser: { select: PUBLIC_USER_SELECT },
@@ -157,6 +206,26 @@ const REPORT_SELECT = {
 type ReportRecord = Prisma.ReportGetPayload<{ select: typeof REPORT_SELECT }>;
 
 function toReportRow(report: ReportRecord, isMessage: boolean): ReportRow {
+  // A report of an encrypted message reads its text from the evidence, which goes after 90 days; the commitment stays
+  const encrypted = report.commitment !== null && report.commitment !== undefined;
+  if (encrypted) {
+    const live = report.evidence && report.evidenceExpiresAt && report.evidenceExpiresAt.getTime() > Date.now();
+    const text = live ? evidenceText(report.evidence ?? null) : null;
+    return {
+      id: report.id,
+      reason: report.reason,
+      note: report.note,
+      createdAt: report.createdAt.toISOString(),
+      handledAt: report.handledAt ? report.handledAt.toISOString() : null,
+      handledBy: report.handledBy?.name ?? null,
+      reporter: report.reporter ? (report.reporter.name ?? "") : null,
+      target: report.targetUser ? toPublicUser(report.targetUser) : null,
+      text,
+      kind: "message",
+      messageGone: false,
+      ...(text === null ? { evidenceExpired: true as const } : {}),
+    };
+  }
   return {
     id: report.id,
     reason: report.reason,
@@ -192,7 +261,7 @@ export async function loadQueue(scope: { serverId: string | null }, viewerId: st
     orderBy: handled ? [{ handledAt: "desc" }, { id: "desc" }] : [{ createdAt: "asc" }, { id: "asc" }],
     take: QUEUE_PAGE,
   });
-  return rows.map((row) => toReportRow(row, row.targetText !== null || row.targetMessageId !== null || row.targetDirectMessageId !== null));
+  return rows.map((row) => toReportRow(row, row.targetText !== null || row.targetMessageId !== null || row.targetDirectMessageId !== null || row.e2eeMessageId !== null));
 }
 
 /** How many open reports wait in a queue, the reports about the reader left out; the header link shows it. */
@@ -238,4 +307,29 @@ export async function markHandled(reportId: string, userId: string, siteOwner: b
   await prisma.report.updateMany({ where: { id: report.id, handledAt: null }, data: { handledAt: now, handledById: userId } });
   const stored = await prisma.report.findUnique({ where: { id: report.id }, select: { id: true, handledAt: true } });
   return stored ? { id: stored.id, handledAt: (stored.handledAt ?? now).toISOString() } : null;
+}
+
+/**
+ * Deletes the evidence of every report whose 90 days are over (D-0417) and leaves the report, its reason and its commitment.
+ * Returns how many went. Retention is time and nothing else: no event tells the app that a row has turned 90 days old.
+ */
+export async function purgeReportEvidence(now: Date = new Date()): Promise<number> {
+  const { count } = await prisma.report.updateMany({ where: { evidence: { not: null }, evidenceExpiresAt: { lt: now } }, data: { evidence: null } });
+  return count;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Purges the expired evidence now and once a day after that: a daily job is the right shape for a retention period (it is
+ * time-based, and there is no event to react to). Started once per process by src/instrumentation.ts; does not keep the
+ * process alive. A reader never sees evidence past its date even before the job has run: the queue checks `evidenceExpiresAt`.
+ */
+export function startReportEvidencePurge(): void {
+  const globalState = globalThis as unknown as { thecordReportPurge?: ReturnType<typeof setInterval> };
+  if (globalState.thecordReportPurge) return;
+  const run = () => purgeReportEvidence().catch((error) => console.error("report evidence purge failed:", error));
+  void run();
+  globalState.thecordReportPurge = setInterval(run, DAY_MS);
+  globalState.thecordReportPurge.unref?.();
 }

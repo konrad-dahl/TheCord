@@ -764,7 +764,18 @@ model Report {
   targetUser   User?   @relation("ReportTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
 
   // The text of the reported message when it was reported, cleaned and cut to 1000 characters; null for a report of a person
+  // and always null for a report of an end-to-end encrypted message (its text is in `evidence` and goes with it)
   targetText String?
+
+  // A report of an end-to-end encrypted direct message (src/lib/e2ee-server/report-evidence.ts). The reporter's client sends
+  // the message as the sender signed it plus the sender's key log; the server checks both and keeps `evidence` (that JSON)
+  // until `evidenceExpiresAt`, 90 days after the report, then sets it to null. `commitment` (SHA-256 over the signed message
+  // and the key log's head) stays with the report, so anyone who still holds the message can show it is the one reported.
+  e2eeGroupId       String?
+  e2eeMessageId     String?
+  evidence          Bytes?
+  evidenceExpiresAt DateTime?
+  commitment        Bytes?
 
   serverId String?
   server   Server? @relation(fields: [serverId], references: [id], onDelete: Cascade)
@@ -784,6 +795,7 @@ model Report {
   @@index([targetUserId])
   @@index([targetMessageId])
   @@index([targetDirectMessageId])
+  @@index([evidenceExpiresAt])
 }
 
 // How many times one person has done one limited thing in the current window (src/lib/limits.ts, takeStoredRate): opening a

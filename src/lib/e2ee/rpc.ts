@@ -50,6 +50,7 @@ export const DM_METHODS = [
   "markers",
   "search",
   "exportAll",
+  "reportEvidence",
 ] as const;
 export type DmMethod = (typeof DM_METHODS)[number];
 

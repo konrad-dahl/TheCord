@@ -19,6 +19,12 @@ export interface StoredMessage {
   reply?: Quote;
   files?: FileRef[];
   editedAt?: number;
+  /**
+   * The message as its sender signed it (the body's bytes and the signature, base64url), kept for a message from the other
+   * person and replaced by an edit's: what a report of it carries, since only the signed bytes prove who wrote it. Absent on a
+   * message this person wrote, and on one folded in before this was kept.
+   */
+  proof?: { content: string; signature: string };
   /** Emoji to the ids of the people who reacted. */
   reactions: Record<string, string[]>;
 }
@@ -54,12 +60,12 @@ export const newConversation = (conversationId: string, groupId: string, partici
 export type Effect = "message" | "edit" | "delete" | "reaction" | "ignored";
 
 /** Applies one signed, parsed message of the conversation. `from` is the person whose signature was checked. */
-export function apply(state: ConversationState, from: string, seq: number, body: Body, index: SearchIndex): Effect {
+export function apply(state: ConversationState, from: string, seq: number, body: Body, index: SearchIndex, proof?: { content: string; signature: string }): Effect {
   if (!state.participants.includes(from)) return "ignored";
   switch (body.k) {
     case "msg": {
       if (state.messages[body.id] || state.deleted.includes(body.id)) return "ignored";
-      state.messages[body.id] = { id: body.id, from, seq, ts: body.ts, text: body.text, ...(body.reply ? { reply: body.reply } : {}), ...(body.files ? { files: body.files } : {}), reactions: {} };
+      state.messages[body.id] = { id: body.id, from, seq, ts: body.ts, text: body.text, ...(body.reply ? { reply: body.reply } : {}), ...(body.files ? { files: body.files } : {}), ...(proof ? { proof } : {}), reactions: {} };
       index.add(body.id, body.text);
       return "message";
     }
@@ -69,6 +75,7 @@ export function apply(state: ConversationState, from: string, seq: number, body:
       index.remove(target.id, target.text);
       target.text = body.text;
       target.editedAt = body.ts;
+      if (proof) target.proof = proof;
       index.add(target.id, target.text);
       return "edit";
     }

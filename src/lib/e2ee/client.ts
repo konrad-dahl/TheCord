@@ -1,5 +1,5 @@
 import type { ContactStatus, DeviceState, GroupSummary, Received } from "./engine";
-import type { ConversationView, ExportDocument, MessageView, SearchHit } from "./dm";
+import type { ConversationView, ExportDocument, MessageView, ReportEvidence, SearchHit } from "./dm";
 import type { FileRef } from "./dm-protocol";
 import type { DmMethod } from "./rpc";
 import { E2eeDisabledError, requireE2ee } from "./flag";
@@ -106,6 +106,8 @@ export class E2eeClient {
     markers: () => this.callDm("markers") as Promise<Record<string, number>>,
     search: (query: string, options?: { conversationId?: string; limit?: number }) => this.callDm("search", query, options) as Promise<SearchHit[]>,
     exportAll: () => this.callDm("exportAll") as Promise<ExportDocument>,
+    /** What a report of the other person's message carries: the message as they signed it and their key log (see `POST /api/reports`, kind `e2eeMessage`). */
+    reportEvidence: (conversationId: string, messageId: string) => this.callDm("reportEvidence", conversationId, messageId) as Promise<ReportEvidence>,
   };
 
   private callDm(method: DmMethod, ...args: unknown[]): Promise<unknown> {

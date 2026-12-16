@@ -5,6 +5,7 @@ import { declaresTooLargeBody } from '@/lib/body-limit';
 import { withPath } from '@/site/request-path';
 import { BROWSER_COOKIE, BROWSER_COOKIE_MAX_AGE, browserIdFor, withBrowserId } from '@/lib/browser-id';
 import { CHAT_HEADERS, DATA_CSP, PAGE_CSP_HEADER, chatCsp, generateNonce, pageCsp } from '@/lib/csp';
+import { readVoiceConfig } from '@/lib/voice/config';
 import { CHAT_HEADER, CHAT_TREE, chatServes, chatSplit, chatTarget, isChatPath, originOfRequest } from '@/lib/chat-origin';
 
 // Clerk's proxy, or a pass-through in demo mode (the kit decides). It needs no store, so this file never imports the database.
@@ -62,13 +63,16 @@ const clerkProxy = createClerkProxy().withMiddleware((request) => {
   if (request.nextUrl.pathname.startsWith('/api/')) return withBrowserCookie(NextResponse.next({ request: { headers } }), browser);
   const nonce = generateNonce();
   const development = process.env.NODE_ENV !== 'production';
+  // The page may reach the media server the voice routes send it to: the same LIVEKIT_URL, read when the request is made
+  // (a NEXT_PUBLIC_ name would be fixed when the image is built, and the build does not know the server's address)
+  const voiceUrl = readVoiceConfig()?.url;
   // The chat origin's policy has no Clerk host in it at all
   const csp = onChat
-    ? chatCsp({ nonce, voiceUrl: process.env.NEXT_PUBLIC_LIVEKIT_URL, development })
+    ? chatCsp({ nonce, voiceUrl, development })
     : pageCsp({
         nonce,
         publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
-        voiceUrl: process.env.NEXT_PUBLIC_LIVEKIT_URL,
+        voiceUrl,
         development,
       });
   headers.set('content-security-policy', csp);

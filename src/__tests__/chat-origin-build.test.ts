@@ -31,6 +31,8 @@ const env = {
   CLERK_SECRET_KEY: "sk_live_not_a_key",
   DATABASE_URL: "postgresql://build:build@localhost:5432/build",
   DIRECT_URL: "postgresql://build:build@localhost:5432/build",
+  // A production process stops at start without it (src/instrumentation.ts), and the server below is one
+  CALLER_HASH_KEY: "chat-build-test-caller-hash-key-0123456789",
 };
 delete (env as Record<string, unknown>).AUTH_MODE;
 delete (env as Record<string, unknown>).NEXT_PUBLIC_AUTH_MODE;

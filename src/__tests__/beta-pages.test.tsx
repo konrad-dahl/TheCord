@@ -4,6 +4,7 @@ import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ClerkMountedProvider } from "@/contexts/ClerkMountedContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
 
@@ -40,6 +41,7 @@ import BetaClosedScreen from "@/site/pages/BetaClosedScreen";
 import HomePage from "@/site/pages/HomePage";
 import Landing from "@/site/pages/Landing";
 import InvitePage from "@/site/pages/InvitePage";
+import { pathTo } from "@/site/routes";
 
 const langs: Lang[] = ["sv", "en"];
 const markup = (lang: Lang, node: ReactElement) => renderToStaticMarkup(<I18nProvider lang={lang}>{node}</I18nProvider>);
@@ -71,7 +73,15 @@ describe("the start page for a visitor while the beta is closed", () => {
     expect(count(html, /type="checkbox"/g)).toBe(1);
     expect(html).toContain(t.consent.split(" [")[0]);
     expect(count(html, new RegExp(t.testerSignIn, "g"))).toBe(1);
-    expect(html).toContain('data-clerk="sign-in"');
+    // A visitor's page has no Clerk, so the small link leads to the sign-in page, which has it
+    expect(html).toContain(`<a href="${pathTo(lang, "signIn")}" class="tester-signin">`);
+    expect(html).not.toContain("data-clerk");
+  });
+
+  it.each(langs)("draws the tester link as Clerk's sign-in button where Clerk is mounted, in %s", async (lang) => {
+    const html = markup(lang, <ClerkMountedProvider value>{await HomePage({ lang })}</ClerkMountedProvider>);
+    expect(count(html, /data-clerk="sign-in"/g)).toBe(1);
+    expect(html).not.toContain(pathTo(lang, "signIn"));
   });
 
   it.each(langs)("shows no other sign-in or sign-up button in %s", async (lang) => {
@@ -79,13 +89,21 @@ describe("the start page for a visitor while the beta is closed", () => {
     expect(html).not.toContain("login-button");
     expect(html).not.toContain(dictionary[lang].landing.google);
     expect(html).not.toContain(dictionary[lang].landing.openDemo);
-    expect(count(html, /data-clerk="sign-in"/g)).toBe(1);
+    expect(count(html, /class="tester-signin"/g)).toBe(1);
   });
 
   it("hides the header's sign-in while the beta is closed, and shows it when the beta is open", () => {
-    expect(markup("en", <Header lang="en" user={null} />)).not.toContain("data-account-control");
+    expect(markup("en", <Header lang="en" user={null} clerk />)).not.toContain("data-account-control");
+    expect(markup("en", <Header lang="en" user={null} />)).not.toContain("account-button");
     vi.stubEnv("BETA_CLOSED", "false");
-    expect(markup("en", <Header lang="en" user={null} />)).toContain("data-account-control");
+    expect(markup("en", <Header lang="en" user={null} clerk />)).toContain("data-account-control");
+  });
+
+  it.each(langs)("gives a visitor's header a plain link to the sign-in page where Clerk is not mounted, in %s", (lang) => {
+    vi.stubEnv("BETA_CLOSED", "false");
+    const html = markup(lang, <Header lang={lang} user={null} />);
+    expect(html).not.toContain("data-account-control");
+    expect(html).toContain(`<a class="account-button" href="${pathTo(lang, "signIn")}">${dictionary[lang].header.signIn}</a>`);
   });
 
   it("keeps the header's account menu for a tester who is signed in", () => {

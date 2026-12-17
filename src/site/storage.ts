@@ -6,8 +6,8 @@
  * (`privacy` in src/i18n/dictionary.ts) before it may be added here. Today every entry is functional, so
  * TheCord shows no cookie banner.
  *
- * src/__tests__/storage.test.ts scans src/ for every use of document.cookie, localStorage, sessionStorage,
- * indexedDB and cookie-setting calls, and fails when a key is missing from this list. The same test checks
+ * src/__tests__/storage.test.ts scans src/ and the service worker in public/ for every use of document.cookie, localStorage,
+ * sessionStorage, indexedDB, caches.open( and cookie-setting calls, and fails when a key is missing from this list. The same test checks
  * that the privacy policy names every entry that is set in production.
  *
  * Cookies and storage that Clerk sets for sign-in are not listed here; the policy names them separately.
@@ -15,7 +15,7 @@
 export type StorageEntry = {
   /** The cookie name or storage key, exactly as written in the code. */
   key: string;
-  where: "cookie" | "localStorage" | "sessionStorage" | "indexedDB";
+  where: "cookie" | "localStorage" | "sessionStorage" | "indexedDB" | "cacheStorage";
   purpose: string;
   /** True when the feature cannot work without it, or the person asked for it by using the feature. */
   essential: boolean;
@@ -58,7 +58,7 @@ export const storageAllowlist: StorageEntry[] = [
     key: "tc_browser",
     where: "cookie",
     purpose:
-      "A random id the proxy gives a browser the first time it sees it (HttpOnly, SameSite=Lax, 400 days), so the security log can tell a sign-in from a browser the account has been used in from one it has not. Only a hash of it is stored. Essential: it protects the person's own account and carries nothing else.",
+      "A random id the proxy gives a browser the first time it sees it with a signed-in session, and to no other visitor (HttpOnly, SameSite=Lax, 400 days), so the security log can tell a sign-in from a browser the account has been used in from one it has not. Only a hash of it is stored. Essential: it protects the person's own account and carries nothing else.",
     essential: true,
     inProduction: true,
   },
@@ -67,6 +67,22 @@ export const storageAllowlist: StorageEntry[] = [
     where: "indexedDB",
     purpose:
       "The end-to-end encryption package's database (src/lib/e2ee): the device's keys and groups, sealed with a key the browser holds and cannot show, so a conversation can be read again after a reload. Created only when the package is switched on (E2EE_ENABLED); with the switch off nothing opens it. Essential when on: the person asks for private conversations by using them. Switching it on needs a line in the privacy policy's Cookies section and this entry set to inProduction.",
+    essential: true,
+    inProduction: false,
+  },
+  {
+    key: "thecord-build-pin",
+    where: "cacheStorage",
+    purpose:
+      "The chat origin's build pin (public/chat-sw.js, the Cache API): the signed list of the hash of every file of the build the person was first given, its signature and the key that checks it, and a newer signed list while it waits for the person to accept it, so a changed file is noticed before it runs. Created only by the service worker the chat origin registers, which exists only when the encryption switch and the chat origin are on (E2EE_ENABLED, CHAT_ORIGIN); with them off nothing opens it. Stays in the browser and is sent nowhere. Essential when on: it is the check that protects the person's keys. Switching it on needs a line in the privacy policy's Cookies section and this entry set to inProduction.",
+    essential: true,
+    inProduction: false,
+  },
+  {
+    key: "thecord-build-files",
+    where: "cacheStorage",
+    purpose:
+      "The chat origin's build files (public/chat-sw.js, the Cache API): the files of the build that passed the check against the pinned list. Created only by the same service worker, and only when the encryption switch and the chat origin are on; with them off nothing opens it. Stays in the browser and is sent nowhere. Essential when on: the person asks for private conversations by using them. Switching it on needs a line in the privacy policy's Cookies section and this entry set to inProduction.",
     essential: true,
     inProduction: false,
   },

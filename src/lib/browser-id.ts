@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 
 /**
  * The browser's own id, which is how the security log tells a sign-in from a browser the account has been seen in from one it
- * has not. The proxy gives every browser a long-lived cookie with a random id the first time it sees it, and forwards the id to
+ * has not. The proxy gives a browser that carries a valid session a long-lived cookie with a random id the first time it sees
+ * it (a visitor with no session gets none), and forwards the id to
  * the route on a request header it always sets itself (so a header a caller sends is never read). Only the SHA-256 of the id is
  * ever stored (hashBrowserId in lib/security-events.ts). The cookie is HttpOnly, Secure in production, SameSite=Lax and holds
  * nothing else; the privacy page says what it is for.

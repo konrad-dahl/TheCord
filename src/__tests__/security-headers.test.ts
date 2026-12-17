@@ -6,8 +6,11 @@ import { describe, expect, it, vi } from "vitest";
 import nextConfig from "../../next.config";
 import { PAGE_CSP_HEADER, clerkFrontendOrigin, generateNonce, pageCsp } from "@/lib/csp";
 
-vi.mock("@konrad-dahl/clerk-kit/next", () => ({
-  createClerkProxy: () => ({ withMiddleware: (handler: (request: NextRequest) => Response) => (request: NextRequest) => handler(request) }),
+vi.mock("@/lib/session-proxy", () => ({
+  createSessionProxy: () => ({
+    withMiddleware: (handler: (request: NextRequest, event: unknown, session: { signedIn: boolean }) => Response) => (request: NextRequest) =>
+      handler(request, {}, { signedIn: false }),
+  }),
 }));
 
 const KEY = `pk_test_${btoa("clerk.example.accounts.dev$")}`;

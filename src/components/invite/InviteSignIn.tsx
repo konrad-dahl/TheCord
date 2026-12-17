@@ -6,6 +6,7 @@ import LoginButton from "@/components/auth/LoginButton";
 import Icon from "@/components/Icon";
 import BetaBanner from "@/components/beta/BetaBanner";
 import WaitlistForm from "@/components/beta/WaitlistForm";
+import { useClerkMounted } from "@/contexts/ClerkMountedContext";
 import { isDemoAuth } from "@/lib/auth-mode";
 import { useI18n } from "@/i18n/I18nProvider";
 import { pathTo } from "@/site/routes";
@@ -20,6 +21,21 @@ const subscribe = () => () => {};
 export default function InviteSignIn({ closed = false }: { closed?: boolean }) {
   const { lang, t } = useI18n();
   const here = useSyncExternalStore(subscribe, () => window.location.href, () => undefined);
+  // The invite page is one of the pages that mount Clerk for a visitor (src/site/clerk-scope.ts). A client-side move into it from
+  // a page with no Clerk keeps that page's frame; the link then loads this address afresh, which has the provider.
+  const clerk = useClerkMounted();
+  const signIn = (className: string, label: string) =>
+    clerk ? (
+      <SignInButton mode="modal" forceRedirectUrl={here}>
+        <button type="button" className={className} disabled={here === undefined}>
+          {label}
+        </button>
+      </SignInButton>
+    ) : (
+      <button type="button" className={className} onClick={() => window.location.reload()}>
+        {label}
+      </button>
+    );
   // While the beta is closed (src/lib/beta.ts) the invite shows the banner and the newsletter sign-up, and the testers' small link
   if (closed) {
     return (
@@ -31,11 +47,7 @@ export default function InviteSignIn({ closed = false }: { closed?: boolean }) {
             {t.landing.beta.testerSignIn}
           </a>
         ) : (
-          <SignInButton mode="modal" forceRedirectUrl={here}>
-            <button type="button" className="tester-signin" disabled={here === undefined}>
-              {t.landing.beta.testerSignIn}
-            </button>
-          </SignInButton>
+          signIn("tester-signin", t.landing.beta.testerSignIn)
         )}
       </div>
     );
@@ -50,11 +62,7 @@ export default function InviteSignIn({ closed = false }: { closed?: boolean }) {
         {process.env.NODE_ENV !== "production" && isDemoAuth ? (
           <LoginButton />
         ) : (
-          <SignInButton mode="modal" forceRedirectUrl={here}>
-            <button type="button" className="btn" disabled={here === undefined}>
-              {t.header.signIn}
-            </button>
-          </SignInButton>
+          signIn("btn", t.header.signIn)
         )}
       </div>
     </div>

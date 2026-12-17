@@ -25,13 +25,15 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/prisma", () => ({ prisma: db.prisma }));
 vi.mock("@clerk/nextjs/server", () => clerkAuth);
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("@konrad-dahl/clerk-kit/next", () => ({
-  createClerkProxy: () => ({
+vi.mock("@/lib/session-proxy", () => ({
+  createSessionProxy: () => ({
     withMiddleware: () => () => {
       clerk.runs += 1;
       return NextResponse.next();
     },
   }),
+}));
+vi.mock("@konrad-dahl/clerk-kit/next", () => ({
   createClerkAuth: () => ({ getAppUser: async () => null }),
 }));
 vi.mock("@konrad-dahl/clerk-kit/node", () => ({ createNodeAuth: () => nodeAuth }));

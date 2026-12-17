@@ -416,7 +416,7 @@ describe("the pages", () => {
   const pagesDir = join(__dirname, "../site/pages");
   const files = readdirSync(pagesDir).filter((name) => name.endsWith("Page.tsx"));
   /** Pages that read the person and are open to a visitor as well: they show no data of the person. */
-  const open = new Set(["HomePage.tsx", "AboutPage.tsx", "TermsPage.tsx", "PrivacyPage.tsx", "GuidelinesPage.tsx", "AccessibilityPage.tsx", "ReportPage.tsx"]);
+  const open = new Set(["HomePage.tsx", "AboutPage.tsx", "TermsPage.tsx", "PrivacyPage.tsx", "GuidelinesPage.tsx", "AccessibilityPage.tsx", "ReportPage.tsx", "SignInPage.tsx"]);
 
   it("finds the pages", () => {
     expect(files.length).toBeGreaterThan(10);
@@ -436,7 +436,7 @@ describe("the pages", () => {
 
   it("keeps the pages that read the person and are not checked on a list that is short and named", () => {
     const unchecked = files.filter((name) => /get(AuthenticatedUser|SessionState)\(/.test(readFileSync(join(pagesDir, name), "utf8")) && !/secondFactorBarrier\(/.test(readFileSync(join(pagesDir, name), "utf8")));
-    expect(unchecked.sort()).toEqual(["AboutPage.tsx", "HomePage.tsx"]);
+    expect(unchecked.sort()).toEqual(["AboutPage.tsx", "HomePage.tsx", "SignInPage.tsx"]);
   });
 
   it("keeps the join-by-invite route behind the check", () => {

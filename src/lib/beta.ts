@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { NextResponse } from "next/server";
 
 /**
@@ -88,13 +88,42 @@ export const WAITLIST_RATE = { max: 5, windowMs: 60 * 60_000 };
 /** The name of the rate rule in RateCounter. */
 export const WAITLIST_BUCKET = "waitlist";
 
+/** The variable that holds the server secret behind callerKey: 32 or more characters, `openssl rand -base64 32` makes one. */
+export const CALLER_KEY_VARIABLE = "CALLER_HASH_KEY";
+
+/** The key a development process and the tests use when the variable is not set. It protects nothing and is never read in production. */
+const DEV_CALLER_KEY = "thecord-development-caller-key-not-a-secret";
+
+const MIN_CALLER_KEY_LENGTH = 32;
+
 /**
- * Who is calling, for the rate limit: a SHA-256 of the address the reverse proxy saw, never the address. The last entry of
+ * The secret that keys the hash of a caller's address. In production it has to be set (32 characters or more) and a process
+ * without it throws; in development and under the tests a fixed value stands in.
+ */
+function callerSecret(env: Env): string {
+  const set = env[CALLER_KEY_VARIABLE]?.trim();
+  if (set && set.length >= MIN_CALLER_KEY_LENGTH) return set;
+  if (env.NODE_ENV === "production") {
+    throw new Error(`${CALLER_KEY_VARIABLE} is not set or shorter than ${MIN_CALLER_KEY_LENGTH} characters (openssl rand -base64 32)`);
+  }
+  return DEV_CALLER_KEY;
+}
+
+/** Stops a production process at start when the caller hash key is missing, like the other required secrets (src/instrumentation.ts). */
+export function validateCallerKey(env: Env = process.env): void {
+  callerSecret(env);
+}
+
+/**
+ * Who is calling, for the rate limit: an HMAC-SHA-256 of the address the reverse proxy saw under a server secret
+ * (CALLER_HASH_KEY), cut to 32 characters, and never the address. Without the secret anyone holding the table could try every
+ * address (there are few enough) and read who signed up; with it they cannot. A key that changes makes the stored counters stop
+ * matching, which costs nothing, because a counter is swept a day after its window ends. The last entry of
  * `X-Forwarded-For` is the one our own proxy added; the earlier ones are whatever the caller claimed. With no such header
  * every caller shares one key, which is only so in development.
  */
-export function callerKey(headers: Headers): string {
+export function callerKey(headers: Headers, env: Env = process.env): string {
   const forwarded = (headers.get("x-forwarded-for") ?? "").split(",").pop()?.trim();
   const address = forwarded || headers.get("x-real-ip")?.trim() || "unknown";
-  return "caller:" + createHash("sha256").update(address).digest("hex").slice(0, 32);
+  return "caller:" + createHmac("sha256", callerSecret(env)).update(address).digest("hex").slice(0, 32);
 }

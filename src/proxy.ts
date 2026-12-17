@@ -1,21 +1,24 @@
 import { NextResponse, type NextFetchEvent, type NextRequest } from 'next/server';
-import { createClerkProxy } from '@konrad-dahl/clerk-kit/next';
+import { createSessionProxy } from '@/lib/session-proxy';
 import { API_NO_STORE } from '@/lib/api-cache';
 import { declaresTooLargeBody } from '@/lib/body-limit';
 import { withPath } from '@/site/request-path';
-import { BROWSER_COOKIE, BROWSER_COOKIE_MAX_AGE, browserIdFor, withBrowserId } from '@/lib/browser-id';
+import { BROWSER_COOKIE, BROWSER_COOKIE_MAX_AGE, BROWSER_HEADER, browserIdFor, withBrowserId } from '@/lib/browser-id';
 import { CHAT_HEADERS, DATA_CSP, PAGE_CSP_HEADER, chatCsp, generateNonce, pageCsp } from '@/lib/csp';
 import { readVoiceConfig } from '@/lib/voice/config';
 import { CHAT_HEADER, CHAT_TREE, chatServes, chatSplit, chatTarget, isChatPath, originOfRequest } from '@/lib/chat-origin';
 
-// Clerk's proxy, or a pass-through in demo mode (the kit decides). It needs no store, so this file never imports the database.
+// Clerk's proxy, or a pass-through in demo mode (the kit decides), which also tells this file whether the request carries a
+// session (src/lib/session-proxy.ts). It needs no store, so this file never imports the database.
 // Every request also carries its pathname in a header, which the 404 page reads to pick the language of the address.
 // A page also gets its Content-Security-Policy here, with a nonce that is new for every request. The policy goes on the
 // request as well as the response: Next puts the nonce on its own scripts, and Clerk on its, by reading it from there.
 // The routes under /api answer data, and next.config.ts gives them a policy that allows nothing.
-// The browser's own id rides along too (src/lib/browser-id.ts): a browser that has none is given a cookie on the answer.
-function withBrowserCookie(response: NextResponse, browser: { id: string; fresh: boolean }): NextResponse {
-  if (browser.fresh) {
+// The browser's own id rides along too (src/lib/browser-id.ts), for a request that carries a valid session and for no other:
+// a signed-in browser that has none is given a cookie on the answer, and a visitor who only reads the public pages gets no
+// cookie from us at all (src/__tests__/waitlist-proxy.test.ts holds it).
+function withBrowserCookie(response: NextResponse, browser: { id: string; fresh: boolean }, signedIn: boolean): NextResponse {
+  if (signedIn && browser.fresh) {
     // The name is written out here (it is BROWSER_COOKIE) because src/site/storage.ts lists every cookie by its literal name
     response.cookies.set("tc_browser", browser.id, {
       httpOnly: true,
@@ -45,7 +48,7 @@ function crossOrigin(request: NextRequest): NextResponse | null {
 
 // The pages the chat origin draws live under CHAT_TREE, in a frame with no Clerk in it (src/app/chat-origin). A request is
 // rewritten to them by this file and by nothing else, so the address itself answers 404 to anyone who asks for it.
-const clerkProxy = createClerkProxy().withMiddleware((request) => {
+const clerkProxy = createSessionProxy().withMiddleware((request, _event, session) => {
   if (request.nextUrl.pathname === CHAT_TREE || request.nextUrl.pathname.startsWith(`${CHAT_TREE}/`)) {
     return NextResponse.json({ error: 'Not found' }, { status: 404, headers: { 'Content-Security-Policy': DATA_CSP } });
   }
@@ -54,13 +57,17 @@ const clerkProxy = createClerkProxy().withMiddleware((request) => {
   const split = chatSplit();
   const onChat = split !== null && originOfRequest(request.headers, split) === 'chat';
   const browser = browserIdFor(request.cookies.get(BROWSER_COOKIE)?.value);
-  const headers = withBrowserId(withPath(request.headers, request.nextUrl.pathname), browser.id);
+  const headers = withPath(request.headers, request.nextUrl.pathname);
+  // The id goes to the route and the cookie goes to the browser only with a session: the id is read by the sign-in sync alone.
+  // For every other request the header is dropped, so a value a caller sends never gets through.
+  if (session.signedIn) withBrowserId(headers, browser.id);
+  else headers.delete(BROWSER_HEADER);
   // Which origin a page is rendered for is decided here and nowhere else: a value a client sends is dropped first
   headers.delete(CHAT_HEADER);
   if (onChat) headers.set(CHAT_HEADER, '1');
   // The newsletter sign-up is open to anyone and sets no cookie, the browser's id included
   if (request.nextUrl.pathname === '/api/waitlist') return NextResponse.next({ request: { headers } });
-  if (request.nextUrl.pathname.startsWith('/api/')) return withBrowserCookie(NextResponse.next({ request: { headers } }), browser);
+  if (request.nextUrl.pathname.startsWith('/api/')) return withBrowserCookie(NextResponse.next({ request: { headers } }), browser, session.signedIn);
   const nonce = generateNonce();
   const development = process.env.NODE_ENV !== 'production';
   // The page may reach the media server the voice routes send it to: the same LIVEKIT_URL, read when the request is made
@@ -85,7 +92,7 @@ const clerkProxy = createClerkProxy().withMiddleware((request) => {
   }
   response.headers.set(PAGE_CSP_HEADER, csp);
   if (onChat) for (const { key, value } of CHAT_HEADERS) response.headers.set(key, value);
-  return withBrowserCookie(response, browser);
+  return withBrowserCookie(response, browser, session.signedIn);
 });
 
 // Next copies a request body for this proxy before it runs, up to proxyClientMaxBodySize (1 MB, in next.config.ts), so

@@ -55,7 +55,7 @@ export async function takeStoredRate(
 
 /**
  * The same window for a caller who has no account (the newsletter sign-up of the closed beta, src/lib/beta.ts): the key is
- * `callerKey(headers)`, a hash of the caller's network address, and the counts are in CallerRateCounter, which has no User to point
+ * `callerKey(headers)`, a keyed hash of the caller's network address, and the counts are in CallerRateCounter, which has no User to point
  * at. The statement, the clean-up and the verdict are those of takeStoredRate.
  */
 export async function takeCallerRate(

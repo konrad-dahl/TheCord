@@ -1,7 +1,8 @@
 // @vitest-environment node
 // The closed beta's rules (src/lib/beta.ts): which values close it, who is a tester, and what the user store does for a stranger.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { BetaClosedError, callerKey, isBetaClosed, isBetaRefused, isTesterEmail } from "@/lib/beta";
+import { BetaClosedError, callerKey, isBetaClosed, isBetaRefused, isTesterEmail, validateCallerKey } from "@/lib/beta";
+import { createHash, createHmac } from "node:crypto";
 
 const create = vi.hoisted(() => vi.fn());
 const update = vi.hoisted(() => vi.fn());
@@ -81,6 +82,31 @@ describe("callerKey", () => {
     expect(one).not.toContain("203");
     expect(callerKey(new Headers({ "x-forwarded-for": "203.0.113.7" }))).toBe(one);
     expect(callerKey(new Headers({ "x-forwarded-for": "203.0.113.8" }))).not.toBe(one);
+  });
+
+  it("is keyed: the same address gives another key under another server secret, and not the plain SHA-256 an attacker could precompute", () => {
+    const headers = new Headers({ "x-forwarded-for": "203.0.113.7" });
+    const keyA = "a".repeat(40);
+    const keyB = "b".repeat(40);
+    const one = callerKey(headers, { CALLER_HASH_KEY: keyA });
+    expect(one).toBe("caller:" + createHmac("sha256", keyA).update("203.0.113.7").digest("hex").slice(0, 32));
+    expect(callerKey(headers, { CALLER_HASH_KEY: keyB })).not.toBe(one);
+    expect(one).not.toBe("caller:" + createHash("sha256").update("203.0.113.7").digest("hex").slice(0, 32));
+  });
+
+  it("falls back to a fixed development value outside production, and the same address keeps the same key", () => {
+    const headers = new Headers({ "x-forwarded-for": "203.0.113.7" });
+    expect(callerKey(headers, { NODE_ENV: "development" })).toBe(callerKey(headers, { NODE_ENV: "test" }));
+    expect(callerKey(headers, {})).toMatch(/^caller:[0-9a-f]{32}$/);
+  });
+
+  it("stops a production process that has no secret, or a short one, with a clear error, and takes a good one", () => {
+    const headers = new Headers({ "x-forwarded-for": "203.0.113.7" });
+    expect(() => validateCallerKey({ NODE_ENV: "production" })).toThrow(/CALLER_HASH_KEY is not set/);
+    expect(() => validateCallerKey({ NODE_ENV: "production", CALLER_HASH_KEY: "short" })).toThrow(/CALLER_HASH_KEY/);
+    expect(() => callerKey(headers, { NODE_ENV: "production" })).toThrow(/CALLER_HASH_KEY/);
+    expect(() => validateCallerKey({ NODE_ENV: "production", CALLER_HASH_KEY: "k".repeat(44) })).not.toThrow();
+    expect(() => validateCallerKey({ NODE_ENV: "development" })).not.toThrow();
   });
 
   it("reads the last entry of X-Forwarded-For, the one our own proxy added, so a caller cannot choose its key", () => {

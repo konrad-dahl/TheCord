@@ -16,6 +16,7 @@ import GuidelinesPage from "@/site/pages/GuidelinesPage";
 import { CONTACT_EMAIL, LINK_NAMES, parseInline } from "@/site/RichText";
 import { E2EE_TERMS_VERSION, TERMS_VERSION, currentTermsVersion, hasAcceptedTerms } from "@/lib/terms";
 import { REPORT_EVIDENCE_DAYS } from "@/lib/e2ee-server/report-evidence";
+import { storageAllowlist } from "@/site/storage";
 
 const langs: Lang[] = ["en", "sv"];
 const sentences = (doc: LegalDoc) => doc.sections.flatMap((s) => s.blocks.flat());
@@ -230,9 +231,23 @@ describe("the claims of the audit", () => {
       expect(encrypted).toContain("LiveKit");
       expect(encrypted).toContain("Cloudflare");
     }
-    // The newsletter form's fingerprint is an unsalted hash of the address (src/lib/beta.ts callerKey), so the text says "readable"
+    // The newsletter form's fingerprint is a keyed hash of the address (src/lib/beta.ts callerKey), so the text says "readable"
     expect(text(dictionary.en.privacy)).toContain("hold no location data and no readable IP addresses");
     expect(text(dictionary.en.privacy)).not.toContain("hold no IP addresses");
+  });
+
+  it("says the caller's address is hashed with a secret key and kept as personal data for a day, as callerKey and the sweep do", () => {
+    expect(src("src/lib/beta.ts")).toMatch(/createHmac\("sha256", callerSecret\(env\)\)/);
+    const claims = {
+      en: { has: "a hash of the caller's network address, made with a secret key. We treat that hash as personal data, and it is removed once a day has passed", hasNot: /try them all|IPv4/ },
+      sv: { has: "en hash av anroparens nätverksadress, gjord med en hemlig nyckel. Vi behandlar den hashen som en personuppgift, och den tas bort när ett dygn har gått", hasNot: /prova dem alla|IPv4/ },
+    };
+    for (const lang of langs) {
+      for (const doc of [dictionary[lang].privacy, encryptedTexts[lang].privacy]) {
+        expect(text(doc), lang).toContain(claims[lang].has);
+        expect(text(doc), lang).not.toMatch(claims[lang].hasNot);
+      }
+    }
   });
 
   it("keeps the export's claim about messages in servers the person left, which the export does cover", () => {
@@ -245,9 +260,9 @@ describe("the claims of the audit", () => {
     expect(src("prisma/schema.prisma")).not.toMatch(/model (Presence|Typing)/);
   });
 
-  it("says the reported person is never told who reported, which the queue enforces for every role", () => {
+  it("says the reported person is not told who reported, which the queue enforces for every role", () => {
     for (const lang of langs) {
-      expect(text(dictionary[lang].report)).toMatch(lang === "en" ? /never tell the reported person who reported them/ : /berättar aldrig för den som rapporteras/);
+      expect(text(dictionary[lang].report)).toMatch(lang === "en" ? /do not tell the reported person who reported them/ : /berättar inte för den som rapporteras vem som har rapporterat/);
     }
     expect(src("src/lib/moderation.ts")).toMatch(/report\.targetUserId !== null && report\.targetUserId === reader\.userId\) return false/);
   });
@@ -256,9 +271,53 @@ describe("the claims of the audit", () => {
     const privacy = text(dictionary.en.privacy);
     expect(privacy).toContain("`thecord_2fa`");
     expect(privacy).toContain("`tc_browser`");
-    // The proxy gives every browser tc_browser and every page loads Clerk, so the text does not claim that no consent is needed
+    // The text makes no claim about a cookie banner, which is the safe side whatever the pages load: tc_browser goes to a signed-in
+    // browser only and Clerk loads only for a session and on the sign-in and invite pages (src/site/clerk-scope.ts)
     expect(privacy).not.toContain("no cookie banner");
     expect(privacy).toContain("`__client_uat`");
     expect(privacy).toContain("`__clerk_protect_st:clerk.konradsystems.se`");
+  });
+
+  it("says tc_browser and Clerk's script come with a session, the sign-in page or the invite page, which the proxy and the page frame do", () => {
+    expect(src("src/proxy.ts")).toMatch(/if \(signedIn && browser\.fresh\)/);
+    expect(src("src/site/clerk-scope.ts")).toMatch(/SIGN_IN_PAGES: RouteKey\[\] = \["signIn", "invite"\]/);
+    const claims = {
+      en: {
+        has: [
+          "TheCord sets no cookie, stores nothing in your browser and loads no script from Clerk",
+          "Clerk loads on the sign-in page, on the invite page and while you are signed in, and not on the pages you only read",
+          "a random number we set in your browser when you are signed in",
+        ],
+        hasNot: ["Clerk loads on every page", "the first time your browser opens a page", "signed in or not"],
+      },
+      sv: {
+        has: [
+          "sätter TheCord ingen cookie, sparar ingenting i din webbläsare och laddar inget skript från Clerk",
+          "Clerk laddas på inloggningssidan, på inbjudningssidan och medan du är inloggad, och inte på sidor du bara läser",
+          "ett slumpmässigt tal som vi sätter i din webbläsare när du är inloggad",
+        ],
+        hasNot: ["Clerk laddas på varje sida", "första gången din webbläsare öppnar", "inloggad eller inte"],
+      },
+    };
+    for (const lang of langs) {
+      for (const doc of [dictionary[lang].privacy, encryptedTexts[lang].privacy]) {
+        for (const phrase of claims[lang].has) expect(text(doc), phrase).toContain(phrase);
+        for (const phrase of claims[lang].hasNot) expect(text(doc), phrase).not.toContain(phrase);
+      }
+    }
+  });
+
+  it("names the two build caches of the encrypted service the way the storage list and the service worker do", () => {
+    const entries = ["thecord-build-pin", "thecord-build-files"];
+    const worker = src("public/chat-sw.js");
+    for (const key of entries) {
+      expect(storageAllowlist.find((e) => e.key === key && e.where === "cacheStorage"), key).toBeDefined();
+      expect(worker).toContain(`"${key}"`);
+      for (const lang of langs) {
+        expect(text(encryptedTexts[lang].privacy), `${lang} ${key}`).toContain(`\`${key}\``);
+        // The live text describes the service as it runs and names neither cache, as the storage test requires of an entry outside production
+        expect(text(dictionary[lang].privacy), `${lang} ${key}`).not.toContain(key);
+      }
+    }
   });
 });

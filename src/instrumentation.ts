@@ -7,6 +7,9 @@ export async function register() {
     // The chat origin's tokens and writes are refused unless AUTH_ALLOWED_ORIGINS lists it (docs/decisions/chat-origin.md)
     const { validateChatOrigin } = await import("@/lib/chat-origin");
     validateChatOrigin();
+    // The newsletter form's rate counter keys its hash of the caller's address with a server secret that production must have
+    const { validateCallerKey } = await import("@/lib/beta");
+    validateCallerKey();
     // The security log keeps 12 months: what is older is deleted now and once a day (retention is time, so a daily job is the right shape)
     const { startSecurityEventPurge } = await import("@/lib/security-events");
     startSecurityEventPurge();

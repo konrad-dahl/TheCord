@@ -6,8 +6,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHAT_HEADER, chatServes, chatTarget, chatSplit, enterUrl, isChatPath, originOfRequest, safeChatTarget, validateChatOrigin } from "@/lib/chat-origin";
 import { CHAT_HEADERS, chatCsp, generateNonce } from "@/lib/csp";
 
-vi.mock("@konrad-dahl/clerk-kit/next", () => ({
-  createClerkProxy: () => ({ withMiddleware: (handler: (request: NextRequest) => Response) => (request: NextRequest) => handler(request) }),
+vi.mock("@/lib/session-proxy", () => ({
+  createSessionProxy: () => ({
+    withMiddleware: (handler: (request: NextRequest, event: unknown, session: { signedIn: boolean }) => Response) => (request: NextRequest) =>
+      handler(request, {}, { signedIn: false }),
+  }),
 }));
 
 const CHAT = "https://chat.thecord.konradsystems.se";

@@ -13,6 +13,8 @@ export const SITE = "https://thecord.konradsystems.se"; // the site's public add
 // their own in each language (/integritet and /en/privacy, /villkor and /en/terms, /riktlinjer and /en/guidelines,
 // /rapportera and /en/report, /tillganglighet and /en/accessibility). The notice-and-action page, where a person tells us of
 // illegal content and says what happens next, is /anmalan and /en/notice.
+// The sign-in page (/logga-in and /en/sign-in) is where a visitor's Sign in button leads: it is one of the two kinds of page that
+// mount Clerk for a person with no session (src/site/clerk-scope.ts), so the public pages load no Clerk script.
 // An invite's secret is in the fragment of the address (/invite#<secret>) and never in a path: a browser does not send a
 // fragment to a server, so an access log holds none of it. `inviteLegacy` is the first kind of link, /invite/<code>, which still
 // works for one release and sends the visitor on to the new form.
@@ -39,6 +41,7 @@ const en = {
   invite: "/en/invite",
   inviteLegacy: "/en/invite/[code]",
   demo: "/en/demo",
+  signIn: "/en/sign-in",
   privacy: "/en/privacy",
   terms: "/en/terms",
   guidelines: "/en/guidelines",
@@ -65,6 +68,7 @@ const sv: Record<RouteKey, string> = {
   invite: "/invite",
   inviteLegacy: "/invite/[code]",
   demo: "/demo",
+  signIn: "/logga-in",
   privacy: "/integritet",
   terms: "/villkor",
   guidelines: "/riktlinjer",

@@ -60,8 +60,8 @@ describe.each(["en", "sv"] as Lang[])("the privacy policy in %s", (lang) => {
   });
 
   it("gives the legal basis of the log, the bans and the time-outs", () => {
-    expect(find(policy, n.why)).toMatch(sv ? /bannlysningarna, tystningarna och moderationsloggen/ : /the bans, the time-outs and the moderation log/);
-    expect(find(policy, n.rights)).toMatch(sv ? /moderationsloggen/ : /the moderation log/);
+    expect(find(policy, n.why)).toMatch(sv ? /bannlysningar, tystningar, moderationsloggen/ : /bans, time-outs, the moderation log/);
+    expect(find(policy, n.rights)).toMatch(sv ? /Att hålla ordning i en server/ : /Keeping order in a server/);
   });
 
   it("says who reads the log: owners and moderators of that server, not a guest", () => {
@@ -94,7 +94,8 @@ describe("the policy in both languages", () => {
   });
 
   it("puts the moderation bullet in the same place of the lists in the sections that hold one", () => {
-    for (const index of [1, 3]) {
+    // section 0 is the short summary, 1 the controller
+    for (const index of [2, 4]) {
       const at = (lang: Lang) => dictionary[lang].privacy.sections[index].blocks.flat().findIndex((line) => names[lang].moderation.test(line));
       expect(at("en"), `section ${index}`).toBeGreaterThan(-1);
       expect(at("sv"), `section ${index}`).toBe(at("en"));

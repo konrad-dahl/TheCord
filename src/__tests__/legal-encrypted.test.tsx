@@ -230,7 +230,9 @@ describe("the claims of the audit", () => {
       expect(encrypted).toContain("LiveKit");
       expect(encrypted).toContain("Cloudflare");
     }
-    expect(text(dictionary.en.privacy)).toContain("The app and its database hold no IP addresses");
+    // The newsletter form's fingerprint is an unsalted hash of the address (src/lib/beta.ts callerKey), so the text says "readable"
+    expect(text(dictionary.en.privacy)).toContain("hold no location data and no readable IP addresses");
+    expect(text(dictionary.en.privacy)).not.toContain("hold no IP addresses");
   });
 
   it("keeps the export's claim about messages in servers the person left, which the export does cover", () => {
@@ -254,6 +256,9 @@ describe("the claims of the audit", () => {
     const privacy = text(dictionary.en.privacy);
     expect(privacy).toContain("`thecord_2fa`");
     expect(privacy).toContain("`tc_browser`");
-    expect(privacy).toContain("so there is no cookie banner");
+    // The proxy gives every browser tc_browser and every page loads Clerk, so the text does not claim that no consent is needed
+    expect(privacy).not.toContain("no cookie banner");
+    expect(privacy).toContain("`__client_uat`");
+    expect(privacy).toContain("`__clerk_protect_st:clerk.konradsystems.se`");
   });
 });

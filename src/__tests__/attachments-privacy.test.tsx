@@ -60,7 +60,8 @@ describe("the policy in both languages", () => {
   it("has the same sections, blocks and list lengths, with the file bullet in the same place of each list", () => {
     const shape = (doc: LegalDoc) => doc.sections.map((s) => s.blocks.map((b) => (Array.isArray(b) ? b.length : 0)));
     expect(shape(dictionary.sv.privacy)).toEqual(shape(dictionary.en.privacy));
-    for (const index of [1, 3, 4]) {
+    // section 0 is the short summary, 1 the controller
+    for (const index of [2, 4, 5]) {
       const at = (lang: Lang) => dictionary[lang].privacy.sections[index].blocks.flat().findIndex((line) => names[lang].file.test(line));
       expect(at("en"), `section ${index}`).toBeGreaterThan(-1);
       expect(at("sv"), `section ${index}`).toBe(at("en"));

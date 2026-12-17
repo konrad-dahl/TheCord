@@ -61,8 +61,8 @@ describe("the privacy text and the WaitlistSignup table", () => {
     expect(sv).toMatch(/tills meddelandet om att TheCord har öppnat har skickats plus 12 månader, eller tills du ber oss radera den/);
     expect(en).toMatch(/contact@konradsystems\.se/);
     expect(sv).toMatch(/contact@konradsystems\.se/);
-    expect(en).toMatch(/\*\*Who receives it:\*\* no one/);
-    expect(sv).toMatch(/\*\*Vem som tar emot den:\*\* ingen/);
+    expect(en).toMatch(/\*\*Who receives it:\*\* the address stays in our own database/);
+    expect(sv).toMatch(/\*\*Vem som tar emot den:\*\* adressen ligger kvar i vår egen databas/);
   });
 
   it("is also on the list of how long the data is kept, and no longer says that no processing rests on consent", () => {

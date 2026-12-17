@@ -3,14 +3,14 @@
  * privacy policy beside them) take effect, the same date the dictionary shows as "Applies from". A material change
  * to either text moves both together: a test fails when they differ, and every account is asked to accept again.
  */
-export const TERMS_VERSION = "2026-12-16";
+export const TERMS_VERSION = "2026-12-17";
 
 /**
  * The version of the terms and the privacy policy that describe the encrypted service (src/i18n/legal-e2ee.ts). They are what a
  * page shows, and what a person is asked to accept, from the day `E2EE_ENABLED=true`: until then TERMS_VERSION stands and nobody
  * is asked again. When the switch is turned on, every account is asked once more, since the texts changed materially.
  */
-export const E2EE_TERMS_VERSION = "2026-12-17";
+export const E2EE_TERMS_VERSION = "2026-12-18";
 
 /** The version in force on this server: the encrypted service's once the switch is on, otherwise TERMS_VERSION. Server only. */
 export function currentTermsVersion(env: Record<string, string | undefined> = process.env): string {

@@ -68,7 +68,7 @@ describe("docs/security", () => {
   it("quotes the web client's sentence as the app shows it", () => {
     const dictionary = readFileSync(path.join(ROOT, "src/i18n/dictionary.ts"), "utf8");
     const sentence =
-      "The web version of TheCord protects your messages from our database, backups, logs and media server. A person who controls our web server can ship altered code to the web client, so for the strongest guarantee use the verified desktop or mobile app.";
+      "The web version of TheCord protects your messages from our database, backups, logs and media server. A person who controls our web server can ship altered code to the web client. TheCord has no desktop or mobile app today, so this limit applies to everyone who uses it.";
     expect(dictionary).toContain(sentence);
     expect(read("web-client-limit.md")).toContain(sentence);
   });

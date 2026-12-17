@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import Footer from "@/components/Footer";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang, type LegalDoc } from "@/i18n/dictionary";
+import { encryptedTexts } from "@/i18n/legal-e2ee";
+import { TERMS_VERSION } from "@/lib/terms";
 import AccessibilityPage from "@/site/pages/AccessibilityPage";
 import GuidelinesPage from "@/site/pages/GuidelinesPage";
 import NoticePage from "@/site/pages/NoticePage";
@@ -37,10 +39,10 @@ describe("legal texts", () => {
       expect(shape(dictionary.sv[key])).toEqual(shape(dictionary.en[key]));
     }
   });
-  it("apply from their date in both languages: the privacy policy and the terms from 2026-12-16, the notice page from 2026-12-17, the rest from 2026-12-14", () => {
+  it("apply from the terms version in both languages, so one date holds for the privacy policy, the terms, the guidelines, the report page, the notice page and the accessibility statement", () => {
     for (const lang of langs) {
       for (const [name, doc] of pages(lang)) {
-        expect(doc.applies).toContain(name === "privacy" || name === "terms" ? "2026-12-16" : name === "notice" ? "2026-12-17" : "2026-12-14");
+        expect(doc.applies, `${lang} ${name}`).toContain(TERMS_VERSION);
       }
     }
   });
@@ -204,5 +206,114 @@ describe("direct messages in the texts", () => {
     expect(dictionary.sv.report.sections.map((s) => s.title)).toContain("Rapportera ett direktmeddelande");
     expect(text({ ...dictionary.en.report, sections: [section(dictionary.en.report, "Report a direct message")] })).toContain("owners and moderators of a server cannot act on one");
     expect(text({ ...dictionary.sv.report, sections: [section(dictionary.sv.report, "Rapportera ett direktmeddelande")] })).toContain("ägare och moderatorer kan inte agera på ett");
+  });
+});
+
+describe("the terms, the guidelines and the notice page after the legal audit (a private person's project)", () => {
+  const text = (doc: LegalDoc) => sentences(doc).join("\n");
+  const removal = { en: "Content we may remove, and how we decide", sv: "Innehåll vi kan ta bort, och hur vi beslutar" };
+  const services = (lang: Lang) => [
+    ["live", dictionary[lang]] as const,
+    ["encrypted", encryptedTexts[lang]] as const,
+  ];
+
+  it("say the same about who runs TheCord in the privacy policy, the terms, the notice page and the accessibility statement: Konrad Dahl as a private person, reached at the one contact address", () => {
+    for (const lang of langs) {
+      for (const [service, docs] of services(lang)) {
+        for (const key of ["privacy", "terms", "notice", "accessibility"] as const) {
+          const all = text(key === "accessibility" ? dictionary[lang].accessibility : docs[key as keyof typeof docs]);
+          expect(all, `${lang} ${service} ${key}`).toMatch(/Konrad Dahl/);
+          expect(all, `${lang} ${service} ${key}`).toMatch(lang === "en" ? /as a private person/ : /som privatperson/);
+          expect(all, `${lang} ${service} ${key}`).toContain(CONTACT_EMAIL);
+        }
+      }
+    }
+  });
+
+  it("give no postal address and no organisation number anywhere in the legal texts", () => {
+    for (const lang of langs) {
+      for (const [service, docs] of services(lang)) {
+        for (const key of ["privacy", "terms", "guidelines", "report", "notice"] as const) {
+          expect(text(docs[key]), `${lang} ${service} ${key}`).not.toMatch(/organisation number|organisationsnummer|postcode|postnummer|street address|gatuadress/i);
+        }
+      }
+    }
+  });
+
+  it("hold a section on what may be removed, who decides, what we can do and how to disagree, in both services and both languages", () => {
+    for (const lang of langs) {
+      for (const [service, docs] of services(lang)) {
+        const section = docs.terms.sections.find((s) => s.title === removal[lang]);
+        expect(section, `${lang} ${service}`).toBeDefined();
+        expect(section!.blocks).toHaveLength(4);
+        const all = section!.blocks.flat().join("\n");
+        expect(all, `${lang} ${service}`).toContain("](guidelines)");
+        expect(all, `${lang} ${service}`).toContain(CONTACT_EMAIL);
+        expect(all, `${lang} ${service}`).toContain("(IMY)");
+      }
+    }
+  });
+
+  it("promise no period: no six months, no 14 days, no 30 days, and no duty under the Digital Services Act or consumer law", () => {
+    const promise = /six months|sex månader|14 days|14 dagar|30 days|30 dagar|Digital Services Act|digitala tjänster|Digitaliseringsmyndigheten|PTS|consumer|konsument|Polismyndigheten/;
+    for (const lang of langs) {
+      for (const [service, docs] of services(lang)) {
+        for (const key of ["terms", "guidelines", "report", "notice"] as const) {
+          expect(text(docs[key]), `${lang} ${service} ${key}`).not.toMatch(promise);
+        }
+      }
+    }
+  });
+
+  it("make the guidelines part of the terms, in the terms and in the guidelines", () => {
+    for (const lang of langs) {
+      for (const [service, docs] of services(lang)) {
+        const conduct = docs.terms.sections.find((s) => s.title === (lang === "en" ? "Conduct and moderation" : "Uppförande och moderering"))!;
+        expect(conduct.blocks.flat().join("\n"), `${lang} ${service}`).toContain("](guidelines)");
+        const about = docs.guidelines.sections[0].blocks.flat().join("\n");
+        expect(about, `${lang} ${service}`).toContain("](terms)");
+        expect(about, `${lang} ${service}`).not.toMatch(/terms decide|det är villkoren som gäller/);
+      }
+    }
+  });
+
+  it("describe illegal content as what breaks Swedish law", () => {
+    for (const lang of langs) {
+      for (const [service, docs] of services(lang)) {
+        const list = docs.guidelines.sections.find((s) => s.title === (lang === "en" ? "What is not allowed" : "Vad som inte är tillåtet"))!.blocks[1] as string[];
+        expect(list[0], `${lang} ${service}`).toMatch(lang === "en" ? /Swedish law/ : /svensk lag/);
+      }
+    }
+  });
+
+  it("say what the acceptance screen says and what the product does when the terms change", () => {
+    const gate = { en: dictionary.en.termsGate, sv: dictionary.sv.termsGate };
+    for (const lang of langs) {
+      for (const [service, docs] of services(lang)) {
+        const account = docs.terms.sections.find((s) => s.title === (lang === "en" ? "Account and sign-in" : "Konto och inloggning"))!.blocks.flat().join("\n");
+        expect(account, `${lang} ${service}`).toContain(gate[lang].accept);
+        const changes = docs.terms.sections.find((s) => s.title === (lang === "en" ? "Changes" : "Ändringar"))!.blocks.flat().join("\n");
+        expect(changes, `${lang} ${service}`).not.toMatch(lang === "en" ? /If you keep using TheCord after a change/ : /Fortsätter du använda TheCord efter en ändring/);
+        expect(changes, `${lang} ${service}`).toMatch(lang === "en" ? /accept the new terms/ : /godkänner de nya villkoren/);
+      }
+    }
+  });
+
+  it("name the button the notice and report pages tell people to press, as the app words it", () => {
+    for (const lang of langs) {
+      const label = dictionary[lang].pins.copyLink;
+      expect(text(dictionary[lang].notice)).toContain(label);
+      expect(text(dictionary[lang].report)).toContain(label);
+    }
+  });
+
+  it("tell the in-app reporter who reads the report and where to write about illegal content", () => {
+    for (const lang of langs) {
+      const safety = dictionary[lang].safety;
+      expect(safety.reportInServer).toContain(CONTACT_EMAIL);
+      for (const line of [safety.reportInServer, safety.reportToSiteOwner, safety.reportPersonToSiteOwner]) {
+        expect(line).not.toMatch(/never told|kan inte se den\./);
+      }
+    }
   });
 });

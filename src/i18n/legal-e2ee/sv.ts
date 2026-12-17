@@ -5,7 +5,7 @@ import { blockAt, derive, listAt, pick, sectionOf } from "./derive";
  * De svenska texterna för den krypterade tjänsten (D-0417, D-0423). De visas i stället för dem i dictionary.ts från den dag
  * `E2EE_ENABLED=true` (se ./index.ts) och har samma avsnitt, stycken och listlängder som de engelska i ./en.ts.
  */
-export const APPLIES = "Gäller från 2026-12-17";
+export const APPLIES = "Gäller från 2026-12-18";
 
 const base = dictionary.sv;
 const storeList = listAt(sectionOf(base.privacy, "Vilka uppgifter vi sparar").blocks, 0);
@@ -20,7 +20,7 @@ const whyBlocks = whyBase.map((block, index) =>
   index === 2
     ? [
         ...interests.slice(0, 4),
-        "**Att ta hand om rapporter:** en rapport läses för att avgöra om ett meddelande eller en person bryter mot riktlinjerna eller lagen. Beviset som följer med en rapport (det signerade meddelandet och nyckelloggen, som sparas i 90 dagar) och dess åtagande bygger på samma intresse: att kunna agera på en rapport och efteråt visa vad som rapporterades och vad som gjordes. Vårt intresse, och de människors som använder servern, är en plats som är trygg att vara på. Där lagen förpliktar oss att agera på en anmälan om olagligt innehåll (förordningen om digitala tjänster), eller en myndighet har rättslig grund att besluta att vi ska lämna ut något, är grunden rättslig förpliktelse enligt artikel 6.1 c, och det vi kan lämna ut är det den här policyn säger att vi har.",
+        "**Att ta hand om rapporter:** en rapport läses för att avgöra om ett meddelande eller en person bryter mot riktlinjerna eller lagen. Beviset som följer med en rapport (det signerade meddelandet och nyckelloggen, som sparas i 90 dagar) och dess åtagande bygger på samma intresse: att kunna agera på en rapport och efteråt visa vad som rapporterades och vad som gjordes. Vårt intresse, och de människors som använder servern, är en plats som är trygg att vara på. Där lagen förpliktar oss att agera på en anmälan om olagligt innehåll (lagen om ansvar för elektroniska anslagstavlor), eller en myndighet har rättslig grund att besluta att vi ska lämna ut något, är grunden rättslig förpliktelse enligt artikel 6.1 c, och det vi kan lämna ut är det den här policyn säger att vi har.",
       ]
     : block,
 );
@@ -75,7 +75,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           pick(storeList, "**Aviseringsinställningar:**"),
           pick(storeList, "**Gränser:**"),
         ],
-        "Vi sparar inget lösenord. Appen och dess databas innehåller inga positionsuppgifter och inga läsbara IP-adresser. För att ingen ska kunna översvämma nyhetsbrevsanmälan räknar vi varje anropares anmälningar under ett fingeravtryck (en hash) av anroparens nätverksadress. Eftersom antalet möjliga adresser av den vanliga sorten (IPv4) är litet kan den som har fingeravtrycket prova dem alla och hitta adressen, så vi behandlar fingeravtrycket som en personuppgift. Det tas bort när ett dygn har gått sedan dess timme tog slut; städningen körs när någon nästa gång anmäler sig, så en lugn dag kan det dröja längre. Säkerhetsloggen sparar en enkelriktad hash av varje webbläsares eget id. Webbserverns logg, Cloudflare och röstservern ser adresser, som det beskrivs under Drift och loggar och Röst och LiveKit. Vad servern ändå kan se av hur du använder TheCord står under Vad servern fortfarande ser.",
+        "Vi sparar inget lösenord. Appen och dess databas innehåller inga positionsuppgifter och inga läsbara IP-adresser. För att ingen ska kunna översvämma nyhetsbrevsanmälan räknar vi varje anropares anmälningar under en hash av anroparens nätverksadress, gjord med en hemlig nyckel. Vi behandlar den hashen som en personuppgift, och den tas bort när ett dygn har gått sedan dess timme tog slut; städningen körs när någon nästa gång anmäler sig, så en lugn dag kan det dröja längre. Säkerhetsloggen sparar en enkelriktad hash av varje webbläsares eget id. Webbserverns logg, Cloudflare och röstservern ser adresser, som det beskrivs under Drift och loggar och Röst och LiveKit. Vad servern ändå kan se av hur du använder TheCord står under Vad servern fortfarande ser.",
       ],
     },
     "Varför vi behandlar uppgifterna": {
@@ -173,7 +173,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           "**Vi har appens uppgifter:** servrar, medlemskap och chiffertext, och kopplingen till din person hos Clerk: Clerks id, som vi sparar med e-postadressen och namnet vi kopierade vid första inloggningen.",
           "**När du raderar kontot** raderar vi dig hos Clerk. Mer om hur Clerk hanterar uppgifter finns i [Clerks integritetspolicy](clerk).",
         ],
-        "Clerk laddas på varje sida hos oss, inloggad eller inte, utom i själva chatten, som körs på en adress utan Clerk-skript (se Cookies och lagring i webbläsaren). Din webbläsare kontaktar då Clerks värdar `clerk.konradsystems.se`, `cdn.protect.clerk.com` och `*.client.protect.clerk.com` (inloggning och skydd mot missbruk), och på sidor där du är inloggad också `img.clerk.com` (din profilbild). Clerk får därför din IP-adress och tekniska signaler från din webbläsare vid varje besök på de sidorna. Clerk ser att du loggar in, och aldrig ett meddelande. Den rättsliga grunden för skyddet mot missbruk är berättigat intresse, artikel 6.1 f: att hålla inloggningen säker mot automatiska attacker. Du kan invända, se Dina rättigheter.",
+        "Clerk laddas på inloggningssidan, på inbjudningssidan och medan du är inloggad, och inte på sidor du bara läser. Själva chatten körs på en adress utan Clerk-skript (se Cookies och lagring i webbläsaren). Din webbläsare kontaktar Clerks värdar `clerk.konradsystems.se`, `cdn.protect.clerk.com` och `*.client.protect.clerk.com` (inloggning och skydd mot missbruk), och medan du är inloggad också `img.clerk.com` (din profilbild). Clerk får därför din IP-adress och tekniska signaler från din webbläsare på de sidorna. Clerk ser att du loggar in, och aldrig ett meddelande. Den rättsliga grunden för skyddet mot missbruk är berättigat intresse, artikel 6.1 f: att hålla inloggningen säker mot automatiska attacker. Du kan invända, se Dina rättigheter.",
         "Clerk finns i USA. Enligt Clerk bygger överföringen på EU–USA-ramverket för dataskydd (Data Privacy Framework), som Clerk är certifierat enligt, och på EU:s standardavtalsklausuler i dess personuppgiftsbiträdesavtal. Om ramverket slutar gälla finns klausulerna kvar. Du kan få en kopia av klausulerna genom att skriva till [contact@konradsystems.se](mail).",
         "Ett Clerk-konto som raderas och skapas på nytt med samma e-postadress är ett nytt konto i TheCord. Det kopplas aldrig till det gamla, och det som de gamla enheterna hade följer inte med.",
       ],
@@ -191,7 +191,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       title: "Cookies och lagring i webbläsaren",
       blocks: [
         ...sectionOf(base.privacy, "Cookies och lagring i webbläsaren").blocks,
-        "Chatten körs på en egen adress, chat.thecord.konradsystems.se, och sparar sitt tillstånd i webbläsarens IndexedDB på den adressen (`thecord-e2ee`): din enhets nycklar och de konversationer den kan läsa, förseglade med AES-256-GCM under en nyckel som webbläsaren håller och inte kan be att lämna ut. Chattsidan laddar inget skript från någon annan. En service worker på den adressen håller kvar den version du har fått, i två cacheminnen i webbläsaren: `thecord-build-pin` har den signerade listan med hashvärdet för varje fil i versionen, dess signatur och nyckeln som kontrollerar den, och `thecord-build-files` har de filer i versionen som klarade kontrollen, så att en ändrad fil upptäcks innan den körs. Allt det stannar i din webbläsare och skickas ingenstans; det försvinner när du tar bort enheten under Inställningar, rensar webbplatsens data eller raderar webbläsarens profil.",
+        "Chatten körs på en egen adress, chat.thecord.konradsystems.se, och sparar sitt tillstånd i webbläsarens IndexedDB på den adressen (`thecord-e2ee`): din enhets nycklar och de konversationer den kan läsa, förseglade med AES-256-GCM under en nyckel som webbläsaren håller och inte kan be att lämna ut. Chattsidan laddar inget skript från någon annan. En service worker på den adressen håller kvar den version du har fått, i två cacheminnen i webbläsaren: `thecord-build-pin` har den signerade listan med hashvärdet för varje fil i versionen, dess signatur och nyckeln som kontrollerar den, samt en nyare signerad lista medan den väntar på att du ska godkänna den, och `thecord-build-files` har de filer i versionen som klarade kontrollen, så att en ändrad fil upptäcks innan den körs. Allt det stannar i din webbläsare och skickas ingenstans; det försvinner när du tar bort enheten under Inställningar, rensar webbplatsens data eller raderar webbläsarens profil.",
       ],
     },
   },
@@ -242,6 +242,8 @@ export const privacy: LegalDoc = derive(base.privacy, {
   },
 });
 
+const removalBase = sectionOf(base.terms, "Innehåll vi kan ta bort, och hur vi beslutar").blocks as string[];
+
 export const terms: LegalDoc = derive(base.terms, {
   applies: APPLIES,
   description: "Villkoren för att använda TheCord: ditt konto och dina nycklar, innehåll och uppförande, vad vi kan och inte kan göra eftersom allt är krypterat, och vad vi ansvarar för.",
@@ -257,9 +259,18 @@ export const terms: LegalDoc = derive(base.terms, {
     "Uppförande och moderering": {
       title: "Uppförande och moderering",
       blocks: [
-        "Du får inte lägga ut olagligt innehåll, hota eller trakassera andra, skicka skräppost eller försöka ta dig in i konton, servrar eller system som inte är dina.",
+        "Du får inte lägga ut olagligt innehåll, hota eller trakassera andra, skicka skräppost eller försöka ta dig in i konton, servrar eller system som inte är dina. [Riktlinjerna för gemenskapen](guidelines) är en del av de här villkoren och säger mer om vad som inte är tillåtet.",
         "Servrarna modereras av sina ägare och moderatorer. De kan ta bort, bannlysa och tysta medlemmar efter sin roll, godkänna vem som går med, och ägaren kan radera servern. De kan inte läsa det som inte är deras: en konversation går bara att läsa för personerna i den. De agerar på det folk rapporterar till dem och på det de själva ser som medlemmar. Den som bryter mot villkoren kan tas bort eller bannlysas från en server, och vi kan stänga av eller radera konton som missbrukar tjänsten.",
-        "Eftersom vi inte kan läsa konversationerna agerar vi på rapporter och anmälningar: på en rapport som kommer med meddelandet så som dess författare signerade det, eller på en anmälan om innehåll som inte är krypterat, som ett namn eller en bild. Vi kan ta bort en person ur en server, stänga av eller radera ett konto och radera en server. Vi kan inte ta bort ett enskilt meddelande från enheterna hos dem som har det.",
+        "Eftersom vi inte kan läsa konversationerna agerar vi på rapporter och anmälningar: på en rapport som kommer med meddelandet så som dess författare signerade det, eller på en anmälan om innehåll som inte är krypterat, som ett namn eller en bild. Vi kan ta bort en person ur en server, stänga av eller radera ett konto och radera en server. Vi kan inte ta bort ett enskilt meddelande från enheterna hos dem som har det. Vi kan ta bort personen, kontot eller servern som meddelandet hör till, vilket hindrar att det skickas vidare till någon annan. Vi kan inte nå en kopia som redan finns på någons enhet.",
+      ],
+    },
+    "Innehåll vi kan ta bort, och hur vi beslutar": {
+      title: "Innehåll vi kan ta bort, och hur vi beslutar",
+      blocks: [
+        removalBase[0],
+        "**Vem som beslutar.** I en server beslutar dess ägare och moderatorer, enligt sina roller, och den som driver TheCord beslutar för hela tjänsten. Meddelanden, filer och samtal är end-to-end-krypterade och vi kan inte läsa dem. Vi kan se namn, beskrivningar, ämnen, bilder och vem som är medlem i vad, och vi läser ett meddelande som någon rapporterar, så som dess författare signerade det, och bara det. Vi agerar på en rapport som kommer med meddelandet så som dess författare signerade det, eller på en anmälan om innehåll som inte är krypterat.",
+        `${removalBase[2]} Vi kan inte ta bort ett enskilt meddelande från enheterna hos dem som har det. Vi kan ta bort personen, kontot eller servern som meddelandet hör till, vilket hindrar att det skickas vidare till någon annan. Vi kan inte nå en kopia som redan finns på någons enhet.`,
+        removalBase[3],
       ],
     },
     "Ditt innehåll": {
@@ -272,7 +283,7 @@ export const terms: LegalDoc = derive(base.terms, {
     "Borttagning och avslut": {
       title: "Borttagning och avslut",
       blocks: [
-        "Du kan sluta använda TheCord när som helst genom att radera ditt konto under Inställningar. Vad som då händer med dina uppgifter beskrivs i [integritetspolicyn](privacy). Ägare och moderatorer kan ta bort medlemmar ur sina servrar och bannlysa eller tysta medlemmar, och vi kan radera servrar och konton som bryter mot de här villkoren.",
+        "Du kan sluta använda TheCord när som helst genom att radera ditt konto under Inställningar. Vad som då händer med dina uppgifter beskrivs i [integritetspolicyn](privacy). Ägare och moderatorer kan ta bort medlemmar ur sina servrar och bannlysa eller tysta medlemmar, och vi kan radera servrar och konton som bryter mot de här villkoren. Håller du inte med om ett beslut, se Innehåll vi kan ta bort, och hur vi beslutar.",
       ],
     },
     "Tjänsten i befintligt skick": {
@@ -362,7 +373,7 @@ export const report: LegalDoc = derive(base.report, {
           "**Vad den skickar.** För ett meddelande skickar din enhet oss just det meddelandet så som dess författare signerade det, med nyckelloggen som visar att signaturen är deras, och din orsak och rad. Den skickar inget annat av konversationen. Vi kontrollerar signaturen och loggen mot det vi har: ett meddelande som ändrats, eller som författaren aldrig signerade, godkänns inte. Ett meddelande som författaren har raderat sedan dess godkänns ändå, eftersom det vi kontrollerar är det signerade meddelandet och inte konversationen.",
           "**Vem som läser den.** En rapport om ett meddelande eller en medlem i en server går till den serverns ägare och moderatorer, på en egen sida. De ser vem som rapporterade, orsaken, din rad och meddelandet. En rapport om ett direktmeddelande går till den som driver TheCord och till ingen annan.",
           "**Vad den visar.** Meddelandet så som det signerades innehåller nycklarna till eventuella filer som hör till det, så den som läser rapporten kan öppna de filerna, och nycklarna till inget annat.",
-          "**Den du rapporterar** får aldrig veta det och kan inte se rapporten. En rapport om en moderator eller en ägare visas inte för den personen.",
+          "**Den du rapporterar** får inte se din rapport och får inte veta vem som gjorde den. Om en ägare eller en moderator bannlyser eller tystar personen läser personen orsaken. En rapport om en moderator eller en ägare visas inte för den personen.",
         ],
         "Att skriva till oss är fortfarande vägen när innehållet är olagligt, när det handlar om hot eller barn, när moderatorerna inte agerar eller när ägaren är problemet.",
       ],
@@ -415,7 +426,7 @@ export const notice: LegalDoc = {
           title: "Vad vi kan se",
           blocks: [
             "Meddelanden, filer och samtal är end-to-end-krypterade och vi kan inte läsa dem. Vi kan se namn, beskrivningar, ämnen, bilder och vem som är medlem i vad. En anmälan om innehåll i en konversation behöver därför själva meddelandet: rapportera det med flaggan i appen, som skickar oss just det meddelandet så som dess författare signerade det, och som vi kontrollerar och sparar i 90 dagar (se [Rapportera ett problem](report)). Utan det har vi en beskrivning och inget sätt att avgöra om den stämmer.",
-            "Det vi då kan göra är att ta bort en person ur en server, stänga av eller radera ett konto eller radera en server. Vi kan inte radera det enskilda meddelandet från de enheter som har det.",
+            "Det vi då kan göra är att ta bort en person ur en server, stänga av eller radera ett konto eller radera en server. Vi kan inte radera det enskilda meddelandet från de enheter som har det. Vi kan ta bort personen, kontot eller servern som meddelandet hör till, vilket hindrar att det skickas vidare till någon annan. Vi kan inte nå en kopia som redan finns på någons enhet.",
           ],
         }
       : section,

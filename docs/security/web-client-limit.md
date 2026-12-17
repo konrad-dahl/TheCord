@@ -1,8 +1,8 @@
 # The limit of the web client
 
-> The web version of TheCord protects your messages from our database, backups, logs and media server. A person who controls our web server can ship altered code to the web client, so for the strongest guarantee use the verified desktop or mobile app.
+> The web version of TheCord protects your messages from our database, backups, logs and media server. A person who controls our web server can ship altered code to the web client. TheCord has no desktop or mobile app today, so this limit applies to everyone who uses it.
 
-That is the sentence the product shows with the update prompt (`t.buildGuard.webLimit` in `src/i18n/dictionary.ts`, in Swedish and English), and the privacy policy is to carry it at the cut-over. **The verified desktop and mobile apps do not exist yet.** Until they do, the sentence names the stronger option and the web client is the only client; this page says so in plain words so nobody reads the sentence as a promise already kept.
+That is the sentence the product shows with the update prompt (`t.buildGuard.webLimit` in `src/i18n/dictionary.ts`, in Swedish and English), and the privacy policy is to carry it at the cut-over. **The verified desktop and mobile apps do not exist yet.** The sentence says so: the web client is the only client, and the limit applies to everyone who uses it.
 
 ## The honest paragraph
 

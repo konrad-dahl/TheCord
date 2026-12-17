@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dictionary, type Lang } from "@/i18n/dictionary";
-import { hasAcceptedTerms, MINIMUM_AGE, TERMS_VERSION } from "@/lib/terms";
+import { E2EE_TERMS_VERSION, hasAcceptedTerms, MINIMUM_AGE, TERMS_VERSION } from "@/lib/terms";
 
 const langs: Lang[] = ["en", "sv"];
 const dateIn = (text: string) => text.match(/\d{4}-\d{2}-\d{2}/)?.[0];
@@ -21,6 +21,17 @@ describe("TERMS_VERSION", () => {
 
   it.each(langs)("equals the date the %s privacy policy applies from", (lang) => {
     expect(dateIn(dictionary[lang].privacy.applies)).toBe(TERMS_VERSION);
+  });
+
+  it.each(langs)("equals the date every other %s legal page applies from, so one date holds for all of them", (lang) => {
+    for (const key of ["guidelines", "report", "notice", "accessibility"] as const) {
+      expect(dateIn(dictionary[lang][key].applies), key).toBe(TERMS_VERSION);
+    }
+  });
+
+  it("is 2026-12-17, and the encrypted service's version is the day after, so turning the switch on asks again", () => {
+    expect(TERMS_VERSION).toBe("2026-12-17");
+    expect(E2EE_TERMS_VERSION).toBe("2026-12-18");
   });
 
   it("matches the minimum age the terms and the acceptance screen name", () => {

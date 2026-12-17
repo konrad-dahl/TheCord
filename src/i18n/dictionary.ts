@@ -17,7 +17,7 @@ export type LegalDoc = {
 const privacyEn: LegalDoc = {
   title: "Privacy policy",
   description: "What TheCord stores about you, why, for how long, and how to export or delete it.",
-  applies: "Applies from 2026-12-16",
+  applies: "Applies from 2026-12-17",
   sections: [
     {
       title: "In short",
@@ -62,7 +62,7 @@ const privacyEn: LegalDoc = {
           "**Notification settings:** for each server and channel where you have chosen to hear everything, only mentions or nothing, that choice.",
           "**Limits:** so that nobody can flood the service, we count how many times you have opened a conversation, set a profile picture, exported your data and used an invite to join a server within the current window (an hour, ten minutes for joining). For each kind there is one row with your account, the time the window opened and the number of times. How fast you send messages, react, search and open live connections is counted in the memory of the running server and is not stored.",
         ],
-        "We store no password. The app and its database hold no location data and no readable IP addresses. So that nobody can flood the newsletter sign-up, we count the sign-ups of each caller under a fingerprint (a hash) of the caller's network address. Because the number of possible addresses of the common kind (IPv4) is small, someone who holds the fingerprint can try them all and find the address, so we treat the fingerprint as personal data. It is removed once a day has passed since its hour ended; the clean-up runs when someone next signs up, so on a quiet day it can take longer. The security log keeps a one-way hash of each browser's own id, so it can tell a sign-in from a browser the account has used before. Whether you are online, idle or typing is kept in the memory of the running server while you are connected and is never written to the database or the backups. The web server keeps a log, described under Hosting and logs.",
+        "We store no password. The app and its database hold no location data and no readable IP addresses. So that nobody can flood the newsletter sign-up, we count the sign-ups of each caller under a hash of the caller's network address, made with a secret key. We treat that hash as personal data, and it is removed once a day has passed since its hour ended; the clean-up runs when someone next signs up, so on a quiet day it can take longer. The security log keeps a one-way hash of each browser's own id, so it can tell a sign-in from a browser the account has used before. Whether you are online, idle or typing is kept in the memory of the running server while you are connected and is never written to the database or the backups. The web server keeps a log, described under Hosting and logs.",
       ],
     },
     {
@@ -71,11 +71,11 @@ const privacyEn: LegalDoc = {
         "We process the data to give you the service: an account, servers to create and join, roles and chat between members, with a mark on what is new to you. The legal basis is contract under article 6.1(b) of the GDPR, because the processing is needed to carry out the [terms](terms) between you and us. That covers your account, the second step you turn on, servers, memberships, messages, direct messages, files, pictures, replies, reactions, blocks, read markers, notification settings and your request to join a server.",
         "Some processing rests on legitimate interest under article 6.1(f). In each case we have weighed our interest against yours, and you can ask us for the weighing by writing to [contact@konradsystems.se](mail). The interests are:",
         [
-          "**Keeping the service safe:** the web server log, the security log and the email about a new device, the limit counters and, for the newsletter sign-up, the fingerprint of the caller's network address, the fingerprint of your browser's id, the database log and Clerk's protection against abuse. Our interest is to detect and investigate abuse and break-ins, to stop anyone flooding the service and to warn you when something unusual happens to your account.",
+          "**Keeping the service safe:** the web server log, the security log and the email about a new device, the limit counters and, for the newsletter sign-up, the hash of the caller's network address, the hash of your browser's id, the database log and Clerk's protection against abuse. Our interest is to detect and investigate abuse and break-ins, to stop anyone flooding the service and to warn you when something unusual happens to your account.",
           "**Being able to restore the service after a fault:** the backups.",
           "**Being able to show that you accepted the terms:** the record of which version you accepted and when.",
           "**Keeping order in a server:** bans, time-outs, the moderation log and the record of a refused request to join. The interest is that the owners and moderators of a server can keep order in it, show afterwards what was done and why, and keep a person who was refused from asking again and again.",
-          "**Looking after reports:** a report is read to decide whether a message or a person breaks the guidelines or the law. Our interest, and that of the people who use the server, is a place that is safe to be in. Where the law obliges us to act on a notice of illegal content (the Digital Services Act), the basis is legal obligation under article 6.1(c).",
+          "**Looking after reports:** a report is read to decide whether a message or a person breaks the guidelines or the law. Our interest, and that of the people who use the server, is a place that is safe to be in. Where the law obliges us to act on a notice of illegal content (the act on responsibility for electronic bulletin boards), the basis is legal obligation under article 6.1(c).",
         ],
         "Accepting the terms forms the agreement between you and us. The one thing that rests on consent (article 6.1(a)) is the newsletter sign-up on the start page, described under The newsletter sign-up.",
         "**What you have to give.** Giving us the data for an account is a condition of the contract between us, and no law requires it. To create an account we need your email address, which Clerk checks when you sign in; without it there is no account and we cannot give you the service. If you have given a name at Clerk we use it, and if not we use the part of the address before the @. Everything else comes from what you choose to do in the service, such as a profile picture, a second step, a server or a message. The newsletter sign-up is voluntary, and you can use TheCord without it.",
@@ -125,7 +125,7 @@ const privacyEn: LegalDoc = {
           "**Blocks:** until you take the block back or either of you deletes the account. **Reports:** a report of a server stays as long as the server exists, and one outside any server until the person who runs TheCord has handled it and removes it. If you delete your account, the reports you made stay without any link to you and show as Deleted user, and the reports about you stay without any link to you. A report is part of how a server and the site look after their members. If you ask us to delete a report about you, we assess it on its own and give you our reason if we keep it, for example that it is needed to deal with an open matter or to defend a legal claim.",
           "**Servers:** until the owner deletes them, or deletes their account while nobody else is a member.",
           "**Notification settings:** until you change them, you are removed from the server, the channel is deleted or you delete the account.",
-          "**Limit counters:** a row is removed once its window ended more than a day ago (the clean-up runs when someone next uses one of the four actions, so on a quiet day it can take longer), and with your account. The counters of the newsletter sign-up, which belong to no account and are kept under a fingerprint of a network address, are removed by the same day rule when someone next signs up.",
+          "**Limit counters:** a row is removed once its window ended more than a day ago (the clean-up runs when someone next uses one of the four actions, so on a quiet day it can take longer), and with your account. The counters of the newsletter sign-up, which belong to no account and are kept under a hash of a network address, are removed by the same day rule when someone next signs up.",
           "**Newsletter sign-up:** until the announcement that TheCord has opened has been sent plus 12 months, or until you ask us to delete it at [contact@konradsystems.se](mail).",
           "**Security log:** 12 months, then each event is deleted; all of it goes with the account.",
           "**Server log:** at most 14 days.",
@@ -144,7 +144,7 @@ const privacyEn: LegalDoc = {
           "**How long:** until the announcement that TheCord has opened has been sent, plus 12 months, or until you ask us to delete it, whichever comes first. Write to [contact@konradsystems.se](mail) and we remove it.",
           "**Who receives it:** the address stays in our own database on the server described under Hosting and logs. When TheCord opens we write to you once. The mailbox or mail service that sends that message handles your address only to send it, as our processor. The address is passed to no advertiser and to no other service, Clerk included. The message tells you how to have your address deleted.",
         ],
-        "To keep the form from being used to flood us, we count the sign-ups of each caller for an hour under a one-way fingerprint (a hash) of the caller's network address, in the table described under Limits (see What we store), and the count is removed when its window has ended more than a day ago. The address itself is not kept there, and we treat the fingerprint as personal data (see What we store). Signing up twice with the same address changes nothing and gets the same answer.",
+        "To keep the form from being used to flood us, we count the sign-ups of each caller for an hour under a hash of the caller's network address, made with a secret key, in the table described under Limits (see What we store), and the count is removed when its window has ended more than a day ago. The address itself is not kept there, and we treat the hash as personal data (see What we store). Signing up twice with the same address changes nothing and gets the same answer.",
       ],
     },
     {
@@ -188,7 +188,7 @@ const privacyEn: LegalDoc = {
           "**We hold the app data:** servers, memberships and messages, and the link to your person at Clerk: Clerk's id, which we store with the email address and name we copied at the first sign-in.",
           "**When you delete the account** we delete you at Clerk. More about how Clerk handles data is in [Clerk's privacy policy](clerk).",
         ],
-        "Clerk loads on every page of ours, signed in or not. Your browser then contacts Clerk's hosts `clerk.konradsystems.se`, `cdn.protect.clerk.com` and `*.client.protect.clerk.com` (sign-in and protection against abuse), and on pages where you are signed in also `img.clerk.com` (your profile picture). Clerk therefore receives your IP address and technical signals from your browser on every visit. The legal basis for the protection against abuse is legitimate interest, article 6.1(f): keeping the sign-in safe from automated attacks. You can object, see Your rights.",
+        "Clerk loads on the sign-in page, on the invite page and while you are signed in, and not on the pages you only read. Your browser then contacts Clerk's hosts `clerk.konradsystems.se`, `cdn.protect.clerk.com` and `*.client.protect.clerk.com` (sign-in and protection against abuse), and while you are signed in also `img.clerk.com` (your profile picture). Clerk therefore receives your IP address and technical signals from your browser on those pages. The legal basis for the protection against abuse is legitimate interest, article 6.1(f): keeping the sign-in safe from automated attacks. You can object, see Your rights.",
         "Clerk is in the USA. According to Clerk, the transfer rests on the EU-US Data Privacy Framework, to which it is certified, and on the EU standard contractual clauses in its data processing agreement. If the Framework stops being valid, the clauses remain. You can get a copy of the clauses by writing to [contact@konradsystems.se](mail).",
       ],
     },
@@ -212,15 +212,16 @@ const privacyEn: LegalDoc = {
       title: "Cookies and browser storage",
       blocks: [
         "TheCord stores something in your browser so that sign-in, the security of your account and your settings work. We use nothing for statistics, analytics or advertising.",
-        "**From the first page you open, signed in or not,** this is stored or loaded:",
+        "**When you only read a page** (the start page, the terms, this policy and the other public pages), TheCord sets no cookie, stores nothing in your browser and loads no script from Clerk.",
+        "**When you open the sign-in page or an invite link, and while you are signed in,** Clerk's script runs and this is stored or loaded:",
         [
-          "`tc_browser` (TheCord) is a random number we set the first time your browser opens a page of TheCord, with or without an account. It lets us tell a sign-in from a browser your account has been used in before from one it has not, for your security log and the email about a new device. A hash of it is stored in your security log for an account that signs in. It lasts 400 days, scripts cannot read it and it is sent nowhere else.",
           "`__client_uat` and `__client_uat_` followed by a short code (Clerk) tell the page whether you are signed in. Clerk sets them for the whole of konradsystems.se, so they also reach the other services Konrad Dahl runs under that name.",
           "**Clerk's protection against abuse** keeps an identifier and some state in your browser's local storage (`__clerk_protect_pid`, `__clerk_protect_st:clerk.konradsystems.se` and `__clerk_environment`) and checks your browser and connection: your browser contacts a host name made for it under client.protect.clerk.com, on several ports. What Clerk collects in these checks is decided by Clerk, and [Clerk's privacy policy](clerk) says how it handles data.",
         ],
-        "**When you sign in, and while you are signed in,** this is stored as well:",
+        "**While you are signed in,** this is stored as well:",
         [
           "`__session` (Clerk) is your session while you are signed in.",
+          "`tc_browser` (TheCord) is a random number we set in your browser when you are signed in. It lets us tell a sign-in from a browser your account has been used in before from one it has not, for your security log and the email about a new device. A hash of it is stored in your security log. It lasts 400 days, scripts cannot read it and it is sent nowhere else.",
           "`thecord_2fa` is the proof that this sign-in has shown your second step. It is set only after you have entered a code or used a passkey, it is signed, the browser's scripts cannot read it, it is tied to this one sign-in session, and it runs out twelve hours after you last used TheCord.",
         ],
         "**What we store in your browser ourselves, besides cookies:** `debug-mode`, which is saved when you switch Show blocked actions on or off in a server, and `drafts`, the text you have started to write in a channel or a conversation (at most 50), so that it is still in the box when you come back or reload. It is kept for each account apart, stays in your browser, is sent nowhere, and is removed when you send the message, empty the box or sign out. Your notification settings, which channels and servers you have muted, are saved on your account.",
@@ -238,12 +239,12 @@ const privacyEn: LegalDoc = {
 const termsEn: LegalDoc = {
   title: "Terms of use",
   description: "The terms for using TheCord: your account, content and conduct, and what we are responsible for.",
-  applies: "Applies from 2026-12-16",
+  applies: "Applies from 2026-12-17",
   sections: [
     {
       title: "Who provides the service",
       blocks: [
-        "TheCord is a small social platform with closed chat servers. Konrad Dahl runs it as a private person, and in these terms \"we\" means him. The service is free.",
+        "TheCord is a small social platform with closed chat servers. It is run by Konrad Dahl as a private person, and in these terms \"we\" means him. The service is free. You reach us at [contact@konradsystems.se](mail), in Swedish or English.",
       ],
     },
     {
@@ -251,26 +252,35 @@ const termsEn: LegalDoc = {
       blocks: [
         "To use TheCord you sign in through Clerk, with Google. The first time you sign in we create an account for you in TheCord. The account is personal, and you are responsible for the details being your own and for your sign-in. You must be at least 13 years old to use TheCord.",
         "After Clerk has signed you in, TheCord asks for its own second step, an authenticator app or a passkey, before the app opens. It protects your account in TheCord alone, and you are responsible for keeping it, and your backup codes, to yourself.",
-        "By signing in and using TheCord you accept these terms. How we handle personal data is described in the [privacy policy](privacy).",
+        "You accept these terms on the screen that comes after your first sign-in: you tick the box for the terms, confirm your age and press Accept and continue. We ask you again when the terms change in a way that matters. How we handle personal data is described in the [privacy policy](privacy).",
       ],
     },
     {
       title: "Conduct and moderation",
       blocks: [
-        "You may not post illegal content, threaten or harass other people, send spam or try to get into accounts, servers or systems that are not yours.",
+        "You may not post illegal content, threaten or harass other people, send spam or try to get into accounts, servers or systems that are not yours. The [community guidelines](guidelines) are part of these terms and say more about what is not allowed.",
         "Servers are moderated by their owners and moderators. They can delete messages and remove, ban and time out members according to their role, and the owner can delete the server. Someone who breaks the terms can be removed or banned from a server, and we can suspend or delete accounts that abuse the service.",
+      ],
+    },
+    {
+      title: "Content we may remove, and how we decide",
+      blocks: [
+        "These limits apply to everything you post on TheCord: messages, files, pictures, names and descriptions. The [community guidelines](guidelines) list what is not allowed: illegal content, threats and harassment, hate, sexual content involving minors, spam and scams, doxxing, impersonation, and attacks on accounts and servers.",
+        "**Who decides.** In a server, its owners and moderators decide, according to their roles, and the person who runs TheCord decides for the whole service. The person who runs TheCord can read what a report or a notice points to, and reads a direct message only to handle a report about it.",
+        "**What we can do.** Remove content, remove a member from a server, ban or time out a member, suspend or delete an account, and delete a server. We act with care and in proportion to the breach. A serious breach, such as sexual content involving minors or threats of violence, can lead to deletion of the account at once, with no warning first.",
+        "**If you disagree.** Write to [contact@konradsystems.se](mail), say which decision it is and why you think it is wrong. We look at the matter again, with what you add, and we aim to answer in writing within a reasonable time. When the matter is about your personal data, you can also complain to the Swedish Authority for Privacy Protection (IMY).",
       ],
     },
     {
       title: "Your content",
       blocks: [
-        "What you write is yours. You give us the right we need to show it to the members of the server where you wrote it: to store it and make it visible to them. You are responsible for being allowed to post what you write. The right lasts as long as the content exists. If you delete a message it ends for that message. If you delete your account, your messages in other people's servers stay without any link to you, and the right applies to them until the server is deleted.",
+        "What you write is yours. You give us the right we need to run the service for you: to store it, including in backups, to make it visible to the members of the server where you wrote it or to the other person in a direct conversation, to copy it into a report when someone reports it, and to remove it as these terms allow. You are responsible for being allowed to post what you write. The right lasts as long as the content exists. If you delete a message it ends for that message. If you delete your account, your messages in other people's servers stay without any link to you, and the right applies to them until the server is deleted.",
       ],
     },
     {
       title: "Removal and ending your account",
       blocks: [
-        "You can end your use at any time by deleting your account under Settings. What then happens to your data is described in the [privacy policy](privacy). Owners and moderators can remove content and members from their servers and ban or time out members, and we can delete content, servers and accounts that break these terms.",
+        "You can end your use at any time by deleting your account under Settings. What then happens to your data is described in the [privacy policy](privacy). Owners and moderators can remove content and members from their servers and ban or time out members, and we can delete content, servers and accounts that break these terms. If you disagree with a decision, see Content we may remove, and how we decide.",
       ],
     },
     {
@@ -288,7 +298,7 @@ const termsEn: LegalDoc = {
     {
       title: "Changes",
       blocks: [
-        "We can change these terms. The latest version is always on this page, and the date at the top says when it applies from. If you keep using TheCord after a change, the new terms apply to you.",
+        "We can change these terms when the service, the law or our practice changes. When a change is significant, TheCord tells you on the screen that comes before you continue, and you accept the new terms to keep using the service. If you do not accept, you can export your data and delete your account from the same screen. The latest version is always on this page, and the date at the top says when it applies from.",
       ],
     },
     {
@@ -303,12 +313,12 @@ const termsEn: LegalDoc = {
 const guidelinesEn: LegalDoc = {
   title: "Community guidelines",
   description: "What is not allowed on TheCord, what server owners and moderators do, and what happens when the rules are broken.",
-  applies: "Applies from 2026-12-14",
+  applies: "Applies from 2026-12-17",
   sections: [
     {
       title: "About these guidelines",
       blocks: [
-        "TheCord is made of closed chat servers where people talk to each other. These guidelines say what we expect from everyone who uses it. They explain the [terms of use](terms), which are the rules that apply. If a guideline and the terms ever differ, the terms decide.",
+        "TheCord is made of closed chat servers where people talk to each other. These guidelines say what we expect from everyone who uses it. They are part of the [terms of use](terms), and the terms say what happens when they are broken.",
       ],
     },
     {
@@ -352,7 +362,7 @@ const guidelinesEn: LegalDoc = {
       blocks: [
         "Owners and moderators can delete the message and remove, ban or time out the person in their server. We can suspend or delete the account of someone who abuses the service, and delete content and servers that break the terms.",
         "How firmly we act depends on how serious the breach is. Serious breaches, such as sexual content involving minors, threats of violence or an attempt to break into other people's accounts, can lead to deletion of the account at once and to a report to the police. We do not promise a warning first.",
-        "If you think a decision of ours is wrong, write to [contact@konradsystems.se](mail) and we look at it again.",
+        "If you think a decision of ours is wrong, you can disagree with it: write to [contact@konradsystems.se](mail), as Content we may remove, and how we decide in the [terms](terms) describes, and we look at it again.",
       ],
     },
     {
@@ -367,7 +377,7 @@ const guidelinesEn: LegalDoc = {
 const reportEn: LegalDoc = {
   title: "Report a problem",
   description: "How to report abuse, illegal content or a security problem on TheCord, and what we do with a report.",
-  applies: "Applies from 2026-12-14",
+  applies: "Applies from 2026-12-17",
   sections: [
     {
       title: "Report abuse or illegal content",
@@ -376,7 +386,7 @@ const reportEn: LegalDoc = {
         "Write to [contact@konradsystems.se](mail) and include:",
         [
           "the name of the server",
-          "the invite link to the server, or details of the message: who wrote it, roughly when, and what it said",
+          "the link to the message (press Copy link to message on it), or, for a person, a picture or a name, the name of the server and the display name of the person",
           "a description of what happened and why you think it breaks the [community guidelines](guidelines) or the [terms](terms)",
         ],
         "A screenshot helps.",
@@ -389,7 +399,7 @@ const reportEn: LegalDoc = {
         "You can report a message, or a member, without leaving the app. Press the flag on a message, or the three dots on a member in the member list or in the bar of a conversation, pick a reason from the list and add a line if you like.",
         [
           "A report of a message or a member in a server goes to the owner and the moderators of that server, on a page of their own. They see who reported, the reason, your line and the text of the message as it was when you reported it.",
-          "The person you report is never told, and cannot see the report. A report about a moderator or an owner is not shown to that person.",
+          "The person you report is not shown your report and is not told who made it. If an owner or a moderator bans or times out the person, the person reads the reason. A report about a moderator or an owner is not shown to that person.",
         ],
         "Writing to us is still the way when the content is illegal, when it involves threats or minors, when the moderators do not act, or when the owner is the problem.",
       ],
@@ -424,7 +434,7 @@ const reportEn: LegalDoc = {
     {
       title: "Your name stays with us",
       blocks: [
-        "We never tell the reported person who reported them. The owners and moderators of a server, and the person who runs TheCord, see who made the report they read, and nobody else does. The one exception is information that the law requires us to give to an authority.",
+        "We do not tell the reported person who reported them. The owners and moderators of a server, and the person who runs TheCord, see who made the report they read, and nobody else does. The exceptions are information that the law requires us to give to an authority or a court, and what the reported person is entitled to under article 15 of the GDPR when the reporter's interest in staying unnamed does not outweigh theirs. We weigh that for each request and tell the reported person if we hold something back.",
       ],
     },
     {
@@ -439,7 +449,7 @@ const reportEn: LegalDoc = {
 const accessibilityEn: LegalDoc = {
   title: "Accessibility",
   description: "What TheCord does for accessibility, the gaps we know of, and how to report an accessibility problem.",
-  applies: "Applies from 2026-12-14",
+  applies: "Applies from 2026-12-17",
   sections: [
     {
       title: "Where we stand",
@@ -502,7 +512,7 @@ const noticeEn: LegalDoc = {
       title: "What a notice should hold",
       blocks: [
         [
-          "**Where it is:** the name of the server, the invite link to it, and the message or person it concerns (who wrote it, roughly when, what it said). A report made inside the app holds this for you.",
+          "**Where it is:** the link to the message (press Copy link to message on it), or, for a person, a picture or a name, the name of the server and the display name of the person, and the link to the server if you have it. A report made inside the app holds this for you.",
           "**Why it is illegal:** your own explanation of which content you mean and why you think it breaks the law.",
           "**Who you are:** your name and an email address we can answer to. You need not give your name when the notice concerns a child sexual abuse offence.",
           "**That you mean it:** a line saying that you believe in good faith that what you wrote is accurate and complete.",
@@ -513,8 +523,8 @@ const noticeEn: LegalDoc = {
     {
       title: "What we do",
       blocks: [
-        "We confirm that we have received the notice. We then look at the content and decide, with care and without delay, under the [terms](terms) and Swedish law. The decision is one of these: remove the content, remove a member from a server, suspend or delete an account, delete a server, or take no action.",
-        "We tell you what we decided and why. When we remove content or an account, we tell the person it concerns what we removed and why, unless the law or an authority forbids it or it would put someone at risk.",
+        "We aim to confirm that we have received the notice. We then look at the content and decide, with care, under the [terms](terms) and Swedish law. The decision is one of these: remove the content, remove a member from a server, suspend or delete an account, delete a server, or take no action.",
+        "We aim to tell you what we decided and why. When we remove content or an account, we aim to tell the person it concerns what we removed and why, unless the law or an authority forbids it or it would put someone at risk.",
         "TheCord is run by one person, so we cannot promise how fast we answer. Content that involves a child, or a threat to someone's life, comes first.",
       ],
     },
@@ -554,7 +564,7 @@ const noticeEn: LegalDoc = {
 const privacySv: LegalDoc = {
   title: "Integritetspolicy",
   description: "Vad TheCord sparar om dig, varför, hur länge och hur du exporterar eller raderar det.",
-  applies: "Gäller från 2026-12-16",
+  applies: "Gäller från 2026-12-17",
   sections: [
     {
       title: "I korthet",
@@ -599,7 +609,7 @@ const privacySv: LegalDoc = {
           "**Aviseringsinställningar:** för varje server och kanal där du har valt att höra allt, bara omnämnanden eller ingenting, det valet.",
           "**Gränser:** för att ingen ska kunna översvämma tjänsten räknar vi hur många gånger du har öppnat en konversation, valt en profilbild, exporterat dina uppgifter och använt en inbjudan för att gå med i en server under det pågående tidsfönstret (en timme, tio minuter för att gå med). För varje slag finns en rad med ditt konto, tidpunkten då fönstret öppnades och antalet gånger. Hur fort du skickar meddelanden, reagerar, söker och öppnar live-anslutningar räknas i den körande serverns minne och sparas inte.",
         ],
-        "Vi sparar inget lösenord. Appen och databasen innehåller inga positionsuppgifter och inga läsbara IP-adresser. För att ingen ska kunna översvämma nyhetsbrevsanmälan räknar vi varje anropares anmälningar under ett fingeravtryck (en hash) av anroparens nätverksadress. Eftersom antalet möjliga adresser av den vanliga sorten (IPv4) är litet kan den som har fingeravtrycket prova dem alla och hitta adressen, så vi behandlar fingeravtrycket som en personuppgift. Det tas bort när ett dygn har gått sedan dess timme tog slut; städningen körs när någon nästa gång anmäler sig, så en lugn dag kan det dröja längre. Säkerhetsloggen sparar en enkelriktad hash av varje webbläsares eget id, så att den kan skilja en inloggning från en webbläsare som kontot använt förut. Uppgiften om du är online, inaktiv eller håller på att skriva finns bara i den körande serverns minne medan du är ansluten och skrivs aldrig till databasen eller säkerhetskopiorna. Webbservern för en logg, som beskrivs under Drift och loggar.",
+        "Vi sparar inget lösenord. Appen och databasen innehåller inga positionsuppgifter och inga läsbara IP-adresser. För att ingen ska kunna översvämma nyhetsbrevsanmälan räknar vi varje anropares anmälningar under en hash av anroparens nätverksadress, gjord med en hemlig nyckel. Vi behandlar den hashen som en personuppgift, och den tas bort när ett dygn har gått sedan dess timme tog slut; städningen körs när någon nästa gång anmäler sig, så en lugn dag kan det dröja längre. Säkerhetsloggen sparar en enkelriktad hash av varje webbläsares eget id, så att den kan skilja en inloggning från en webbläsare som kontot använt förut. Uppgiften om du är online, inaktiv eller håller på att skriva finns bara i den körande serverns minne medan du är ansluten och skrivs aldrig till databasen eller säkerhetskopiorna. Webbservern för en logg, som beskrivs under Drift och loggar.",
       ],
     },
     {
@@ -608,11 +618,11 @@ const privacySv: LegalDoc = {
         "Vi behandlar uppgifterna för att ge dig tjänsten: ett konto, servrar att skapa och gå med i, roller och chatt mellan medlemmarna, med en markering av det som är nytt för dig. Den rättsliga grunden är avtal enligt artikel 6.1 b i dataskyddsförordningen (GDPR), eftersom behandlingen behövs för att fullgöra [villkoren](terms) mellan dig och oss. Det gäller ditt konto, det andra steget du slår på, servrar, medlemskap, meddelanden, direktmeddelanden, filer, bilder, svar, reaktioner, blockeringar, läsmarkörer, aviseringsinställningar och din förfrågan om att gå med i en server.",
         "En del av behandlingen bygger på berättigat intresse enligt artikel 6.1 f. I varje fall har vi vägt vårt intresse mot ditt, och du kan be oss om avvägningen genom att skriva till [contact@konradsystems.se](mail). Intressena är:",
         [
-          "**Att hålla tjänsten säker:** webbserverns logg, säkerhetsloggen och mejlet om en ny enhet, gränsräknarna och, för nyhetsbrevsanmälan, fingeravtrycket av anroparens nätverksadress, fingeravtrycket av din webbläsares id, databasloggen och Clerks skydd mot missbruk. Vårt intresse är att kunna upptäcka och utreda missbruk och intrång, hindra att någon översvämmar tjänsten och varna dig när något ovanligt händer med ditt konto.",
+          "**Att hålla tjänsten säker:** webbserverns logg, säkerhetsloggen och mejlet om en ny enhet, gränsräknarna och, för nyhetsbrevsanmälan, hashen av anroparens nätverksadress, hashen av din webbläsares id, databasloggen och Clerks skydd mot missbruk. Vårt intresse är att kunna upptäcka och utreda missbruk och intrång, hindra att någon översvämmar tjänsten och varna dig när något ovanligt händer med ditt konto.",
           "**Att kunna återställa tjänsten efter ett fel:** säkerhetskopiorna.",
           "**Att kunna visa att du godkände villkoren:** uppgiften om vilken version du godkände och när.",
           "**Att hålla ordning i en server:** bannlysningar, tystningar, moderationsloggen och uppgiften om en avslagen förfrågan om att gå med. Intresset är att en servers ägare och moderatorer kan hålla ordning i den, efteråt visa vad som gjordes och varför, och hindra att en person som fått avslag frågar om och om igen.",
-          "**Att ta hand om rapporter:** en rapport läses för att avgöra om ett meddelande eller en person bryter mot riktlinjerna eller lagen. Vårt intresse, och de människors som använder servern, är en plats som är trygg att vara på. Där lagen förpliktar oss att agera på en anmälan om olagligt innehåll (förordningen om digitala tjänster) är grunden rättslig förpliktelse enligt artikel 6.1 c.",
+          "**Att ta hand om rapporter:** en rapport läses för att avgöra om ett meddelande eller en person bryter mot riktlinjerna eller lagen. Vårt intresse, och de människors som använder servern, är en plats som är trygg att vara på. Där lagen förpliktar oss att agera på en anmälan om olagligt innehåll (lagen om ansvar för elektroniska anslagstavlor) är grunden rättslig förpliktelse enligt artikel 6.1 c.",
         ],
         "Godkännandet av villkoren ingår avtalet mellan dig och oss. Det enda som bygger på samtycke (artikel 6.1 a) är anmälan till nyhetsbrevet på startsidan, som beskrivs under Anmälan till nyhetsbrevet.",
         "**Vad du måste lämna.** Att lämna uppgifterna till ett konto är ett villkor i avtalet mellan oss, och ingen lag kräver det. För att skapa ett konto behöver vi din e-postadress, som Clerk kontrollerar när du loggar in; utan den blir det inget konto och vi kan inte ge dig tjänsten. Har du angett ett namn hos Clerk använder vi det, och annars delen av adressen före @. Allt annat kommer av det du själv väljer att göra i tjänsten, till exempel en profilbild, ett andra steg, en server eller ett meddelande. Anmälan till nyhetsbrevet är frivillig, och du kan använda TheCord utan den.",
@@ -662,7 +672,7 @@ const privacySv: LegalDoc = {
           "**Blockeringar:** tills du tar tillbaka blockeringen eller någon av er raderar kontot. **Rapporter:** en rapport i en server ligger kvar så länge servern finns, och en rapport utanför servrar tills den som driver TheCord har hanterat den och tar bort den. Raderar du kontot ligger de rapporter du har gjort kvar utan koppling till dig och visas som Raderad användare, och rapporterna om dig ligger kvar utan koppling till dig. En rapport är en del av hur en server och sajten tar hand om sina medlemmar. Ber du oss radera en rapport om dig prövar vi det för sig och ger dig vår anledning om vi behåller den, till exempel att den behövs för att hantera ett pågående ärende eller för att försvara ett rättsligt anspråk.",
           "**Servrar:** tills ägaren raderar dem, eller raderar sitt konto medan ingen annan är medlem.",
           "**Aviseringsinställningar:** tills du ändrar dem, du tas bort ur servern, kanalen raderas eller du raderar kontot.",
-          "**Gränsräknare:** en rad tas bort när dess tidsfönster tog slut för mer än ett dygn sedan (städningen körs när någon nästa gång använder en av de fyra åtgärderna, så en lugn dag kan det dröja längre), och tillsammans med ditt konto. Räknarna för nyhetsbrevsanmälan, som inte hör till något konto och sparas under ett fingeravtryck av en nätverksadress, tas bort enligt samma dygnsregel när någon nästa gång anmäler sig.",
+          "**Gränsräknare:** en rad tas bort när dess tidsfönster tog slut för mer än ett dygn sedan (städningen körs när någon nästa gång använder en av de fyra åtgärderna, så en lugn dag kan det dröja längre), och tillsammans med ditt konto. Räknarna för nyhetsbrevsanmälan, som inte hör till något konto och sparas under en hash av en nätverksadress, tas bort enligt samma dygnsregel när någon nästa gång anmäler sig.",
           "**Anmälan till nyhetsbrevet:** tills meddelandet om att TheCord har öppnat har skickats plus 12 månader, eller tills du ber oss radera den på [contact@konradsystems.se](mail).",
           "**Säkerhetslogg:** 12 månader, sedan raderas varje händelse; allt tas bort med kontot.",
           "**Serverlogg:** högst 14 dagar.",
@@ -681,7 +691,7 @@ const privacySv: LegalDoc = {
           "**Hur länge:** tills meddelandet om att TheCord har öppnat har skickats plus 12 månader, eller tills du ber oss radera den, vilket som inträffar först. Skriv till [contact@konradsystems.se](mail) så tar vi bort den.",
           "**Vem som tar emot den:** adressen ligger kvar i vår egen databas på servern som beskrivs under Drift och loggar. När TheCord öppnar skriver vi till dig en gång. Brevlådan eller e-posttjänsten som skickar det meddelandet behandlar din adress bara för att skicka det, som vårt personuppgiftsbiträde. Adressen lämnas inte till någon annonsör och inte till någon annan tjänst, Clerk inräknat. Meddelandet säger hur du får din adress raderad.",
         ],
-        "För att formuläret inte ska kunna användas för att översvämma oss räknar vi varje anropares anmälningar under en timme, under ett enkelriktat fingeravtryck (en hash) av anroparens nätverksadress, i tabellen som beskrivs under Gränser, och räkningen tas bort när dess fönster tagit slut för mer än ett dygn sedan. Själva adressen sparas inte där, och vi behandlar fingeravtrycket som en personuppgift (se Vilka uppgifter vi sparar). Anmäler du dig två gånger med samma adress ändras ingenting och du får samma svar.",
+        "För att formuläret inte ska kunna användas för att översvämma oss räknar vi varje anropares anmälningar under en timme, under en hash av anroparens nätverksadress, gjord med en hemlig nyckel, i tabellen som beskrivs under Gränser, och räkningen tas bort när dess fönster tagit slut för mer än ett dygn sedan. Själva adressen sparas inte där, och vi behandlar hashen som en personuppgift (se Vilka uppgifter vi sparar). Anmäler du dig två gånger med samma adress ändras ingenting och du får samma svar.",
       ],
     },
     {
@@ -725,7 +735,7 @@ const privacySv: LegalDoc = {
           "**Vi håller appens uppgifter:** servrar, medlemskap och meddelanden, och länken till din person hos Clerk: Clerks id, som vi sparar tillsammans med e-postadressen och namnet vi kopierade vid första inloggningen.",
           "**Raderar du kontot** raderar vi dig hos Clerk. Mer om hur Clerk behandlar uppgifter finns i [Clerks integritetspolicy](clerk).",
         ],
-        "Clerk laddas på varje sida hos oss, även när du inte är inloggad. Din webbläsare kontaktar då Clerks värdar `clerk.konradsystems.se`, `cdn.protect.clerk.com` och `*.client.protect.clerk.com` (inloggning och skydd mot missbruk), och på sidor där du är inloggad också `img.clerk.com` (din profilbild). Clerk får därför din IP-adress och tekniska signaler från din webbläsare vid varje besök. Den rättsliga grunden för skyddet mot missbruk är berättigat intresse, artikel 6.1 f: att hålla inloggningen säker mot automatiska attacker. Du kan invända, se Dina rättigheter.",
+        "Clerk laddas på inloggningssidan, på inbjudningssidan och medan du är inloggad, och inte på sidor du bara läser. Din webbläsare kontaktar då Clerks värdar `clerk.konradsystems.se`, `cdn.protect.clerk.com` och `*.client.protect.clerk.com` (inloggning och skydd mot missbruk), och medan du är inloggad också `img.clerk.com` (din profilbild). Clerk får därför din IP-adress och tekniska signaler från din webbläsare på de sidorna. Den rättsliga grunden för skyddet mot missbruk är berättigat intresse, artikel 6.1 f: att hålla inloggningen säker mot automatiska attacker. Du kan invända, se Dina rättigheter.",
         "Clerk finns i USA. Enligt Clerk bygger överföringen på EU–USA-ramverket för dataskydd (Data Privacy Framework), som Clerk är certifierat enligt, och på EU:s standardavtalsklausuler i dess personuppgiftsbiträdesavtal. Om ramverket slutar gälla finns klausulerna kvar. Du kan få en kopia av klausulerna genom att skriva till [contact@konradsystems.se](mail).",
       ],
     },
@@ -749,15 +759,16 @@ const privacySv: LegalDoc = {
       title: "Cookies och lagring i webbläsaren",
       blocks: [
         "TheCord sparar något i din webbläsare för att inloggningen, kontots säkerhet och dina inställningar ska fungera. Vi använder inget för statistik, analys eller reklam.",
-        "**Från första sidan du öppnar, inloggad eller inte,** sparas eller laddas detta:",
+        "**När du bara läser en sida** (startsidan, villkoren, den här policyn och de andra öppna sidorna) sätter TheCord ingen cookie, sparar ingenting i din webbläsare och laddar inget skript från Clerk.",
+        "**När du öppnar inloggningssidan eller en inbjudningslänk, och medan du är inloggad,** körs Clerks skript och detta sparas eller laddas:",
         [
-          "`tc_browser` (TheCord) är ett slumpmässigt tal som vi sätter första gången din webbläsare öppnar en sida hos TheCord, med eller utan konto. Det gör att vi kan skilja en inloggning från en webbläsare där ditt konto använts förut från en där det inte gjort det, för din säkerhetslogg och mejlet om en ny enhet. En hash av det sparas i din säkerhetslogg för ett konto som loggar in. Det gäller i 400 dagar, kan inte läsas av skript och skickas ingen annanstans.",
           "`__client_uat` och `__client_uat_` följt av en kort kod (Clerk) talar om för sidan om du är inloggad. Clerk sätter dem för hela konradsystems.se, så de når också de andra tjänsterna som Konrad Dahl driver under det namnet.",
           "**Clerks skydd mot missbruk** sparar ett id och visst tillstånd i webbläsarens lokala lagring (`__clerk_protect_pid`, `__clerk_protect_st:clerk.konradsystems.se` och `__clerk_environment`) och kontrollerar din webbläsare och anslutning: din webbläsare kontaktar ett värdnamn som skapats för den under client.protect.clerk.com, på flera portar. Vad Clerk samlar in i de här kontrollerna avgör Clerk, och [Clerks integritetspolicy](clerk) beskriver hur Clerk behandlar uppgifter.",
         ],
-        "**När du loggar in, och medan du är inloggad,** sparas dessutom detta:",
+        "**Medan du är inloggad** sparas dessutom detta:",
         [
           "`__session` (Clerk) är din session medan du är inloggad.",
+          "`tc_browser` (TheCord) är ett slumpmässigt tal som vi sätter i din webbläsare när du är inloggad. Det gör att vi kan skilja en inloggning från en webbläsare där ditt konto använts förut från en där det inte gjort det, för din säkerhetslogg och mejlet om en ny enhet. En hash av det sparas i din säkerhetslogg. Det gäller i 400 dagar, kan inte läsas av skript och skickas ingen annanstans.",
           "`thecord_2fa` är beviset för att den här inloggningen har visat ditt andra steg. Den sätts först när du har skrivit en kod eller använt en passkey, den är signerad, webbläsarens skript kan inte läsa den, den hör till just den här inloggningssessionen och går ut tolv timmar efter att du senast använde TheCord.",
         ],
         "**Det vi själva sparar i din webbläsare, förutom cookies:** `debug-mode`, som sparas när du slår på eller av Visa blockerade åtgärder i en server, och `drafts`, texten du har börjat skriva i en kanal eller en konversation (högst 50), så att den ligger kvar i rutan när du kommer tillbaka eller laddar om. Den sparas för varje konto för sig, stannar i din webbläsare, skickas ingenstans och tas bort när du skickar meddelandet, tömmer rutan eller loggar ut. Dina aviseringsinställningar, vilka kanaler och servrar du har tystat, sparas på ditt konto.",
@@ -775,12 +786,12 @@ const privacySv: LegalDoc = {
 const termsSv: LegalDoc = {
   title: "Användarvillkor",
   description: "Villkoren för att använda TheCord: konto, innehåll och uppförande, och vad vi ansvarar för.",
-  applies: "Gäller från 2026-12-16",
+  applies: "Gäller från 2026-12-17",
   sections: [
     {
       title: "Vem som tillhandahåller tjänsten",
       blocks: [
-        "TheCord är en liten social plattform med slutna chattservrar. Den drivs av Konrad Dahl som privatperson, och i de här villkoren betyder ”vi” honom. Tjänsten är gratis.",
+        "TheCord är en liten social plattform med slutna chattservrar. Den drivs av Konrad Dahl som privatperson, och i de här villkoren betyder ”vi” honom. Tjänsten är gratis. Du når oss på [contact@konradsystems.se](mail), på svenska eller engelska.",
       ],
     },
     {
@@ -788,26 +799,35 @@ const termsSv: LegalDoc = {
       blocks: [
         "För att använda TheCord loggar du in via Clerk, med Google. Första gången du loggar in skapar vi ett konto åt dig i TheCord. Kontot är personligt, och du ansvarar för att uppgifterna är dina egna och för din inloggning. Du måste ha fyllt 13 år för att använda TheCord.",
         "När Clerk har loggat in dig ber TheCord om sitt eget andra steg, en autentiseringsapp eller en passkey, innan appen öppnas. Det skyddar ditt konto i TheCord och bara där, och du ansvarar för att hålla det, och dina reservkoder, för dig själv.",
-        "Genom att logga in och använda TheCord godkänner du de här villkoren. Hur vi behandlar personuppgifter beskrivs i [integritetspolicyn](privacy).",
+        "Du godkänner de här villkoren på skärmen som kommer efter din första inloggning: du kryssar i rutan för villkoren, bekräftar din ålder och trycker på Godkänn och fortsätt. Vi frågar dig igen när villkoren ändras på ett sätt som spelar roll. Hur vi behandlar personuppgifter beskrivs i [integritetspolicyn](privacy).",
       ],
     },
     {
       title: "Uppförande och moderering",
       blocks: [
-        "Du får inte lägga ut olagligt innehåll, hota eller trakassera andra, skicka skräppost eller försöka ta dig in på konton, servrar eller system som inte är dina.",
+        "Du får inte lägga ut olagligt innehåll, hota eller trakassera andra, skicka skräppost eller försöka ta dig in på konton, servrar eller system som inte är dina. [Riktlinjerna för gemenskapen](guidelines) är en del av de här villkoren och säger mer om vad som inte är tillåtet.",
         "Servrarna modereras av sina ägare och moderatorer. De kan radera meddelanden samt ta bort, bannlysa och tysta medlemmar enligt sin roll, och ägaren kan radera servern. Den som bryter mot villkoren kan tas bort eller bannlysas ur en server, och vi kan stänga av eller radera konton som missbrukar tjänsten.",
+      ],
+    },
+    {
+      title: "Innehåll vi kan ta bort, och hur vi beslutar",
+      blocks: [
+        "Begränsningarna gäller allt du lägger ut på TheCord: meddelanden, filer, bilder, namn och beskrivningar. [Riktlinjerna för gemenskapen](guidelines) anger vad som inte är tillåtet: olagligt innehåll, hot och trakasserier, hat, sexuellt innehåll som rör barn, skräppost och bedrägerier, doxxning, att utge sig för någon annan och angrepp på konton och servrar.",
+        "**Vem som beslutar.** I en server beslutar dess ägare och moderatorer, enligt sina roller, och den som driver TheCord beslutar för hela tjänsten. Den som driver TheCord kan läsa det en rapport eller en anmälan pekar på, och läser ett direktmeddelande bara för att hantera en rapport om det.",
+        "**Vad vi kan göra.** Ta bort innehåll, ta bort en medlem ur en server, bannlysa eller tysta en medlem, stänga av eller radera ett konto och radera en server. Vi agerar noggrant och i proportion till överträdelsen. En allvarlig överträdelse, som sexuellt innehåll som rör barn eller hot om våld, kan leda till att kontot raderas direkt, utan förvarning.",
+        "**Om du inte håller med.** Skriv till [contact@konradsystems.se](mail), säg vilket beslut det gäller och varför du anser att det är fel. Vi tittar på saken igen, med det du lägger till, och vi siktar på att svara skriftligt inom rimlig tid. När saken gäller dina personuppgifter kan du också klaga hos Integritetsskyddsmyndigheten (IMY).",
       ],
     },
     {
       title: "Ditt innehåll",
       blocks: [
-        "Det du skriver är ditt. Du ger oss den rätt vi behöver för att visa det för medlemmarna i den server där du skrev det: att lagra det och göra det synligt för dem. Du ansvarar för att du får lägga ut det du skriver. Rätten gäller så länge innehållet finns kvar. Raderar du ett meddelande upphör den för just det meddelandet. Raderar du kontot blir dina meddelanden i andras servrar kvar utan koppling till dig, och rätten gäller för dem tills servern raderas.",
+        "Det du skriver är ditt. Du ger oss den rätt vi behöver för att driva tjänsten åt dig: att lagra det, också i säkerhetskopior, att göra det synligt för medlemmarna i den server där du skrev det eller för den andra personen i en direktkonversation, att kopiera det in i en rapport när någon rapporterar det och att ta bort det som villkoren tillåter. Du ansvarar för att du får lägga ut det du skriver. Rätten gäller så länge innehållet finns kvar. Raderar du ett meddelande upphör den för just det meddelandet. Raderar du kontot blir dina meddelanden i andras servrar kvar utan koppling till dig, och rätten gäller för dem tills servern raderas.",
       ],
     },
     {
       title: "Borttagning och avslut",
       blocks: [
-        "Du kan sluta använda TheCord när som helst genom att radera ditt konto under Inställningar. Vad som då händer med dina uppgifter beskrivs i [integritetspolicyn](privacy). Ägare och moderatorer kan ta bort innehåll och medlemmar ur sina servrar och bannlysa eller tysta medlemmar, och vi kan radera innehåll, servrar och konton som bryter mot villkoren.",
+        "Du kan sluta använda TheCord när som helst genom att radera ditt konto under Inställningar. Vad som då händer med dina uppgifter beskrivs i [integritetspolicyn](privacy). Ägare och moderatorer kan ta bort innehåll och medlemmar ur sina servrar och bannlysa eller tysta medlemmar, och vi kan radera innehåll, servrar och konton som bryter mot villkoren. Håller du inte med om ett beslut, se Innehåll vi kan ta bort, och hur vi beslutar.",
       ],
     },
     {
@@ -825,7 +845,7 @@ const termsSv: LegalDoc = {
     {
       title: "Ändringar",
       blocks: [
-        "Vi kan ändra villkoren. Den senaste versionen finns alltid på den här sidan, och datumet överst anger från när den gäller. Fortsätter du använda TheCord efter en ändring gäller de nya villkoren för dig.",
+        "Vi kan ändra villkoren när tjänsten, lagen eller vår praxis ändras. När en ändring är väsentlig berättar TheCord det för dig på skärmen som kommer innan du fortsätter, och du godkänner de nya villkoren för att fortsätta använda tjänsten. Godkänner du inte kan du exportera dina uppgifter och radera ditt konto från samma skärm. Den senaste versionen finns alltid på den här sidan, och datumet överst anger från när den gäller.",
       ],
     },
     {
@@ -840,12 +860,12 @@ const termsSv: LegalDoc = {
 const guidelinesSv: LegalDoc = {
   title: "Riktlinjer för gemenskapen",
   description: "Vad som inte är tillåtet på TheCord, vad serveragare och moderatorer gör och vad som händer när reglerna bryts.",
-  applies: "Gäller från 2026-12-14",
+  applies: "Gäller från 2026-12-17",
   sections: [
     {
       title: "Om riktlinjerna",
       blocks: [
-        "TheCord består av slutna chattservrar där människor pratar med varandra. Riktlinjerna säger vad vi förväntar oss av alla som använder tjänsten. De förklarar [användarvillkoren](terms), som är de regler som gäller. Skiljer sig en riktlinje från villkoren är det villkoren som gäller.",
+        "TheCord består av slutna chattservrar där människor pratar med varandra. Riktlinjerna säger vad vi förväntar oss av alla som använder tjänsten. De är en del av [användarvillkoren](terms), och villkoren säger vad som händer när de bryts.",
       ],
     },
     {
@@ -889,7 +909,7 @@ const guidelinesSv: LegalDoc = {
       blocks: [
         "Ägare och moderatorer kan radera meddelandet och ta bort, bannlysa eller tysta personen i sin server. Vi kan stänga av eller radera kontot för den som missbrukar tjänsten, och radera innehåll och servrar som bryter mot villkoren.",
         "Hur hårt vi agerar beror på hur allvarlig överträdelsen är. Allvarliga överträdelser, som sexuellt innehåll som rör barn, hot om våld eller försök att ta sig in på andras konton, kan leda till att kontot raderas direkt och till en polisanmälan. Vi lovar ingen varning i förväg.",
-        "Tycker du att ett beslut från oss är fel, skriv till [contact@konradsystems.se](mail) så tittar vi på det igen.",
+        "Tycker du att ett beslut från oss är fel kan du säga emot: skriv till [contact@konradsystems.se](mail), som Innehåll vi kan ta bort, och hur vi beslutar i [villkoren](terms) beskriver, så tittar vi på det igen.",
       ],
     },
     {
@@ -904,7 +924,7 @@ const guidelinesSv: LegalDoc = {
 const reportSv: LegalDoc = {
   title: "Rapportera ett problem",
   description: "Så rapporterar du missbruk, olagligt innehåll eller ett säkerhetsproblem på TheCord, och vad vi gör med en rapport.",
-  applies: "Gäller från 2026-12-14",
+  applies: "Gäller från 2026-12-17",
   sections: [
     {
       title: "Rapportera missbruk eller olagligt innehåll",
@@ -913,7 +933,7 @@ const reportSv: LegalDoc = {
         "Skriv till [contact@konradsystems.se](mail) och ta med:",
         [
           "serverns namn",
-          "inbjudningslänken till servern, eller uppgifter om meddelandet: vem som skrev det, ungefär när och vad det sa",
+          "länken till meddelandet (tryck på Kopiera länk till meddelandet på det), eller, för en person, en bild eller ett namn, serverns namn och personens visningsnamn",
           "en beskrivning av vad som hände och varför du tycker att det bryter mot [riktlinjerna för gemenskapen](guidelines) eller [villkoren](terms)",
         ],
         "En skärmbild hjälper.",
@@ -926,7 +946,7 @@ const reportSv: LegalDoc = {
         "Du kan rapportera ett meddelande, eller en medlem, utan att lämna appen. Tryck på flaggan på ett meddelande, eller på de tre prickarna vid en medlem i medlemslistan eller i fältet överst i en konversation, välj en orsak i listan och skriv gärna en rad.",
         [
           "En rapport om ett meddelande eller en medlem i en server går till den serverns ägare och moderatorer, på en egen sida. De ser vem som rapporterade, orsaken, din rad och meddelandets text så som den var när du rapporterade.",
-          "Den du rapporterar får aldrig veta det och kan inte se rapporten. En rapport om en moderator eller en ägare visas inte för den personen.",
+          "Den du rapporterar får inte se din rapport och får inte veta vem som gjorde den. Om en ägare eller en moderator bannlyser eller tystar personen läser personen orsaken. En rapport om en moderator eller en ägare visas inte för den personen.",
         ],
         "Att skriva till oss är fortfarande vägen när innehållet är olagligt, när det handlar om hot eller barn, när moderatorerna inte agerar eller när ägaren är problemet.",
       ],
@@ -961,7 +981,7 @@ const reportSv: LegalDoc = {
     {
       title: "Ditt namn stannar hos oss",
       blocks: [
-        "Vi berättar aldrig för den som rapporteras vem som har rapporterat. En servers ägare och moderatorer, och den som driver TheCord, ser vem som gjorde rapporten de läser, och ingen annan gör det. Det enda undantaget är uppgifter som vi enligt lag måste lämna till en myndighet.",
+        "Vi berättar inte för den som rapporteras vem som har rapporterat. En servers ägare och moderatorer, och den som driver TheCord, ser vem som gjorde rapporten de läser, och ingen annan gör det. Undantagen är uppgifter som vi enligt lag måste lämna till en myndighet eller en domstol, och det den som rapporterats har rätt till enligt artikel 15 i dataskyddsförordningen när den som rapporterade inte har ett starkare intresse av att vara anonym. Det väger vi för varje begäran, och vi berättar för den som rapporterats om vi håller något tillbaka.",
       ],
     },
     {
@@ -976,7 +996,7 @@ const reportSv: LegalDoc = {
 const accessibilitySv: LegalDoc = {
   title: "Tillgänglighet",
   description: "Vad TheCord gör för tillgängligheten, de brister vi känner till och hur du rapporterar ett tillgänglighetsproblem.",
-  applies: "Gäller från 2026-12-14",
+  applies: "Gäller från 2026-12-17",
   sections: [
     {
       title: "Där vi står",
@@ -1040,7 +1060,7 @@ const noticeSv: LegalDoc = {
       title: "Vad en anmälan bör innehålla",
       blocks: [
         [
-          "**Var det finns:** serverns namn, inbjudningslänken till den och meddelandet eller personen det gäller (vem som skrev det, ungefär när och vad det sa). En rapport som görs i appen innehåller det åt dig.",
+          "**Var det finns:** länken till meddelandet (tryck på Kopiera länk till meddelandet på det), eller, för en person, en bild eller ett namn, serverns namn och personens visningsnamn, och länken till servern om du har den. En rapport som görs i appen innehåller det åt dig.",
           "**Varför det är olagligt:** din egen förklaring av vilket innehåll du menar och varför du tycker att det bryter mot lagen.",
           "**Vem du är:** ditt namn och en e-postadress som vi kan svara till. Du behöver inte ange ditt namn när anmälan gäller ett brott som rör sexuella övergrepp mot barn.",
           "**Att du menar det:** en rad som säger att du i god tro anser att det du skrivit är riktigt och fullständigt.",
@@ -1051,8 +1071,8 @@ const noticeSv: LegalDoc = {
     {
       title: "Vad vi gör",
       blocks: [
-        "Vi bekräftar att vi har tagit emot anmälan. Sedan tittar vi på innehållet och beslutar, noggrant och utan dröjsmål, enligt [villkoren](terms) och svensk lag. Beslutet blir ett av dessa: ta bort innehållet, ta bort en medlem ur en server, stänga av eller radera ett konto, radera en server eller inte göra något.",
-        "Vi berättar vad vi beslutade och varför. När vi tar bort innehåll eller ett konto berättar vi för den det gäller vad vi tog bort och varför, utom när lagen eller en myndighet förbjuder det eller när det skulle utsätta någon för fara.",
+        "Vi siktar på att bekräfta att vi har tagit emot anmälan. Sedan tittar vi på innehållet och beslutar, noggrant, enligt [villkoren](terms) och svensk lag. Beslutet blir ett av dessa: ta bort innehållet, ta bort en medlem ur en server, stänga av eller radera ett konto, radera en server eller inte göra något.",
+        "Vi siktar på att berätta vad vi beslutade och varför. När vi tar bort innehåll eller ett konto siktar vi på att berätta för den det gäller vad vi tog bort och varför, utom när lagen eller en myndighet förbjuder det eller när det skulle utsätta någon för fara.",
         "TheCord drivs av en person, så vi kan inte lova hur snabbt vi svarar. Innehåll som rör barn, eller hot mot någons liv, går först.",
       ],
     },
@@ -1099,7 +1119,7 @@ export function durationUnit(seconds: number): { n: number; unit: "week" | "day"
 const en = {
   htmlLang: "en",
   dateLocale: "en-GB",
-  meta: { description: "Connect with your circles" },
+  meta: { description: "Chat servers for closed groups. Create a server, share an invite link and talk." },
   common: {
     cancel: "Cancel",
     close: "Close",
@@ -1181,12 +1201,12 @@ const en = {
       },
       {
         title: "Promote moderators",
-        text: "Owners make guests moderators. We check the role on every request, whatever the page shows.",
+        text: "Owners make guests moderators. Every action is checked against the person's role on our server, whatever buttons the page shows.",
       },
     ],
     whereTitle: "Where we run it",
     where:
-      "We run TheCord in one container, with its own PostgreSQL database, on one server in Germany. Signing in goes through Clerk, security emails through Brevo and the traffic through Cloudflare; the [privacy policy](privacy) says what each of them receives.",
+      "TheCord runs on one server in Germany, in one container, with its own database (PostgreSQL). Three outside services touch it: Clerk handles signing in, Brevo sends security emails and Cloudflare carries the traffic. The [privacy policy](privacy) says what each of them receives."
   },
   servers: {
     title: "Servers",
@@ -1258,17 +1278,17 @@ const en = {
     profileLead: "Your picture shows next to your messages, in member lists and in direct messages, for people who share a server or a conversation with you. Without one, the first letter of your name is shown.",
     serverCount: (joined: number, owned: number) => `${joined} ${joined === 1 ? "server" : "servers"}, ${owned} owned`,
     securityTitle: "Security log",
-    securityLead: "What happened to your account in the last 12 months: a sign-in from a new browser, a second factor or a passkey added or removed, backup codes made, a session that ended. Only you read it, and it is in your data download. If something here is not you, change your password at Clerk and remove the second factors you did not add.",
+    securityLead: "What happened to your account in the last 12 months: a sign-in from a new browser, a second step or a passkey added or removed, backup codes made, a sign-in that ended. Only you read it, and it is in your data download. If something here is not you, change your password with Clerk (the service that signs you in) and remove any second step you did not add.",
     securityEmpty: "Nothing has been recorded yet.",
     securityListLabel: "Security events, newest first",
     securityKinds: {
       SIGN_IN_NEW_BROWSER: "Sign-in from a new browser",
-      SECOND_FACTOR_ADDED: "Second factor added",
-      SECOND_FACTOR_REMOVED: "Second factor removed",
+      SECOND_FACTOR_ADDED: "Second step added",
+      SECOND_FACTOR_REMOVED: "Second step removed",
       PASSKEY_ADDED: "Passkey added",
       PASSKEY_REMOVED: "Passkey removed",
       BACKUP_CODES_REGENERATED: "Backup codes made",
-      SESSION_ENDED: "Session ended",
+      SESSION_ENDED: "Sign-in ended",
       STEP_UP_USED: "Extra check used",
     } as Record<string, string>,
     securityPurposes: { export: "data download" } as Record<string, string>,
@@ -1279,7 +1299,7 @@ const en = {
     exportFailed: "The export failed. Try again.",
     deleteTitle: "Delete account",
     deleteText:
-      "We remove your account here and at Clerk. A server you own with no one else in it is deleted with it; one with other members has to be handed over or deleted first. Your messages in other servers stay, shown as Deleted user.",
+      "We remove your account here and at Clerk, the service that signs you in. A server you own with no one else in it is deleted with it; one with other members has to be handed over or deleted first. Your messages in other servers stay, shown as Deleted user.",
     deleteButton: "Delete account",
     irreversible: "This cannot be undone",
     keepAccount: "Keep account",
@@ -1426,7 +1446,7 @@ const en = {
     restoreMalformed: "That is not a recovery key.",
     restoreWrong: "That recovery key was not accepted.",
     restoreLocked: "Too many wrong tries. Recovery is locked until later.",
-    restoreMismatch: "The stored identity is not the one your key log names. Nothing was restored.",
+    restoreMismatch: "The identity stored for you does not match your key log (the record of your keys). Nothing was restored.",
     restoreFailed: "The restore did not finish. Try again.",
     restoreNoPrf: "This passkey cannot unlock the recovery on this device.",
     enrolTitle: "Add this device",
@@ -1457,16 +1477,16 @@ const en = {
     safetyVerified: "You have compared these numbers.",
     safetyMarkVerified: "The numbers match",
     deviceRemoved: "This device has been removed from your account.",
-    identityReplaced: "Your key log now names another identity than the one this device holds. Do not use this device until you know why.",
+    identityReplaced: "The record of your keys (your key log) now names a different identity than the one this device holds. Do not use this device until you know why.",
   },
   buildGuard: {
     updateTitle: "A new version of TheCord is ready",
-    updateBody: "The chat has been changed since you last opened it. The change is signed by TheCord's owner key, and nothing of it has been loaded yet.",
+    updateBody: "The chat has a new version. It carries a signature from TheCord's owner (checked against the owner's published key), and nothing of it has loaded yet.",
     updateButton: "Update and reload",
     refusedTitle: "This version of TheCord was refused",
-    refusedBody: "The files this page was sent are not the ones you installed, and the change is not signed by TheCord's owner key. Nothing of it was loaded. Do not enter anything here.",
+    refusedBody: "The files this page sent are not the ones you first received, and they do not carry the signature of TheCord's owner. Nothing of them was loaded. Do not enter anything here.",
     unverifiedNotice: "This browser could not check the signature of this version of TheCord.",
-    webLimit: "The web version of TheCord protects your messages from our database, backups, logs and media server. A person who controls our web server can ship altered code to the web client, so for the strongest guarantee use the verified desktop or mobile app.",
+    webLimit: "The web version of TheCord protects your messages from our database, backups, logs and media server. A person who controls our web server can ship altered code to the web client. TheCord has no desktop or mobile app today, so this limit applies to everyone who uses it.",
   },
   termsGate: {
     title: "Before you continue",
@@ -1505,7 +1525,7 @@ const en = {
   },
   chat: {
     loading: "Loading messages...",
-    emptyTitle: "No Messages Yet",
+    emptyTitle: "No messages yet",
     emptyText: "Be the first to send a message in this channel!",
     topReached: "You've reached the top of this conversation",
     loadingOlder: "Loading older messages...",
@@ -1529,7 +1549,7 @@ const en = {
     send: "Send",
     hint: "Enter sends. Shift+Enter adds a line. @ mentions a member.",
     restrictedNotice: "This is a restricted server. Only Owners and Moderators can post messages.",
-    debugGuestNotice: "Debug Mode: You are a GUEST in a restricted server. Posting will fail with 403.",
+    debugGuestNotice: "Debug mode: you are a guest in a restricted server, so the server will refuse your post (error 403).",
     messageSent: "Message sent",
     messageDeleted: "Message deleted",
     messageEdited: "Message edited",
@@ -1730,9 +1750,9 @@ const en = {
     noteCount: (used: number, max: number) => `${used} of ${max} characters`,
     sendReport: "Send report",
     sendingReport: "Sending...",
-    reportInServer: "The owner and the moderators of this server read your report. The person is not told, and cannot see it.",
-    reportToSiteOwner: "Only the person who runs TheCord reads a report of a direct message. The person is not told, and cannot see it.",
-    reportPersonToSiteOwner: "Only the person who runs TheCord reads a report of a person from a direct conversation. The person is not told, and cannot see it.",
+    reportInServer: "The owner and the moderators of this server read your report. The person is not shown it and is not told who made it. To tell the person who runs TheCord about content you think is illegal, write to contact@konradsystems.se, as Notice and action describes.",
+    reportToSiteOwner: "Only the person who runs TheCord reads a report of a direct message. The person is not shown it and is not told who made it.",
+    reportPersonToSiteOwner: "Only the person who runs TheCord reads a report of a person from a direct conversation. The person is not shown it and is not told who made it.",
     reportSent: "Report sent. Thank you.",
     reportFailed: "The report was not sent. Try again.",
     reportOwnMessage: "This is your own message.",
@@ -2039,7 +2059,7 @@ export type Dict = typeof en;
 const sv: Dict = {
   htmlLang: "sv",
   dateLocale: "sv-SE",
-  meta: { description: "Håll kontakten med dina kretsar" },
+  meta: { description: "Chattservrar för slutna grupper. Skapa en server, dela en inbjudningslänk och prata." },
   common: {
     cancel: "Avbryt",
     close: "Stäng",
@@ -2121,12 +2141,12 @@ const sv: Dict = {
       },
       {
         title: "Utse moderatorer",
-        text: "Ägare gör gäster till moderatorer. Vi kontrollerar rollen vid varje anrop, oavsett vad sidan visar.",
+        text: "Ägare gör gäster till moderatorer. Varje åtgärd kontrolleras mot personens roll på vår server, oavsett vilka knappar sidan visar.",
       },
     ],
     whereTitle: "Var vi kör tjänsten",
     where:
-      "Vi kör TheCord i en container med en egen PostgreSQL-databas på en server i Tyskland. Inloggningen går via Clerk, säkerhetsmejl via Brevo och trafiken via Cloudflare; [integritetspolicyn](privacy) säger vad var och en får.",
+      "TheCord körs på en egen server i Tyskland, i en container, med en egen databas (PostgreSQL). Tre externa tjänster är med: Clerk sköter inloggningen, Brevo skickar säkerhetsmejl och Cloudflare förmedlar trafiken. [Integritetspolicyn](privacy) säger vad var och en får."
   },
   servers: {
     title: "Servrar",
@@ -2198,17 +2218,17 @@ const sv: Dict = {
     profileLead: "Din bild visas bredvid dina meddelanden, i medlemslistor och i direktmeddelanden för dem som delar en server eller en konversation med dig. Utan bild visas första bokstaven i ditt namn.",
     serverCount: (joined, owned) => `${joined} ${joined === 1 ? "server" : "servrar"}, ${owned} ${owned === 1 ? "ägd" : "ägda"}`,
     securityTitle: "Säkerhetslogg",
-    securityLead: "Vad som hänt med ditt konto de senaste 12 månaderna: en inloggning från en ny webbläsare, en andra faktor eller en passkey som lagts till eller tagits bort, reservkoder som skapats, en session som tagit slut. Bara du läser den, och den finns med när du laddar ned dina uppgifter. Är något här inte du, byt lösenord hos Clerk och ta bort de andra faktorer du inte lagt till.",
+    securityLead: "Vad som hänt med ditt konto de senaste 12 månaderna: en inloggning från en ny webbläsare, ett andra steg eller en passkey som lagts till eller tagits bort, reservkoder som skapats, en inloggning som avslutats. Bara du läser den, och den finns med när du laddar ned dina uppgifter. Är något här inte du, byt lösenord hos Clerk (tjänsten du loggar in med) och ta bort de andra steg du inte lagt till.",
     securityEmpty: "Inget har registrerats ännu.",
     securityListLabel: "Säkerhetshändelser, nyaste först",
     securityKinds: {
       SIGN_IN_NEW_BROWSER: "Inloggning från en ny webbläsare",
-      SECOND_FACTOR_ADDED: "Andra faktor tillagd",
-      SECOND_FACTOR_REMOVED: "Andra faktor borttagen",
+      SECOND_FACTOR_ADDED: "Andra steg tillagt",
+      SECOND_FACTOR_REMOVED: "Andra steg borttaget",
       PASSKEY_ADDED: "Passkey tillagd",
       PASSKEY_REMOVED: "Passkey borttagen",
       BACKUP_CODES_REGENERATED: "Reservkoder skapade",
-      SESSION_ENDED: "Session avslutad",
+      SESSION_ENDED: "Inloggning avslutad",
       STEP_UP_USED: "Extra kontroll använd",
     } as Record<string, string>,
     securityPurposes: { export: "nedladdning av uppgifter" } as Record<string, string>,
@@ -2219,7 +2239,7 @@ const sv: Dict = {
     exportFailed: "Exporten misslyckades. Försök igen.",
     deleteTitle: "Radera konto",
     deleteText:
-      "Vi tar bort ditt konto här och hos Clerk. En server du äger där ingen annan är medlem raderas med kontot; en med andra medlemmar måste först lämnas över eller raderas. Dina meddelanden i andra servrar finns kvar och visas som Raderad användare.",
+      "Vi tar bort ditt konto här och hos Clerk, tjänsten du loggar in med. En server du äger där ingen annan är medlem raderas med kontot; en med andra medlemmar måste först lämnas över eller raderas. Dina meddelanden i andra servrar finns kvar och visas som Raderad användare.",
     deleteButton: "Radera konto",
     irreversible: "Det här går inte att ångra",
     keepAccount: "Behåll kontot",
@@ -2366,7 +2386,7 @@ const sv: Dict = {
     restoreMalformed: "Det där är ingen återställningsnyckel.",
     restoreWrong: "Återställningsnyckeln godtogs inte.",
     restoreLocked: "För många felaktiga försök. Återställningen är låst till senare.",
-    restoreMismatch: "Den lagrade identiteten är inte den som din nyckellogg nämner. Inget återställdes.",
+    restoreMismatch: "Den lagrade identiteten stämmer inte med din nyckellogg (förteckningen över dina nycklar). Inget återställdes.",
     restoreFailed: "Återställningen blev inte klar. Försök igen.",
     restoreNoPrf: "Den här nyckeln (passkey) kan inte låsa upp återställningen på den här enheten.",
     enrolTitle: "Lägg till den här enheten",
@@ -2397,16 +2417,16 @@ const sv: Dict = {
     safetyVerified: "Du har jämfört de här numren.",
     safetyMarkVerified: "Numren stämmer",
     deviceRemoved: "Den här enheten har tagits bort från ditt konto.",
-    identityReplaced: "Din nyckellogg nämner nu en annan identitet än den den här enheten har. Använd inte enheten innan du vet varför.",
+    identityReplaced: "Förteckningen över dina nycklar (nyckelloggen) pekar nu på en annan identitet än den den här enheten har. Använd inte enheten innan du vet varför.",
   },
   buildGuard: {
     updateTitle: "En ny version av TheCord är redo",
-    updateBody: "Chatten har ändrats sedan du senast öppnade den. Ändringen är signerad med TheCords ägarnyckel och inget av den har laddats än.",
+    updateBody: "Chatten har en ny version. Den har en signatur från TheCords ägare (kontrollerad mot ägarens publicerade nyckel) och inget av den har laddats än.",
     updateButton: "Uppdatera och ladda om",
     refusedTitle: "Den här versionen av TheCord nekades",
-    refusedBody: "Filerna som sidan skickades med är inte de du installerade, och ändringen är inte signerad med TheCords ägarnyckel. Inget av dem laddades. Skriv inte in något här.",
+    refusedBody: "Filerna som den här sidan skickade är inte de du först fick, och de har inte TheCord-ägarens signatur. Inget av dem laddades. Skriv inte in något här.",
     unverifiedNotice: "Den här webbläsaren kunde inte kontrollera signaturen på den här versionen av TheCord.",
-    webLimit: "Webbversionen av TheCord skyddar dina meddelanden från vår databas, våra säkerhetskopior, loggar och mediaserver. Den som styr vår webbserver kan skicka ändrad kod till webbklienten, så för den starkaste garantin ska du använda den verifierade datorappen eller mobilappen.",
+    webLimit: "Webbversionen av TheCord skyddar dina meddelanden från vår databas, våra säkerhetskopior, loggar och mediaserver. Den som styr vår webbserver kan skicka ändrad kod till webbklienten. TheCord har ingen dator- eller mobilapp i dag, så den gränsen gäller alla som använder tjänsten.",
   },
   termsGate: {
     title: "Innan du fortsätter",
@@ -2469,7 +2489,7 @@ const sv: Dict = {
     send: "Skicka",
     hint: "Enter skickar. Skift+Enter lägger till en rad. @ nämner en medlem.",
     restrictedNotice: "Den här servern är begränsad. Bara ägare och moderatorer kan skriva meddelanden.",
-    debugGuestNotice: "Felsökningsläge: Du är gäst i en begränsad server. Att skriva misslyckas med 403.",
+    debugGuestNotice: "Felsökningsläge: du är gäst i en begränsad server, så servern nekar ditt inlägg (felkod 403).",
     messageSent: "Meddelandet skickades",
     messageDeleted: "Meddelandet raderades",
     messageEdited: "Meddelandet redigerades",
@@ -2671,9 +2691,9 @@ const sv: Dict = {
     noteCount: (used: number, max: number) => `${used} av ${max} tecken`,
     sendReport: "Skicka rapport",
     sendingReport: "Skickar...",
-    reportInServer: "Serverns ägare och moderatorer läser din rapport. Personen får inget besked och kan inte se den.",
-    reportToSiteOwner: "Bara den som driver TheCord läser en rapport om ett direktmeddelande. Personen får inget besked och kan inte se den.",
-    reportPersonToSiteOwner: "Bara den som driver TheCord läser en rapport om en person i en direktkonversation. Personen får inget besked och kan inte se den.",
+    reportInServer: "Serverns ägare och moderatorer läser din rapport. Personen får inte se den och får inte veta vem som gjorde den. Vill du berätta för den som driver TheCord om innehåll du tycker är olagligt, skriv till contact@konradsystems.se, som Anmäl innehåll beskriver.",
+    reportToSiteOwner: "Bara den som driver TheCord läser en rapport om ett direktmeddelande. Personen får inte se den och får inte veta vem som gjorde den.",
+    reportPersonToSiteOwner: "Bara den som driver TheCord läser en rapport om en person i en direktkonversation. Personen får inte se den och får inte veta vem som gjorde den.",
     reportSent: "Rapporten är skickad. Tack.",
     reportFailed: "Rapporten skickades inte. Försök igen.",
     reportOwnMessage: "Det här är ditt eget meddelande.",
@@ -2793,7 +2813,7 @@ const sv: Dict = {
       TIMEOUT: "Tystade en medlem",
       TIMEOUT_LIFTED: "Hävde en tystnad",
       MESSAGE_DELETE: "Tog bort ett meddelande",
-      INVITE_REGENERATED: "Byte inbjudningslänk",
+      INVITE_REGENERATED: "Bytte inbjudningslänken",
       TRANSFER: "Lämnade över servern",
       ROLE_CHANGE: "Ändrade en roll",
       PIN: "Fäste ett meddelande",
@@ -2904,7 +2924,7 @@ const sv: Dict = {
     actionFailed: "Det gick inte. Försök igen.",
     unavailable: "Röst är inte påslaget här.",
     noMedia: "Röstsamtal är inte påslagna i den här versionen ännu.",
-    timedOut: (until, reason) => `Du är tystad till ${until} och kan inte gå med i rösten. Anledning: ${reason}`,
+    timedOut: (until, reason) => `Du är tystad till ${until} och kan inte gå med i rösten. Orsak: ${reason}`,
     failed: "Det gick inte att gå med i röstkanalen.",
     connect: "Det gick inte att nå röstservern. Kontrollera anslutningen och försök igen.",
     replaced: "Du gick med från ett annat fönster, så det här lämnade röstkanalen.",

@@ -6,7 +6,7 @@ import { blockAt, derive, item, listAt, sectionOf } from "./derive";
  * `E2EE_ENABLED=true` (see ./index.ts). They begin from the texts of the service as it runs today and change only what
  * encryption changes. The Swedish texts (./sv.ts) hold the same sections, blocks and list lengths.
  */
-export const APPLIES = "Applies from 2026-12-17";
+export const APPLIES = "Applies from 2026-12-18";
 
 const base = dictionary.en;
 const storeList = listAt(sectionOf(base.privacy, "What we store").blocks, 0);
@@ -21,7 +21,7 @@ const whyBlocks = whyBase.map((block, index) =>
   index === 2
     ? [
         ...interests.slice(0, 4),
-        "**Looking after reports:** a report is read to decide whether a message or a person breaks the guidelines or the law. The evidence that comes with a report (the signed message and the key log, kept for 90 days) and its commitment rest on the same interest: being able to act on a report and to show afterwards what was reported and what was done. Our interest, and that of the people who use the server, is a place that is safe to be in. Where the law obliges us to act on a notice of illegal content (the Digital Services Act), or an authority has a legal basis to order us to hand something over, the basis is legal obligation under article 6.1(c), and what we can hand over is what this policy says we hold.",
+        "**Looking after reports:** a report is read to decide whether a message or a person breaks the guidelines or the law. The evidence that comes with a report (the signed message and the key log, kept for 90 days) and its commitment rest on the same interest: being able to act on a report and to show afterwards what was reported and what was done. Our interest, and that of the people who use the server, is a place that is safe to be in. Where the law obliges us to act on a notice of illegal content (the act on responsibility for electronic bulletin boards), or an authority has a legal basis to order us to hand something over, the basis is legal obligation under article 6.1(c), and what we can hand over is what this policy says we hold.",
       ]
     : block,
 );
@@ -74,7 +74,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           item(storeList, 15, "**Notification settings:**"),
           item(storeList, 16, "**Limits:**"),
         ],
-        "We store no password. The app and its database hold no location data and no readable IP addresses. So that nobody can flood the newsletter sign-up, we count the sign-ups of each caller under a fingerprint (a hash) of the caller's network address. Because the number of possible addresses of the common kind (IPv4) is small, someone who holds the fingerprint can try them all and find the address, so we treat the fingerprint as personal data. It is removed once a day has passed since its hour ended; the clean-up runs when someone next signs up, so on a quiet day it can take longer. The security log keeps a one-way hash of each browser's own id. The web server's log, Cloudflare and the voice server do see addresses, as described under Hosting and logs and Voice and LiveKit. What the server can still see of how you use TheCord is listed under What the server still sees.",
+        "We store no password. The app and its database hold no location data and no readable IP addresses. So that nobody can flood the newsletter sign-up, we count the sign-ups of each caller under a hash of the caller's network address, made with a secret key. We treat that hash as personal data, and it is removed once a day has passed since its hour ended; the clean-up runs when someone next signs up, so on a quiet day it can take longer. The security log keeps a one-way hash of each browser's own id. The web server's log, Cloudflare and the voice server do see addresses, as described under Hosting and logs and Voice and LiveKit. What the server can still see of how you use TheCord is listed under What the server still sees.",
       ],
     },
     "Why we process the data": {
@@ -172,7 +172,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           "**We hold the app data:** servers, memberships and ciphertext, and the link to your person at Clerk: Clerk's id, which we store with the email address and name we copied at the first sign-in.",
           "**When you delete the account** we delete you at Clerk. More about how Clerk handles data is in [Clerk's privacy policy](clerk).",
         ],
-        "Clerk loads on every page of ours, signed in or not, apart from the chat itself, which runs on an address with no Clerk script (see Cookies and browser storage). Your browser then contacts Clerk's hosts `clerk.konradsystems.se`, `cdn.protect.clerk.com` and `*.client.protect.clerk.com` (sign-in and protection against abuse), and on pages where you are signed in also `img.clerk.com` (your profile picture). Clerk therefore receives your IP address and technical signals from your browser on every visit to those pages. Clerk sees that you sign in, and never a message. The legal basis for the protection against abuse is legitimate interest, article 6.1(f): keeping the sign-in safe from automated attacks. You can object, see Your rights.",
+        "Clerk loads on the sign-in page, on the invite page and while you are signed in, and not on the pages you only read. The chat itself runs on an address with no Clerk script (see Cookies and browser storage). Your browser contacts Clerk's hosts `clerk.konradsystems.se`, `cdn.protect.clerk.com` and `*.client.protect.clerk.com` (sign-in and protection against abuse), and while you are signed in also `img.clerk.com` (your profile picture). Clerk therefore receives your IP address and technical signals from your browser on those pages. Clerk sees that you sign in, and never a message. The legal basis for the protection against abuse is legitimate interest, article 6.1(f): keeping the sign-in safe from automated attacks. You can object, see Your rights.",
         "Clerk is in the USA. According to Clerk, the transfer rests on the EU-US Data Privacy Framework, to which it is certified, and on the EU standard contractual clauses in its data processing agreement. If the Framework stops being valid, the clauses remain. You can get a copy of the clauses by writing to [contact@konradsystems.se](mail).",
         "A Clerk account that is deleted and made again with the same email address is a new account in TheCord. It is never linked to the old one, and what the old devices held does not follow it.",
       ],
@@ -190,7 +190,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       title: "Cookies and browser storage",
       blocks: [
         ...sectionOf(base.privacy, "Cookies and browser storage").blocks,
-        "The chat runs on its own address, chat.thecord.konradsystems.se, and keeps its state in your browser's IndexedDB on that address (`thecord-e2ee`): your device's keys and the conversations it can read, sealed with AES-256-GCM under a key that the browser holds and cannot be asked to hand out. The chat page loads no script from anyone else. A service worker on that address keeps the build you have been given in two caches of the browser: `thecord-build-pin` holds the signed list of the hash of every file of the build, its signature and the key that checks it, and `thecord-build-files` holds the files of the build that passed the check, so that a changed file is noticed before it runs. All of it stays in your browser and is sent nowhere; it goes when you remove the device in Settings, clear the site's data or delete the browser's profile.",
+        "The chat runs on its own address, chat.thecord.konradsystems.se, and keeps its state in your browser's IndexedDB on that address (`thecord-e2ee`): your device's keys and the conversations it can read, sealed with AES-256-GCM under a key that the browser holds and cannot be asked to hand out. The chat page loads no script from anyone else. A service worker on that address keeps the build you have been given in two caches of the browser: `thecord-build-pin` holds the signed list of the hash of every file of the build, its signature and the key that checks it, plus a newer signed list while it waits for you to accept it, and `thecord-build-files` holds the files of the build that passed the check, so that a changed file is noticed before it runs. All of it stays in your browser and is sent nowhere; it goes when you remove the device in Settings, clear the site's data or delete the browser's profile.",
       ],
     },
   },
@@ -244,6 +244,8 @@ export const privacy: LegalDoc = derive(base.privacy, {
 const guidelineList = listAt(sectionOf(base.guidelines, "What is not allowed").blocks, 1);
 const ownerList = listAt(sectionOf(base.guidelines, "What owners and moderators do").blocks, 1);
 
+const removalBase = sectionOf(base.terms, "Content we may remove, and how we decide").blocks as string[];
+
 export const terms: LegalDoc = derive(base.terms, {
   applies: APPLIES,
   description: "The terms for using TheCord: your account and keys, content and conduct, what we can and cannot do because it is encrypted, and what we are responsible for.",
@@ -259,9 +261,18 @@ export const terms: LegalDoc = derive(base.terms, {
     "Conduct and moderation": {
       title: "Conduct and moderation",
       blocks: [
-        "You may not post illegal content, threaten or harass other people, send spam or try to get into accounts, servers or systems that are not yours.",
+        "You may not post illegal content, threaten or harass other people, send spam or try to get into accounts, servers or systems that are not yours. The [community guidelines](guidelines) are part of these terms and say more about what is not allowed.",
         "Servers are moderated by their owners and moderators. They can remove, ban and time out members according to their role, approve who joins, and the owner can delete the server. They cannot read what is not theirs: a conversation is readable only to the people in it. They act on what people report to them and on what they see themselves as members. Someone who breaks the terms can be removed or banned from a server, and we can suspend or delete accounts that abuse the service.",
-        "Because we cannot read the conversations, we act on reports and notices: on a report that comes with the message as its author signed it, or on a notice about content that is not encrypted, such as a name or a picture. What we can do is remove a person from a server, suspend or delete an account and delete a server. We cannot remove a single message from the devices of the people who have it.",
+        "Because we cannot read the conversations, we act on reports and notices: on a report that comes with the message as its author signed it, or on a notice about content that is not encrypted, such as a name or a picture. What we can do is remove a person from a server, suspend or delete an account and delete a server. We cannot remove a single message from the devices of the people who have it. We can remove the person, the account or the server the message belongs to, which stops it from being sent on to anyone else. We cannot reach a copy that is already on someone's device.",
+      ],
+    },
+    "Content we may remove, and how we decide": {
+      title: "Content we may remove, and how we decide",
+      blocks: [
+        removalBase[0],
+        "**Who decides.** In a server, its owners and moderators decide, according to their roles, and the person who runs TheCord decides for the whole service. Messages, files and calls are end-to-end encrypted and we cannot read them. We can see names, descriptions, topics, pictures and who is a member of what, and we read a message that someone reports, as its author signed it, and only that message. We act on a report that comes with the message as its author signed it, or on a notice about content that is not encrypted.",
+        `${removalBase[2]} We cannot remove a single message from the devices of the people who have it. We can remove the person, the account or the server the message belongs to, which stops it from being sent on to anyone else. We cannot reach a copy that is already on someone's device.`,
+        removalBase[3],
       ],
     },
     "Your content": {
@@ -274,7 +285,7 @@ export const terms: LegalDoc = derive(base.terms, {
     "Removal and ending your account": {
       title: "Removal and ending your account",
       blocks: [
-        "You can end your use at any time by deleting your account under Settings. What then happens to your data is described in the [privacy policy](privacy). Owners and moderators can remove members from their servers and ban or time out members, and we can delete servers and accounts that break these terms.",
+        "You can end your use at any time by deleting your account under Settings. What then happens to your data is described in the [privacy policy](privacy). Owners and moderators can remove members from their servers and ban or time out members, and we can delete servers and accounts that break these terms. If you disagree with a decision, see Content we may remove, and how we decide.",
       ],
     },
     "The service as it is": {
@@ -364,7 +375,7 @@ export const report: LegalDoc = derive(base.report, {
           "**What it sends.** For a message, your device sends us that message as its author signed it, with the key log that shows the signature is theirs, and your reason and line. It sends nothing else of the conversation. We check the signature and the log against what we hold: a message that was changed, or that the author never signed, does not pass. A message the author has deleted since still passes, because what we check is the signed message and not the conversation.",
           "**Who reads it.** A report of a message or a member in a server goes to the owner and the moderators of that server, on a page of their own. They see who reported, the reason, your line and the message. A report of a direct message goes to the person who runs TheCord, and to nobody else.",
           "**What it shows.** The message as it was signed includes the keys to any file attached to it, so whoever reads the report can open those files, and the keys to nothing else.",
-          "**The person you report** is never told, and cannot see the report. A report about a moderator or an owner is not shown to that person.",
+          "**The person you report** is not shown your report and is not told who made it. If an owner or a moderator bans or times out the person, the person reads the reason. A report about a moderator or an owner is not shown to that person.",
         ],
         "Writing to us is still the way when the content is illegal, when it involves threats or minors, when the moderators do not act, or when the owner is the problem.",
       ],
@@ -417,7 +428,7 @@ export const notice: LegalDoc = {
           title: "What we can see",
           blocks: [
             "Messages, files and calls are end-to-end encrypted and we cannot read them. We can see names, descriptions, topics, pictures and who is a member of what. A notice about content in a conversation therefore needs the message itself: report it with the flag in the app, which sends us that one message as its author signed it, and which we check and keep for 90 days (see [Report a problem](report)). Without it we have a description and no way to tell whether it is true.",
-            "What we can then do is remove a person from a server, suspend or delete an account, or delete a server. We cannot delete the one message from the devices that hold it.",
+            "What we can then do is remove a person from a server, suspend or delete an account, or delete a server. We cannot delete the one message from the devices that hold it. We can remove the person, the account or the server the message belongs to, which stops it from being sent on to anyone else. We cannot reach a copy that is already on someone's device.",
           ],
         }
       : section,

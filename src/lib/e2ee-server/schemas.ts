@@ -9,6 +9,7 @@ import {
   KEY_PACKAGES_PER_UPLOAD,
   KEY_PACKAGE_MAX_BYTES,
   MAX_ADDS_PER_COMMIT,
+  MAX_NOTIFY,
   MAX_REMOVES_PER_COMMIT,
   MESSAGE_MAX_BYTES,
   REF_MAX_BYTES,
@@ -76,6 +77,11 @@ export const sendMessageSchema = z.strictObject({
   epoch: count,
   clientId: uuidSchema,
   ciphertext: bytesSchema(MESSAGE_MAX_BYTES),
+  /**
+   * The people the sender's device says to alert with a push to a closed browser: those a new message mentions, or the other person of
+   * a direct conversation, and nobody for an edit, a reaction, a delete or a read marker. Used for that push only and never stored.
+   */
+  notify: z.array(z.string().min(1).max(64)).max(MAX_NOTIFY).optional(),
 });
 
 export const pendingJoinSchema = z.strictObject({ deviceId: uuidSchema });
@@ -110,3 +116,12 @@ export const recoveryPasskeySchema = z.strictObject({
 
 export const enrolmentSchema = z.strictObject({ request: bytesSchema(ENROLMENT_REQUEST_MAX_BYTES) });
 export const enrolmentAnswerSchema = z.strictObject({ answer: bytesSchema(ENROLMENT_ANSWER_MAX_BYTES) });
+
+/** A browser's subscription as `PushSubscription.toJSON()` gives it, with the language of the two words it is shown. */
+export const pushSubscriptionSchema = z.strictObject({
+  endpoint: z.string().min(1).max(2048),
+  keys: z.strictObject({ p256dh: z.string().regex(/^[A-Za-z0-9_-]{86,88}$/, "Not a valid key"), auth: z.string().regex(/^[A-Za-z0-9_-]{22,24}$/, "Not a valid key") }),
+  language: z.enum(["en", "sv"]),
+});
+
+export const pushUnsubscribeSchema = z.strictObject({ endpoint: z.string().min(1).max(2048) });

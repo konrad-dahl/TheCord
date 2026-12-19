@@ -17,6 +17,7 @@ const EXPECTED = [
   "DELETE /api/e2ee/devices/[deviceId]",
   "DELETE /api/e2ee/enrolments/[id]",
   "DELETE /api/e2ee/groups/[groupId]/pending-joins/[deviceId]",
+  "DELETE /api/e2ee/push",
   "DELETE /api/e2ee/recovery/passkeys/[passkeyId]",
   "DELETE /api/e2ee/welcomes/[id]",
   "GET /api/e2ee/blobs/[id]",
@@ -32,6 +33,7 @@ const EXPECTED = [
   "GET /api/e2ee/groups/[groupId]/pending-joins",
   "GET /api/e2ee/servers/[serverId]/groups",
   "GET /api/e2ee/recovery",
+  "GET /api/e2ee/push",
   "GET /api/e2ee/self-group",
   "GET /api/e2ee/users/[userId]/devices",
   "GET /api/e2ee/users/[userId]/key-log",
@@ -50,6 +52,7 @@ const EXPECTED = [
   "POST /api/e2ee/recovery/blob",
   "POST /api/e2ee/users/[userId]/key-packages/claim",
   "PUT /api/e2ee/direct/[conversationId]",
+  "PUT /api/e2ee/push",
   "PUT /api/e2ee/recovery/passkeys/[passkeyId]",
   "PUT /api/e2ee/self-group",
 ];
@@ -97,7 +100,8 @@ describe("the routes under /api/e2ee", () => {
         expect(part.indexOf("await getAcceptedUser("), path).toBeGreaterThan(-1);
         expect(part.indexOf("e2eeOff()"), path).toBeGreaterThan(part.indexOf("await getAcceptedUser("));
         const first = part.search(/prisma\.|liveDevice\(|groupFor\(|sharesServer\(|readJson\(|readOptionalBody\(|readBytesUpTo\(/);
-        expect(first, path).toBeGreaterThan(part.indexOf("e2eeOff()"));
+        // a handler that touches no data (the key a browser subscribes with is read from the environment) has nothing to come after the flag
+        if (first !== -1) expect(first, path).toBeGreaterThan(part.indexOf("e2eeOff()"));
       }
     }
   });

@@ -175,6 +175,7 @@ model User {
   e2eeRecoveryPasskeys E2eeRecoveryPasskey[]
   e2eeEnrolments      E2eeEnrolment[]
   e2eeSelfGroup       E2eeSelfGroup?
+  pushSubscriptions PushSubscription[]
 
   createdAt DateTime @default(now())
 
@@ -1216,4 +1217,21 @@ model E2eeSelfGroup {
   groupId   String    @unique
   group     E2eeGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
   createdAt DateTime  @default(now())
+}
+
+// A browser's Web Push subscription, kept so a person with TheCord closed is told that a message came in an encrypted group. What
+// the server sends to `endpoint` is encrypted to `p256dh` and `auth` (RFC 8291) and holds the same two words for everyone: no
+// sender, no text, no channel name. `language` picks which of the two languages those words are in. Deleted with the person, and
+// at once when the push service says the subscription is gone.
+model PushSubscription {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  language  String   @default("en")
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }

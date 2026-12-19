@@ -153,6 +153,9 @@ export function createFakeE2eeDb() {
     // The direct conversations (the pair, as the existing table holds it) and the two tables that bind groups to them
     conversation: table({ unique: [["id"], ["userOneId", "userTwoId"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
     e2eeDirect: table({ unique: [["conversationId"], ["groupId"]], defaults: () => ({ createdAt: now() }) }),
+    // Web Push subscriptions, and the per-server and per-channel levels a person chose
+    pushSubscription: table({ unique: [["id"], ["endpoint"]], defaults: () => ({ id: randomUUID(), language: "en", createdAt: now() }) }),
+    notificationSetting: table({ unique: [["id"], ["memberId", "channelId"]], defaults: () => ({ id: randomUUID() }) }),
     e2eeSelfGroup: table({ unique: [["userId"], ["groupId"]], defaults: () => ({ createdAt: now() }) }),
   };
 
@@ -185,7 +188,7 @@ export function createFakeE2eeDb() {
   function dump(): string {
     const lines: string[] = [];
     for (const [name, t] of Object.entries(tables)) {
-      if (name === "member" || name === "passkey" || name === "conversation" || name === "channel" || name === "channelMember") continue; // the existing table of server memberships, which is not part of this store
+      if (name === "member" || name === "passkey" || name === "conversation" || name === "channel" || name === "channelMember" || name === "notificationSetting") continue; // the existing table of server memberships, which is not part of this store
       for (const row of t.rows) {
         lines.push(Object.values(row).map((v) => (Buffer.isBuffer(v) ? v.toString("hex") : v instanceof Date ? v.toISOString() : String(v))).join("\t"));
       }

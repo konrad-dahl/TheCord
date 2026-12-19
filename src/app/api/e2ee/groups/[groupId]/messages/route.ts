@@ -12,6 +12,7 @@ import { sendMessageSchema } from "@/lib/e2ee-server/schemas";
 import { MESSAGE_PAGE_DEFAULT, MESSAGE_PAGE_MAX } from "@/lib/e2ee-server/limits";
 import { publishToUsers } from "@/lib/realtime/direct";
 import { mayMessageInGroup } from "@/lib/e2ee-server/direct";
+import { announceToClosedBrowsers } from "@/lib/e2ee-server/push";
 import { qualifying } from "@/lib/e2ee-server/removal";
 import { closedAnswer, staleAnswer } from "@/lib/e2ee-server/stale";
 import { groupFor, invalid, isUniqueViolation, limited, liveDevice, notFound, num, queryInt, Refused, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
@@ -56,6 +57,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * Stores one encrypted message and gives it the next number in the group. `epoch` is the epoch it was encrypted in: when the
  * group has moved on, 409 `epoch_stale` { epoch, commits } and the sender encrypts again in the new one. `clientId` makes sending idempotent: the
  * same id again answers 200 with the stored message and stores nothing. Answers 201 { id, seq, epoch }.
+ * `notify` (optional) names the people to alert with a push to a closed browser; it is not stored (see push.ts).
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -72,7 +74,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     if (!read.ok) return read.response;
     const parsed = sendMessageSchema.safeParse(read.data);
     if (!parsed.success) return invalid(parsed.error);
-    const { deviceId, epoch, clientId, ciphertext } = parsed.data;
+    const { deviceId, epoch, clientId, ciphertext, notify } = parsed.data;
 
     const group = await groupFor(user.id, groupId);
     if (!group) return notFound("Group not found");
@@ -104,7 +106,10 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
       // (not to a person the group still holds a device of but who no longer qualifies: the server has cut them off, see removal.ts)
       const people = await prisma.e2eeGroupMember.findMany({ where: { groupId }, select: { userId: true } });
       const fit = await qualifying(prisma, group, people.map((p) => p.userId));
-      publishToUsers(people.map((p) => p.userId).filter((id) => fit.has(id)), { type: "e2ee.message", groupId, seq: num(stored.seq) });
+      const readers = people.map((p) => p.userId).filter((id) => fit.has(id));
+      publishToUsers(readers, { type: "e2ee.message", groupId, seq: num(stored.seq) });
+      // A person with TheCord closed is told by Web Push, the same two words for everyone; only the people the sender's device named
+      announceToClosedBrowsers({ group, senderId: user.id, notify: notify ?? [], readers: new Set(readers) });
       return NextResponse.json({ id: stored.id, seq: num(stored.seq), epoch: num(stored.epoch) }, { status: 201 });
     } catch (error) {
       if (error instanceof Refused) return error.response;

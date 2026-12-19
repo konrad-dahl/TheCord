@@ -1,0 +1,373 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import ServerWorkspace, { type ServerWorkspaceProps } from "./ServerWorkspace";
+import type { ClientMessage } from "./ChatContainer";
+import type { SearchHit, SearchState } from "./MessageSearch";
+import type { SealedChannels, SealedServer } from "./sealed";
+import { useDirect, type DirectSignal } from "@/components/direct/DirectProvider";
+import { useE2ee } from "@/components/e2ee/E2eeProvider";
+import IdentitySetup from "@/components/e2ee/IdentitySetup";
+import type { IdentityEvent, Subscribe } from "@/components/e2ee/types";
+import { useI18n } from "@/i18n/I18nProvider";
+import type { AttachmentWire } from "@/lib/attachments";
+import { isInlineImage, UNKNOWN_TYPE } from "@/lib/file-type";
+import type { ChannelMessageView } from "@/lib/e2ee/channels";
+import type { FileRef } from "@/lib/e2ee/dm-protocol";
+import type { PublicUser } from "@/lib/public-user";
+import type { ReplyQuote } from "@/lib/reply";
+import { MIN_QUERY_LENGTH, SNIPPET_ELLIPSIS, snippetSource, type SnippetPart } from "@/lib/search";
+import { UploadAborted } from "@/lib/upload-client";
+
+/** The messages a page of the open channel holds before an older one is asked for. */
+const PAGE = 100;
+/** How many hits a page of the search shows. */
+const SEARCH_PAGE = 25;
+/** The width of a snippet: the characters kept before and after the first match. */
+const SNIPPET_BEFORE = 30;
+const SNIPPET_AFTER = 90;
+
+type Standing = "opening" | "ready" | "waiting" | "joining" | "failed";
+
+const lower = (value: string) => value.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
+
+/** The snippet of a message for a query: the text around the first matched word, matched words marked, an ellipsis where it is cut. */
+function snippetOf(text: string, query: string): SnippetPart[] {
+  const source = snippetSource(text);
+  const terms = lower(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  // The words are found on the source with accents kept and compared without them, so a match marks the characters the person sees
+  const words = [...source.matchAll(/[\p{L}\p{N}]+/gu)].map((m) => ({ start: m.index, end: m.index + m[0].length, folded: lower(m[0]) }));
+  const last = terms[terms.length - 1];
+  const hit = (folded: string) => terms.slice(0, -1).includes(folded) || (last !== undefined && folded.startsWith(last));
+  const matched = words.filter((w) => hit(w.folded));
+  if (matched.length === 0) return [{ text: source.slice(0, SNIPPET_BEFORE + SNIPPET_AFTER) + (source.length > SNIPPET_BEFORE + SNIPPET_AFTER ? SNIPPET_ELLIPSIS : ""), match: false }];
+  const from = Math.max(0, matched[0].start - SNIPPET_BEFORE);
+  const to = Math.min(source.length, matched[0].start + SNIPPET_AFTER);
+  const parts: SnippetPart[] = [];
+  let at = from;
+  for (const w of matched) {
+    if (w.start < from || w.end > to) continue;
+    if (w.start > at) parts.push({ text: source.slice(at, w.start), match: false });
+    parts.push({ text: source.slice(w.start, w.end), match: true });
+    at = w.end;
+  }
+  if (at < to) parts.push({ text: source.slice(at, to), match: false });
+  if (from > 0) parts.unshift({ text: SNIPPET_ELLIPSIS, match: false });
+  if (to < source.length) parts.push({ text: SNIPPET_ELLIPSIS, match: false });
+  return parts;
+}
+
+/** The start of a day in the viewer's own zone, as an instant (a date field's value is YYYY-MM-DD). */
+function startOfDay(date: string, plusDays = 0): number {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y, m - 1, d + plusDays).getTime();
+}
+
+/**
+ * The channel pages of a server while the encryption switch is on. The page is the plaintext workspace (ServerWorkspace: the channel
+ * list, the members, voice, the composer and the message list); what feeds it is the person's own device (`E2eeClient.channels`): the
+ * server's one group carries every public channel, each message is signed ciphertext the server cannot read, and the device opens it,
+ * counts what is unread and which messages mention the person, and searches the decrypted text. Until the device is ready the chat
+ * panel holds the identity screens; until it is in the server's group, a note says why. What the server held as plaintext before the
+ * switch is a read-only list of its own above the messages, labelled legacy.
+ *
+ * Nothing here polls: the person's stream says that a message was stored in a group (`e2ee.message`, no content), that a device asked
+ * into the group (`e2ee.join.requested`, answered by an owner's or a moderator's device) or that a member was approved
+ * (`e2ee.join.approved`), and each is answered once.
+ */
+export default function EncryptedServerWorkspace(props: ServerWorkspaceProps) {
+  const { serverId, currentMember, initialMembers, initialRoles = {}, initialChannels } = props;
+  const { t } = useI18n();
+  const direct = useDirect();
+  const phase = useE2ee();
+  const client = phase?.kind === "open" ? phase.client : null;
+  const [ready, setReady] = useState(false);
+  const [standing, setStanding] = useState<Standing>("opening");
+
+  // The device's state is read once it is open, from an external system
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (client) setReady(client.state === "ready");
+  }, [client]);
+
+  // What the adapter shows an author, a quote and a hit as: the page's own lists, pushed in by the workspace as they change
+  const people = useRef({
+    members: initialMembers as PublicUser[],
+    roles: initialRoles as Record<string, string>,
+    channels: initialChannels.map((c) => ({ id: c.id, name: c.name })),
+  });
+  /** Who wrote each message the device has shown, so a reply's quote can name its original's author. */
+  const authors = useRef(new Map<string, string>());
+  const listeners = useRef(new Set<() => void>());
+  const groupId = useRef<string | null>(null);
+  const viewerId = currentMember.user.id;
+
+  const userOf = useCallback(
+    (id: string): PublicUser => {
+      if (id === viewerId) return currentMember.user;
+      return people.current.members.find((m) => m.id === id) ?? { id, name: t.chat.deletedUser, avatarId: null };
+    },
+    [viewerId, currentMember.user, t.chat.deletedUser],
+  );
+
+  /** One decrypted message in the shape the shared list draws. */
+  const toClient = useCallback(
+    (view: ChannelMessageView): ClientMessage => {
+      authors.current.set(view.id, view.from);
+      const author = userOf(view.from);
+      const at = new Date(view.at).toISOString();
+      const quoteOf = view.replyTo ? authors.current.get(view.replyTo.id) : undefined;
+      const replyTo: ReplyQuote | null = view.replyTo ? { id: view.replyTo.id, excerpt: view.replyTo.excerpt, author: quoteOf ? userOf(quoteOf) : null } : null;
+      return {
+        id: view.id,
+        clientId: view.id,
+        content: view.text,
+        sentAt: at,
+        sequence: view.seq,
+        status: "SENT",
+        serverId,
+        channelId: view.channelId,
+        member: { id: author.id, role: people.current.roles[author.id] ?? "GUEST", user: author },
+        author,
+        createdAt: at,
+        replyToId: view.replyTo?.id ?? null,
+        replyTo,
+        replyToDeleted: false,
+        editedAt: view.edited ? at : null,
+        pinnedAt: null,
+        reactions: view.reactions.map((r) => ({ emoji: r.emoji, count: r.count, users: r.people.map(userOf) })),
+        attachments: view.files.map((f): AttachmentWire => ({ id: `${view.id}:${f.index}`, name: f.name, type: f.type, size: f.size, sealed: { messageId: view.id, index: f.index } })),
+      };
+    },
+    [serverId, userOf],
+  );
+
+  // One thing at a time on the device's side: a read that crosses another read or a send would only do the same work twice
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const serial = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
+    const next = queue.current.then(work, work);
+    queue.current = next.catch(() => undefined);
+    return next;
+  }, []);
+
+  const notify = useCallback(() => {
+    for (const listener of [...listeners.current]) listener();
+  }, []);
+
+  /** Takes in what the group holds (and the read markers of the person's other devices) and tells the page. */
+  const receive = useCallback(async () => {
+    if (!client) return;
+    try {
+      await serial(async () => {
+        await client.dm.receiveMarkers().catch(() => undefined);
+        await client.channels.receive(serverId);
+      });
+      notify();
+    } catch (error) {
+      // A page that was left while it read closed the device under it; any other failure is read again with the next event
+      if ((error as Error)?.message !== "closed") console.error("Failed to read the server's encrypted channels:", error);
+    }
+  }, [client, serverId, serial, notify]);
+
+  /** Makes the server's group or asks into it, adds the members' devices that are missing, and reads. */
+  const openGroup = useCallback(async () => {
+    if (!client) return;
+    try {
+      const result = await serial(() => client.channels.open(serverId, { members: people.current.members.map((m) => m.id) }));
+      groupId.current = result.groupId;
+      setStanding(!result.groupId ? "waiting" : !result.joined ? "joining" : "ready");
+      if (result.joined) {
+        await serial(() => client.dm.syncDevices().catch(() => undefined));
+        await receive();
+      }
+    } catch (error) {
+      if ((error as Error)?.message === "closed") return;
+      if (!(error as { name?: string })?.name?.includes("SetupRequired")) console.error("Failed to open the server's encrypted channels:", error);
+      setStanding("failed");
+    }
+  }, [client, serverId, serial, receive]);
+
+  useEffect(() => {
+    if (!client || !ready) return;
+    // The group is opened once the device is ready: a state set after the await, from an external system
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void openGroup();
+  }, [client, ready, openGroup]);
+
+  // The stream answers the events that concern this server's group, each once
+  const standingRef = useRef(standing);
+  useEffect(() => {
+    standingRef.current = standing;
+  });
+  useEffect(() => {
+    if (!client || !ready) return;
+    return direct.subscribe((signal: DirectSignal) => {
+      if (signal.type === "connected") {
+        // What was stored while the connection was down
+        if (standingRef.current === "ready") void receive();
+        else void openGroup();
+      } else if (signal.type === "e2ee.message") {
+        if (standingRef.current === "ready") {
+          if (signal.groupId === groupId.current) void receive();
+        } else if (standingRef.current === "joining" || standingRef.current === "waiting") {
+          // A message in a group this device was added to since: it may be this one
+          void openGroup();
+        }
+      } else if (signal.type === "e2ee.join.requested") {
+        if (signal.groupId === groupId.current) void serial(() => client.channels.admit(serverId).catch(() => undefined)).then(() => undefined);
+      } else if (signal.type === "e2ee.join.approved") {
+        if (signal.serverId === serverId) void client.requestJoinServer(serverId).catch(() => undefined).then(openGroup);
+      } else if (signal.type === "e2ee.removal") {
+        if (signal.groupId === groupId.current) void serial(() => client.applyRemovals(signal.groupId).catch(() => undefined));
+      }
+    });
+  }, [client, ready, direct, serverId, receive, openGroup, serial]);
+
+  // ---- the objects the shared pages are given ----
+
+  const objectUrls = useRef(new Map<string, Promise<{ url: string; name: string; type: string }>>());
+  useEffect(() => {
+    const urls = objectUrls.current;
+    return () => {
+      for (const opened of urls.values()) void opened.then((file) => URL.revokeObjectURL(file.url), () => undefined);
+      urls.clear();
+    };
+  }, []);
+
+  const channels = useMemo<SealedChannels | null>(() => {
+    if (!client) return null;
+    const device = client.channels;
+    return {
+      send: async (channelId, input) => {
+        const files = input.attachments.map((a) => a.sealed?.ref as FileRef).filter(Boolean);
+        const sent = await serial(() => device.send(serverId, channelId, { text: input.content, replyTo: input.replyTo?.id, ...(files.length ? { files } : {}) }));
+        if (sent.message) return toClient(sent.message);
+        // The send waits for an owner's or a moderator's device to finish a change of members: it goes out then and the next read shows it
+        const now = new Date().toISOString();
+        const me = currentMember.user;
+        return { id: crypto.randomUUID(), clientId: crypto.randomUUID(), content: input.content, sentAt: now, sequence: 0, status: "SENT", serverId, channelId, member: { id: me.id, role: currentMember.role, user: me }, author: me, createdAt: now, replyToId: input.replyTo?.id ?? null, replyTo: input.replyTo, replyToDeleted: false, editedAt: null, reactions: [], attachments: input.attachments };
+      },
+      edit: async (channelId, messageId, content) => {
+        await serial(() => device.edit(serverId, channelId, messageId, content));
+        const held = (await device.messages(serverId, channelId, { limit: 200 })).find((m) => m.id === messageId);
+        return { content: held?.text ?? content, editedAt: new Date().toISOString() };
+      },
+      remove: (channelId, messageId) => serial(() => device.remove(serverId, channelId, messageId)),
+      react: (channelId, messageId, emoji, on) => serial(() => device.react(serverId, channelId, messageId, emoji, on)),
+      older: async (channelId, beforeId) => (await device.messages(serverId, channelId, { before: beforeId, limit: 50 })).map(toClient),
+      upload: (channelId, file, onProgress) => {
+        let stopped = false;
+        const promise = (async (): Promise<AttachmentWire> => {
+          const data = new Uint8Array(await file.arrayBuffer());
+          if (stopped) throw new UploadAborted();
+          onProgress(0.2);
+          const ref = await serial(() => device.attach(serverId, channelId, file.name, file.type, data));
+          if (stopped) {
+            // Stopped while the ciphertext was on its way: it is the person's own upload, and theirs to delete
+            void fetch(`/api/attachments/${ref.id}`, { method: "DELETE", credentials: "include" }).catch(() => undefined);
+            throw new UploadAborted();
+          }
+          onProgress(1);
+          return { id: ref.id, name: ref.name, type: ref.type, size: ref.size, sealed: { messageId: "", index: -1, ref } };
+        })();
+        return {
+          promise,
+          abort: () => {
+            stopped = true;
+          },
+        };
+      },
+      openFile: (messageId, index) => {
+        const key = `${messageId}:${index}`;
+        let opened = objectUrls.current.get(key);
+        if (!opened) {
+          opened = device.download(serverId, messageId, index).then((file) => {
+            // What the sender called the type is shown only as a picture it really is; every other file is a plain download
+            const type = isInlineImage(file.type) ? file.type : UNKNOWN_TYPE;
+            return { url: URL.createObjectURL(new Blob([file.data as BlobPart], { type })), name: file.name, type };
+          });
+          opened.catch(() => objectUrls.current.delete(key));
+          objectUrls.current.set(key, opened);
+        }
+        return opened;
+      },
+    };
+  }, [client, serverId, serial, toClient, currentMember.user, currentMember.role]);
+
+  const subscribeIdentity = useCallback<Subscribe>((handler) => direct.subscribe((signal) => handler(signal as IdentityEvent)), [direct]);
+
+  let gate: ReactNode = null;
+  if (phase?.kind === "failed") {
+    gate = (
+      <p className="inline-error direct-sealed-state" role="alert">
+        {t.sealedChannels.failed}
+      </p>
+    );
+  } else if (!client) {
+    gate = (
+      <p className="direct-sealed-state" role="status">
+        {t.sealedChannels.starting}
+      </p>
+    );
+  } else if (!ready) {
+    gate = <IdentitySetup client={client} subscribe={subscribeIdentity} onReady={() => setReady(true)} />;
+  } else if (standing !== "ready") {
+    gate = (
+      <p className={`direct-sealed-state${standing === "failed" ? " inline-error" : ""}`} role={standing === "failed" ? "alert" : "status"}>
+        {standing === "opening" ? t.sealedChannels.starting : standing === "waiting" ? t.sealedChannels.waitingForAdmin : standing === "joining" ? t.sealedChannels.joining : t.sealedChannels.failed}
+      </p>
+    );
+  }
+
+  const sealed = useMemo<SealedServer>(() => {
+    // Before the device is open nothing can be read or sent, and `gate` stands in the chat's place
+    const device = client?.channels ?? null;
+    const refuse = async (): Promise<never> => {
+      throw new Error("The device is not ready");
+    };
+    return {
+      gate,
+      // The functions in `channels` read refs only when they are called, not while the page draws
+      // eslint-disable-next-line react-hooks/refs
+      channels: channels ?? { send: refuse, edit: refuse, remove: refuse, react: refuse, older: refuse, upload: () => ({ promise: refuse(), abort: () => undefined }), openFile: refuse },
+      page: async (channelId, around) => {
+        if (!device) return { messages: [], hasOlder: false };
+        const views = await device.messages(serverId, channelId, { limit: around ? 1_000_000 : PAGE + 1 });
+        const hasOlder = !around && views.length > PAGE;
+        return { messages: (hasOlder ? views.slice(1) : views).map(toClient), hasOlder };
+      },
+      unread: async () => (device ? (await device.unread(serverId)).channels : {}),
+      markRead: async (channelId, upTo) => {
+        if (device && upTo > 0) await serial(() => device.markRead(serverId, channelId, upTo).then(() => undefined));
+      },
+      search: async (state: SearchState, cursor) => {
+        const query = state.q.trim();
+        if (!device || query.length < MIN_QUERY_LENGTH) return { results: [], nextCursor: null };
+        const found = await device.search(serverId, query, { ...(state.channel ? { channelId: state.channel } : {}), limit: 10_000 });
+        const after = state.after ? startOfDay(state.after) : null;
+        const before = state.before ? startOfDay(state.before, 1) : null;
+        const hits = found.filter(({ message }) => (!state.from || message.from === state.from) && (after === null || message.at >= after) && (before === null || message.at < before));
+        const offset = Number(cursor ?? 0) || 0;
+        const results: SearchHit[] = hits.slice(offset, offset + SEARCH_PAGE).map(({ message }) => ({
+          message: toClient(message) as unknown as SearchHit["message"],
+          channel: { id: message.channelId, name: people.current.channels.find((c) => c.id === message.channelId)?.name ?? "" },
+          snippet: snippetOf(message.text, query),
+        }));
+        return { results, nextCursor: offset + SEARCH_PAGE < hits.length ? String(offset + SEARCH_PAGE) : null };
+      },
+      sync: (input) => {
+        people.current = input;
+      },
+      subscribe: (listener) => {
+        listeners.current.add(listener);
+        return () => {
+          listeners.current.delete(listener);
+        };
+      },
+    };
+    // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channels, client, serverId, toClient, serial, ready, standing, phase?.kind]);
+
+  return <ServerWorkspace {...props} sealed={sealed} />;
+}

@@ -17,7 +17,9 @@ import type { RealtimeChannel, WireEvent } from "@/lib/realtime/bus";
 import { applyUnreadEvent, clearChannel, totalMentions, type UnreadMap } from "@/lib/realtime/unread";
 import { useMentionTitle } from "@/components/useMentionTitle";
 import { ServerNotificationsProvider, useServerNotificationState } from "@/components/notifications/ServerNotifications";
-import type { ServerSettings } from "@/lib/notification-levels";
+import { applyLevel, resolveLevel, type ServerSettings } from "@/lib/notification-levels";
+import type { SealedServer, SealedUnread } from "./sealed";
+import LegacyChannelMessages from "./LegacyChannelMessages";
 import { Panel, usePanels } from "./Panels";
 import { applyChannelEvent, firstChannel, sortChannels } from "@/lib/realtime/channel";
 import { applyVoiceEvent, emptyVoice, voiceFromList, type VoiceState } from "@/lib/voice/state";
@@ -26,13 +28,13 @@ import { useVoice } from "./useVoice";
 import VoicePanel from "./VoicePanel";
 import VoiceDock from "./VoiceDock";
 import Link from "next/link";
-import { applyRealtimeEvent, mergeSnapshot } from "@/lib/realtime/merge";
+import { applyRealtimeEvent, compareMessages, mergeSnapshot } from "@/lib/realtime/merge";
 import { pathTo } from "@/site/routes";
 import { messageAuthor } from "@/lib/message-author";
 import { canPinMessages, withPinChange } from "@/lib/pins";
 import ChannelPins from "./ChannelPins";
 
-interface ServerWorkspaceProps {
+export interface ServerWorkspaceProps {
   serverId: string;
   /** The server's name and its actions, built by the page; they sit on top of the channel column. */
   header: ReactNode;
@@ -63,6 +65,12 @@ interface ServerWorkspaceProps {
   initialMessageId?: string | null;
   /** Voice is set up on this installation: the owner can make voice channels, and a person can join them. */
   voiceAvailable?: boolean;
+  /**
+   * The server's channels are end-to-end encrypted (the encryption switch is on): the messages, what is unread, the read marks and
+   * the search come from the device through these functions and not from the message routes, and there are no pins. Absent, every
+   * request below goes to the routes as it always did. Made by EncryptedServerWorkspace, which is the only part that holds keys.
+   */
+  sealed?: SealedServer;
 }
 
 /** What a (re)connect fetches: the server's channels, its members, what is unread and the recent messages of the channel on show. */
@@ -84,6 +92,23 @@ interface Page {
   readAt: string | null;
   /** Null when voice could not be fetched: the picture the workspace has stays. */
   voice: VoiceState | null;
+  /** Set for an encrypted server: what the device holds for the channel on show, and whether it holds older messages. */
+  sealedPage: { hasOlder: boolean; unread: Record<string, SealedUnread> } | null;
+}
+
+/** The device's counts as the picture of unread the lists draw, after the person's notification level for each channel. */
+function unreadFromDevice(raw: Record<string, SealedUnread>, settings: ServerSettings): UnreadMap {
+  return Object.fromEntries(Object.entries(raw).map(([id, counts]) => [id, applyLevel(resolveLevel(settings, id).level, { unread: counts.count, mentions: counts.mentions, replies: counts.replies })]));
+}
+
+/** What the device read replaces what the list held, but a message still being sent, failed, or newer than anything the read saw (its own send landing meanwhile) stays. */
+function mergeSealed(prev: ClientMessage[], page: ClientMessage[]): ClientMessage[] {
+  const newest = Math.max(0, ...page.map((m) => m.sequence));
+  const ids = new Set(page.map((m) => m.id));
+  const local = prev.filter((m) => m.status === "PENDING" || m.status === "FAILED");
+  const ahead = prev.filter((m) => m.status === "SENT" && m.sequence > newest && !ids.has(m.id));
+  const localClientIds = new Set(local.map((m) => m.clientId));
+  return [...local, ...ahead, ...page.filter((m) => !localClientIds.has(m.clientId)).map((m) => ({ ...m, status: "SENT" as const }))].sort(compareMessages);
 }
 
 /** The notification settings of a person who never chose any: every channel follows all messages. */
@@ -122,11 +147,18 @@ export default function ServerWorkspace({
   initialTimeout = null,
   initialMessageId = null,
   voiceAvailable = false,
+  sealed,
 }: ServerWorkspaceProps) {
   const router = useRouter();
   const { lang, t } = useI18n();
   const panels = usePanels();
 
+  // The device's side of an encrypted server, and the notification settings its counts are read through, between two renders
+  const sealedRef = useRef(sealed);
+  const settingsRef = useRef(initialNotifications);
+  useEffect(() => {
+    sealedRef.current = sealed;
+  });
   const [channels, setChannels] = useState(initialChannels);
   // The newest list, readable by the stream's handlers and the key handler between two renders.
   const channelsRef = useRef(initialChannels);
@@ -237,7 +269,9 @@ export default function ServerWorkspace({
     if (aroundRef.current && aroundRef.current.channelId !== channelId) aroundRef.current = null;
     // A voice channel holds no messages: there is nothing to fetch for it
     const showsVoice = channelsRef.current.find((c) => c.id === channelId)?.kind === "VOICE";
-    const messagesPath = channelId && !showsVoice ? `/api/servers/${serverId}/channels/${channelId}/messages` : null;
+    // An encrypted server's messages, what is unread and the pins are not on the server in any form it can read: the device has them
+    const encrypted = sealedRef.current !== undefined;
+    const messagesPath = channelId && !showsVoice && !encrypted ? `/api/servers/${serverId}/channels/${channelId}/messages` : null;
     const fetchMessages = async () => {
       if (!messagesPath) return { res: null, windowed: false };
       if (aroundRef.current) {
@@ -252,8 +286,8 @@ export default function ServerWorkspace({
       fetch(`/api/servers/${serverId}/channels`, { credentials: "include" }),
       fetchMessages(),
       optional(`/api/servers/${serverId}/members`),
-      optional(`/api/servers/${serverId}/unread`),
-      channelId ? optional(`/api/servers/${serverId}/channels/${channelId}/pins`) : null,
+      encrypted ? null : optional(`/api/servers/${serverId}/unread`),
+      channelId && !encrypted ? optional(`/api/servers/${serverId}/channels/${channelId}/pins`) : null,
       optional(`/api/servers/${serverId}/voice`),
     ]);
 
@@ -264,9 +298,19 @@ export default function ServerWorkspace({
 
     const channelsData = await channelsRes.json();
     const messagesData = messagesRes?.ok ? await messagesRes.json() : null;
+    // The device reads the channel (all of it when a message is asked for: it holds what it has opened) once it can; until then the gate is shown
+    const device = sealedRef.current;
+    let sealedPage: Page["sealedPage"] = null;
+    let sealedMessages: ClientMessage[] = [];
+    if (device && !device.gate) {
+      const around = aroundRef.current && aroundRef.current.channelId === channelId ? aroundRef.current.messageId : null;
+      const read = channelId && !showsVoice ? await device.page(channelId, around).catch(() => null) : null;
+      if (read) sealedMessages = read.messages;
+      sealedPage = { hasOlder: read?.hasOlder ?? false, unread: await device.unread().catch(() => ({})) };
+    }
     return {
       channels: channelsData.channels || [],
-      messages: messagesData?.messages || [],
+      messages: sealedPage ? sealedMessages : messagesData?.messages || [],
       pins: Array.isArray(pinsData?.pins) ? pinsData.pins : null,
       channelId,
       readAt: !windowed && typeof messagesData?.readAt === "string" ? messagesData.readAt : null,
@@ -278,11 +322,23 @@ export default function ServerWorkspace({
       // Only the answer's own shape is taken: a map of channel ids
       unread: unreadData?.channels && typeof unreadData.channels === "object" && !Array.isArray(unreadData.channels) ? unreadData.channels : null,
       voice: Array.isArray(voiceData?.participants) ? voiceFromList(voiceData.participants) : null,
+      sealedPage,
     };
   };
 
   /** Ask the server what is unread: its answer is the truth, and the picture takes it whole. */
   const refreshUnread = async () => {
+    const device = sealedRef.current;
+    if (device) {
+      // What is unread is counted on the device from the messages it has opened
+      if (device.gate) return;
+      try {
+        setUnread(unreadFromDevice(await device.unread(), settingsRef.current));
+      } catch {
+        // The next read of the group counts again.
+      }
+      return;
+    }
     try {
       const res = await fetch(`/api/servers/${serverId}/unread`, { credentials: "include" });
       if (res.ok) setUnread((await res.json()).channels);
@@ -294,15 +350,20 @@ export default function ServerWorkspace({
   // The person's notification settings for this server, kept on the server: a change asks for what is unread again, since
   // the level decides what counts, and one made on another device arrives on the person's own stream
   const notifications = useServerNotificationState(serverId, initialNotifications, () => void refreshUnread());
+  useEffect(() => {
+    settingsRef.current = notifications.settings;
+  });
 
   // The page replaces the list (see mergeSnapshot), so "load older" starts over from it.
   const applyPage = (page: Page) => {
     updateChannels(sortChannels(page.channels));
-    setHasMoreMessages(page.window ? page.window.hasOlder : page.messages.length >= 100);
+    setHasMoreMessages(page.sealedPage ? page.sealedPage.hasOlder : page.window ? page.window.hasOlder : page.messages.length >= 100);
     setHasNewer(page.window?.hasNewer ?? false);
-    if (!page.window) setAnchor(null);
+    // A message asked for by a search hit or a link is scrolled to and marked; the device holds all of the channel, so the list is not a window
+    if (!page.window && !(page.sealedPage && aroundRef.current)) setAnchor(null);
     setLoaded(true);
-    setMessages((prev) => mergeSnapshot(prev, page.messages));
+    setMessages((prev) => (page.sealedPage ? mergeSealed(prev, page.messages) : mergeSnapshot(prev, page.messages)));
+    if (page.sealedPage) setUnread(unreadFromDevice(page.sealedPage.unread, settingsRef.current));
     if (page.pins && page.channelId === channelId) setPins(page.pins);
     if (page.members) setMembers(page.members);
     if (page.roles) setRoles(page.roles);
@@ -316,6 +377,11 @@ export default function ServerWorkspace({
     // The list is the truth about who is in a room; whoever was marked as speaking and is still in it stays marked
     if (page.voice) setVoice((prev) => voiceFromList(Object.values(page.voice!.participants), prev));
   };
+
+  // The device shows an author by the name and role the page holds for them
+  useEffect(() => {
+    sealedRef.current?.sync({ members, roles, channels: channels.map((c) => ({ id: c.id, name: c.name })) });
+  }, [members, roles, channels]);
 
   // The person's own voice connection lives here, above the channel on show, so they can read another channel while they talk
   const voiceUserId = currentMember.user.id;
@@ -454,6 +520,38 @@ export default function ServerWorkspace({
     onConnected: reportVisibility,
   });
 
+  // An encrypted server: when the device took in something new (the live stream's content-free event, read by the part that holds the
+  // keys), or became able to read at all, the open channel and what is unread are read from it again. Nothing polls.
+  const gateOpen = sealed ? sealed.gate === null : false;
+  const [openedGate, setOpenedGate] = useState(gateOpen);
+  if (openedGate !== gateOpen) {
+    setOpenedGate(gateOpen);
+    if (!gateOpen) setLoaded(false);
+  }
+  const refreshSealed = useCallback(async () => {
+    const device = sealedRef.current;
+    if (!device || device.gate) return;
+    const showing = channelsRef.current.find((c) => c.id === channelId);
+    try {
+      if (channelId && showing && showing.kind !== "VOICE") {
+        const read = await device.page(channelId, aroundRef.current && aroundRef.current.channelId === channelId ? aroundRef.current.messageId : null);
+        setMessages((prev) => mergeSealed(prev, read.messages));
+        setHasMoreMessages(read.hasOlder);
+        setLoaded(true);
+      }
+      setUnread(unreadFromDevice(await device.unread(), settingsRef.current));
+    } catch {
+      // The next event reads again.
+    }
+  }, [channelId]);
+  useEffect(() => {
+    if (!sealed || !gateOpen) return;
+    void refreshSealed();
+    return sealed.subscribe(() => void refreshSealed());
+    // The subscription belongs to the device's side and to the channel on show, not to each render of the object
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gateOpen, refreshSealed]);
+
   // The connection stays when the viewer opens another channel; the new channel's page is fetched over it.
   const fetchedFor = useRef(channelId);
   useEffect(() => {
@@ -508,14 +606,33 @@ export default function ServerWorkspace({
   }, [typing]);
 
   // The open channel counts as read once its newest message has been in view, in a visible tab, for a moment.
-  const newestId = useMemo(
-    () => messages.findLast((m) => m.channelId === channelId && m.status === "SENT")?.id ?? null,
+  const newest = useMemo(
+    () => messages.findLast((m) => m.channelId === channelId && m.status === "SENT") ?? null,
     [messages, channelId],
   );
+  const newestId = newest?.id ?? null;
+  const newestSeq = newest?.sequence ?? 0;
   useEffect(() => {
     if (!channelId || !loaded || !atBottom || !visible || !newestId || hasNewer) return;
     if (posted.current.get(channelId) === newestId) return;
 
+    const device = sealedRef.current;
+    if (device) {
+      if (device.gate) return;
+      // The mark is the group's number of the newest message the device has opened, sent to the person's own devices as a signed message
+      const timer = setTimeout(() => {
+        device.markRead(channelId, newestSeq).then(
+          () => {
+            posted.current.set(channelId, newestId);
+            setUnread((prev) => clearChannel(prev, channelId));
+          },
+          () => {
+            // Sent again the next time something changes; a marker that did not go changes nothing for anyone else.
+          },
+        );
+      }, READ_DEBOUNCE_MS);
+      return () => clearTimeout(timer);
+    }
     const timer = setTimeout(() => {
       fetch(`/api/servers/${serverId}/channels/${channelId}/read`, {
         method: "POST",
@@ -533,7 +650,7 @@ export default function ServerWorkspace({
         });
     }, READ_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [serverId, channelId, loaded, atBottom, visible, newestId, hasNewer]);
+  }, [serverId, channelId, loaded, atBottom, visible, newestId, newestSeq, hasNewer, gateOpen]);
 
   // The tab's title carries the mentions waiting in every server: (3) TheCord
   useMentionTitle(totalMentions(unread) + otherMentions, [channelId]);
@@ -714,6 +831,8 @@ export default function ServerWorkspace({
               onChange={(next) => setSearch((prev) => ({ ...prev, ...next }))}
               onClose={() => setSearch((prev) => ({ ...prev, open: false }))}
               onPick={openHit}
+              source={sealed?.search}
+              note={sealed ? t.sealedChannels.searchNote : undefined}
             />
           )}
           {/* The bar over the messages: on a phone it holds the way to the drawer and to the members */}
@@ -758,7 +877,7 @@ export default function ServerWorkspace({
                 )}
               </div>
             )}
-            {active && (
+            {active && !sealed && (
               <ChannelPins
                 // Another channel has its own pins: the panel starts closed
                 key={active.id}
@@ -811,6 +930,13 @@ export default function ServerWorkspace({
                   </button>
                 </div>
               )}
+              {/* What the server held as plaintext before the switch: its own list, labelled, read-only, apart from the encrypted messages */}
+              {sealed && <LegacyChannelMessages serverId={serverId} channelId={active.id} names={names} />}
+              {sealed?.gate ? (
+                <div className="direct-identity" data-sealed-gate>
+                  {sealed.gate}
+                </div>
+              ) : (
               <ChatContainer
                 key={`${active.id}:${epoch}`}
                 serverId={serverId}
@@ -828,10 +954,13 @@ export default function ServerWorkspace({
                 onAtBottomChange={setAtBottom}
                 timedOut={timedOut}
                 onTimedOut={setTimedOut}
-                canPin={canPinMessages(currentMember.role)}
+                canPin={!sealed && canPinMessages(currentMember.role)}
                 anchor={anchor && anchor.channelId === active.id ? { id: anchor.id, n: anchor.n } : null}
                 readAt={openedAt?.channelId === active.id ? openedAt.readAt : null}
+                sealed={sealed?.channels}
+                sealedHint={sealed ? t.sealedChannels.hint : undefined}
               />
+              )}
             </>
           ) : !channelId ? (
             <div className="chat-state">

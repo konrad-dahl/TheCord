@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useRef, Dispatch, SetStateAction, useState } from "react";
 import { MemberRole } from "@prisma/client";
 import type { ClientMessage, SealedDirect } from "./ChatContainer";
+import type { SealedChannels } from "./sealed";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
 import Avatar from "@/components/Avatar";
@@ -76,6 +77,8 @@ interface MessageListProps {
    * channel's own is built from serverId and channelId when it is not given), how a fetched message becomes a list
    * message, and the empty-state text. A direct list has no replies and no reactions, and only the author deletes.
    */
+  /** An end-to-end encrypted server's channel: older pages, reactions, edits and deletes go through the device (see sealed.ts). */
+  sealed?: SealedChannels;
   direct?: {
     messagesPath: string;
     toClient: (raw: never) => ClientMessage;
@@ -107,6 +110,7 @@ export default function MessageList({
   anchor = null,
   readAt = null,
   canPin = false,
+  sealed,
   direct,
 }: MessageListProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -197,6 +201,18 @@ export default function MessageList({
 
   /** One page of messages older than `beforeId`, put into the list. Resolves to the page, oldest first. */
   const fetchOlder = async (beforeId: string): Promise<ClientMessage[]> => {
+    if (sealed) {
+      // The device holds what it has opened: the page is read from it, and nothing is fetched
+      const held = await sealed.older(channelId, beforeId);
+      if (held.length < 50) setHasMoreMessages(false);
+      if (held.length > 0) {
+        setMessages((prev) => {
+          const existingIds = new Set(prev.map((m) => m.id));
+          return [...held.filter((m) => !existingIds.has(m.id)).map((m) => ({ ...m, status: "SENT" as const })), ...prev].sort(compareMessages);
+        });
+      }
+      return held;
+    }
     const res = await fetch(`${messagesPath}?before=${beforeId}&limit=50`, {
       credentials: "include",
     });
@@ -315,6 +331,10 @@ export default function MessageList({
 
     setMessages((prev) => applyRealtimeEvent(prev, event(mine ? "reaction.removed" : "reaction.added")));
     try {
+      if (sealed) {
+        await sealed.react(channelId, message.id, emoji, !mine);
+        return;
+      }
       const res = mine
         ? await fetch(`${path}/${encodeURIComponent(emoji)}`, { method: "DELETE", credentials: "include" })
         : await fetch(path, {
@@ -385,6 +405,13 @@ export default function MessageList({
   const handleDeleteMessage = async (messageId: string, reason?: string) => {
     setDeletingMessageId(messageId);
     try {
+      if (sealed) {
+        await sealed.remove(channelId, messageId);
+        setRemovingMessageId(null);
+        setConfirmingMessageId(null);
+        setMessages((prev) => withoutMessage(prev, messageId));
+        return;
+      }
       if (direct?.sealed) {
         await direct.sealed.remove(messageId);
         setRemovingMessageId(null);
@@ -434,6 +461,13 @@ export default function MessageList({
     }
 
     try {
+      if (sealed) {
+        const saved = await sealed.edit(channelId, messageId, toTokens(editContent, editPicks));
+        setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, content: saved.content, editedAt: saved.editedAt } : m)));
+        setEditingMessageId(null);
+        setEditContent("");
+        return;
+      }
       if (direct?.sealed) {
         const saved = await direct.sealed.edit(messageId, toTokens(editContent, editPicks));
         setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, content: saved.content, editedAt: saved.editedAt } : m)));
@@ -767,7 +801,8 @@ export default function MessageList({
           : isOwnMessage || // Anyone can delete own messages
             outranks(currentMember.role, author.role as MemberRole); // Owner: moderators' and guests'; Moderator: guests'
         // Someone else's message goes with a reason, for the moderation log (a direct conversation has no moderation)
-        const needsReason = !direct && !isOwnMessage;
+        // (an encrypted channel's removal is a signed message to the group, which has no log to give a reason to)
+        const needsReason = !direct && !sealed && !isOwnMessage;
 
         // In debug mode, show delete button on all messages (a direct conversation has no roles to try)
         const showDeleteButton = canDelete || (isDebug && !direct);
@@ -894,6 +929,8 @@ export default function MessageList({
                 )}
                 {canSafety && (
                   <>
+                    {/* A report names a message the server holds; an encrypted channel's messages are ciphertext to it, so there is nothing to name */}
+                    {!sealed && (
                     <button
                       type="button"
                       tabIndex={buttonTab}
@@ -908,6 +945,7 @@ export default function MessageList({
                     >
                       <Icon name="flag" />
                     </button>
+                    )}
                     <button
                       type="button"
                       tabIndex={buttonTab}
@@ -943,7 +981,7 @@ export default function MessageList({
                     <Icon name={copiedId === message.id ? "check" : "link"} />
                   </button>
                 )}
-                {!direct && (canPin || isDebug) && (
+                {!direct && !sealed && (canPin || isDebug) && (
                   <button
                     type="button"
                     tabIndex={buttonTab}

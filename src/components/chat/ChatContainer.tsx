@@ -14,6 +14,8 @@ import type { ReplyQuote } from "@/lib/reply";
 import { TYPING_INTERVAL_MS } from "@/lib/realtime/typing";
 import type { DirectMessageWire } from "@/lib/realtime/direct";
 import type { AttachmentWire } from "@/lib/attachments";
+import type { SealedChannels } from "./sealed";
+import { SealedFilesProvider } from "./SealedFiles";
 
 export type MessageStatus = "PENDING" | "SENT" | "FAILED";
 
@@ -99,6 +101,12 @@ interface ChatContainerProps {
    * `serverId` is empty and `channelId` is the conversation's id. There is no typing signal, no reply and no
    * mention list, and `blockedNote` (when the two share no server any more) replaces the composer with that note.
    */
+  /**
+   * An end-to-end encrypted server's channel: send, edit, delete, react, older pages and files go through the device
+   * (see sealed.ts) and nothing is posted to the message routes. `hint` replaces the line that explains the keys.
+   */
+  sealed?: SealedChannels;
+  sealedHint?: string;
   direct?: {
     messagesPath: string;
     /** Where a file picked in the composer is uploaded. */
@@ -131,6 +139,8 @@ export default function ChatContainer({
   readAt = null,
   timedOut = null,
   onTimedOut,
+  sealed,
+  sealedHint,
   direct,
 }: ChatContainerProps) {
   const names = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
@@ -202,6 +212,11 @@ export default function ChatContainer({
 
       // Background sync
       try {
+        if (sealed) {
+          const stored = await sealed.send(channelId, { content, replyTo: reply, attachments });
+          setMessages((prev) => prev.map((m) => (m.clientId === clientId ? { ...stored, status: "SENT" as const } : m)));
+          return;
+        }
         if (direct?.sealed) {
           const sealed = await direct.sealed.send(content);
           setMessages((prev) => prev.map((m) => (m.clientId === clientId ? { ...sealed, status: "SENT" as const } : m)));
@@ -264,7 +279,7 @@ export default function ChatContainer({
         );
       }
     },
-    [serverId, channelId, messagesPath, direct, currentMember, replyingTo, isDebug, logAction, t, err, setMessages, onTimedOut]
+    [serverId, channelId, messagesPath, direct, sealed, currentMember, replyingTo, isDebug, logAction, t, err, setMessages, onTimedOut]
   );
 
   // Retry failed message
@@ -286,6 +301,11 @@ export default function ChatContainer({
 
       // Retry sync
       try {
+        if (sealed) {
+          const stored = await sealed.send(channelId, { content: message.content, replyTo: message.replyTo ?? null, attachments: message.attachments ?? [] });
+          setMessages((prev) => prev.map((m) => (m.clientId === message.clientId ? { ...stored, status: "SENT" as const } : m)));
+          return;
+        }
         if (direct?.sealed) {
           const sealed = await direct.sealed.send(message.content);
           setMessages((prev) => prev.map((m) => (m.clientId === message.clientId ? { ...sealed, status: "SENT" as const } : m)));
@@ -336,10 +356,10 @@ export default function ChatContainer({
         );
       }
     },
-    [messagesPath, direct, setMessages]
+    [messagesPath, channelId, direct, sealed, setMessages]
   );
 
-  return (
+  const body = (
     <div className="chat-container">
       <div className="chat-feed">
         <MessageList
@@ -364,6 +384,7 @@ export default function ChatContainer({
           anchor={anchor}
           canPin={canPin}
           readAt={readAt}
+          sealed={sealed}
           direct={direct}
         />
       </div>
@@ -375,12 +396,13 @@ export default function ChatContainer({
           onSendMessage={sendMessage}
           attachmentsPath={attachmentsPath}
           noFiles={Boolean(direct?.sealed)}
+          upload={sealed ? (file, onProgress) => sealed.upload(channelId, file, onProgress) : undefined}
           members={members}
           typingNames={typingNames}
           onTyping={canPost && !direct ? signalTyping : undefined}
           replyingTo={replyingTo}
           onCancelReply={() => setReplyingTo(null)}
-          hint={direct?.hint}
+          hint={direct?.hint ?? sealedHint}
           draftScope={draftScopeOf(currentMember.user.id, channelId, !!direct)}
           blockedNote={direct?.blockedNote ?? timeoutNote}
         />
@@ -390,4 +412,6 @@ export default function ChatContainer({
       <DebugConsole />
     </div>
   );
+  // The bytes of an encrypted channel's files are opened on this device: the provider tells the list and the viewer where
+  return sealed ? <SealedFilesProvider openFile={sealed.openFile}>{body}</SealedFilesProvider> : body;
 }

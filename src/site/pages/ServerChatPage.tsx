@@ -7,6 +7,9 @@ import { getActiveTimeout, getBan, toTimeoutWire } from "@/lib/moderation-db";
 import { roleCanModerate } from "@/lib/moderation";
 import BannedNotice from "@/site/pages/BannedNotice";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
+import EncryptedServerWorkspace from "@/components/chat/EncryptedServerWorkspace";
+import E2eeProvider from "@/components/e2ee/E2eeProvider";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import ServerRail from "@/components/chat/ServerRail";
 import { Panel, PanelTrack } from "@/components/chat/Panels";
 import MembersList from "@/components/chat/MembersList";
@@ -147,15 +150,18 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
     orderBy: { createdAt: "asc" }, // the rail keeps the order the person joined in, so its tiles stay where they are
     select: { ...membershipForUnread(user.id), server: { select: { name: true, iconId: true, channels: channelsForUnread(user.id) } } },
   });
-  const unreadMap = await unreadByChannel(memberships);
+  // With the encryption switch on, what is unread is counted on the person's device from the messages it has opened (the server holds
+  // ciphertext it cannot count), so the page starts with nothing unread and the workspace fills it in once the device is ready
+  const encrypted = e2eeEnabled();
+  const unreadMap = encrypted ? new Map<string, { unread: boolean; mentions: number }>() : await unreadByChannel(memberships);
   const initialUnread = Object.fromEntries(channels.map((c) => [c.id, unreadMap.get(c.id) ?? { unread: false, mentions: 0 }]));
   // The person's own notification settings for this server, for the menus; a channel they cannot read has no entry
   const ownMembership = memberships.find((m) => m.serverId === serverId);
   const readable = new Set(channels.map((c) => c.id));
   const ownNotifications = toServerSettings((ownMembership?.notifications ?? []).filter((row) => row.channelId === null || readable.has(row.channelId)));
-  const otherMentions = memberships
-    .filter((m) => m.serverId !== serverId)
-    .reduce((sum, m) => sum + serverUnread(m.server.channels, unreadMap).mentions, 0);
+  const otherMentions = encrypted
+    ? 0
+    : memberships.filter((m) => m.serverId !== serverId).reduce((sum, m) => sum + serverUnread(m.server.channels, unreadMap).mentions, 0);
 
   // The person's servers for the phone's rail, each with what is unread in it
   const railServers = memberships.map((m) => ({ id: m.serverId, name: m.server.name, iconId: m.server.iconId, ...serverUnread(m.server.channels, unreadMap) }));
@@ -236,33 +242,38 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
     </div>
   );
 
+  // The same props for both workspaces: the encrypted one only changes where the messages, what is unread and the search come from
+  const workspaceProps = {
+    serverId,
+    header,
+    rail: <ServerRail servers={railServers} activeId={serverId} />,
+    initialChannels: channels,
+    channelId: channelId ?? null,
+    currentMember: { id: member.id, role: member.role, user: toPublicUser(user) },
+    isRestricted: server.isRestricted,
+    initialMembers: server.members.map((m) => toPublicUser(m.user)),
+    initialRoles: Object.fromEntries(server.members.map((m) => [m.userId, m.role])),
+    initialUnread,
+    initialNotifications: ownNotifications,
+    otherMentions,
+    initialTimeout: ownTimeout ? toTimeoutWire(ownTimeout) : null,
+    initialMessageId: linkedMessageId,
+    voiceAvailable: readVoiceConfig() !== null,
+  };
+
   return (
     <BlocksProvider initial={blockedIds}>
     <PresenceProvider>
       {/* Three columns on a wide screen; on a phone a row of panels to swipe between: drawer, chat, members */}
       <PanelTrack className="server-chat-page has-panels">
         {/* Channel column (server name on top) and the chat; the workspace holds the live connection for both */}
-        <ServerWorkspace
-          serverId={serverId}
-          header={header}
-          rail={<ServerRail servers={railServers} activeId={serverId} />}
-          initialChannels={channels}
-          channelId={channelId ?? null}
-          currentMember={{
-            id: member.id,
-            role: member.role,
-            user: toPublicUser(user),
-          }}
-          isRestricted={server.isRestricted}
-          initialMembers={server.members.map((m) => toPublicUser(m.user))}
-          initialRoles={Object.fromEntries(server.members.map((m) => [m.userId, m.role]))}
-          initialUnread={initialUnread}
-          initialNotifications={ownNotifications}
-          otherMentions={otherMentions}
-          initialTimeout={ownTimeout ? toTimeoutWire(ownTimeout) : null}
-          initialMessageId={linkedMessageId}
-          voiceAvailable={readVoiceConfig() !== null}
-        />
+        {encrypted ? (
+          <E2eeProvider enabled profile={user.id}>
+            <EncryptedServerWorkspace key={serverId} {...workspaceProps} />
+          </E2eeProvider>
+        ) : (
+          <ServerWorkspace {...workspaceProps} />
+        )}
 
         {/* Sidebar: Members */}
         <Panel name="members">

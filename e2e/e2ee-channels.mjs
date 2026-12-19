@@ -29,7 +29,7 @@ if (!executablePath || !existsSync(executablePath)) {
 process.env.E2EE_ENABLED = "true";
 process.env.NEXT_PUBLIC_AUTH_MODE = "demo";
 
-const S = "s1";
+const S = "00000000-aaaa-4000-8000-000000000001";
 const GENERAL = "11111111-aaaa-4111-8111-111111111111";
 const RANDOM = "22222222-aaaa-4222-8222-222222222222";
 const PEOPLE = { alice: { id: "u-alice", name: "Anna Svensson" }, bob: { id: "u-bob", name: "Bertil Karlsson" } };

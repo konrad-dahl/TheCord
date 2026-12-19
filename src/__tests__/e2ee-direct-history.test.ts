@@ -148,6 +148,33 @@ describe("a second device and the history", () => {
     expect((await phone.dm.receive(CONVERSATION)).messages).toHaveLength(4);
   });
 
+  it("is enrolled the way the page does it (a code typed on the first device), reads nothing from before, then the same history once the person approves", async () => {
+    const { a, b } = await withHistory();
+    const phone = await device(newBrowser(), "alice", "alice-phone");
+    expect((await phone.open()).state).toBe("enrol");
+    const asked = await phone.requestEnrolment();
+    await a.approveEnrolment(asked.code);
+    expect(await phone.completeEnrolment()).toMatchObject({ done: true });
+    await a.dm.syncDevices();
+    await phone.joinWelcomesNow();
+    await phone.dm.open(CONVERSATION, B);
+    await b.dm.syncDevices();
+    resetLimits();
+
+    // Joined, and nothing from before: the first device's history is not on the second until the person approves
+    expect((await phone.dm.receive(CONVERSATION)).messages).toEqual([]);
+    const request = await phone.dm.requestHistory();
+    const open = await a.dm.historyRequests();
+    expect(open).toEqual([{ id: request.id, deviceId: (await phone.whoami()).deviceId, at: expect.any(Number) }]);
+    expect(await phone.dm.messages(CONVERSATION)).toEqual([]);
+
+    const sent = await a.dm.approveHistory(request.id);
+    expect(sent).toMatchObject({ conversations: 1, messages: 3 });
+    expect(await phone.dm.receiveHistory()).toEqual({ imported: true, conversations: 1, messages: 3 });
+    expect(readable(await phone.dm.messages(CONVERSATION))).toEqual(readable((await a.dm.receive(CONVERSATION)).messages));
+    expect(await a.dm.historyRequests()).toEqual([]);
+  });
+
   it("keeps what the new device already holds, and takes a second request after the first without folding anything twice", async () => {
     const { a, b, recoveryKey } = await withHistory();
     const phone = await secondDevice(a, b, recoveryKey);

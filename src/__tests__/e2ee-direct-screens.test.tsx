@@ -488,3 +488,87 @@ describe("the identity screens are reachable from the page", () => {
   });
 });
 
+
+describe("the history of a person's own devices, from the Encryption block", () => {
+  const feed = () => document.querySelector(".chat-feed")?.textContent ?? "";
+  const s = dictionary.en.e2ee;
+
+  /** Alice has a first device with one message in the conversation, and a second browser of hers is added through the screens. */
+  async function aliceWithTwoScreens() {
+    await setUp("alice");
+    await setUp("bob");
+    const writer = await mount("alice");
+    await send("said before the phone, 8e51-needle");
+    await settle(() => /8e51-needle/.test(feed()), "the message on the first device");
+    await writer.unmount();
+
+    const first = await mount("alice", { active: false });
+    await settle(() => !!first.container.querySelector(".direct-encryption"), "the first device's page");
+    const second = await mount("alice", { browser: "alice-phone", active: false });
+    who = "alice";
+    await settle(() => /Ask a device I already use/.test(text()), "the new device's screen");
+    await click(button("Ask a device I already use"));
+    await settle(() => !!second.container.querySelector(".e2ee-digits code"), "the code");
+    const code = second.container.querySelector(".e2ee-digits code")!.textContent!;
+    await settle(() => /1 device is waiting/.test(first.container.textContent ?? ""), "the waiting request");
+    await typeInto(first.container.querySelector<HTMLInputElement>(".direct-encryption input[type=text]")!, code);
+    await click([...first.container.querySelectorAll("button")].find((b) => b.textContent === s.approveButton));
+    await settle(() => !second.container.querySelector(".e2ee-new-device"), "the new device ready");
+    return { first, second };
+  }
+  const within = (screen: Screen, label: string) => [...screen.container.querySelectorAll("button")].find((b) => b.textContent === label);
+
+  it("shows asked, waiting and taken in on the new device, and the request with the device's short id and what was sent on the approved one", async () => {
+    const { first, second } = await aliceWithTwoScreens();
+    // The Encryption block says where the code is typed
+    expect(dictionary.en.e2ee.enrolCodeLead).toMatch(/Encryption block of the messages page/);
+    expect(dictionary.en.e2ee.enrolCodeLead).not.toMatch(/Settings/);
+
+    // Nothing is offered before it is asked for, on either device
+    await settle(() => !!within(second, s.historyAsk), "the ask button on the new device");
+    expect(first.container.querySelector("[data-history-requests]")).toBeNull();
+
+    // Asked
+    await click(within(second, s.historyAsk));
+    await settle(() => (second.container.textContent ?? "").includes(s.historyAsked) || (second.container.textContent ?? "").includes(s.historyWaiting), "asked");
+    expect(within(second, s.historyAsk)).toBeUndefined();
+
+    // The approved device lists the request by the first 8 characters of the new device's id, and the time it asked
+    await settle(() => !!first.container.querySelector("[data-history-requests] li"), "the open request on the first device");
+    const deviceId = (await (await engineFor("alice", browsers.get("alice-phone")!)).open()).deviceId;
+    const row = first.container.querySelector("[data-history-requests] li")!;
+    expect(row.textContent).toContain(`Device ${deviceId.slice(0, 8)},`);
+    expect(row.textContent).not.toContain(deviceId);
+    expect(row.textContent).toMatch(/asked .*\d{2}:\d{2}/);
+
+    // Waiting: the new device looked again and nothing had come
+    await settle(() => (second.container.textContent ?? "").includes(s.historyWaiting), "waiting");
+
+    // Approve: the device says how many conversations and messages went; the request is gone
+    await click(within(first, s.historyApprove));
+    await settle(() => (first.container.textContent ?? "").includes(s.historyApproved(1, 1)), "what was sent");
+    expect(first.container.querySelector("[data-history-requests] li")).toBeNull();
+
+    // Taken in: the new device took the bundle when it arrived, and says how much
+    await settle(() => (second.container.textContent ?? "").includes(s.historyTaken(1, 1)), "taken in");
+    expect(second.container.textContent).not.toContain(s.historyWaiting);
+    await first.unmount();
+    await second.unmount();
+
+    // The conversation on the new device now reads what the first one said before it was added, and nothing of it is plaintext on the server
+    const phone = await mount("alice", { browser: "alice-phone" });
+    await settle(() => /8e51-needle/.test(feed()), "the old message on the new device");
+    expect(db.current.dump()).not.toContain("8e51-needle");
+    await phone.unmount();
+  });
+
+  it("says so in Swedish, and where the code is typed", async () => {
+    expect(dictionary.sv.e2ee.enrolCodeLead).toMatch(/Kryptering/);
+    expect(dictionary.sv.e2ee.enrolCodeLead).not.toMatch(/Inställningar/);
+    expect(dictionary.sv.e2ee.historyTaken(2, 5)).toBe("Inläst: 2 konversationer och 5 meddelanden.");
+    await setUp("alice");
+    const screen = await mount("alice", { lang: "sv", active: false });
+    await settle(() => !!within(screen, dictionary.sv.e2ee.historyAsk), "the Swedish ask button");
+    await screen.unmount();
+  });
+});

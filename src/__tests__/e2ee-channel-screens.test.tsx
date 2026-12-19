@@ -527,6 +527,26 @@ describe("a member whose device is not in the group yet", () => {
     await bob.unmount();
     expect(db.current.tables.e2eeGroup.rows).toHaveLength(0);
   });
+
+  it("opens by itself when an owner's device adds this one, with no message sent and no reload", async () => {
+    // Alice's device makes the server's group before Bob has a device; Bob's page then asks into it and holds the note
+    browsers.set("alice", newBrowser());
+    const aliceDevice = await engineFor("alice", browsers.get("alice")!);
+    await provision(aliceDevice);
+    await aliceDevice.channels.open(S, { members: [A.id, B.id] });
+    browsers.set("bob", newBrowser());
+    await provision(await engineFor("bob", browsers.get("bob")!));
+    const bob = await mount("bob");
+    await settle(() => text().includes(dictionary.en.sealedChannels.joining), "the note that this device has not been added yet");
+    expect(composer()).toBeNull();
+
+    // the owner's device admits him (the page does this on e2ee.join.requested); nothing is posted
+    expect((await aliceDevice.channels.admit(S)).added).toHaveLength(1);
+    await settle(() => !!composer(), "the composer, opened by the stream");
+    expect(text()).not.toContain(dictionary.en.sealedChannels.joining);
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(0);
+    await bob.unmount();
+  });
 });
 
 describe(`${NAMES[GENERAL]} is not what the server holds`, () => {

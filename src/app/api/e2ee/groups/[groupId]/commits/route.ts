@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { guardMutation } from "@/lib/same-origin";
+import { publishToUsers } from "@/lib/realtime/direct";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { encodeBytes } from "@/lib/e2ee-server/bytes";
 import { mayJoinDirect } from "@/lib/e2ee-server/direct";
@@ -64,7 +65,8 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * channel takes only the devices of people listed on the channel, so an owner or a moderator who is not listed is not in it and
  * cannot be added to it by anyone but the listing itself. A group that was closed takes nothing: 409 `group_closed`.
  * A commit made in an epoch the group has left is 409 `epoch_stale` with the commits to apply (see stale.ts).
- * Answers 201 { epoch: <the new epoch> }.
+ * Answers 201 { epoch: <the new epoch> }. When devices were added to the group of a whole server, their people are told on their own
+ * stream (`e2ee.join.admitted`, the server's id only) once the commit is stored.
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -149,6 +151,10 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     } catch (error) {
       if (error instanceof Refused) return error.response;
       throw error;
+    }
+    // The people whose devices were just added are told, so a page that waits to be added opens without a reload: the server's id and nothing else
+    if (group.serverId && !group.channelId && incoming.length > 0) {
+      publishToUsers(incoming.map((d) => d.userId), { type: "e2ee.join.admitted", serverId: group.serverId });
     }
     return NextResponse.json({ epoch: epoch + 1 }, { status: 201 });
   } catch (error) {

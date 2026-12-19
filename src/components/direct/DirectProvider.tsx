@@ -58,6 +58,7 @@ const EVENT_TYPES = [
   // server, and someone's devices are owed a removal. Content-free too: a group or a server id.
   "e2ee.join.requested",
   "e2ee.join.approved",
+  "e2ee.join.admitted",
   "e2ee.removal",
 ] as const satisfies readonly DirectEvent["type"][];
 

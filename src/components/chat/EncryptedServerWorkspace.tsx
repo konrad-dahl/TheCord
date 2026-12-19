@@ -72,8 +72,8 @@ function startOfDay(date: string, plusDays = 0): number {
  * switch is a read-only list of its own above the messages, labelled legacy.
  *
  * Nothing here polls: the person's stream says that a message was stored in a group (`e2ee.message`, no content), that a device asked
- * into the group (`e2ee.join.requested`, answered by an owner's or a moderator's device) or that a member was approved
- * (`e2ee.join.approved`), and each is answered once.
+ * into the group (`e2ee.join.requested`, answered by an owner's or a moderator's device), that a member was approved
+ * (`e2ee.join.approved`) or that this person's device was added to the group (`e2ee.join.admitted`), and each is answered once.
  */
 export default function EncryptedServerWorkspace(props: ServerWorkspaceProps) {
   const { serverId, currentMember, initialMembers, initialRoles = {}, initialChannels } = props;
@@ -217,6 +217,9 @@ export default function EncryptedServerWorkspace(props: ServerWorkspaceProps) {
         if (signal.groupId === groupId.current) void serial(() => client.channels.admit(serverId).catch(() => undefined)).then(() => undefined);
       } else if (signal.type === "e2ee.join.approved") {
         if (signal.serverId === serverId) void client.requestJoinServer(serverId).catch(() => undefined).then(openGroup);
+      } else if (signal.type === "e2ee.join.admitted") {
+        // An admin's device added this one to the group: a page still waiting to be added opens it and reads, with no message sent
+        if (signal.serverId === serverId && standingRef.current !== "ready") void openGroup();
       } else if (signal.type === "e2ee.removal") {
         if (signal.groupId === groupId.current) void serial(() => client.applyRemovals(signal.groupId).catch(() => undefined));
       }

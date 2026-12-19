@@ -449,6 +449,51 @@ describe("joining a server: a request, an approval, then a place in the groups",
     expect((await eve.receive(groupId)).map((m) => str(m.plaintext))).toEqual(["after the approval"]);
   });
 
+  it("tells the people whose devices an admin added, and nobody else, with the server's id and nothing more", async () => {
+    const alice = await tab("alice");
+    await provision(alice);
+    const { groupId } = await alice.createGroup(SERVER);
+    const carol = await tab("carol");
+    const dave = await tab("dave");
+    await tab("bob");
+    await carol.requestJoin(groupId);
+
+    const heard: Record<string, DirectEvent[]> = { alice: [], bob: [], carol: [], dave: [] };
+    const stops = (["alice", "bob", "carol", "dave"] as const).map((who) => subscribeUser(id(who), (event) => heard[who].push(event)));
+    // a commit that adds nobody tells nobody
+    await alice.commit(groupId);
+    expect(Object.values(heard).flat()).toEqual([]);
+
+    // Carol's device is admitted: she hears it, and the owner who committed, Bob and Dave (still waiting for nothing) do not
+    expect((await alice.admitPending(groupId)).added).toHaveLength(1);
+    expect(heard.carol).toEqual([{ type: "e2ee.join.admitted", serverId: SERVER }]);
+    expect([...heard.alice, ...heard.bob, ...heard.dave]).toEqual([]);
+
+    // a commit that is refused tells nobody: a guest's device may not add someone else's
+    await dave.requestJoin(groupId);
+    await carol.joinWelcomesNow();
+    expect(status(await carol.admitPending(groupId).catch((e) => e))).toBeDefined();
+    stops.forEach((stop) => stop());
+    expect(Object.values(heard).flat().filter((e) => e.type === "e2ee.join.admitted")).toEqual([{ type: "e2ee.join.admitted", serverId: SERVER }]);
+    expect(JSON.stringify(heard.carol)).not.toContain(groupId);
+  });
+
+  it("tells nobody of a device added to a private channel's group, and nothing at all while the switch is off", async () => {
+    const heard: DirectEvent[] = [];
+    const stop = subscribeUser(id("carol"), (event) => heard.push(event));
+    await groupOf(C1, ["bob", "carol"]);
+    expect(heard).toEqual([]);
+
+    const alice = await tab("alice");
+    const { groupId } = await alice.createGroup(SERVER);
+    const carol = await tab("carol");
+    await carol.requestJoin(groupId);
+    vi.stubEnv("E2EE_ENABLED", "false");
+    expect(status(await alice.admitPending(groupId).catch((e) => e))).toBeDefined();
+    stop();
+    expect(heard).toEqual([]);
+  });
+
   it("names the groups of a server to a member: the group of the server, and the channels they are listed on and no others", async () => {
     const alice = await tab("alice");
     await provision(alice);

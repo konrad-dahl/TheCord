@@ -85,7 +85,13 @@ export type DirectEvent =
   /** A person asked to join a group (through an invite that was approved): the admins of the group admit their devices with a commit. */
   | { type: "e2ee.join.requested"; groupId: string }
   /** An owner or a moderator approved this person's request to join a server: their device asks into its groups (`GET /api/e2ee/servers/[serverId]/groups`, then `requestJoin`). */
-  | { type: "e2ee.join.approved"; serverId: string };
+  | { type: "e2ee.join.approved"; serverId: string }
+  /**
+   * An owner's or a moderator's device added this person's device to the group of a server (a commit with adds): the page that was
+   * waiting to be added reads the group and opens. It goes only to the people whose devices were added and names the server, like
+   * `e2ee.join.approved`, and nothing more.
+   */
+  | { type: "e2ee.join.admitted"; serverId: string };
 
 export type DirectHandler = (event: DirectEvent) => void;
 

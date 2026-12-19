@@ -61,8 +61,8 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
     if (timedOut) return timedOut;
 
     // A server that is switched to end-to-end encryption keeps its plaintext history read-only
-    const frozen = await frozenRefusal(serverId);
-    if (frozen) return frozen;
+    const legacy = await frozenRefusal(serverId);
+    if (legacy) return legacy;
 
     // Step 2b: Parse and validate body
     const read = await readJson(request);

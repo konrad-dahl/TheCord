@@ -241,8 +241,8 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     if (timedOut) return timedOut;
 
     // A server that is switched to end-to-end encryption keeps its plaintext history read-only
-    const frozen = await frozenRefusal(serverId);
-    if (frozen) return frozen;
+    const legacy = await frozenRefusal(serverId);
+    if (legacy) return legacy;
 
     // The channel has to be one of this server's, and one this person reads: a private channel is a missing one to anyone else
     const channel = await findReadableChannel(user.id, serverId, channelId);

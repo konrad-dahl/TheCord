@@ -63,8 +63,8 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     if (timedOut) return timedOut;
 
     // A server that is switched to end-to-end encryption keeps its plaintext history read-only
-    const frozen = await frozenRefusal(serverId);
-    if (frozen) return frozen;
+    const legacy = await frozenRefusal(serverId);
+    if (legacy) return legacy;
 
     const read = await readJson(req);
     if (!read.ok) return read.response;

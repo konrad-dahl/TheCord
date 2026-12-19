@@ -91,13 +91,18 @@ export type ChannelEffect = "message" | "edit" | "delete" | "reaction" | "ignore
 
 const mentionsOf = (value: string) => tokenIds(value).slice(0, MAX_MENTIONS);
 
+/** The bodies that name a channel: a message, an edit, a delete and a reaction. Read markers, history transfer and name keys travel in the same group and name none. */
+function carriesChannel(body: Body): body is Extract<Body, { k: "msg" | "edit" | "del" | "react" }> {
+  return body.k === "msg" || body.k === "edit" || body.k === "del" || body.k === "react";
+}
+
 /**
  * Applies one signed, parsed message of a server's group. `from` is the person whose signature was checked. The rules a hostile member
  * meets: a message names its channel; an edit, a delete and a reaction act only on a message of the channel they name; an edit is
  * its author's; a delete is its author's or an admin's; a message the device has seen, or has seen deleted, is not made again.
  */
 export function applyChannel(state: ServerState, from: string, seq: number, body: Body, index: SearchIndex): ChannelEffect {
-  if (body.k === "read") return "ignored";
+  if (!carriesChannel(body)) return "ignored";
   const ch = body.ch;
   if (!ch) return "ignored";
   switch (body.k) {
@@ -391,7 +396,7 @@ export class ChannelMessages {
         const effect = applyChannel(state, v.from, v.seq, v.body, index);
         if (effect === "ignored") continue;
         n++;
-        if (v.body.k !== "read" && v.body.ch) touched.add(v.body.ch);
+        if (carriesChannel(v.body) && v.body.ch) touched.add(v.body.ch);
         // A file this person uploaded for a message that is now gone is theirs to delete from the server
         if (effect === "delete" && target?.from === me.userId) orphans.push(...(target.files ?? []).map((f) => f.id));
       }

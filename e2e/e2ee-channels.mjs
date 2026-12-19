@@ -85,7 +85,23 @@ db.tables.member.rows.push({ id: "m1", userId: PEOPLE.alice.id, serverId: S, rol
 db.tables.channel.rows.push({ id: GENERAL, serverId: S, name: "general", isPrivate: false }, { id: RANDOM, serverId: S, name: "random", isPrivate: false });
 
 const publicUser = (p) => ({ id: p.id, name: p.name, avatarId: null });
-const CHANNELS = [GENERAL, RANDOM].map((id, position) => ({ id, name: id === GENERAL ? "general" : "random", position, topic: null, isPrivate: false, kind: "TEXT", serverId: S, createdAt: "2026-12-14T09:00:00.000Z" }));
+const PLAIN = { [GENERAL]: "general", [RANDOM]: "random" };
+// The owner's switch, as the host holds it: the sealed names her device sent. The real route runs on the cut-over's own database
+// (src/__tests__/legacy-cutover.test.ts); here it is stood in for by the host, which does what the route does to the rows.
+let switched = null;
+/** The server's channels as the route lists them: plain names before the switch, the row's id and the sealed name after it. */
+const channelList = () =>
+  [GENERAL, RANDOM].map((id, position) => ({
+    id,
+    name: switched ? id : PLAIN[id],
+    ...(switched ? { nameSealed: switched.channels[id] } : {}),
+    position,
+    topic: null,
+    isPrivate: false,
+    kind: "TEXT",
+    serverId: S,
+    createdAt: "2026-12-14T09:00:00.000Z",
+  }));
 const requests = [];
 const whoOf = (req) => (/(?:^|; )mock-user=bob/.test(req.headers.cookie ?? "") ? "bob" : "alice");
 const json = (res, body, status = 200) => res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body));
@@ -112,7 +128,13 @@ const server = createHttpServer(async (req, res) => {
         req.on("close", stop);
         return;
       }
-      if (url.pathname === `/api/servers/${S}/channels`) return json(res, { channels: CHANNELS });
+      if (url.pathname === "/api/e2e/state") return json(res, { serverNameSealed: switched?.server ?? null, channels: channelList() });
+      if (url.pathname === `/api/servers/${S}/e2ee/switch` && req.method === "POST") {
+        switched = JSON.parse(body).names;
+        for (const row of db.tables.channel.rows) Object.assign(row, { name: row.id, nameSealed: Buffer.from(switched.channels[row.id], "base64url") });
+        return json(res, { ok: true });
+      }
+      if (url.pathname === `/api/servers/${S}/channels`) return json(res, { channels: channelList() });
       if (url.pathname === `/api/servers/${S}/members`) return json(res, { members: [{ user: publicUser(PEOPLE.alice), role: "OWNER" }, { user: publicUser(PEOPLE.bob), role: "GUEST" }] });
       if (url.pathname === `/api/servers/${S}/voice`) return json(res, { participants: [] });
       if (/\/channels\/[^/]+\/messages$/.test(url.pathname) && req.method === "GET") return json(res, { messages: [] });
@@ -239,8 +261,46 @@ try {
   await bob.waitForTimeout(1500); // the counts are worked out on the device after the feed first draws
   check("after a reload #random shows no count", await bob.evaluate(() => ![...document.querySelectorAll(".channel-column li")].find((li) => li.querySelector(".channel-name")?.textContent === "random")?.querySelector(".mention-badge")));
 
+  // The owner switches the server: her device seals the names, and every page then draws them from the names its own device opened
+  const placeholders = ["Encrypted server", "Encrypted channel"];
+  await alice.evaluate(() => window.switchServer());
+  check("the owner's switch stored sealed names and no plain one", switched !== null && db.tables.channel.rows.every((r) => r.name === r.id));
+
+  // Bob's page, before any key is sent: a neutral placeholder, never the row's id
+  await bob.reload();
+  await until(
+    bob,
+    "bob, who holds no name key yet, sees the placeholder and never a row's id",
+    ([p, ids]) => {
+      const title = document.querySelector(".channel-column h1")?.textContent ?? "";
+      const list = [...document.querySelectorAll(".channel-column li .channel-name")].map((n) => n.textContent);
+      const text = document.body.textContent ?? "";
+      return title === p[0] && list.length === 2 && list.every((n) => n === p[1]) && ids.every((id) => !text.includes(id));
+    },
+    [placeholders, [S, GENERAL, RANDOM]],
+  );
+
+  // Alice's page opens again: her device sends the name key into the server's group, and Bob's open page takes it from the stream's event
+  await alice.reload();
+  await until(alice, "alice's page draws the server's name and its channels' names, from her own device", () => (document.querySelector(".channel-column h1")?.textContent ?? "") === "Crew" && [...document.querySelectorAll(".channel-column li .channel-name")].map((n) => n.textContent).join("|") === "general|random");
+  await until(
+    bob,
+    "bob sees the real names once the key arrives in the group, with no reload",
+    () => (document.querySelector(".channel-column h1")?.textContent ?? "") === "Crew" && [...document.querySelectorAll(".channel-column li .channel-name")].map((n) => n.textContent).join("|") === "general|random",
+    undefined,
+    90 * SECOND,
+  );
+  check("bob's page draws no row id", await bob.evaluate(([ids]) => ids.every((id) => !(document.body.textContent ?? "").includes(id)), [[S, GENERAL, RANDOM]]));
+
+  // The search by name runs on the opened names, on his device
+  await bob.fill("input.search-input", "rand");
+  await until(bob, "bob's search by name finds #random, and the message search is not asked", () => document.querySelector("[data-search-channels]")?.textContent?.includes("random") === true && !document.querySelector("[data-search-channel]")?.textContent?.includes("general"));
+  check("the search by name reached no route", requests.every((r) => !/\/search/.test(r.path)), JSON.stringify(requests.filter((r) => /\/search/.test(r.path))));
+  await bob.fill("input.search-input", "");
+
   // What the server holds
   const dump = db.dump();
+  for (const needle of ["Crew", "general", "random"]) check(`after the switch the database holds no "${needle}"`, !dump.includes(needle));
   for (const needle of ["quokka", "numbat", "okapi", "hello team", "hello back", PEOPLE.alice.name, PEOPLE.bob.name]) check(`the database holds no "${needle}"`, !dump.includes(needle));
   check("the database holds ciphertext rows", db.tables.e2eeMessage.rows.length >= 3 && db.tables.e2eeMessage.rows.every((r) => Buffer.isBuffer(r.ciphertext) || r.ciphertext instanceof Uint8Array));
   const wrote = requests.filter((r) => /^(POST|PATCH|PUT|DELETE)$/.test(r.method) && /^\/api\/servers\/[^/]+\/channels\/[^/]+\/messages/.test(r.path));

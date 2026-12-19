@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
 import { requestNotificationPermission, useNotificationPermission } from "@/components/notifications/permission";
 import { NotificationChoices } from "@/components/notifications/ServerNotifications";
+import ClosedBrowserPush from "@/components/settings/ClosedBrowserPush";
 import type { NotificationLevel } from "@/lib/notification-levels";
 
 /**
@@ -11,9 +12,9 @@ import type { NotificationLevel } from "@/lib/notification-levels";
  * button, never before), and per server what it counts and notifies about: all messages, mentions only, or nothing.
  * The per-server choice is saved on the person's account (PUT /api/servers/[id]/notifications), so it follows them to
  * every device; a channel's own choice is in the channel's menu. Direct messages belong to no server, so they follow the
- * browser's permission alone.
+ * browser's permission alone. While the encryption switch is on (`closedPush`) a person can also turn on alerts for a closed browser.
  */
-export default function NotificationSettings({ servers }: { servers: { id: string; name: string; level?: NotificationLevel | null }[] }) {
+export default function NotificationSettings({ servers, closedPush = false }: { servers: { id: string; name: string; level?: NotificationLevel | null }[]; closedPush?: boolean }) {
   const { t } = useI18n();
   const permission = useNotificationPermission();
   const [asking, setAsking] = useState(false);
@@ -77,6 +78,8 @@ export default function NotificationSettings({ servers }: { servers: { id: strin
             {t.notifications.enable}
           </button>
         )}
+
+        {closedPush && <ClosedBrowserPush />}
 
         <h3 className="settings-subheading">{t.notifications.serversTitle}</h3>
         <p className="gdpr-text">{t.notifications.serversText}</p>

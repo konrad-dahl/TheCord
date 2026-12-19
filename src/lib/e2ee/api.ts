@@ -199,7 +199,7 @@ export class E2eeApi {
   async messagesAfter(groupId: string, seq: number, limit = 100): Promise<{ messages: StoredMessage[]; hasMore: boolean }> {
     return (await this.call<{ messages: StoredMessage[]; hasMore: boolean }>("GET", `/groups/${groupId}/messages?after=${seq}&limit=${limit}`)).data;
   }
-  async postMessage(groupId: string, body: { deviceId: string; epoch: number; clientId: string; ciphertext: string }): Promise<{ ok: true; seq: number; epoch: number } | { ok: false; epoch: number }> {
+  async postMessage(groupId: string, body: { deviceId: string; epoch: number; clientId: string; ciphertext: string; notify?: string[] }): Promise<{ ok: true; seq: number; epoch: number } | { ok: false; epoch: number }> {
     const { status, data } = await this.call<{ seq: number; epoch: number }>("POST", `/groups/${groupId}/messages`, body, [409]);
     return status === 409 ? { ok: false, epoch: data.epoch } : { ok: true, seq: data.seq, epoch: data.epoch };
   }

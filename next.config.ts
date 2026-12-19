@@ -52,6 +52,14 @@ const nextConfig: NextConfig = {
           { key: "Content-Security-Policy", value: "default-src 'none'; connect-src 'self'" },
         ],
       },
+      // The worker that shows a push alert while TheCord is closed: never kept by a cache, and itself allowed to reach nothing
+      {
+        source: "/push-sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache" },
+          { key: "Content-Security-Policy", value: "default-src 'none'" },
+        ],
+      },
       { source: "/api/:path*", headers: [{ key: "Content-Security-Policy", value: DATA_CSP }] },
       // An answer from /api is for the person who asked: never kept by a cache. The files, the pictures and the streams say their own.
       { source: API_NO_STORE_SOURCE, headers: [{ key: "Cache-Control", value: API_NO_STORE }] },

@@ -10,6 +10,8 @@ import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { call, people, session, type Who } from "./e2ee-helpers";
 import { loadModule, newBrowser, provision, type Browser } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
+import { pushService, vapidEnv } from "./e2ee-push-fakes";
+import { pushesSettled } from "@/lib/e2ee-server/push";
 import { E2eeApi } from "@/lib/e2ee/api";
 import { E2eeEngine as Engine, type E2eeEngine } from "@/lib/e2ee/engine";
 import { Vault } from "@/lib/e2ee/vault";
@@ -288,6 +290,40 @@ describe("a channel's messages", () => {
     expect(files.removed).toContain(ref.id);
     await a.channels.receive(S);
     expect(await a.channels.messages(S, GENERAL)).toEqual([]);
+  });
+});
+
+describe("a closed browser", () => {
+  it("is told by Web Push of a message that mentions the person or answers theirs, and of no other message", async () => {
+    for (const [key, value] of Object.entries(vapidEnv())) vi.stubEnv(key, value);
+    const service = pushService();
+    try {
+      const { a, b, c } = await world();
+      const [forBob, forCarol, forAlice] = [B, C, A].map((id) => service.subscribe(db.current, id));
+      await a.channels.send(S, GENERAL, { text: "no one is named here" });
+      await pushesSettled();
+      expect(service.posted).toEqual([]);
+
+      const first = await b.channels.send(S, GENERAL, { text: "Anna, a question" });
+      await pushesSettled();
+      expect(service.posted).toEqual([]);
+      await a.channels.send(S, GENERAL, { text: `<@${B}> look at this` });
+      await pushesSettled();
+      expect(service.posted.map((p) => p.url)).toEqual([forBob]);
+
+      // an answer to a person's message counts as a mention of them, an edit or a reaction counts as nothing
+      await c.channels.receive(S);
+      await c.channels.send(S, GENERAL, { text: "an answer", replyTo: first.message!.id });
+      await pushesSettled();
+      expect(service.posted.map((p) => p.url)).toEqual([forBob, forBob]);
+      await a.channels.send(S, GENERAL, { text: `<@${C}> <@${A}> both` });
+      await pushesSettled();
+      // the sender is not told of their own message
+      expect(service.posted.map((p) => p.url)).toEqual([forBob, forBob, forCarol]);
+      expect(forAlice).toBeTruthy();
+    } finally {
+      service.stop();
+    }
   });
 });
 

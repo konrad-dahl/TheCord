@@ -8,6 +8,7 @@ import { factorStatus, listPasskeys } from "@/lib/second-factor/store";
 import PictureControl from "@/components/settings/PictureControl";
 import { displayName } from "@/lib/display-name";
 import NotificationSettings from "@/components/settings/NotificationSettings";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import BlockedPeople from "@/components/settings/BlockedPeople";
 import SecurityLog from "@/components/settings/SecurityLog";
 import { listSecurityEvents } from "@/lib/security-events";
@@ -141,7 +142,7 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
         </section>
       )}
 
-      <NotificationSettings servers={servers} />
+      <NotificationSettings servers={servers} closedPush={e2eeEnabled()} />
 
       <GdprActions />
     </div>

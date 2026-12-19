@@ -9,6 +9,8 @@ import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { people, session } from "./e2ee-helpers";
 import { bytes, loadModule, newBrowser, provision, type Browser } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
+import { pushService, vapidEnv } from "./e2ee-push-fakes";
+import { pushesSettled } from "@/lib/e2ee-server/push";
 import { E2eeApi } from "@/lib/e2ee/api";
 import { E2eeEngine as Engine, type E2eeEngine } from "@/lib/e2ee/engine";
 import { Vault } from "@/lib/e2ee/vault";
@@ -129,6 +131,36 @@ describe("opening a conversation", () => {
     expect(settled[0].groupId).toBe(settled[1].groupId);
     await a.dm.send(CONVERSATION, { text: "hello" });
     expect((await b.dm.receive(CONVERSATION)).messages.map((m) => m.text)).toEqual(["hello"]);
+  });
+});
+
+describe("a closed browser", () => {
+  it("is told of a new message by Web Push, and of an edit, a reaction, a delete or a read marker by none", async () => {
+    for (const [key, value] of Object.entries(vapidEnv())) vi.stubEnv(key, value);
+    const service = pushService();
+    try {
+      const { a, b } = await pair();
+      const bobs = service.subscribe(db.current, B);
+      service.subscribe(db.current, A);
+      const sent = await a.dm.send(CONVERSATION, { text: "the code is 4711" });
+      await pushesSettled();
+      expect(service.posted.map((p) => p.url)).toEqual([bobs]);
+
+      await a.dm.edit(CONVERSATION, sent.id, "the code is 4712");
+      await b.dm.receive(CONVERSATION);
+      await b.dm.react(CONVERSATION, sent.id, "👍");
+      await b.dm.markRead(CONVERSATION);
+      await a.dm.remove(CONVERSATION, sent.id);
+      await pushesSettled();
+      expect(service.posted).toHaveLength(1);
+      // a reply from the other side is a new message and reaches Alice's browser, not Bob's
+      await b.dm.send(CONVERSATION, { text: "thanks" });
+      await pushesSettled();
+      expect(service.posted).toHaveLength(2);
+      expect(service.posted[1].url).not.toBe(bobs);
+    } finally {
+      service.stop();
+    }
   });
 });
 

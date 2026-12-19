@@ -255,8 +255,8 @@ export class E2eeClient {
   syncChannel(groupId: string, listedUserIds: string[]) {
     return this.call({ method: "syncChannel", args: [groupId, listedUserIds] }) as Promise<{ epoch: number; added: string[]; removed: string[] }>;
   }
-  send(groupId: string, plaintext: Uint8Array) {
-    return this.call({ method: "send", args: [groupId, plaintext] }) as Promise<{ clientId: string; seq: number; queued?: boolean }>;
+  send(groupId: string, plaintext: Uint8Array, notify: string[] = []) {
+    return this.call({ method: "send", args: [groupId, plaintext, notify] }) as Promise<{ clientId: string; seq: number; queued?: boolean }>;
   }
   /** Catches up with the group and answers the messages not yet acknowledged. */
   receive(groupId: string) {

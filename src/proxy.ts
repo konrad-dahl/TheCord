@@ -127,8 +127,8 @@ export const config = {
   matcher: [
     // Every path but Next's own assets and the upload routes: the layout's ClerkProvider reads auth on every page, the
     // not-found page for an unknown file-like path (a stray /sw.js) included, so Clerk's context has to exist there too.
-    // The API paths are in this pattern as well. The chat client's service worker and the published build manifest
+    // The API paths are in this pattern as well. The chat client's service worker, the push worker and the published build manifest
     // (/.well-known/thecord) are public files that must answer the same to everyone, with no sign-in redirect or handshake.
-    '/((?!_next|chat-sw\\.js$|\\.well-known/thecord/|api/user/avatar/?$|api/servers/[^/]+/icon/?$|api/servers/[^/]+/channels/[^/]+/attachments/?$|api/conversations/[^/]+/attachments/?$).*)',
+    '/((?!_next|chat-sw\\.js$|push-sw\\.js$|\\.well-known/thecord/|api/user/avatar/?$|api/servers/[^/]+/icon/?$|api/servers/[^/]+/channels/[^/]+/attachments/?$|api/conversations/[^/]+/attachments/?$).*)',
   ],
 };

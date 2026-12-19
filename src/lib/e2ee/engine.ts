@@ -94,6 +94,8 @@ interface OutboxItem {
   groupId: string;
   clientId: string;
   plaintext: string;
+  /** The people to alert with a push to a closed browser; goes with the message to the server and no further. */
+  notify?: string[];
   epoch?: number;
   ciphertext?: string;
 }
@@ -1371,7 +1373,7 @@ export class E2eeEngine {
           item.ciphertext = toB64u(s.mls.encrypt(gid, fromB64u(item.plaintext)));
           await this.save(s);
         }
-        const result = await api.postMessage(groupId, { deviceId: s.meta.deviceId, epoch: item.epoch as number, clientId: item.clientId, ciphertext: item.ciphertext });
+        const result = await api.postMessage(groupId, { deviceId: s.meta.deviceId, epoch: item.epoch as number, clientId: item.clientId, ciphertext: item.ciphertext, ...(item.notify?.length ? { notify: item.notify } : {}) });
         if (result.ok) {
           s.meta.outbox = s.meta.outbox.filter((o) => o !== item);
           s.meta.sent[item.clientId] = result.seq;
@@ -1389,12 +1391,12 @@ export class E2eeEngine {
   // ---- messages ----
 
   /** Seals a message for the group and sends it. Sending the same `clientId` again stores nothing new. */
-  send(groupId: string, plaintext: Uint8Array): Promise<{ clientId: string; seq: number; queued?: boolean }> {
+  send(groupId: string, plaintext: Uint8Array, notify: string[] = []): Promise<{ clientId: string; seq: number; queued?: boolean }> {
     return this.txn("exclusive", async (s) => {
       const gm = this.group(s, groupId);
       this.alive(gm);
       const clientId = this.uuid();
-      s.meta.outbox.push({ groupId, clientId, plaintext: toB64u(plaintext) });
+      s.meta.outbox.push({ groupId, clientId, plaintext: toB64u(plaintext), ...(notify.length ? { notify } : {}) });
       await this.save(s);
       await this.pull(s, groupId);
       // Nothing is sent to a group that holds a device no signed device list stands behind.

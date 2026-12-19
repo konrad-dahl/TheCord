@@ -402,12 +402,12 @@ export class DirectMessages {
   }
 
   /** Signs, pads and sends a body to a group; answers its number. */
-  private async post(groupId: string, body: Body): Promise<number> {
+  private async post(groupId: string, body: Body, notify: string[] = []): Promise<number> {
     // The same checks a receiver makes: a body this device would not take is never sent
     const checked = parseBody(JSON.parse(JSON.stringify(body)));
     const bytes = encodeBody(checked);
     const { userId, signature } = await this.engine.attest(groupId, bytes);
-    return (await this.engine.send(groupId, sealEnvelope(userId, bytes, signature))).seq;
+    return (await this.engine.send(groupId, sealEnvelope(userId, bytes, signature), notify)).seq;
   }
 
   /** Sends a message; `files` are the references `attach` made. Answers the message as it now reads. */
@@ -427,7 +427,9 @@ export class DirectMessages {
       ...(target ? { reply: { id: target.id, excerpt: excerptOf(target.text) } } : {}),
       ...(files.length ? { files } : {}),
     };
-    const seq = await this.post(conv.groupId, body);
+    // A new message alerts the other person's closed browsers (Web Push, content-free); an edit, a reaction or a delete alerts nobody
+    const other = (await this.index()).conversations[conversationId]?.otherUserId;
+    const seq = await this.post(conv.groupId, body, other && other !== me.userId ? [other] : []);
     for (const f of files) await this.files?.sent(f.id);
     await this.updateLocal(conversationId, (state, index) => {
       apply(state, me.userId, seq, body, index);

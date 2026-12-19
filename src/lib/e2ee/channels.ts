@@ -425,12 +425,12 @@ export class ChannelMessages {
   }
 
   /** Signs, pads and sends a body to the server's group; answers its number, or 0 when it waits for an admin's commit. */
-  private async post(groupId: string, body: Body): Promise<{ seq: number; queued: boolean }> {
+  private async post(groupId: string, body: Body, notify: string[] = []): Promise<{ seq: number; queued: boolean }> {
     // The same checks a receiver makes: a body this device would not take is never sent
     const checked = parseBody(JSON.parse(JSON.stringify(body)));
     const bytes = encodeBody(checked);
     const { userId, signature } = await this.engine.attest(groupId, bytes);
-    const sent = await this.engine.send(groupId, sealEnvelope(userId, bytes, signature));
+    const sent = await this.engine.send(groupId, sealEnvelope(userId, bytes, signature), notify);
     return { seq: sent.seq, queued: sent.queued === true };
   }
 
@@ -465,7 +465,10 @@ export class ChannelMessages {
       ...(target ? { reply: { id: target.id, excerpt: excerptOf(target.text) } } : {}),
       ...(files.length ? { files } : {}),
     };
-    const sent = await this.post(conv.groupId, body);
+    // Who a closed browser is alerted for: the people the text mentions and the author of the message replied to (the server learns
+    // who, to send one content-free push, and nothing of the text)
+    const notify = [...new Set([...mentionsOf(content), ...(target ? [target.from] : [])])].filter((id) => id !== me.userId);
+    const sent = await this.post(conv.groupId, body, notify);
     for (const f of files) await this.files?.sent(f.id);
     await this.took(serverId, me.userId, body, sent);
     if (sent.queued) return { message: null, queued: true };

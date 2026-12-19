@@ -8,10 +8,13 @@ import EncryptedServerWorkspace from "@/components/chat/EncryptedServerWorkspace
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import ServerChatPage from "@/site/pages/ServerChatPage";
+import { ServerIcon, ServerNameText } from "@/components/chat/SealedNames";
 
 const user = { id: "u-anna", name: "Anna", email: "anna@example.test", termsVersion: "x", avatarId: null };
 const channel = { id: "c1", serverId: "s1", name: "general", position: 0, topic: null, isPrivate: false, kind: "TEXT", createdAt: new Date("2026-12-14T09:00:00Z") };
 const unreadCalls = vi.hoisted(() => ({ count: 0 }));
+// The server row as the database holds it: after the owner's switch its `name` is the row's own id and the real name is sealed
+const row = vi.hoisted(() => ({ name: "Crew", nameSealed: null as Uint8Array | null }));
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("not found"); }, redirect: vi.fn() }));
@@ -33,8 +36,8 @@ vi.mock("@/lib/unread", async (importActual) => ({
 }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    server: { findUnique: async () => ({ id: "s1", name: "Crew", description: null, iconId: null, isRestricted: false, members: [{ id: "m1", userId: user.id, role: "OWNER", createdAt: new Date(), user }], invites: [] }) },
-    member: { findMany: async () => [{ id: "m1", userId: user.id, serverId: "s1", role: "OWNER", createdAt: new Date(), reads: [], notifications: [], server: { name: "Crew", iconId: null, channels: [] } }] },
+    server: { findUnique: async () => ({ id: "s1", name: row.name, nameSealed: row.nameSealed, description: null, iconId: null, isRestricted: false, members: [{ id: "m1", userId: user.id, role: "OWNER", createdAt: new Date(), user }], invites: [] }) },
+    member: { findMany: async () => [{ id: "m1", userId: user.id, serverId: "s1", role: "OWNER", createdAt: new Date(), reads: [], notifications: [], server: { name: row.name, nameSealed: row.nameSealed, iconId: null, channels: [] } }] },
     timeout: { findMany: async () => [] },
   },
 }));
@@ -54,6 +57,8 @@ const render = async (lang: "en" | "sv" = "en") => elements((await ServerChatPag
 
 describe("the channel page and the encryption switch", () => {
   beforeEach(() => {
+    row.name = "Crew";
+    row.nameSealed = null;
     unreadCalls.count = 0;
     vi.unstubAllEnvs();
   });
@@ -91,5 +96,60 @@ describe("the channel page and the encryption switch", () => {
     expect(workspace.props.initialUnread).toEqual({ c1: { unread: false, mentions: 0 } });
     expect(workspace.props.otherMentions).toBe(0);
     expect(unreadCalls.count).toBe(0);
+  });
+
+  describe("the name of a server the owner switched", () => {
+    const ROW_ID = "5e5e5e5e-5555-4555-8555-555555555555";
+    const sealedBytes = new Uint8Array(40).fill(7);
+    /** What the workspace is given to draw besides its children: the header and the rail are props of it. */
+    const drawn = (found: ReturnType<typeof elements>) => {
+      const workspace = found.find((e) => e.type === EncryptedServerWorkspace || e.type === ServerWorkspace)!;
+      return [...found, ...elements(workspace.props.header as ReactNode), ...elements(workspace.props.rail as ReactNode)];
+    };
+    /** Every string any element of the tree carries as a prop, nested ones too. */
+    const strings = (found: ReturnType<typeof elements>) => {
+      const out: string[] = [];
+      const walk = (value: unknown, depth = 0) => {
+        if (typeof value === "string") out.push(value);
+        else if (value && typeof value === "object" && depth < 6 && !("$typeof" in (value as object))) Object.values(value).forEach((v) => walk(v, depth + 1));
+      };
+      for (const e of found) for (const [key, value] of Object.entries(e.props)) if (key !== "children") walk(value);
+      return out;
+    };
+
+    it("is drawn from the name the device opens: the header, the icon, the rail and the workspace are given the sealed bytes and never the row's id", async () => {
+      vi.stubEnv("E2EE_ENABLED", "true");
+      row.name = ROW_ID;
+      row.nameSealed = sealedBytes;
+      const found = drawn(await render());
+      const types = found.map((e) => e.type);
+      expect(types).toContain(ServerNameText);
+      expect(types).toContain(ServerIcon);
+      expect(found.find((e) => e.type === ServerNameText)!.props).toMatchObject({ plain: "", sealed: true });
+      expect(found.find((e) => e.type === EncryptedServerWorkspace)!.props.serverNameSealed).toBe(Buffer.from(sealedBytes).toString("base64url"));
+      expect(strings(found)).not.toContain(ROW_ID);
+      const rail = found.find((e) => Array.isArray(e.props.servers))!;
+      expect(rail.props.servers).toEqual([expect.objectContaining({ id: "s1", name: "", nameSealed: true })]);
+    });
+
+    it("is the row's own name while the switch is off, as before", async () => {
+      vi.stubEnv("E2EE_ENABLED", "false");
+      row.name = ROW_ID;
+      row.nameSealed = sealedBytes;
+      const found = drawn(await render());
+      const types = found.map((e) => e.type);
+      expect(types).not.toContain(ServerNameText);
+      expect(types).not.toContain(ServerIcon);
+      expect(found.find((e) => e.type === "h1")!.props.children).toBe(ROW_ID);
+      expect(found.find((e) => e.type === ServerWorkspace)!.props).not.toHaveProperty("serverNameSealed");
+    });
+
+    it("keeps a server that was not switched as it was, with the name in the header", async () => {
+      vi.stubEnv("E2EE_ENABLED", "true");
+      const found = drawn(await render());
+      expect(found.map((e) => e.type)).not.toContain(ServerNameText);
+      expect(found.find((e) => e.type === "h1")!.props.children).toBe("Crew");
+      expect(found.find((e) => e.type === EncryptedServerWorkspace)!.props.serverNameSealed).toBeNull();
+    });
   });
 });

@@ -2,12 +2,15 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useServerName } from "@/components/chat/SealedNames";
 import { useI18n } from "@/i18n/I18nProvider";
 import { pathTo } from "@/site/routes";
 
 interface LeaveServerButtonProps {
   serverId: string;
   serverName: string;
+  /** The name is sealed on the members' devices (a server on end-to-end encryption): the question uses the name this device opened. */
+  nameSealed?: boolean;
   /** The person's own membership: leaving is DELETE on this row. */
   memberId: string;
 }
@@ -17,9 +20,10 @@ interface LeaveServerButtonProps {
  * (DELETE /api/servers/[id]/members/[memberId]) and takes them to the list of servers. A mistaken press costs nothing
  * that an invite link does not give back: there is no ban and no mark.
  */
-export default function LeaveServerButton({ serverId, serverName, memberId }: LeaveServerButtonProps) {
+export default function LeaveServerButton({ serverId, serverName, nameSealed = false, memberId }: LeaveServerButtonProps) {
   const router = useRouter();
   const { lang, t, err } = useI18n();
+  const shownName = useServerName(serverName, nameSealed).name;
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +63,7 @@ export default function LeaveServerButton({ serverId, serverName, memberId }: Le
       </button>
       {confirming && (
         <div className="invite-confirm" role="group" aria-label={t.server.leave}>
-          <p className="invite-confirm-text">{t.server.leaveConfirm(serverName)}</p>
+          <p className="invite-confirm-text">{t.server.leaveConfirm(shownName)}</p>
           <div className="invite-confirm-actions">
             <button type="button" className="btn btn-danger btn-sm" onClick={() => void leave()} disabled={pending}>
               {pending ? t.server.leaving : t.server.leaveYes}

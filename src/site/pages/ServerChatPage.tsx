@@ -10,6 +10,8 @@ import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import EncryptedServerWorkspace from "@/components/chat/EncryptedServerWorkspace";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
+import { sealedOnWire } from "@/lib/sealed-names";
+import { ServerIcon, ServerNameText } from "@/components/chat/SealedNames";
 import ServerRail from "@/components/chat/ServerRail";
 import { Panel, PanelTrack } from "@/components/chat/Panels";
 import MembersList from "@/components/chat/MembersList";
@@ -76,8 +78,9 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
     // A banned person, and a person who was removed and sees this page again, read why they are out
     const ban = await getBan(user.id, serverId);
     if (ban) {
-      const banned = await prisma.server.findUnique({ where: { id: serverId }, select: { name: true } });
-      if (banned) return <BannedNotice lang={lang} serverName={banned.name} reason={ban.reason} />;
+      const banned = await prisma.server.findUnique({ where: { id: serverId }, select: { name: true, nameSealed: true } });
+      // A server on end-to-end encryption holds its row's id as its name: a person who is out has no key for the real one
+      if (banned) return <BannedNotice lang={lang} serverName={e2eeEnabled() && banned.nameSealed ? t.sealedChannels.serverNameLocked : banned.name} reason={ban.reason} />;
     }
     return (
       <div className="state-page">
@@ -148,11 +151,14 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
   const memberships = await prisma.member.findMany({
     where: { userId: user.id },
     orderBy: { createdAt: "asc" }, // the rail keeps the order the person joined in, so its tiles stay where they are
-    select: { ...membershipForUnread(user.id), server: { select: { name: true, iconId: true, channels: channelsForUnread(user.id) } } },
+    select: { ...membershipForUnread(user.id), server: { select: { name: true, nameSealed: true, iconId: true, channels: channelsForUnread(user.id) } } },
   });
   // With the encryption switch on, what is unread is counted on the person's device from the messages it has opened (the server holds
   // ciphertext it cannot count), so the page starts with nothing unread and the workspace fills it in once the device is ready
   const encrypted = e2eeEnabled();
+  // A server the owner switched keeps its name sealed on the members' devices and its row's id as the plain `name`: what the page draws
+  // for it is the name the device opened (or a placeholder), never the row's value, so the plain text is not handed to the header at all
+  const serverNameSealed = encrypted && server.nameSealed ? sealedOnWire(server.nameSealed) : null;
   const unreadMap = encrypted ? new Map<string, { unread: boolean; mentions: number }>() : await unreadByChannel(memberships);
   const initialUnread = Object.fromEntries(channels.map((c) => [c.id, unreadMap.get(c.id) ?? { unread: false, mentions: 0 }]));
   // The person's own notification settings for this server, for the menus; a channel they cannot read has no entry
@@ -164,7 +170,10 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
     : memberships.filter((m) => m.serverId !== serverId).reduce((sum, m) => sum + serverUnread(m.server.channels, unreadMap).mentions, 0);
 
   // The person's servers for the phone's rail, each with what is unread in it
-  const railServers = memberships.map((m) => ({ id: m.serverId, name: m.server.name, iconId: m.server.iconId, ...serverUnread(m.server.channels, unreadMap) }));
+  const railServers = memberships.map((m) => {
+    const sealed = encrypted && !!m.server.nameSealed;
+    return { id: m.serverId, name: sealed ? "" : m.server.name, ...(sealed && { nameSealed: true }), iconId: m.server.iconId, ...serverUnread(m.server.channels, unreadMap) };
+  });
 
   // Only an owner or a moderator sees the invite link, the moderation log and who is timed out
   const showInvite = await canGenerateInvite(user.id, serverId);
@@ -187,8 +196,12 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
       <div className="server-info-text">
         <p className="eyebrow">{t.server.eyebrow}</p>
         <div className="server-info-head">
-          <Avatar className="avatar avatar-md bg-tertiary server-info-icon" name={server.name} pictureId={server.iconId} />
-          <h1 className="server-info-title">{server.name}</h1>
+          {serverNameSealed ? (
+            <ServerIcon className="avatar avatar-md bg-tertiary server-info-icon" plain="" sealed pictureId={server.iconId} />
+          ) : (
+            <Avatar className="avatar avatar-md bg-tertiary server-info-icon" name={server.name} pictureId={server.iconId} />
+          )}
+          <h1 className="server-info-title">{serverNameSealed ? <ServerNameText plain="" sealed /> : server.name}</h1>
         </div>
         {/* The description is plain text, placed as a text node */}
         {server.description && <p className="server-info-description">{server.description}</p>}
@@ -219,7 +232,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
           );
         })()}
         {/* The owner hands the server over in its settings before leaving it */}
-        {member.role !== "OWNER" && <LeaveServerButton serverId={serverId} serverName={server.name} memberId={member.id} />}
+        {member.role !== "OWNER" && <LeaveServerButton serverId={serverId} serverName={serverNameSealed ? "" : server.name} nameSealed={!!serverNameSealed} memberId={member.id} />}
         {moderates && (
           <Link
             href={pathTo(lang, "serverReports", { id: serverId })}
@@ -270,7 +283,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
         {/* Channel column (server name on top) and the chat; the workspace holds the live connection for both */}
         {encrypted ? (
           <E2eeProvider enabled profile={user.id}>
-            <EncryptedServerWorkspace key={serverId} {...workspaceProps} />
+            <EncryptedServerWorkspace key={serverId} {...workspaceProps} serverNameSealed={serverNameSealed} />
           </E2eeProvider>
         ) : (
           <ServerWorkspace {...workspaceProps} />

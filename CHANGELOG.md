@@ -4,6 +4,10 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+
+- A channel read on an encrypted server's page stays read when the person reloads or leaves a moment later (E2EE only, off by default). The page drew a channel's messages before its counts when the device took in something new, so the count looked cleared before the read marker was kept; the counts now arrive with the messages. The pending read is also handed to the device on `pagehide` and when the tab is hidden instead of waiting out its short delay, and a marker that was kept but not yet sent to the person's own devices is noted with it and sent at the next read of that group.
+
 ### Added
 
 - A check of the encrypted channel pages in two real browsers, `e2e/e2ee-channels.mjs`: two headless Chrome sessions open the channel page as an owner and a guest on the real device and the real routes, send and read, count and clear a mention, search the decrypted text, reload and compare with the switch off; the run also reads the database dump for any word of the conversation. It found that a guest's open page did not leave its joining note when an owner's device admitted it (only the next message or a reload did); the commit now tells the added person (`e2ee.join.admitted`) and the check covers it. It also showed that a mention read and left at once counts as unread again on the next page, because the read marker is lost with the page; the run waits a few seconds for it until that is fixed.

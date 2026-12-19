@@ -65,6 +65,8 @@ interface IndexRecord {
   selfGroupId: string | null;
   /** The conversations this device has seen, so it can open each without asking. */
   conversations: Record<string, { groupId: string; otherUserId: string }>;
+  /** Markers kept here whose message to the person's own group has not gone out yet (a page can be left in between): sent again at the next read of that group. */
+  unsent?: Record<string, number>;
 }
 const emptyIndex = (): IndexRecord => ({ v: 1, markers: {}, selfGroupId: null, conversations: {} });
 /** Extra to a conversation's state: the numbers of this device's own messages that its cursor has not passed. */
@@ -351,6 +353,8 @@ export class DirectMessages {
     const me = await this.engine.whoami();
     const own = await this.ensureSelfGroup(me);
     if (!own) return { markers: (await this.index()).markers };
+    // A marker kept before the last page was left goes out first
+    await this.sendUnsent(own).catch(() => undefined);
     const received = await this.engine.receive(own);
     let top = 0;
     const items: { seq: number; content: Uint8Array; signature: Uint8Array; userId: string }[] = [];
@@ -530,16 +534,38 @@ export class DirectMessages {
    */
   async mark(key: string, seq: number): Promise<boolean> {
     const me = await this.engine.whoami();
+    // The marker and the note that it is still to be sent are written together: a page left before the send finds the note on the next read
     const moved = await this.updateIndex((index) => {
       if (seq <= (index.markers[key] ?? 0)) return false;
       index.markers[key] = seq;
+      (index.unsent ??= {})[key] = seq;
       return true;
     });
     if (moved) {
       const own = await this.ensureSelfGroup(me).catch(() => null);
-      if (own) await this.post(own, { k: "read", conv: key, seq, ts: this.now() }).catch(() => undefined);
+      if (own) {
+        const sent = await this.post(own, { k: "read", conv: key, seq, ts: this.now() }).then(() => true, () => false);
+        if (sent) await this.settleUnsent({ [key]: seq });
+      }
     }
     return moved;
+  }
+
+  /** The markers that were kept but not sent (the page was left first): sent now, each once. */
+  private async sendUnsent(groupId: string): Promise<void> {
+    const pending = (await this.index()).unsent ?? {};
+    const sent: Record<string, number> = {};
+    for (const [conv, seq] of Object.entries(pending)) {
+      if (await this.post(groupId, { k: "read", conv, seq, ts: this.now() }).then(() => true, () => false)) sent[conv] = seq;
+    }
+    if (Object.keys(sent).length > 0) await this.settleUnsent(sent);
+  }
+
+  /** What went out is no longer to be sent, unless the marker moved on since (the newer one is still to go). */
+  private async settleUnsent(sent: Record<string, number>): Promise<void> {
+    await this.updateIndex((index) => {
+      for (const [conv, seq] of Object.entries(sent)) if (index.unsent?.[conv] === seq) delete index.unsent[conv];
+    });
   }
 
   private async publishMarkers(groupId: string): Promise<void> {

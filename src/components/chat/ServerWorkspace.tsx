@@ -535,9 +535,13 @@ export default function ServerWorkspace({
     try {
       if (channelId && showing && showing.kind !== "VOICE") {
         const read = await device.page(channelId, aroundRef.current && aroundRef.current.channelId === channelId ? aroundRef.current.messageId : null);
+        // The counts are read before anything is drawn: a channel shown with its messages but not yet its counts looks read when it is not
+        const counts = await device.unread();
         setMessages((prev) => mergeSealed(prev, read.messages));
         setHasMoreMessages(read.hasOlder);
         setLoaded(true);
+        setUnread(unreadFromDevice(counts, settingsRef.current));
+        return;
       }
       setUnread(unreadFromDevice(await device.unread(), settingsRef.current));
     } catch {
@@ -620,7 +624,11 @@ export default function ServerWorkspace({
     if (device) {
       if (device.gate) return;
       // The mark is the group's number of the newest message the device has opened, sent to the person's own devices as a signed message
-      const timer = setTimeout(() => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const send = () => {
+        if (timer === null) return;
+        clearTimeout(timer);
+        timer = null;
         device.markRead(channelId, newestSeq).then(
           () => {
             posted.current.set(channelId, newestId);
@@ -630,8 +638,19 @@ export default function ServerWorkspace({
             // Sent again the next time something changes; a marker that did not go changes nothing for anyone else.
           },
         );
-      }, READ_DEBOUNCE_MS);
-      return () => clearTimeout(timer);
+      };
+      timer = setTimeout(send, READ_DEBOUNCE_MS);
+      // A page that is being left does not wait out the moment: the mark goes to the device now, which keeps it before the next page asks
+      const onHide = () => {
+        if (document.visibilityState === "hidden") send();
+      };
+      window.addEventListener("pagehide", send);
+      document.addEventListener("visibilitychange", onHide);
+      return () => {
+        if (timer !== null) clearTimeout(timer);
+        window.removeEventListener("pagehide", send);
+        document.removeEventListener("visibilitychange", onHide);
+      };
     }
     const timer = setTimeout(() => {
       fetch(`/api/servers/${serverId}/channels/${channelId}/read`, {

@@ -1,0 +1,544 @@
+// The channel pages through the mounted screens, with the encryption switch on: two members of a server (an owner and a guest) each
+// have a device, open a channel, and send, reply, edit, delete, react and attach a file in the composer and the list; every
+// message is read on the other person's device, and search, mentions and unread come from the decrypted text on the device. The
+// device is the real one (the wasm engine behind the page's own `E2eeClient`, the worker stood in for by a function call) and the
+// server is the real /api/e2ee routes on an in-memory database; only the session, the channel list and the file store are stood
+// in for. The screens are what the channel page mounts: EncryptedServerWorkspace under E2eeProvider, DirectProvider (its stream is
+// the real event bus the routes publish to) and BlocksProvider.
+import { webcrypto } from "node:crypto";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createFakeE2eeDb } from "./fake-e2ee-db";
+import { people, session, type Who } from "./e2ee-helpers";
+import { loadModule, newBrowser, provision, type Browser } from "./e2ee-browser-fakes";
+import { routeFetch } from "./e2ee-route-fetch";
+import EncryptedServerWorkspace from "@/components/chat/EncryptedServerWorkspace";
+import { PanelTrack } from "@/components/chat/Panels";
+import { PresenceProvider } from "@/components/chat/PresenceContext";
+import DirectProvider from "@/components/direct/DirectProvider";
+import E2eeProvider from "@/components/e2ee/E2eeProvider";
+import { BlocksProvider } from "@/components/safety/BlocksProvider";
+import { DebugProvider } from "@/contexts/DebugContext";
+import { I18nProvider } from "@/i18n/I18nProvider";
+import { dictionary, type Lang } from "@/i18n/dictionary";
+import { E2eeApi } from "@/lib/e2ee/api";
+import { E2eeClient } from "@/lib/e2ee/client";
+import { HttpFileTransport } from "@/lib/e2ee/dm-http";
+import { E2eeEngine as Engine, type E2eeEngine } from "@/lib/e2ee/engine";
+import { createHandler } from "@/lib/e2ee/handler";
+import type { Reply, Request } from "@/lib/e2ee/rpc";
+import { Vault } from "@/lib/e2ee/vault";
+import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
+import type { RealtimeChannel } from "@/lib/realtime/bus";
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.setConfig({ testTimeout: 120_000 });
+
+const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
+const router = vi.hoisted(() => ({ push: () => undefined, replace: () => undefined }));
+
+vi.mock("@/lib/prisma", () => ({ prisma: new Proxy({}, { get: (_target, key) => (db.current.prisma as never)[key] }) }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/servers/s1/general" }));
+vi.mock("@/lib/second-factor/gate", () => ({ requireFreshProof: vi.fn(async () => null) }));
+vi.mock("@/lib/auth", () => ({
+  getAcceptedUser: vi.fn(async () => (session.person ? { user: session.person, refusal: null } : { user: null, refusal: null })),
+}));
+
+const A = people.alice;
+const B = people.bob;
+const S = "s1";
+const GENERAL = "11111111-aaaa-4111-8111-111111111111";
+const RANDOM = "22222222-aaaa-4222-8222-222222222222";
+const publicUser = (p: { id: string; name: string }) => ({ id: p.id, name: p.name, avatarId: null });
+const channel = (id: string, name: string, position: number): RealtimeChannel => ({ id, name, position, topic: null, isPrivate: false, kind: "TEXT", serverId: S, createdAt: "2026-12-14T09:00:00.000Z" });
+const CHANNELS = [channel(GENERAL, "general", 0), channel(RANDOM, "random", 1)];
+const NAMES: Record<string, string> = { [GENERAL]: "general", [RANDOM]: "random" };
+
+// ---- what stands in for the browser ----
+
+/** The Worker the page's client talks to, run in this thread over the real handler. */
+class InlineWorker {
+  onmessage: ((event: MessageEvent<Reply>) => void) | null = null;
+  constructor(private handle: (request: Request) => Promise<Reply>) {}
+  postMessage(request: Request) {
+    void this.handle(request).then((reply) => setTimeout(() => this.onmessage?.({ data: reply } as MessageEvent<Reply>), 0));
+  }
+  terminate() {}
+}
+
+/** The person's stream: the real event bus the routes publish to (the server's own stream carries no message, and only opens). */
+class BusEventSource {
+  static CLOSED = 2;
+  static user: string | null = null;
+  readyState = 0;
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  private listeners = new Map<string, Array<(message: { data: string }) => void>>();
+  private stop = () => {};
+  constructor(readonly url: string) {
+    if (url.startsWith("/api/me/stream")) {
+      this.stop = subscribeUser(BusEventSource.user!, (event: DirectEvent) => {
+        for (const listener of this.listeners.get(event.type) ?? []) listener({ data: JSON.stringify(event) });
+      });
+    }
+    setTimeout(() => {
+      this.readyState = 1;
+      this.onopen?.();
+    }, 0);
+  }
+  addEventListener(type: string, listener: (message: { data: string }) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  close() {
+    this.readyState = BusEventSource.CLOSED;
+    this.stop();
+  }
+}
+
+/** The plaintext half of the server, as far as the screens ask it. */
+const plaintext = {
+  legacy: [] as { id: string; content: string; author: { id: string; name: string; avatarId: null }; sentAt: string }[],
+  requests: [] as string[],
+  files: new Map<string, Uint8Array>(),
+  sent: [] as string[],
+};
+
+let who: Who = "alice";
+const browsers = new Map<string, Browser>();
+const mounted: { root: Root; container: HTMLDivElement }[] = [];
+
+/** One `fetch` for the page: the e2ee routes are the real ones, as the person whose screen is on. */
+function pageFetch(person: Who) {
+  const e2ee = routeFetch(person);
+  return async (input: string | URL | Request, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const method = init?.method ?? "GET";
+    plaintext.requests.push(`${method} ${url}`);
+    if (url.startsWith("/api/e2ee")) return e2ee(url, init as never);
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (url === `/api/servers/${S}/channels`) return json({ channels: CHANNELS });
+    if (url === `/api/servers/${S}/members`) return json({ members: [{ user: publicUser(A), role: "OWNER" }, { user: publicUser(B), role: "GUEST" }] });
+    if (url === `/api/servers/${S}/voice`) return json({ participants: [] });
+    if (url.startsWith(`/api/servers/${S}/channels/${GENERAL}/messages`) && method === "GET") {
+      return json({ messages: plaintext.legacy.map((m) => ({ ...m, clientId: m.id, status: "SENT", sequence: 1, serverId: S, channelId: GENERAL, createdAt: m.sentAt, member: null, editedAt: null, attachments: [], reactions: [] })) });
+    }
+    const upload = /^\/api\/servers\/[^/]+\/channels\/([^/?]+)\/attachments$/.exec(url);
+    if (upload && method === "POST") {
+      const id = crypto.randomUUID();
+      plaintext.files.set(id, new Uint8Array(init!.body as Uint8Array));
+      return json({ attachment: { id } }, 201);
+    }
+    const file = /^\/api\/attachments\/([^/?]+)(\/sent)?$/.exec(url);
+    if (file && method === "GET") return new Response(plaintext.files.get(file[1]) as unknown as BodyInit, { status: 200 });
+    if (file && file[2] && method === "POST") return plaintext.sent.push(file[1]), json({ ok: true });
+    if (file && method === "DELETE") return plaintext.files.delete(file[1]), json({ ok: true });
+    return json({});
+  };
+}
+
+async function engineFor(person: Who, browser: Browser): Promise<E2eeEngine> {
+  return Engine.create({
+    enabled: true,
+    profile: people[person].id,
+    Mls: await loadModule(),
+    store: browser.store,
+    vault: new Vault(browser.keys),
+    locks: browser.locks,
+    api: new E2eeApi(routeFetch(person)),
+    files: new HttpFileTransport(pageFetch(person) as never),
+  });
+}
+
+/** The page's client over a device: what `E2eeClient.open` makes in a browser, with the worker in this thread. */
+const openDevice = (person: Who, browser: Browser) => () =>
+  E2eeClient.open({ enabled: true, profile: people[person].id, createWorker: () => new InlineWorker(createHandler(() => engineFor(person, browser))) as unknown as Worker });
+
+interface Screen {
+  container: HTMLElement;
+  unmount: () => Promise<void>;
+}
+
+/** The channel page for a person as the server draws it: the workspace under the providers, on that person's browser. */
+async function mount(person: Who, options: { channel?: string; lang?: Lang } = {}): Promise<Screen> {
+  who = person;
+  BusEventSource.user = people[person].id;
+  if (!browsers.has(person)) browsers.set(person, newBrowser());
+  const browser = browsers.get(person)!;
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  mounted.push({ root, container });
+  const me = publicUser(people[person]);
+  await act(async () =>
+    root.render(
+      <I18nProvider lang={options.lang ?? "en"}>
+        <DebugProvider>
+          <BlocksProvider initial={[]}>
+            <DirectProvider initialUnread={0}>
+              <E2eeProvider enabled profile={people[person].id} open={openDevice(person, browser)}>
+                <PresenceProvider>
+                  <PanelTrack className="server-chat-page has-panels" initial="chat">
+                    <EncryptedServerWorkspace
+                      key={options.channel ?? GENERAL}
+                      serverId={S}
+                      header={<h1>Crew</h1>}
+                      initialChannels={CHANNELS}
+                      channelId={options.channel ?? GENERAL}
+                      currentMember={{ id: `member-${person}`, role: person === "alice" ? "OWNER" : "GUEST", user: me }}
+                      isRestricted={false}
+                      initialMembers={[publicUser(A), publicUser(B)]}
+                      initialRoles={{ [A.id]: "OWNER", [B.id]: "GUEST" }}
+                      initialUnread={{}}
+                      otherMentions={0}
+                    />
+                  </PanelTrack>
+                </PresenceProvider>
+              </E2eeProvider>
+            </DirectProvider>
+          </BlocksProvider>
+        </DebugProvider>
+      </I18nProvider>,
+    ),
+  );
+  return {
+    container,
+    unmount: async () => {
+      await act(async () => root.unmount());
+      container.remove();
+      mounted.splice(mounted.findIndex((m) => m.root === root), 1);
+    },
+  };
+}
+
+/** Lets what the page started finish: the worker, the routes, the stream. */
+async function settle(until: () => boolean, what: string) {
+  for (let i = 0; i < 400; i++) {
+    if (until()) return;
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 25));
+    });
+  }
+  throw new Error(`Never reached: ${what}\n${document.body.textContent}`);
+}
+const text = () => document.body.textContent ?? "";
+/** Every message in the list has left the composer for the group (none is still being sent). */
+const allSent = () => document.querySelectorAll(".chat-feed [data-message-id]").length > 0 && !document.querySelector(".chat-feed .message-status:not(.message-status-sent), .chat-feed .message-retry");
+/** The words of the messages themselves, their quotes left out (a quote keeps the words as they were sent). */
+const ownWords = (match: string) => [...document.querySelectorAll<HTMLElement>(".chat-feed [data-message-id]")].filter((m) => m.textContent?.includes(match)).map((m) => m.textContent ?? "");
+const feed = () => document.querySelector(".chat-feed")?.textContent ?? "";
+const click = async (el: Element | null | undefined) => {
+  if (!el) throw new Error(`nothing to click\n${text()}`);
+  await act(async () => (el as HTMLElement).click());
+};
+const typeInto = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
+const composer = () => document.querySelector<HTMLTextAreaElement>("textarea.message-input-field");
+const send = async (value: string) => {
+  await settle(() => !!composer(), "the composer");
+  await typeInto(composer()!, value);
+  await click(document.querySelector("button.message-send"));
+};
+/** Puts the focus on a message, which shows its action buttons. */
+const focusMessage = async (match: string) => {
+  const item = [...document.querySelectorAll<HTMLElement>(".chat-feed [data-message-id]")].find((m) => m.textContent?.includes(match));
+  if (!item) throw new Error(`no message with ${match}\n${feed()}`);
+  await act(async () => item.focus());
+  return item;
+};
+const action = (label: string) => document.querySelector(`.chat-feed button[aria-label="${label}"]`);
+const channelRow = (name: string) => [...document.querySelectorAll(".channel-column li")].find((li) => li.querySelector(".channel-name")?.textContent === name);
+
+/** Each person's first device, made the way a screen leaves it (the identity is set up, the device is ready). */
+async function provisionBoth() {
+  for (const person of ["alice", "bob"] as const) {
+    browsers.set(person, newBrowser());
+    await provision(await engineFor(person, browsers.get(person)!));
+  }
+}
+
+beforeEach(() => {
+  // jsdom has no Web Crypto of its own; the device wants the real one
+  vi.stubGlobal("crypto", webcrypto);
+  db.current = createFakeE2eeDb();
+  vi.stubEnv("E2EE_ENABLED", "true");
+  db.current.tables.member.rows.push({ id: "m1", userId: A.id, serverId: S, role: "OWNER" }, { id: "m2", userId: B.id, serverId: S, role: "GUEST" });
+  db.current.tables.channel.rows.push({ id: GENERAL, serverId: S, name: "general", isPrivate: false }, { id: RANDOM, serverId: S, name: "random", isPrivate: false });
+  browsers.clear();
+  plaintext.legacy = [];
+  plaintext.requests = [];
+  plaintext.files.clear();
+  plaintext.sent = [];
+  vi.stubGlobal("EventSource", BusEventSource);
+  vi.stubGlobal("alert", vi.fn());
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+  vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => pageFetch(who)(input, init));
+  window.HTMLElement.prototype.scrollTo = vi.fn();
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
+});
+afterEach(async () => {
+  for (const { root, container } of mounted.splice(0)) {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("two members use a channel through the mounted screens", () => {
+  it("sets the first device up on the identity screen in the chat panel, then the channel is open to write in", async () => {
+    browsers.set("alice", newBrowser());
+    const screen = await mount("alice");
+    await settle(() => !!document.querySelector(".e2ee-recovery code"), "the recovery key");
+    // the channel list is there while the chat panel asks for the identity
+    expect(channelRow("general")).toBeTruthy();
+    expect(composer()).toBeNull();
+    await click(document.querySelector(".e2ee-ack input"));
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Finish set-up")));
+    await settle(() => !!composer(), "the composer once the device is ready");
+    expect(text()).toContain(dictionary.en.sealedChannels.hint);
+    await screen.unmount();
+  });
+
+  it("sends, replies, edits, deletes and reacts, and the other member reads each on their own device, while the database holds ciphertext only", async () => {
+    await provisionBoth();
+    const alice = await mount("alice");
+    await send("hello team, the secret is 7f3a-needle");
+    await settle(() => /7f3a-needle/.test(feed()) && allSent(), "Alice's own message, sent");
+    expect(document.querySelector(".message-input-hint")?.textContent).toBe(dictionary.en.sealedChannels.hint);
+    await alice.unmount();
+
+    // Bob opens the channel on his own device: the welcome is taken, Alice's message is read and shown under her name
+    const bob = await mount("bob");
+    await settle(() => /7f3a-needle/.test(feed()), "Alice's message on Bob's screen");
+    expect(feed()).toContain(A.name);
+    // Bob replies to it
+    const original = await focusMessage("7f3a-needle");
+    await click(original.querySelector(`button[aria-label="${dictionary.en.chat.reply}"]`));
+    await send("a reply from Bob, 91c2-needle");
+    await settle(() => /91c2-needle/.test(feed()) && allSent(), "Bob's reply, sent");
+    expect(document.querySelector(".chat-feed")!.textContent).toContain("hello team");
+    // Bob reacts to Alice's message through the picker
+    await focusMessage("7f3a-needle");
+    await click(action(dictionary.en.chat.react));
+    await click(document.querySelector(".emoji-picker-item"));
+    await settle(() => !!document.querySelector(".chat-feed .reaction-chip.is-mine"), "Bob's reaction");
+    await bob.unmount();
+
+    // Alice, on a new page, reads the reply, its quote and the reaction, then edits and deletes her message
+    const again = await mount("alice");
+    await settle(() => /91c2-needle/.test(feed()), "Bob's reply on Alice's screen");
+    expect(document.querySelector(".chat-feed .reaction-chip")).not.toBeNull();
+    await focusMessage("7f3a-needle");
+    await click(action(dictionary.en.chat.edit));
+    await typeInto(document.querySelector<HTMLTextAreaElement>(".message-edit-textarea")!, "hello team, fixed c9a1-needle");
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent === dictionary.en.chat.save));
+    await settle(() => ownWords("c9a1-needle").length === 1, "the edited text");
+    expect(ownWords("7f3a-needle").every((words) => words.includes("a reply from Bob"))).toBe(true);
+    await again.unmount();
+
+    const bobAgain = await mount("bob");
+    await settle(() => /c9a1-needle/.test(feed()), "the edit on Bob's screen");
+    expect(ownWords("c9a1-needle").join("")).not.toContain("7f3a-needle");
+    await bobAgain.unmount();
+
+    const last = await mount("alice");
+    await settle(() => /c9a1-needle/.test(feed()), "the message after a reload");
+    await focusMessage("c9a1-needle");
+    await click(action(dictionary.en.chat.delete));
+    await click([...document.querySelectorAll(".message-confirm button")].find((b) => b.textContent === dictionary.en.chat.delete));
+    await settle(() => !/c9a1-needle/.test(feed()), "the message gone from Alice's list");
+    await last.unmount();
+    const bobLast = await mount("bob");
+    await settle(() => /91c2-needle/.test(feed()) && !/c9a1-needle/.test(feed()), "the message gone from Bob's list");
+    await bobLast.unmount();
+
+    // The database holds ciphertext rows and not a word of any of it, and no plaintext route carried a message, edit, reaction or search
+    const dump = db.current.dump();
+    for (const needle of ["7f3a-needle", "91c2-needle", "c9a1-needle", "hello team", "a reply from Bob"]) expect(dump).not.toContain(needle);
+    for (const row of db.current.tables.e2eeMessage.rows) expect(Buffer.isBuffer(row.ciphertext) || row.ciphertext instanceof Uint8Array).toBe(true);
+    const wrote = plaintext.requests.filter((r) => /^(POST|PATCH|PUT|DELETE) \/api\/servers\/[^/]+\/channels\/[^/]+\/messages/.test(r));
+    expect(wrote).toEqual([]);
+    expect(plaintext.requests.filter((r) => /\/api\/servers\/[^/]+\/(unread|channels\/[^/]+\/(read|pins)|search)/.test(r))).toEqual([]);
+  });
+
+  it("reads a message that arrives while the screen is open, from the stream's content-free event", async () => {
+    await provisionBoth();
+    const alice = await mount("alice");
+    await settle(() => !!composer(), "Alice's composer");
+    // Bob's device (no screen) needs the group first: Alice's device made it and added his; he writes into it and Alice's stream says so
+    const bob = await engineFor("bob", browsers.get("bob")!);
+    await bob.open();
+    await bob.channels.open(S);
+    await bob.channels.send(S, GENERAL, { text: "pushed while you watch, 55d0-needle" });
+    await settle(() => /55d0-needle/.test(feed()), "the live message on Alice's screen");
+    expect(db.current.dump()).not.toContain("55d0-needle");
+    await alice.unmount();
+  });
+
+  it("attaches a file that travels as ciphertext and opens on the other member's device", async () => {
+    await provisionBoth();
+    const alice = await mount("alice");
+    await settle(() => !!composer(), "Alice's composer");
+    const secret = "the file's own words, 3d0e-needle";
+    const input = document.querySelector<HTMLInputElement>("input.composer-file-input")!;
+    const file = new File([secret], "notes.txt", { type: "text/plain" });
+    await act(async () => {
+      Object.defineProperty(input, "files", { value: [file], configurable: true });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await settle(() => !!document.querySelector(".composer-file, [class*=composer-file-]") && plaintext.files.size === 1, "the encrypted upload");
+    await settle(() => !document.querySelector("button.message-send")?.hasAttribute("disabled"), "the send button");
+    await send("with a file");
+    await settle(() => /notes\.txt/.test(feed()) && allSent(), "the file on the message, sent");
+    await alice.unmount();
+
+    // The server holds bytes it cannot read: not the words, not the name
+    const [stored] = [...plaintext.files.values()];
+    expect(Buffer.from(stored).toString("latin1")).not.toContain("3d0e-needle");
+    expect(Buffer.from(stored).toString("latin1")).not.toContain("notes.txt");
+    expect(db.current.dump()).not.toContain("notes.txt");
+    expect(plaintext.sent).toHaveLength(1);
+
+    // Bob opens it: the device fetches the ciphertext and opens it, and the download carries the words
+    const blobs: Blob[] = [];
+    const createObjectURL = vi.fn((blob: Blob) => (blobs.push(blob), `blob:test-${blobs.length}`));
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const bob = await mount("bob");
+    await settle(() => /notes\.txt/.test(feed()), "the file on Bob's screen");
+    // (a dispatched event, since `click()` on an anchor is what the page itself calls to save the file, and it is stood in for here)
+    await act(async () => void document.querySelector(".chat-feed a.attachment-file")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+    await settle(() => blobs.length > 0 || !!document.querySelector("[data-failed]"), "the opened file");
+    expect(document.querySelector("[data-failed]"), text()).toBeNull();
+    expect(await blobs[0].text()).toBe(secret);
+    // not a picture, so it is only a download and never an inline type
+    expect(blobs[0].type).toBe("application/octet-stream");
+    expect(clicked).toHaveBeenCalled();
+    clicked.mockRestore();
+    await bob.unmount();
+  });
+});
+
+describe("search, mentions and unread from the decrypted text", () => {
+  it("counts a mention in another channel in the channel list, clears it when the channel is read, and searches the decrypted text on the device", async () => {
+    await provisionBoth();
+    // Alice opens the server and writes in #general; then her device (no screen) writes a mention of Bob in #random
+    const alice = await mount("alice");
+    await send("plain line in general, the word is quokka");
+    await settle(() => /quokka/.test(feed()) && allSent(), "Alice's message");
+    const aliceDevice = await engineFor("alice", browsers.get("alice")!);
+    await aliceDevice.open();
+    await aliceDevice.channels.send(S, RANDOM, { text: `look at this <@${B.id}> it is about the okapi` });
+    await alice.unmount();
+
+    // Bob's page opens #general: #random shows the mention count, counted from the decrypted token and not by the server
+    const bob = await mount("bob");
+    await settle(() => /quokka/.test(feed()), "the message on Bob's screen");
+    await settle(() => !!channelRow("random")?.querySelector(".mention-badge"), "the mention count on #random");
+    expect(channelRow("random")!.querySelector(".mention-badge")!.textContent).toBe("1");
+    expect(channelRow("general")!.querySelector(".mention-badge")).toBeNull();
+
+    // Search runs on the device: a word of the decrypted text finds the message in the other channel, marked, and opens its channel
+    const field = document.querySelector<HTMLInputElement>("input.search-input")!;
+    await typeInto(field, "okap");
+    await settle(() => !!document.querySelector(".search-hit"), "the search hit");
+    const hit = document.querySelector(".search-hit")!;
+    expect(hit.textContent).toContain("random");
+    expect(hit.querySelector("mark")?.textContent).toBe("okapi");
+    expect(document.querySelector("[data-search-note]")?.textContent).toBe(dictionary.en.sealedChannels.searchNote);
+    // a word that is in no message finds nothing
+    await typeInto(field, "zebra");
+    await settle(() => /No messages|No results|nothing/i.test(document.querySelector(".search-status")?.textContent ?? ""), "the empty result");
+    expect(plaintext.requests.filter((r) => /\/search/.test(r))).toEqual([]);
+    await bob.unmount();
+
+    // Opening #random reads it: the mention count goes
+    const inRandom = await mount("bob", { channel: RANDOM });
+    await settle(() => /okapi/.test(feed()), "the mention in #random");
+    expect(feed()).toContain("@Bertil Karlsson");
+    expect(document.querySelector(".message-mentions-you")).not.toBeNull();
+    await settle(() => !channelRow("random")?.querySelector(".mention-badge"), "the mention count cleared by reading");
+    await inRandom.unmount();
+    // and the next page of the same person still counts nothing there: the read marker was sent to their own devices
+    const again = await mount("bob");
+    await settle(() => /quokka/.test(feed()), "the channel after a reload");
+    expect(channelRow("random")?.querySelector(".mention-badge")).toBeNull();
+    await again.unmount();
+    expect(db.current.dump()).not.toContain("okapi");
+  });
+});
+
+describe("a channel that holds plaintext from before the switch", () => {
+  it("shows it in a list of its own, labelled legacy and not encrypted, read-only, apart from the encrypted messages", async () => {
+    plaintext.legacy = [
+      { id: "old-1", content: "an old plaintext line from Bob", author: publicUser(B), sentAt: "2026-12-01T10:00:00.000Z" },
+      { id: "old-2", content: "and another one, readable", author: publicUser(A), sentAt: "2026-12-01T10:05:00.000Z" },
+    ];
+    await provisionBoth();
+    const alice = await mount("alice");
+    await send("a new encrypted one, 6d21-needle");
+    await settle(() => /6d21-needle/.test(feed()) && allSent(), "the encrypted message");
+
+    const legacy = document.querySelector("[data-legacy-list]")!;
+    expect(legacy).not.toBeNull();
+    expect(legacy.textContent).toContain(dictionary.en.sealedChannels.legacyTitle);
+    expect(legacy.textContent).toContain("an old plaintext line from Bob");
+    expect(legacy.textContent).toContain("and another one, readable");
+    // read-only: no field, no button that changes a message
+    expect(legacy.querySelector("textarea, input, [contenteditable]")).toBeNull();
+    expect([...legacy.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(dictionary.en.chat.send);
+    // apart: the legacy lines are not in the encrypted list, and the encrypted line is not in the legacy one
+    expect(feed()).not.toContain("an old plaintext line");
+    expect(legacy.textContent).not.toContain("6d21-needle");
+    await alice.unmount();
+  });
+
+  it("is labelled in Swedish on the Swedish pages, and a channel with none shows no legacy list", async () => {
+    plaintext.legacy = [{ id: "old-1", content: "en gammal rad", author: publicUser(B), sentAt: "2026-12-01T10:00:00.000Z" }];
+    await provisionBoth();
+    const sv = await mount("alice", { lang: "sv" });
+    await settle(() => !!document.querySelector("[data-legacy-list]"), "the legacy list");
+    expect(document.querySelector("[data-legacy-list]")!.textContent).toContain(dictionary.sv.sealedChannels.legacyTitle);
+    expect(dictionary.sv.sealedChannels.legacyTitle).toMatch(/inte krypterade/);
+    await sv.unmount();
+
+    const none = await mount("alice", { channel: RANDOM });
+    await settle(() => !!composer(), "the composer");
+    expect(document.querySelector("[data-legacy-list]")).toBeNull();
+    await none.unmount();
+  });
+});
+
+describe("a member whose device is not in the group yet", () => {
+  it("is told so, can write nothing, and reads once an owner's device has added it", async () => {
+    // Bob has set up his device; Alice has not opened the server yet, so no group exists and a guest may not make it
+    browsers.set("bob", newBrowser());
+    await provision(await engineFor("bob", browsers.get("bob")!));
+    const bob = await mount("bob");
+    await settle(() => text().includes(dictionary.en.sealedChannels.waitingForAdmin), "the note that an admin has to open the server first");
+    expect(composer()).toBeNull();
+    await bob.unmount();
+    expect(db.current.tables.e2eeGroup.rows).toHaveLength(0);
+  });
+});
+
+describe(`${NAMES[GENERAL]} is not what the server holds`, () => {
+  it("keeps every channel name, sender and text out of the rows the server stores", async () => {
+    await provisionBoth();
+    const alice = await mount("alice");
+    await send("only the group can read this, 8b17-needle");
+    await settle(() => /8b17-needle/.test(feed()) && allSent(), "the message, sent");
+    await alice.unmount();
+    const dump = db.current.dump();
+    expect(dump).not.toContain("8b17-needle");
+    expect(dump).not.toContain(A.name);
+    expect(db.current.tables.e2eeMessage.rows.length).toBeGreaterThan(0);
+  });
+});

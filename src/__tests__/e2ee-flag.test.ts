@@ -165,7 +165,7 @@ describe("every way in is behind the switch (the sources)", () => {
 });
 
 describe("nothing visible changes", () => {
-  it("is imported by no page, component or route but the encrypted workspace, and that only for its types: the app's bundle does not carry it", () => {
+  it("is imported by no page, component or route but the two encrypted workspaces, and that only for their types: the app's bundle does not carry it", () => {
     const src = path.resolve(__dirname, "..");
     const walk = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -176,11 +176,17 @@ describe("nothing visible changes", () => {
     const importers = walk(src).filter((file) => /from\s+["'](@\/lib\/e2ee|(\.\.?\/)+(lib\/)?e2ee)(\/[^"']*)?["']/.test(readFileSync(file, "utf8")));
     // The exceptions: the server checks a report's evidence with the same identity and protocol code the browsers sign with, and the
     // encrypted messages workspace names the package's types (a type import is erased: nothing of the package is loaded through it)
-    expect(importers.map((file) => path.relative(src, file)).sort()).toEqual([path.join("components", "direct", "EncryptedDirectWorkspace.tsx"), path.join("lib", "e2ee-server", "report-evidence.ts")]);
-    const workspace = readFileSync(path.join(src, "components", "direct", "EncryptedDirectWorkspace.tsx"), "utf8");
-    const imports = [...workspace.matchAll(/^import\s+(type\s+)?[^;]*?from\s+["']@\/lib\/e2ee(\/[^"']*)?["'];?$/gm)];
-    expect(imports.length).toBeGreaterThan(0);
-    for (const line of imports) expect(line[1], line[0]).toBeTruthy();
+    expect(importers.map((file) => path.relative(src, file)).sort()).toEqual([
+      path.join("components", "chat", "EncryptedServerWorkspace.tsx"),
+      path.join("components", "direct", "EncryptedDirectWorkspace.tsx"),
+      path.join("lib", "e2ee-server", "report-evidence.ts"),
+    ]);
+    for (const file of [path.join("components", "chat", "EncryptedServerWorkspace.tsx"), path.join("components", "direct", "EncryptedDirectWorkspace.tsx")]) {
+      const workspace = readFileSync(path.join(src, file), "utf8");
+      const imports = [...workspace.matchAll(/^import\s+(type\s+)?[^;]*?from\s+["']@\/lib\/e2ee(\/[^"']*)?["'];?$/gm)];
+      expect(imports.length, file).toBeGreaterThan(0);
+      for (const line of imports) expect(line[1], line[0]).toBeTruthy();
+    }
   });
 
   it("lets the report check take only the plain modules of the browser package: bytes, identity and the message protocol, never the engine or the wasm", () => {
@@ -198,7 +204,12 @@ describe("nothing visible changes", () => {
         return /\.(ts|tsx|mjs|js)$/.test(entry.name) ? [full] : [];
       });
     const mounts = walk(src).filter((file) => /from\s+["'](@\/components\/e2ee|(\.\.?\/)+(components\/)?e2ee)(\/[^"']*)?["']/.test(readFileSync(file, "utf8")));
-    expect(mounts.map((file) => path.relative(src, file)).sort()).toEqual([path.join("components", "direct", "EncryptedDirectWorkspace.tsx"), path.join("site", "pages", "MessagesPage.tsx")]);
+    expect(mounts.map((file) => path.relative(src, file)).sort()).toEqual([
+      path.join("components", "chat", "EncryptedServerWorkspace.tsx"),
+      path.join("components", "direct", "EncryptedDirectWorkspace.tsx"),
+      path.join("site", "pages", "MessagesPage.tsx"),
+      path.join("site", "pages", "ServerChatPage.tsx"),
+    ]);
     // The page draws the provider and the encrypted workspace only inside the branch the server's switch opens
     const page = readFileSync(path.join(src, "site", "pages", "MessagesPage.tsx"), "utf8");
     const branch = page.indexOf("if (e2eeEnabled())");
@@ -206,5 +217,13 @@ describe("nothing visible changes", () => {
     expect(page.indexOf("<E2eeProvider")).toBeGreaterThan(branch);
     expect(page.indexOf("<EncryptedDirectWorkspace")).toBeGreaterThan(branch);
     expect(page.indexOf("<DirectWorkspace")).toBeGreaterThan(page.indexOf("<EncryptedDirectWorkspace"));
+    // The channel page too: the provider and the encrypted workspace stand only in the branch of the server's switch, the plaintext one after it
+    const channels = readFileSync(path.join(src, "site", "pages", "ServerChatPage.tsx"), "utf8");
+    const on = channels.indexOf("const encrypted = e2eeEnabled()");
+    expect(on).toBeGreaterThan(-1);
+    expect(channels.indexOf("<E2eeProvider")).toBeGreaterThan(on);
+    expect(channels.indexOf("<EncryptedServerWorkspace")).toBeGreaterThan(channels.indexOf("<E2eeProvider"));
+    expect(channels.indexOf("<ServerWorkspace")).toBeGreaterThan(channels.indexOf("<EncryptedServerWorkspace"));
+    expect(channels.match(/<E2eeProvider/g)).toHaveLength(1);
   });
 });

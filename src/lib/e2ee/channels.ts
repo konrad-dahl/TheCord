@@ -161,14 +161,15 @@ export interface ChannelMessageView {
   edited: boolean;
   replyTo: Quote | null;
   files: { index: number; name: string; type: string; size: number }[];
-  reactions: { emoji: string; count: number; mine: boolean }[];
+  /** `people` are the ids of those who reacted, in the order they did. */
+  reactions: { emoji: string; count: number; mine: boolean; people: string[] }[];
   /** The text mentions this person (someone else's message). */
   mentionsMe: boolean;
 }
 
 export interface ServerUnread {
   /** Opened messages from other people after the channel's read marker, by channel. */
-  channels: Record<string, { count: number; mentions: number }>;
+  channels: Record<string, { count: number; mentions: number; replies: number }>;
   /** Numbers the server holds in the group that this device has not opened: messages, edits and reactions, of any channel. */
   pending: number;
 }
@@ -418,7 +419,7 @@ export class ChannelMessages {
       edited: m.editedAt !== undefined,
       replyTo: m.reply ?? null,
       files: (m.files ?? []).map((f, index) => ({ index, name: f.name, type: f.type, size: f.size })),
-      reactions: Object.entries(m.reactions).map(([emoji, people]) => ({ emoji, count: people.length, mine: people.includes(me) })),
+      reactions: Object.entries(m.reactions).map(([emoji, people]) => ({ emoji, count: people.length, mine: people.includes(me), people: [...people] })),
       mentionsMe: m.from !== me && m.mentions.includes(me),
     };
   }
@@ -554,9 +555,11 @@ export class ChannelMessages {
     const channels: ServerUnread["channels"] = {};
     for (const m of Object.values(conv.messages)) {
       if (m.from === me.userId || m.seq <= (markers[m.ch] ?? 0)) continue;
-      const entry = (channels[m.ch] ??= { count: 0, mentions: 0 });
+      const entry = (channels[m.ch] ??= { count: 0, mentions: 0, replies: 0 });
       entry.count++;
       if (m.mentions.includes(me.userId)) entry.mentions++;
+      // An answer to one of this person's own messages (the original is still held)
+      if (m.reply && conv.messages[m.reply.id]?.from === me.userId) entry.replies++;
     }
     const lastSeq = Math.max(conv.lastSeq, (await this.api.group(conv.groupId).catch(() => null))?.lastSeq ?? 0);
     const own = (conv.own ?? []).filter((n) => n > conv.applied && n <= lastSeq).length;

@@ -1,0 +1,56 @@
+import type { ReactNode } from "react";
+import type { AttachmentWire } from "@/lib/attachments";
+import type { PublicUser } from "@/lib/public-user";
+import type { ReplyQuote } from "@/lib/reply";
+import type { Upload } from "@/lib/upload-client";
+import type { ClientMessage } from "./ChatContainer";
+import type { SearchHit, SearchState } from "./MessageSearch";
+
+/**
+ * What an end-to-end encrypted server does in place of the channel routes. The channel pages know nothing of keys: with the
+ * encryption switch on, the page that draws them is handed these functions (made by EncryptedServerWorkspace, the one place that
+ * talks to the device), and with the switch off none is handed and every call below goes to the routes as it always did.
+ * Every function answers what the device now holds, in the shapes the lists and the composer already use.
+ */
+export interface SealedChannels {
+  /** Seals and sends a message; answers it as the device now reads it. A send that waits for an admin's commit answers a placeholder that the next read replaces. */
+  send(channelId: string, input: { content: string; replyTo: ReplyQuote | null; attachments: AttachmentWire[] }): Promise<ClientMessage>;
+  edit(channelId: string, messageId: string, content: string): Promise<{ content: string; editedAt: string }>;
+  remove(channelId: string, messageId: string): Promise<void>;
+  /** Puts this person's reaction on, or takes it off. */
+  react(channelId: string, messageId: string, emoji: string, on: boolean): Promise<void>;
+  /** The page of messages the device holds before `beforeId`, oldest first. */
+  older(channelId: string, beforeId: string): Promise<ClientMessage[]>;
+  /** Encrypts a picked file here and uploads the ciphertext; the answer's attachment carries what the message needs. */
+  upload(channelId: string, file: File, onProgress: (fraction: number) => void): Upload;
+  /** Fetches and opens a file of a message, and answers an address the browser can show or download (an object URL). */
+  openFile(messageId: string, index: number): Promise<{ url: string; name: string; type: string }>;
+}
+
+/** What is unread in a channel, as the device counts it from the messages it has opened. */
+export interface SealedUnread {
+  count: number;
+  mentions: number;
+  /** Unread answers to this person's own messages. */
+  replies: number;
+}
+
+export interface SealedServer {
+  /**
+   * While set, this stands in the chat's place (the identity screens, or a note that the device is not in the server's group yet):
+   * no message is read and none can be sent. Null once the device can read and write.
+   */
+  gate: ReactNode | null;
+  channels: SealedChannels;
+  /** The newest messages of a channel as the device holds them, or all of them when `around` names a message (the device has them all). */
+  page(channelId: string, around: string | null): Promise<{ messages: ClientMessage[]; hasOlder: boolean }>;
+  unread(): Promise<Record<string, SealedUnread>>;
+  /** This person has read the channel up to the message group number `upTo`. */
+  markRead(channelId: string, upTo: number): Promise<void>;
+  /** Searches the decrypted messages on the device. The cursor is the number of hits already shown. */
+  search(state: SearchState, cursor: string | null): Promise<{ results: SearchHit[]; nextCursor: string | null }>;
+  /** The server's members, their roles and its channels as the page holds them now: what an author, a quote, a reaction and a search hit are shown as. */
+  sync(input: { members: PublicUser[]; roles: Record<string, string>; channels: { id: string; name: string }[] }): void;
+  /** Called when the device took in new messages (from the live stream's content-free event). */
+  subscribe(listener: () => void): () => void;
+}

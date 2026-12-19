@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
+import { useAttachmentSource, useOpenSealedFile } from "./SealedFiles";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
 import { attachmentUrl, formatBytes, isImageAttachment, splitName, type AttachmentWire } from "@/lib/attachments";
@@ -40,13 +41,14 @@ export default function MessageAttachments({
 function ImageThumb({ image, onOpen }: { image: AttachmentWire; onOpen: (opener: HTMLElement) => void }) {
   const { t } = useI18n();
   const [failed, setFailed] = useState(false);
-  if (failed) return <FileRow file={image} />;
+  const source = useAttachmentSource(image);
+  if (failed || source.failed) return <FileRow file={image} />;
 
   return (
     <button type="button" className="attachment-thumb" onClick={(e) => onOpen(e.currentTarget)} aria-label={t.chat.openImage(image.name)} title={image.name}>
       {/* The bytes come from the attachments route, which asks who may read them; nothing here for Next's image loader to do */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={attachmentUrl(image.id)} alt={image.name} loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} />
+      <img src={source.src ?? undefined} alt={image.name} loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} />
     </button>
   );
 }
@@ -54,10 +56,32 @@ function ImageThumb({ image, onOpen }: { image: AttachmentWire; onOpen: (opener:
 /** A file as a row: the name keeps its end (the extension) when it is cut, and the whole row is the download link. */
 function FileRow({ file }: { file: AttachmentWire }) {
   const { t } = useI18n();
+  const openSealed = useOpenSealedFile();
+  const [failed, setFailed] = useState(false);
   const name = splitName(file.name);
   const size = formatBytes(file.size);
+  // A file of an encrypted channel is opened on this device when it is asked for, and saved from an object URL
+  const sealedDownload = file.sealed && openSealed ? { messageId: file.sealed.messageId, index: file.sealed.index, open: openSealed } : null;
+  const props = sealedDownload
+    ? {
+        href: "#",
+        onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+          event.preventDefault();
+          sealedDownload.open(sealedDownload.messageId, sealedDownload.index).then(
+            (opened) => {
+              const link = document.createElement("a");
+              link.href = opened.url;
+              link.download = file.name;
+              link.click();
+              setFailed(false);
+            },
+            () => setFailed(true),
+          );
+        },
+      }
+    : { href: attachmentUrl(file.id, true), download: file.name };
   return (
-    <a className="attachment-file" href={attachmentUrl(file.id, true)} download={file.name} aria-label={t.chat.downloadFile(file.name, size)} title={file.name}>
+    <a className="attachment-file" {...props} aria-label={t.chat.downloadFile(file.name, size)} title={file.name} data-sealed={sealedDownload ? "" : undefined} data-failed={failed ? "" : undefined}>
       <span className="attachment-file-icon" aria-hidden="true">
         <Icon name="file" size={20} />
       </span>
@@ -67,6 +91,11 @@ function FileRow({ file }: { file: AttachmentWire }) {
           {name.end && <span className="file-name-end">{name.end}</span>}
         </span>
         <span className="attachment-file-size">{size}</span>
+        {failed && (
+          <span className="attachment-file-size" role="alert">
+            {t.sealedChannels.fileFailed}
+          </span>
+        )}
       </span>
       <span className="attachment-file-action" aria-hidden="true">
         <Icon name="download" size={18} />

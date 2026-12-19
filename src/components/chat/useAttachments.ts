@@ -33,7 +33,7 @@ export const TOO_MANY_FILES = `A message holds at most ${MAX_FILES_PER_MESSAGE} 
  * without touching the server (the message has the files now). Taking a file out of the list stops its upload or, when it
  * was uploaded, deletes it from the server. Leaving the composer does the same for everything not sent.
  */
-export function useAttachments(attachmentsPath: string) {
+export function useAttachments(attachmentsPath: string, send?: (file: File, onProgress: (fraction: number) => void) => Upload) {
   const [items, setItems] = useState<ComposerFile[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const files = useRef(new Map<string, File>());
@@ -41,6 +41,10 @@ export function useAttachments(attachmentsPath: string) {
   const latest = useRef({ items, attachmentsPath });
   useEffect(() => {
     latest.current = { items, attachmentsPath };
+  });
+  const sendRef = useRef(send);
+  useEffect(() => {
+    sendRef.current = send;
   });
 
   const settle = useCallback((key: string, change: Partial<ComposerFile>) => {
@@ -55,7 +59,8 @@ export function useAttachments(attachmentsPath: string) {
     const file = next && files.current.get(next.key);
     if (!next || !file) return;
 
-    const upload = uploadFile(latest.current.attachmentsPath, file, (progress) => settle(next.key, { progress }));
+    // An encrypted channel hands its own way to send (the file is sealed on the device first); every other composer posts the file as it is
+    const upload = sendRef.current ? sendRef.current(file, (progress) => settle(next.key, { progress })) : uploadFile(latest.current.attachmentsPath, file, (progress) => settle(next.key, { progress }));
     running.current = { key: next.key, upload };
     // The state is set from the effect only to show that the file started; the upload itself is the external system
     settle(next.key, { status: "uploading", progress: 0 });

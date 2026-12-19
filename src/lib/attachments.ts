@@ -45,6 +45,13 @@ export interface AttachmentWire {
   type: string;
   /** Bytes. */
   size: number;
+  /**
+   * Set on a file of an end-to-end encrypted channel: the server holds ciphertext it cannot name or type, so the name, type and size
+   * above are the sender's, read from the decrypted message, and the bytes are opened on the device (`messageId` and `index` say
+   * which file) and never fetched from `attachmentUrl`. `ref` is what the composer holds for a file it has encrypted and uploaded, and
+   * is read only by the device's own code.
+   */
+  sealed?: { messageId: string; index: number; ref?: unknown };
 }
 
 /** Where a file is fetched. `download` asks for a download even for an image. */

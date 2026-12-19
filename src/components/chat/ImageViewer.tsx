@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
-import { attachmentUrl, splitName, type AttachmentWire } from "@/lib/attachments";
+import { splitName, type AttachmentWire } from "@/lib/attachments";
+import { useAttachmentSource } from "./SealedFiles";
 
 /** How far a swipe has to go, in px, to close the viewer, and how fast (px per ms) a short swipe has to be. */
 const DISMISS_DISTANCE = 96;
@@ -212,8 +213,7 @@ export default function ImageViewer({
         onClick={onStageClick}
       >
         <figure ref={figureRef} className="viewer-figure">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img key={current.id} src={attachmentUrl(current.id)} alt={current.name} draggable={false} />
+          <ViewerPicture key={current.id} image={current} />
         </figure>
       </div>
 
@@ -225,9 +225,7 @@ export default function ImageViewer({
           </span>
           {images.length > 1 && <span className="viewer-count">{t.chat.viewerCount(index + 1, images.length)}</span>}
         </p>
-        <a className="viewer-button" href={attachmentUrl(current.id, true)} download={current.name} title={t.chat.viewerDownload} aria-label={t.chat.viewerDownload}>
-          <Icon name="download" size={20} />
-        </a>
+        <ViewerDownload file={current} label={t.chat.viewerDownload} />
         <button ref={closeRef} type="button" className="viewer-button" onClick={() => closeAnimated(0)} title={t.chat.viewerClose} aria-label={t.chat.viewerClose}>
           <Icon name="x" size={22} />
         </button>
@@ -245,5 +243,22 @@ export default function ImageViewer({
       )}
     </div>,
     document.body,
+  );
+}
+
+/** The picture on show: from the attachments route, or opened on this device when the channel is encrypted. */
+function ViewerPicture({ image }: { image: AttachmentWire }) {
+  const { src } = useAttachmentSource(image);
+  // The bytes come from the attachments route (or the device), which ask who may read them; nothing here for Next's image loader to do
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src ?? undefined} alt={image.name} draggable={false} />;
+}
+
+function ViewerDownload({ file, label }: { file: AttachmentWire; label: string }) {
+  const { src } = useAttachmentSource(file, true);
+  return (
+    <a className="viewer-button" href={src ?? undefined} download={file.name} title={label} aria-label={label}>
+      <Icon name="download" size={20} />
+    </a>
   );
 }

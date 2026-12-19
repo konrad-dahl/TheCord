@@ -13,6 +13,7 @@ import { typingLine } from "@/lib/realtime/typing";
 import { formatBytes, MAX_FILES_PER_MESSAGE, splitName, type AttachmentWire } from "@/lib/attachments";
 import { loadDraft, saveDraft } from "./draftStore";
 import { useAttachments, type ComposerFile } from "./useAttachments";
+import type { Upload } from "@/lib/upload-client";
 
 interface MessageInputProps {
   userRole: MemberRole;
@@ -23,6 +24,8 @@ interface MessageInputProps {
   attachmentsPath: string;
   /** No files can be attached (an encrypted conversation takes text only for now): the paperclip is not drawn. */
   noFiles?: boolean;
+  /** An encrypted channel's way to upload a picked file (sealed on the device first); absent, the file is posted to `attachmentsPath` as it is. */
+  upload?: (file: File, onProgress: (fraction: number) => void) => Upload;
   /** The server's members, offered when the person types @. */
   members: PublicUser[];
   /** The names of the people typing in this channel, the viewer left out: shown as a line under the box. */
@@ -57,6 +60,7 @@ export default function MessageInput({
   onSendMessage,
   attachmentsPath,
   noFiles = false,
+  upload,
   members,
   typingNames = [],
   onTyping,
@@ -76,7 +80,7 @@ export default function MessageInput({
   const { t, err } = useI18n();
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
-  const uploads = useAttachments(attachmentsPath);
+  const uploads = useAttachments(attachmentsPath, upload);
   const caretRef = useRef<number | null>(null);
   const listId = useId();
 

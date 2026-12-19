@@ -137,6 +137,10 @@ interface PanelProps {
   onChange: (next: Partial<SearchState>) => void;
   onClose: () => void;
   onPick: (hit: SearchHit) => void;
+  /** Where the hits come from when it is not the server's search route: an encrypted server searches the messages the device has opened. */
+  source?: (state: SearchState, cursor: string | null) => Promise<{ results: SearchHit[]; nextCursor: string | null }>;
+  /** A line under the status that says where the search runs (shown with `source`). */
+  note?: string;
 }
 
 interface Answer {
@@ -152,7 +156,7 @@ interface Answer {
  * and drops the one before it; the answer is shown when it belongs to what is typed now, so a late answer for an
  * earlier query never replaces a newer one. 25 hits come at a time, with "Show more" for the next page.
  */
-export function SearchPanel({ id, serverId, state, members, channels, inputRef, onChange, onClose, onPick }: PanelProps) {
+export function SearchPanel({ id, serverId, state, members, channels, inputRef, onChange, onClose, onPick, source, note }: PanelProps) {
   const { t } = useI18n();
   const { blocked } = useBlocks();
   const listRef = useRef<HTMLUListElement>(null);
@@ -168,9 +172,15 @@ export function SearchPanel({ id, serverId, state, members, channels, inputRef, 
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(searchUrl(serverId, state, null), { credentials: "include", signal: controller.signal });
-        if (!res.ok) throw new Error(String(res.status));
-        const data = await res.json();
+        let data: { results?: SearchHit[]; nextCursor?: string | null };
+        if (source) {
+          data = await source(state, null);
+        } else {
+          const res = await fetch(searchUrl(serverId, state, null), { credentials: "include", signal: controller.signal });
+          if (!res.ok) throw new Error(String(res.status));
+          data = await res.json();
+        }
+        if (controller.signal.aborted) return;
         setAnswer({ key, hits: data.results ?? [], next: data.nextCursor ?? null, failed: false });
       } catch (error) {
         if ((error as Error).name === "AbortError") return;
@@ -192,14 +202,19 @@ export function SearchPanel({ id, serverId, state, members, channels, inputRef, 
     if (!current?.next || loadingMore) return;
     setLoadingMore(true);
     try {
-      const res = await fetch(searchUrl(serverId, state, current.next), { credentials: "include" });
-      if (!res.ok) throw new Error(String(res.status));
-      const data = await res.json();
+      let data: { results?: SearchHit[]; nextCursor?: string | null };
+      if (source) {
+        data = await source(state, current.next);
+      } else {
+        const res = await fetch(searchUrl(serverId, state, current.next), { credentials: "include" });
+        if (!res.ok) throw new Error(String(res.status));
+        data = await res.json();
+      }
       setAnswer((prev) =>
         prev && prev.key === current.key
           ? {
               ...prev,
-              hits: [...prev.hits, ...(data.results as SearchHit[]).filter((h) => !prev.hits.some((p) => p.message.id === h.message.id))],
+              hits: [...prev.hits, ...(data.results ?? []).filter((h) => !prev.hits.some((p) => p.message.id === h.message.id))],
               next: data.nextCursor ?? null,
             }
           : prev,
@@ -298,6 +313,11 @@ export function SearchPanel({ id, serverId, state, members, channels, inputRef, 
         </p>
 
         {searchable && current && !current.failed && current.hits.length === 0 && <p className="search-hint">{t.search.noneHint}</p>}
+        {source && note && (
+          <p className="search-hint" data-search-note>
+            {note}
+          </p>
+        )}
 
         {current?.failed && (
           <div className="search-error" role="alert">

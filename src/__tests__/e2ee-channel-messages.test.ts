@@ -330,7 +330,7 @@ describe("search, mentions and unread, on the device", () => {
     expect((await c.channels.mentions(S)).map((m) => m.channelId)).toEqual([RANDOM]);
     expect(await a.channels.mentions(S)).toEqual([]);
     const unread = await b.channels.unread(S);
-    expect(unread.channels).toEqual({ [GENERAL]: { count: 2, mentions: 1 }, [RANDOM]: { count: 1, mentions: 1 } });
+    expect(unread.channels).toEqual({ [GENERAL]: { count: 2, mentions: 1, replies: 0 }, [RANDOM]: { count: 1, mentions: 1, replies: 0 } });
     expect(unread.pending).toBe(0);
   });
 

@@ -201,14 +201,11 @@ try {
   // Bob's first device, in his own browser: he asks into the server's group and Alice's open page answers over her stream
   const bob = await open(contextB);
   if (!(await setUp(bob, "bob"))) throw new Error("bob could not set up");
-  // Alice's open page admits him over her stream; his page learns of it by itself (card #1247) or, until that is built, when the next message arrives
-  const joinedAlone = await bob.waitForSelector("textarea.message-input-field", { timeout: 15 * SECOND }).then(() => true, () => false);
-  if (joinedAlone) check("bob's composer opens by itself once Alice's page has admitted him", true);
-  else console.log("GAP  bob's open page stays on the joining note until a message arrives (card #1247, not counted as a failure)");
+  // Alice's open page admits him over her stream, and his page opens by itself with no message sent and no reload
+  await until(bob, "bob's composer opens by itself once Alice's page has admitted him", () => !!document.querySelector("textarea.message-input-field"), undefined, 90 * SECOND);
 
   // Alice writes, Bob reads on his own device, from the stream's content-free event
   await send(alice, "hello team, the word is quokka 4f9a");
-  await until(bob, "bob's composer opens once he is in the group", () => !!document.querySelector("textarea.message-input-field"), undefined, 90 * SECOND);
   await until(bob, "bob sees alice's message, decrypted, under her name", ([needle, name]) => (document.querySelector(".chat-feed")?.textContent ?? "").includes(needle) && (document.querySelector(".chat-feed")?.textContent ?? "").includes(name), ["quokka 4f9a", PEOPLE.alice.name]);
   await send(bob, "and hello back from bob, 91c2 numbat");
   await until(alice, "alice sees bob's reply", (needle) => (document.querySelector(".chat-feed")?.textContent ?? "").includes(needle), "91c2 numbat");
@@ -239,6 +236,7 @@ try {
   // A reload: the device, its group and what it has read are still there
   await bob.goto(`${origin}/`);
   await until(bob, "after a reload bob's device opens by itself and #general still reads", () => /quokka 4f9a/.test(document.querySelector(".chat-feed")?.textContent ?? ""));
+  await bob.waitForTimeout(1500); // the counts are worked out on the device after the feed first draws; an absent count is read once they are in
   check("after a reload #random shows no count", await bob.evaluate(() => ![...document.querySelectorAll(".channel-column li")].find((li) => li.querySelector(".channel-name")?.textContent === "random")?.querySelector(".mention-badge")));
 
   // What the server holds

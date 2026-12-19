@@ -62,8 +62,11 @@ const NAMES: Record<string, string> = { [GENERAL]: "general", [RANDOM]: "random"
 class InlineWorker {
   onmessage: ((event: MessageEvent<Reply>) => void) | null = null;
   constructor(private handle: (request: Request) => Promise<Reply>) {}
+  /** Milliseconds a device call takes to come back, by method: a real worker is never as quick as a function call. */
+  static slow: Record<string, number> = {};
   postMessage(request: Request) {
-    void this.handle(request).then((reply) => setTimeout(() => this.onmessage?.({ data: reply } as MessageEvent<Reply>), 0));
+    const lag = InlineWorker.slow[request.method] ?? 0;
+    void (lag ? new Promise((r) => setTimeout(r, lag)).then(() => this.handle(request)) : this.handle(request)).then((reply) => setTimeout(() => this.onmessage?.({ data: reply } as MessageEvent<Reply>), 0));
   }
   terminate() {}
 }
@@ -472,6 +475,59 @@ describe("search, mentions and unread from the decrypted text", () => {
     expect(channelRow("random")?.querySelector(".mention-badge")).toBeNull();
     await again.unmount();
     expect(db.current.dump()).not.toContain("okapi");
+  });
+
+  it("keeps a channel read when the page is left the moment its count clears", async () => {
+    await provisionBoth();
+    const aliceDevice = await engineFor("alice", browsers.get("alice")!);
+    await aliceDevice.open();
+    await aliceDevice.channels.open(S, { members: [A.id, B.id] });
+    await aliceDevice.channels.send(S, GENERAL, { text: "first line, the word is quokka" });
+    await aliceDevice.channels.send(S, RANDOM, { text: `look at this <@${B.id}> it is about the okapi` });
+
+    // Bob counts the mention from #general, then opens #random: the count must never be gone before it has been counted
+    const first = await mount("bob");
+    await settle(() => /quokka/.test(feed()), "the message on Bob's screen");
+    expect(channelRow("random")!.querySelector(".mention-badge")?.textContent).toBe("1");
+    await first.unmount();
+    // Every change of the page is looked at as it lands: the first time the message is on show, its channel still has its count
+    InlineWorker.slow = { "channels.unread": 150 };
+    const seen: (string | undefined)[] = [];
+    const watch = new MutationObserver(() => {
+      if (/okapi/.test(feed())) seen.push(channelRow("random")?.querySelector(".mention-badge")?.textContent ?? undefined);
+    });
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true });
+    const inRandom = await mount("bob", { channel: RANDOM });
+    await settle(() => /okapi/.test(feed()), "the mention in #random");
+    await settle(() => !channelRow("random")?.querySelector(".mention-badge"), "the mention count cleared by reading");
+    watch.disconnect();
+    InlineWorker.slow = {};
+    expect(seen[0]).toBe("1");
+    // Left at once: no pause for the read to settle on its own
+    await inRandom.unmount();
+    const reloaded = await mount("bob");
+    await settle(() => /quokka/.test(feed()), "the channel after a reload");
+    expect(channelRow("random")?.querySelector(".mention-badge")).toBeNull();
+    await reloaded.unmount();
+  });
+
+  it("keeps the read marker of a page that is hidden before its moment is up", async () => {
+    await provisionBoth();
+    const aliceDevice = await engineFor("alice", browsers.get("alice")!);
+    await aliceDevice.open();
+    await aliceDevice.channels.open(S, { members: [A.id, B.id] });
+    await aliceDevice.channels.send(S, GENERAL, { text: "first line, the word is quokka" });
+    await aliceDevice.channels.send(S, RANDOM, { text: `look at this <@${B.id}> it is about the okapi` });
+    const inRandom = await mount("bob", { channel: RANDOM });
+    await settle(() => /okapi/.test(feed()), "the mention in #random");
+    // The page is left before the debounce is up
+    await act(async () => window.dispatchEvent(new Event("pagehide")));
+    await settle(() => !channelRow("random")?.querySelector(".mention-badge"), "the mention count cleared by the flush");
+    await inRandom.unmount();
+    const reloaded = await mount("bob");
+    await settle(() => /quokka/.test(feed()), "the channel after a reload");
+    expect(channelRow("random")?.querySelector(".mention-badge")).toBeNull();
+    await reloaded.unmount();
   });
 });
 

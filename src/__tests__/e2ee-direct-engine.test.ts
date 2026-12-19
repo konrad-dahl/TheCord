@@ -376,6 +376,27 @@ describe("unread, read markers and the person's own devices", () => {
     expect(db.current.tables.e2eeMessage.rows.filter((r) => r.groupId === groupId)).toHaveLength(1);
   });
 
+  it("keeps a marker whose send was cut off and sends it at the next read of the own group", async () => {
+    const { b } = await pair();
+    const a = await device(aliceBrowser, "alice");
+    await b.dm.send(CONVERSATION, { text: "from Bob" });
+    await a.dm.receive(CONVERSATION);
+    // The page is left after the marker is kept and before the message to the person's own group goes out
+    const post = vi.spyOn(a.dm as unknown as { post: () => Promise<number> }, "post").mockRejectedValueOnce(new Error("page left"));
+    await a.dm.markRead(CONVERSATION);
+    post.mockRestore();
+    expect(await a.dm.markers()).toEqual({ [CONVERSATION]: 1 });
+    const { groupId } = (await (await routeFetch("alice")("/api/e2ee/self-group")).json()) as { groupId: string };
+    expect(groupId).toBeTruthy();
+    const inGroup = () => db.current.tables.e2eeMessage.rows.filter((r) => r.groupId === groupId).length;
+    const before = inGroup();
+    await a.dm.receiveMarkers();
+    expect(inGroup()).toBe(before + 1);
+    // Sent once: the next read of the group adds nothing
+    await a.dm.receiveMarkers();
+    expect(inGroup()).toBe(before + 1);
+  });
+
   it("enrols a second device that is added to everything, shows the markers, and receives from then on but not before", async () => {
     const { a, b, recoveryKey } = await pair();
     await b.dm.send(CONVERSATION, { text: "before the second device" });

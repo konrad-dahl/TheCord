@@ -162,7 +162,16 @@ export default function ServerWorkspace({
   useEffect(() => {
     sealedRef.current = sealed;
   });
-  const [channels, setChannels] = useState(initialChannels);
+  // The list as the server and the stream send it; after the switch a sealed channel's `name` in it is the row's id, which is never drawn
+  const [listed, setChannels] = useState(initialChannels);
+  // The sealed channels' names as this device opened them, by id (null: it cannot open it yet), and a count of what asks it to open them again
+  const [opened, setOpened] = useState<Record<string, string | null>>({});
+  const [namesTick, setNamesTick] = useState(0);
+  // What is drawn: a sealed channel carries its opened name, or a neutral placeholder, and never the row's own id
+  const channels = useMemo(
+    () => (listed.some((c) => c.nameSealed) ? listed.map((c) => (c.nameSealed ? { ...c, name: opened[c.id] ?? t.sealedChannels.channelNameLocked } : c)) : listed),
+    [listed, opened, t.sealedChannels.channelNameLocked],
+  );
   // The newest list, readable by the stream's handlers and the key handler between two renders.
   const channelsRef = useRef(initialChannels);
   const [messages, setMessages] = useState<ClientMessage[]>([]);
@@ -380,6 +389,32 @@ export default function ServerWorkspace({
     // The list is the truth about who is in a room; whoever was marked as speaking and is still in it stays marked
     if (page.voice) setVoice((prev) => voiceFromList(Object.values(page.voice!.participants), prev));
   };
+
+  // The names of a server that was switched: opened on the device when it can read, and again when it takes in something new (a name key
+  // from an admin arrives as a message of the group), so a channel that showed the placeholder shows its name once the key is here.
+  const gateReady = sealed ? sealed.gate === null : false;
+  useEffect(() => {
+    if (!gateReady) return;
+    return sealedRef.current?.subscribe(() => setNamesTick((n) => n + 1));
+  }, [gateReady]);
+  useEffect(() => {
+    const device = sealedRef.current?.names;
+    if (!device || !gateReady || !listed.some((c) => c.nameSealed)) return;
+    let live = true;
+    device
+      .channels(listed)
+      .then((names) => {
+        if (!live) return;
+        setOpened((prev) => {
+          const keys = Object.keys(names);
+          return keys.length === Object.keys(prev).length && keys.every((k) => prev[k] === names[k]) ? prev : names;
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [listed, gateReady, namesTick]);
 
   // The device shows an author by the name and role the page holds for them
   useEffect(() => {
@@ -726,6 +761,13 @@ export default function ServerWorkspace({
   }, []);
 
   /** Open a search hit: its channel, scrolled to the message and highlighted. The window around it is fetched when the list does not hold it. */
+  /** A channel found by its name: the results close and the channel opens. */
+  const openChannel = (target: string) => {
+    setSearch((prev) => ({ ...prev, open: false }));
+    panels.show("chat");
+    if (target !== channelId) router.push(channelPath(target));
+  };
+
   const openHit = (hit: SearchHit) => {
     setSearch((prev) => ({ ...prev, open: false }));
     openMessage(hit.message.id, hit.channel.id);
@@ -855,6 +897,8 @@ export default function ServerWorkspace({
               onPick={openHit}
               source={sealed?.search}
               note={sealed ? t.sealedChannels.searchNote : undefined}
+              nameSource={sealed?.names ? (query) => sealedRef.current!.names!.search(channelsRef.current, query) : undefined}
+              onPickChannel={openChannel}
             />
           )}
           {/* The bar over the messages: on a phone it holds the way to the drawer and to the members */}

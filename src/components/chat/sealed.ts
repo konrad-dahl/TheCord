@@ -35,7 +35,24 @@ export interface SealedUnread {
   replies: number;
 }
 
+/** A channel as the server lists it: after the switch its `name` is the row's id and the real name is `nameSealed`. */
+export interface SealedListed {
+  id: string;
+  name: string;
+  nameSealed?: string | null;
+}
+
+/** The sealed names of the server's channels, opened on the device with the name key (names.channelNames, names.searchChannels). */
+export interface SealedNames {
+  /** The opened name of each channel that has a sealed one, by id; null for a channel this device cannot open yet (no key, or the name does not check). */
+  channels(list: SealedListed[]): Promise<Record<string, string | null>>;
+  /** The ids of the channels whose opened name matches the query. The server is never asked, so it learns no query. */
+  search(list: SealedListed[], query: string): Promise<string[]>;
+}
+
 export interface SealedServer {
+  /** The names of the channels of a server that was switched; absent where nothing is sealed. */
+  names?: SealedNames;
   /**
    * While set, this stands in the chat's place (the identity screens, or a note that the device is not in the server's group yet):
    * no message is read and none can be sent. Null once the device can read and write.

@@ -1668,6 +1668,10 @@ const en = {
     legacyShow: (n: number) => `${n} ${n === 1 ? "message" : "messages"}`,
     searchNote: "Search runs on this device and finds the messages it has opened.",
     fileFailed: "The file could not be opened. It may have been changed or removed.",
+    serverNameLocked: "Encrypted server",
+    channelNameLocked: "Encrypted channel",
+    nameLockedHint: "The name opens once this device holds the server's key.",
+    channelMatches: "Channels",
   },
   panels: {
     openChannels: "Open the channels and your servers",
@@ -2668,6 +2672,10 @@ const sv: Dict = {
     legacyShow: (n: number) => `${n} ${n === 1 ? "meddelande" : "meddelanden"}`,
     searchNote: "Sökningen körs på den här enheten och hittar de meddelanden den har öppnat.",
     fileFailed: "Filen kunde inte öppnas. Den kan ha ändrats eller tagits bort.",
+    serverNameLocked: "Krypterad server",
+    channelNameLocked: "Krypterad kanal",
+    nameLockedHint: "Namnet öppnas när den här enheten har serverns nyckel.",
+    channelMatches: "Kanaler",
   },
   panels: {
     openChannels: "Öppna kanalerna och dina servrar",

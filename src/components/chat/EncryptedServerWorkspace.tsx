@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ServerWorkspace, { type ServerWorkspaceProps } from "./ServerWorkspace";
+import { SealedServerName } from "./SealedNames";
 import type { ClientMessage } from "./ChatContainer";
 import type { SearchHit, SearchState } from "./MessageSearch";
-import type { SealedChannels, SealedServer } from "./sealed";
+import type { SealedChannels, SealedListed, SealedServer } from "./sealed";
 import { useDirect, type DirectSignal } from "@/components/direct/DirectProvider";
 import { useE2ee } from "@/components/e2ee/E2eeProvider";
 import IdentitySetup from "@/components/e2ee/IdentitySetup";
@@ -75,7 +76,10 @@ function startOfDay(date: string, plusDays = 0): number {
  * into the group (`e2ee.join.requested`, answered by an owner's or a moderator's device), that a member was approved
  * (`e2ee.join.approved`) or that this person's device was added to the group (`e2ee.join.admitted`), and each is answered once.
  */
-export default function EncryptedServerWorkspace(props: ServerWorkspaceProps) {
+export default function EncryptedServerWorkspace({ serverNameSealed = null, ...props }: ServerWorkspaceProps & {
+  /** The server's name sealed on a member's device (base64url), present once the owner switched the server; the name the header shows is this, opened here. */
+  serverNameSealed?: string | null;
+}) {
   const { serverId, currentMember, initialMembers, initialRoles = {}, initialChannels } = props;
   const { t } = useI18n();
   const direct = useDirect();
@@ -83,6 +87,9 @@ export default function EncryptedServerWorkspace(props: ServerWorkspaceProps) {
   const client = phase?.kind === "open" ? phase.client : null;
   const [ready, setReady] = useState(false);
   const [standing, setStanding] = useState<Standing>("opening");
+  // The server's own name as this device opened it (null while it holds no name key for it)
+  const [serverName, setServerName] = useState<string | null>(null);
+  const published = useRef(false);
 
   // The device's state is read once it is open, from an external system
   useEffect(() => {
@@ -154,12 +161,40 @@ export default function EncryptedServerWorkspace(props: ServerWorkspaceProps) {
     for (const listener of [...listeners.current]) listener();
   }, []);
 
+  /**
+   * The name key the group's admins sent (a signed message in the server's group, accepted only from an admin), and the server's name
+   * opened with it. A server that was not switched has no sealed name and nothing to take. A failure here leaves the names as they
+   * were: the placeholder stays, and the next event reads again.
+   */
+  const takeNames = useCallback(async () => {
+    if (!client || !serverNameSealed || !groupId.current) return;
+    try {
+      await client.names.receiveKeys(groupId.current, serverId);
+      const opened = await client.names.serverName(serverId, serverNameSealed);
+      setServerName((prev) => (prev === opened ? prev : opened));
+    } catch (error) {
+      if ((error as Error)?.message !== "closed") console.error("Failed to read the server's name key:", error);
+    }
+  }, [client, serverId, serverNameSealed]);
+
+  /** An owner's or a moderator's device that holds the name key sends it into the group, for the devices in it and for ones added since. */
+  const publishNameKey = useCallback(async () => {
+    if (!client || !serverNameSealed || !groupId.current) return;
+    try {
+      if (await client.names.hasKey(serverId)) await client.names.publishKey(groupId.current, serverId);
+    } catch (error) {
+      if ((error as Error)?.message !== "closed") console.error("Failed to send the server's name key:", error);
+    }
+  }, [client, serverId, serverNameSealed]);
+
   /** Takes in what the group holds (and the read markers of the person's other devices) and tells the page. */
   const receive = useCallback(async () => {
     if (!client) return;
     try {
       await serial(async () => {
         await client.dm.receiveMarkers().catch(() => undefined);
+        // The name key first: reading the channels acknowledges every message of the group, the key's among them
+        await takeNames();
         await client.channels.receive(serverId);
       });
       notify();
@@ -167,7 +202,7 @@ export default function EncryptedServerWorkspace(props: ServerWorkspaceProps) {
       // A page that was left while it read closed the device under it; any other failure is read again with the next event
       if ((error as Error)?.message !== "closed") console.error("Failed to read the server's encrypted channels:", error);
     }
-  }, [client, serverId, serial, notify]);
+  }, [client, serverId, serial, notify, takeNames]);
 
   /** Makes the server's group or asks into it, adds the members' devices that are missing, and reads. */
   const openGroup = useCallback(async () => {
@@ -178,6 +213,11 @@ export default function EncryptedServerWorkspace(props: ServerWorkspaceProps) {
       setStanding(!result.groupId ? "waiting" : !result.joined ? "joining" : "ready");
       if (result.joined) {
         await serial(() => client.dm.syncDevices().catch(() => undefined));
+        // The owner's device that switched the server sends the name key once a page of it is open: members added while it was away get it now
+        if (currentMember.role === "OWNER" && !published.current) {
+          published.current = true;
+          await serial(publishNameKey);
+        }
         await receive();
       }
     } catch (error) {
@@ -185,7 +225,7 @@ export default function EncryptedServerWorkspace(props: ServerWorkspaceProps) {
       if (!(error as { name?: string })?.name?.includes("SetupRequired")) console.error("Failed to open the server's encrypted channels:", error);
       setStanding("failed");
     }
-  }, [client, serverId, serial, receive]);
+  }, [client, serverId, serial, receive, publishNameKey, currentMember.role]);
 
   useEffect(() => {
     if (!client || !ready) return;
@@ -214,7 +254,13 @@ export default function EncryptedServerWorkspace(props: ServerWorkspaceProps) {
           void openGroup();
         }
       } else if (signal.type === "e2ee.join.requested") {
-        if (signal.groupId === groupId.current) void serial(() => client.channels.admit(serverId).catch(() => undefined)).then(() => undefined);
+        if (signal.groupId === groupId.current) {
+          // A device admitted into the group reads from its join on: the name key is sent again for it
+          void serial(async () => {
+            const admitted = await client.channels.admit(serverId).catch(() => null);
+            if (admitted && admitted.added.length > 0) await publishNameKey();
+          });
+        }
       } else if (signal.type === "e2ee.join.approved") {
         if (signal.serverId === serverId) void client.requestJoinServer(serverId).catch(() => undefined).then(openGroup);
       } else if (signal.type === "e2ee.join.admitted") {
@@ -224,7 +270,7 @@ export default function EncryptedServerWorkspace(props: ServerWorkspaceProps) {
         if (signal.groupId === groupId.current) void serial(() => client.applyRemovals(signal.groupId).catch(() => undefined));
       }
     });
-  }, [client, ready, direct, serverId, receive, openGroup, serial]);
+  }, [client, ready, direct, serverId, receive, openGroup, serial, publishNameKey]);
 
   // ---- the objects the shared pages are given ----
 
@@ -330,6 +376,18 @@ export default function EncryptedServerWorkspace(props: ServerWorkspaceProps) {
     };
     return {
       gate,
+      names: device
+        ? {
+            channels: async (list: SealedListed[]) => {
+              const sealedOnes = list.filter((c) => c.nameSealed);
+              const opened: Record<string, string | null> = {};
+              if (sealedOnes.length === 0) return opened;
+              for (const { channel, name } of await client!.names.channelNames(serverId, sealedOnes)) opened[channel.id] = name;
+              return opened;
+            },
+            search: async (list: SealedListed[], query: string) => (await client!.names.searchChannels(serverId, list, query)).map((c) => c.id),
+          }
+        : undefined,
       // The functions in `channels` read refs only when they are called, not while the page draws
       // eslint-disable-next-line react-hooks/refs
       channels: channels ?? { send: refuse, edit: refuse, remove: refuse, react: refuse, older: refuse, upload: () => ({ promise: refuse(), abort: () => undefined }), openFile: refuse },
@@ -372,5 +430,9 @@ export default function EncryptedServerWorkspace(props: ServerWorkspaceProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channels, client, serverId, toClient, serial, ready, standing, phase?.kind]);
 
-  return <ServerWorkspace {...props} sealed={sealed} />;
+  return (
+    <SealedServerName name={serverName}>
+      <ServerWorkspace {...props} sealed={sealed} />
+    </SealedServerName>
+  );
 }

@@ -141,6 +141,12 @@ interface PanelProps {
   source?: (state: SearchState, cursor: string | null) => Promise<{ results: SearchHit[]; nextCursor: string | null }>;
   /** A line under the status that says where the search runs (shown with `source`). */
   note?: string;
+  /**
+   * The ids of the channels whose name matches the query, found on the device from the names it opened (an encrypted server's channel
+   * names are sealed, so the server cannot search them). Shown above the message hits; `onPickChannel` opens one.
+   */
+  nameSource?: (query: string) => Promise<string[]>;
+  onPickChannel?: (channelId: string) => void;
 }
 
 interface Answer {
@@ -149,6 +155,8 @@ interface Answer {
   hits: SearchHit[];
   next: string | null;
   failed: boolean;
+  /** The channels whose name matches (with `nameSource`). */
+  named: string[];
 }
 
 /**
@@ -156,7 +164,7 @@ interface Answer {
  * and drops the one before it; the answer is shown when it belongs to what is typed now, so a late answer for an
  * earlier query never replaces a newer one. 25 hits come at a time, with "Show more" for the next page.
  */
-export function SearchPanel({ id, serverId, state, members, channels, inputRef, onChange, onClose, onPick, source, note }: PanelProps) {
+export function SearchPanel({ id, serverId, state, members, channels, inputRef, onChange, onClose, onPick, source, note, nameSource, onPickChannel }: PanelProps) {
   const { t } = useI18n();
   const { blocked } = useBlocks();
   const listRef = useRef<HTMLUListElement>(null);
@@ -180,11 +188,13 @@ export function SearchPanel({ id, serverId, state, members, channels, inputRef, 
           if (!res.ok) throw new Error(String(res.status));
           data = await res.json();
         }
+        // The names of the channels are a second search over what the device opened; it never fails the message search
+        const named = nameSource ? await nameSource(state.q.trim()).catch(() => []) : [];
         if (controller.signal.aborted) return;
-        setAnswer({ key, hits: data.results ?? [], next: data.nextCursor ?? null, failed: false });
+        setAnswer({ key, hits: data.results ?? [], next: data.nextCursor ?? null, failed: false, named });
       } catch (error) {
         if ((error as Error).name === "AbortError") return;
-        setAnswer({ key, hits: [], next: null, failed: true });
+        setAnswer({ key, hits: [], next: null, failed: true, named: [] });
       }
     }, TYPING_PAUSE_MS);
     return () => {
@@ -196,6 +206,8 @@ export function SearchPanel({ id, serverId, state, members, channels, inputRef, 
   }, [key, serverId]);
 
   const current = answer && answer.key === key ? answer : null;
+  // The channels whose name matched, drawn with the names the page holds (the opened ones)
+  const namedChannels = current ? current.named.map((id) => channels.find((c) => c.id === id)).filter((c): c is RealtimeChannel => c !== undefined) : [];
   const loading = searchable && !current;
 
   const showMore = async () => {
@@ -309,10 +321,35 @@ export function SearchPanel({ id, serverId, state, members, channels, inputRef, 
                 ? ""
                 : current && current.hits.length > 0
                   ? t.search.count(current.hits.length, current.next !== null)
-                  : t.search.none}
+                  : namedChannels.length > 0
+                    ? ""
+                    : t.search.none}
         </p>
 
-        {searchable && current && !current.failed && current.hits.length === 0 && <p className="search-hint">{t.search.noneHint}</p>}
+        {searchable && current && !current.failed && current.hits.length === 0 && namedChannels.length === 0 && <p className="search-hint">{t.search.noneHint}</p>}
+        {namedChannels.length > 0 && (
+          <>
+            <p className="search-hint" data-search-channels-title>
+              {t.sealedChannels.channelMatches}
+            </p>
+            <ul className="search-hit-list" data-search-channels>
+              {namedChannels.map((channel) => (
+                <li key={channel.id}>
+                  <button type="button" className="search-hit" data-search-hit data-search-channel={channel.id} onClick={() => onPickChannel?.(channel.id)}>
+                    <span className="search-hit-meta">
+                      <span className="search-hit-channel">
+                        <span className="channel-hash" aria-hidden="true">
+                          #
+                        </span>
+                        {channel.name}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
         {source && note && (
           <p className="search-hint" data-search-note>
             {note}

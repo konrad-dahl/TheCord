@@ -1,7 +1,6 @@
-import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { bytesSchema } from "./e2ee-server/bytes";
-import { INVITE_PREVIEW_MAX_BYTES } from "./e2ee-server/limits";
+import { INVITE_PREVIEW_MAX_BYTES } from "./e2ee-server/sizes";
 
 /**
  * The names of a server on end-to-end encryption (D-0417, D-0423; audit 2.2.14 and the cut-over card). The server's name and each
@@ -29,7 +28,7 @@ export type SwitchNames = z.infer<typeof switchNamesSchema>;
 
 /** A new row's id and the placeholder its `name` holds: the same text, so it is unique wherever a name has to be. */
 export function opaqueId(): { id: string; name: string } {
-  const id = randomUUID();
+  const id = globalThis.crypto.randomUUID();
   return { id, name: id };
 }
 

@@ -35,7 +35,7 @@ A device added to a group reads nothing from before it joined; that is the rule 
 
 The switch and the purge cannot be undone on live data, so the first run is for one test server, by its owner, and waits for a go. Nothing in the repository runs it. The steps:
 
-1. The migrations `20261218090000_server_e2ee_cutover` and `20261218100000_sealed_names` are applied (`prisma migrate status`), and `E2EE_ENABLED=true` is set for the instance.
+1. The migrations `20261219100000_server_e2ee_cutover` and `20261219110000_sealed_names` are applied (`prisma migrate status`), and `E2EE_ENABLED=true` is set for the instance.
 2. The owner opens the test server's settings in the encrypted app and reads the counts, or reads `GET /api/servers/<id>/e2ee`.
 3. The owner switches. The request is `{ "acknowledged": true, "names": … }` with the names from `names.switchNames`.
 4. Check the freeze: a `POST` of a message to the server answers 409 `legacy_frozen`.

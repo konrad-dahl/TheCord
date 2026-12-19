@@ -186,16 +186,18 @@ export async function purgeLegacy(serverId: string, actorId: string, now: Date =
 }
 
 /**
- * VACUUM of the tables the purge emptied: it frees the dead rows and removes their entries from the indexes, the search
- * index among them (the GIN index of `searchVector`). It cannot run inside a transaction, so it is its own statement for each
- * table. A failure (a role that may not vacuum, a lock) is logged and does not undo the purge: the rows are already gone,
+ * VACUUM (FULL) of the tables the purge emptied. A plain VACUUM only marks the dead rows reusable: the deleted text stays in the
+ * table's file until something overwrites it (measured on a scratch Postgres, 2026-12-19: a message deleted and vacuumed was still
+ * found in the data file). FULL writes the live rows to a new file and removes the old one, and rebuilds the indexes, the search
+ * index among them (the GIN index of `searchVector`). It holds a lock on the table while it runs. It cannot run inside a
+ * transaction, so it is its own statement for each table. A failure (a role that may not vacuum, a lock) is logged and does not undo the purge: the rows are already gone,
  * and autovacuum reclaims the space the same way a little later. Returns the tables it did vacuum.
  */
 export async function vacuumPurged(): Promise<string[]> {
   const done: string[] = [];
   for (const table of PURGED_TABLES) {
     try {
-      await prisma.$executeRawUnsafe(`VACUUM "${table}"`);
+      await prisma.$executeRawUnsafe(`VACUUM (FULL) "${table}"`);
       done.push(table);
     } catch (error) {
       console.error(`VACUUM of ${table} after a legacy purge failed:`, error);

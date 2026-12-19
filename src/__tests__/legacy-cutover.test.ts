@@ -255,7 +255,7 @@ describe("the purge", () => {
     await switchIt("owen");
     const result = await purge("owen");
     expect(db.state.audit.map((a) => a.action)).toEqual(["E2EE_SWITCH", "LEGACY_PURGE"]);
-    expect(db.state.raw).toEqual(PURGED_TABLES.map((t) => `VACUUM "${t}"`));
+    expect(db.state.raw).toEqual(PURGED_TABLES.map((t) => `VACUUM (FULL) "${t}"`));
     expect(result.body.vacuumed).toEqual([...PURGED_TABLES]);
     const purgedAt = db.state.servers[0].legacyPurgedAt as Date;
     expect(result.body.status.purgedAt).toBe(purgedAt.toISOString());

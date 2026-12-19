@@ -14,7 +14,13 @@ type Card =
   | { state: "invalid" }
   | { state: "banned"; serverName: string; reason: string }
   | { state: "pending"; serverName: string }
-  | { state: "ok"; serverId: string; serverName: string; memberCount: number; needsApproval: boolean };
+  | { state: "ok"; serverId: string; serverName: string; memberCount: number; needsApproval: boolean; sealed?: boolean };
+
+/**
+ * The shape of the fragment of a sealed link, `<token>.<key>` (the same as `parseInviteFragment` in src/lib/e2ee/invite.ts, which is
+ * loaded only when a card has to be opened, so a page with the encryption off carries none of the encryption's code).
+ */
+const SEALED_LINK = /^([A-Za-z0-9_-]{6,64})\.([A-Za-z0-9_-]{43})$/;
 
 const subscribeToHash = (onChange: () => void) => {
   window.addEventListener("hashchange", onChange);
@@ -27,6 +33,11 @@ const subscribeToHash = (onChange: () => void) => {
  * first to read what it leads to (nothing is written: loading the page joins nobody, and a link preview or a prefetch cannot read
  * a fragment anyway) and then, when the person presses the button, to join. An invite that does not work for any reason (unknown,
  * expired, used up, replaced) reads as the one invalid card.
+ *
+ * While the encryption is on a link is `#<token>.<key>`: only the token is sent. The server answers a sealed card (the server's name,
+ * sealed in the browser of whoever made the link) and this page opens it with the key, which never leaves the browser. A link with no
+ * key, or a card the key does not open, shows a neutral placeholder and never the server's id; the member count of a sealed card is
+ * not known to anyone with only the link, so none is shown.
  */
 export default function InviteRedeem() {
   const router = useRouter();
@@ -34,9 +45,14 @@ export default function InviteRedeem() {
   // null until the page is in the browser, where the fragment can be read
   const secret = useSyncExternalStore(
     subscribeToHash,
-    () => inviteCodeFrom(window.location.hash.slice(1)) ?? "",
+    () => {
+      const fragment = window.location.hash.slice(1);
+      return SEALED_LINK.test(fragment) ? fragment : (inviteCodeFrom(fragment) ?? "");
+    },
     () => null,
   );
+  // What the server is sent is the token; the key of a sealed card stays here
+  const token = (secret ? SEALED_LINK.exec(secret)?.[1] : null) ?? secret;
   const [card, setCard] = useState<{ secret: string | null; value: Card }>({ secret: null, value: { state: "loading" } });
   const [joining, setJoining] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -44,6 +60,7 @@ export default function InviteRedeem() {
   useEffect(() => {
     if (secret === null || secret === "") return;
     let current = true;
+    const token = SEALED_LINK.exec(secret)?.[1] ?? secret;
     void (async () => {
       let value: Card;
       try {
@@ -51,13 +68,21 @@ export default function InviteRedeem() {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token: secret }),
+          body: JSON.stringify({ token }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) value = { state: "error" };
         else if (data.state === "member" && typeof data.serverId === "string") {
           router.replace(pathTo(lang, "server", { id: data.serverId }));
           return;
+        } else if (data.state === "ok" && typeof data.encryptedPreview === "string") {
+          // A sealed card: the name is in it, under the key of the link; without the key, or if it does not open, there is no name to show
+          const opened = await (async () => {
+            const { openInviteCard, parseInviteFragment } = await import("@/lib/e2ee/invite");
+            const link = parseInviteFragment(secret);
+            return link ? openInviteCard(link.key, data.encryptedPreview) : null;
+          })().catch(() => null);
+          value = { state: "ok", serverId: data.serverId, serverName: opened?.name ?? "", memberCount: 0, needsApproval: data.needsApproval === true, sealed: true };
         } else if (data.state === "ok" || data.state === "pending" || data.state === "banned") value = data as Card;
         else value = { state: "invalid" };
       } catch {
@@ -79,7 +104,7 @@ export default function InviteRedeem() {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token: secret }),
+        body: JSON.stringify({ token }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -89,7 +114,9 @@ export default function InviteRedeem() {
       if ((data.outcome === "joined" || data.outcome === "member") && typeof data.serverId === "string") {
         router.push(pathTo(lang, "server", { id: data.serverId }));
       } else if (data.outcome === "pending") {
-        setCard({ secret, value: { state: "pending", serverName: String(data.serverName ?? "") } });
+        // A sealed server answers no name: the one the card was opened with is the name
+        const known = card.secret === secret && card.value.state === "ok" ? card.value.serverName : "";
+        setCard({ secret, value: { state: "pending", serverName: String(data.serverName || known) } });
       } else if (data.outcome === "banned") {
         setCard({ secret, value: { state: "banned", serverName: String(data.serverName ?? ""), reason: String(data.reason ?? "") } });
       } else {
@@ -104,6 +131,9 @@ export default function InviteRedeem() {
 
   // What the card shows: nothing to read yet (server render, or the fragment is not read), no secret in the address, or the answer for this secret
   const shown: Card = secret === null ? { state: "loading" } : secret === "" ? { state: "invalid" } : card.secret === secret ? card.value : { state: "loading" };
+
+  // A name the server did not give and this page could not open is shown as a placeholder, never as the server's id
+  const nameOf = (name: string) => name || t.sealedChannels.serverNameLocked;
 
   const home = (
     <Link href={pathTo(lang, "servers")} className="btn">
@@ -153,7 +183,7 @@ export default function InviteRedeem() {
             <Icon name="ban" size={24} />
           </span>
           <h1 className="state-title">{t.moderation.bannedTitle}</h1>
-          <p className="state-text">{t.moderation.bannedText(shown.serverName)}</p>
+          <p className="state-text">{t.moderation.bannedText(nameOf(shown.serverName))}</p>
           <p className="state-text">
             <strong>{t.moderation.bannedReason}:</strong> {shown.reason}
           </p>
@@ -170,7 +200,7 @@ export default function InviteRedeem() {
             <Icon name="users" size={24} />
           </span>
           <h1 className="state-title">{t.invite.pendingTitle}</h1>
-          <p className="state-text">{t.invite.pendingText(shown.serverName)}</p>
+          <p className="state-text">{t.invite.pendingText(nameOf(shown.serverName))}</p>
           {home}
         </div>
       </div>
@@ -183,8 +213,8 @@ export default function InviteRedeem() {
           <Icon name="users" size={24} />
         </span>
         <p className="state-text">{t.invite.cardLead}</p>
-        <h1 className="state-title">{shown.serverName}</h1>
-        <p className="state-text">{t.servers.members(shown.memberCount)}</p>
+        <h1 className="state-title">{nameOf(shown.serverName)}</h1>
+        {!shown.sealed && <p className="state-text">{t.servers.members(shown.memberCount)}</p>}
         <p className="state-text">{shown.needsApproval ? t.invite.needsApprovalText : t.invite.cardText}</p>
         <button type="button" className="btn" onClick={() => void join()} disabled={joining}>
           {t.invite.join}

@@ -6,6 +6,7 @@ import ChatContainer, { type ClientMessage, type SealedDirect } from "@/componen
 import { Panel, usePanels } from "@/components/chat/Panels";
 import Icon from "@/components/Icon";
 import ApproveDevice from "@/components/e2ee/ApproveDevice";
+import DeviceHistory from "@/components/e2ee/DeviceHistory";
 import ContactKeyWarning from "@/components/e2ee/ContactKeyWarning";
 import { useE2ee } from "@/components/e2ee/E2eeProvider";
 import IdentitySetup from "@/components/e2ee/IdentitySetup";
@@ -105,6 +106,10 @@ export default function EncryptedDirectWorkspace({
     if (client) setReady(client.state === "ready");
   }, [client]);
 
+  // Counts up each time this device read the group of the person's own devices: the history block looks again then (no timer)
+  const [historyRead, setHistoryRead] = useState(0);
+  const markHistoryRead = useCallback(() => setHistoryRead((n) => n + 1), []);
+
   const latestList = useRef(0);
   const refreshList = useCallback(async () => {
     if (!client) return;
@@ -135,25 +140,26 @@ export default function EncryptedDirectWorkspace({
     void (async () => {
       await client.dm.syncDevices().catch(() => undefined);
       await client.dm.receiveMarkers().catch(() => undefined);
+      if (live) markHistoryRead();
       if (live) await refreshList();
     })();
     return () => {
       live = false;
     };
-  }, [client, ready, refreshList]);
+  }, [client, ready, refreshList, markHistoryRead]);
 
   // The stream: a stored message in a group this device is in, and the reconnect that fetches what was missed
   useEffect(() => {
     if (!client || !ready) return;
     return direct.subscribe((signal: DirectSignal) => {
       if (signal.type === "connected") {
-        void client.dm.receiveMarkers().catch(() => undefined).then(refreshList);
+        void client.dm.receiveMarkers().catch(() => undefined).then(markHistoryRead).then(refreshList);
       } else if (signal.type === "e2ee.message") {
         // The group's number says something was stored; the open conversation's pane reads it, and everything else is a list update
-        void client.dm.receiveMarkers().catch(() => undefined).then(refreshList);
+        void client.dm.receiveMarkers().catch(() => undefined).then(markHistoryRead).then(refreshList);
       }
     });
-  }, [client, ready, direct, refreshList]);
+  }, [client, ready, direct, refreshList, markHistoryRead]);
 
   const subscribe = useCallback<Subscribe>((handler) => direct.subscribe((signal) => handler(signal as IdentityEvent)), [direct]);
 
@@ -237,6 +243,7 @@ export default function EncryptedDirectWorkspace({
             <details className="direct-encryption">
               <summary className="direct-encryption-summary">{t.direct.encryptionTitle}</summary>
               <ApproveDevice client={client} subscribe={subscribe} onApproved={() => void client.dm.syncDevices().catch(() => undefined).then(refreshList)} />
+              <DeviceHistory client={client} refresh={historyRead} onTaken={() => void refreshList()} />
             </details>
           )}
         </div>

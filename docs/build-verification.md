@@ -17,15 +17,19 @@ The three are read from `BUILD_MANIFEST_DIR` (default `./build-manifest` beside 
 ## How a build gets its manifest and its signature
 
 1. **The image build** (`Dockerfile.deploy`) runs `node scripts/build-manifest.mjs` after `next build` when it is given `SOURCE_COMMIT` and `SOURCE_SEQUENCE` as build arguments (`git rev-parse HEAD` and `git show -s --format=%ct HEAD`; the build context has no `.git`). It writes the manifest into the image, and writes `.next/server/subresource-integrity-manifest.json`, the hashes Next puts on the scripts it writes into a page (`experimental.sri` in `next.config.ts`; its own plugin only exists for webpack, and this app builds with Turbopack). Without the two arguments nothing is written and the chat origin runs unpinned.
-2. **After the deploy, the owner signs what is deployed.** Either the workflow *Sign the build* (Actions, run by hand with the chat origin as input; the key is the repository secret `BUILD_MANIFEST_SIGNING_KEY`) or the same steps on the owner's machine:
+2. **After the deploy, the owner signs what public source builds.** The workflow *Sign the build* (Actions, run by hand with the chat origin as input; the key is the repository secret `BUILD_MANIFEST_SIGNING_KEY`) does not sign what the origin serves because the origin serves it. Its job `rebuild`, which has no secret, takes the commit named in the served manifest, refuses it unless it is a full sha on `main` whose time is the manifest's sequence (`scripts/check-served-build.mjs commit`), rebuilds it from nothing in the Node image pinned in `Dockerfile.deploy` (`scripts/reproduce-build.mjs`, as `reproduce.yml` does, with the Clerk key from the repository variable) and fails unless the manifest it wrote is the same bytes as the served one. Its job `sign` then fetches the served manifest again, requires the same hash (`check-served-build.mjs same`), checks that every file the origin serves hashes as it says (`verify-manifest.mjs --origin ... --unsigned`), signs the manifest it rebuilt and tags it. An origin that serves other code than the commit builds (altered files with a manifest written to match, a manifest naming a commit that is not on `main`, a preview, which runs a development build) gets no signature, whoever starts the workflow and whatever address they give it. The same steps by hand, on the owner's machine:
 
    ```
+   curl -o served.json https://chat.thecord.konradsystems.se/.well-known/thecord/build-manifest.json
+   node scripts/reproduce-build.mjs --commit <the commit in served.json> --clerk-key <key> --against served.json   # must end in MATCH
    node scripts/verify-manifest.mjs --origin https://chat.thecord.konradsystems.se --unsigned
-   curl -o build-manifest.json https://chat.thecord.konradsystems.se/.well-known/thecord/build-manifest.json
-   node scripts/sign-manifest.mjs --manifest build-manifest.json --key ~/keys/thecord-owner.pem
+   node scripts/sign-manifest.mjs --manifest served.json --key ~/keys/thecord-owner.pem
    ```
 
-   The first line fetches every file the origin serves and checks that each hashes as the manifest says; only then is the manifest signed. `sign-manifest.mjs` writes `build-manifest.sig` and `build-key` beside it.
+   `sign-manifest.mjs` writes `build-manifest.sig` and `build-key` beside it.
+
+   What the workflow cannot enforce from inside the repository, and the owner sets on GitHub: the secret `BUILD_MANIFEST_SIGNING_KEY` belongs in an environment named `signing` whose deployment branches are `main` only (the `sign` job names it), and `main` must be protected so that a token on the server cannot push to it or edit the workflow there. A token with admin rights over the repository can change those settings; the check that holds without them is the rebuild, and a signature the token's holder obtains that way is for source that is public in `main`.
+
 3. **The signature is put where the server reads it**: `build-manifest.sig` and `build-key` into `BUILD_MANIFEST_DIR` next to `build-manifest.json` (the same bytes: the signature covers them exactly), or `BUILD_MANIFEST_PUBLIC_KEY` set in the environment for the key. The server cannot make a signature, so a hostile server can withhold it or serve an old pair, and cannot forge one. An old pair has a lower sequence than the one a browser pinned and is refused.
 
 ### The key

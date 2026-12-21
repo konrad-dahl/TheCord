@@ -129,3 +129,33 @@ export function compareManifests(ours, theirs) {
   const sameCommit = a.commit === b.commit && a.sequence === b.sequence;
   return { sameCommit, differ, onlyOurs, onlyTheirs, ok: sameCommit && differ.length + onlyOurs.length + onlyTheirs.length === 0 && manifestHash(ours) === manifestHash(theirs) };
 }
+
+/**
+ * Whether a manifest taken from an origin names a commit the public source can rebuild. The origin's text is untrusted: the commit
+ * must be a full sha that is on the main branch, and the sequence must be that commit's own time, so a manifest that was written
+ * for something other than a build of that commit (a preview, a hand-made file) is refused before anything is built from it.
+ * `commitTime(sha)` gives the commit's time in seconds, or null when the repository has no such commit; `onMain(sha)` says whether
+ * main contains it.
+ */
+export function checkServedManifest(manifestText, { commitTime, onMain }) {
+  let manifest;
+  try {
+    manifest = JSON.parse(manifestText);
+  } catch {
+    return { ok: false, reason: "the served manifest is not JSON" };
+  }
+  if (!manifest || manifest.app !== "thecord" || typeof manifest.files !== "object" || manifest.files === null) return { ok: false, reason: "the served file is not a TheCord build manifest" };
+  if (typeof manifest.commit !== "string" || !/^[0-9a-f]{40}$/.test(manifest.commit)) return { ok: false, reason: "the served manifest names no full commit sha" };
+  const time = commitTime(manifest.commit);
+  if (time === null) return { ok: false, reason: `commit ${manifest.commit} is not in the public repository` };
+  if (!onMain(manifest.commit)) return { ok: false, reason: `commit ${manifest.commit} is not on main` };
+  if (String(manifest.sequence) !== String(time)) return { ok: false, reason: `the served sequence ${manifest.sequence} is not the time of commit ${manifest.commit} (${time})` };
+  return { ok: true, commit: manifest.commit, sequence: time };
+}
+
+/** The signing gate: the manifest rebuilt from public source and the one served must be the same bytes (the same sha256). */
+export function requireSameManifest(rebuiltText, servedText) {
+  const rebuilt = manifestHash(rebuiltText);
+  const served = manifestHash(servedText);
+  return rebuilt === served ? { ok: true, hash: rebuilt } : { ok: false, rebuilt, served, reason: "the served manifest is not what the commit builds" };
+}

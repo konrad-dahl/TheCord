@@ -6,6 +6,7 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- The workflow *Sign the build* signs only what public source builds. It used to check that the origin's files matched the origin's own manifest and then sign, so a token able to run the workflow could have had altered code signed. It now rebuilds the commit named in the served manifest in the pinned Node image, in a job with no secret, and refuses unless the rebuilt manifest is the same bytes as the served one; the commit must be a full sha on `main` and the sequence its time. Only then does a second job, which holds the key, check the served manifest again and its files, and sign the rebuilt manifest. The workflow runs from `main` only and takes the Clerk key from the repository variable. `scripts/check-served-build.mjs` holds the two checks, tested in `reproduce-build.test.ts`; `docs/build-verification.md` says what to set on GitHub.
 - A channel read on an encrypted server's page stays read when the person reloads or leaves a moment later (E2EE only, off by default). The page drew a channel's messages before its counts when the device took in something new, so the count looked cleared before the read marker was kept; the counts now arrive with the messages. The pending read is also handed to the device on `pagehide` and when the tab is hidden instead of waiting out its short delay, and a marker that was kept but not yet sent to the person's own devices is noted with it and sent at the next read of that group.
 
 ### Added

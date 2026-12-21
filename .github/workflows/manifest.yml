@@ -1,10 +1,15 @@
 name: Sign the build
 
 # Signs what is deployed, with the owner's key, and publishes the signed manifest to a git tag. It runs by hand, after a deploy
-# (docs/build-verification.md): it takes the manifest the chat origin serves, checks that every file the origin serves hashes as
-# that manifest says, signs it, and tags it. The key is the repository secret BUILD_MANIFEST_SIGNING_KEY (the PEM text of the
-# Ed25519 key `node scripts/manifest-keygen.mjs` made elsewhere); it never enters the repository, the tag or a log. The server
-# cannot sign anything, so a signature on the tag is proof that the key's owner saw these files being served.
+# (docs/build-verification.md). It signs a build only when public source builds it: the manifest the chat origin serves names a
+# commit; job `rebuild` builds that commit from nothing in the Node image pinned by digest in Dockerfile.deploy (as reproduce.yml
+# does) and is refused unless the manifest it writes is the same bytes as the served one. Job `sign` then checks the served
+# manifest again, checks that every file the origin serves hashes as it says, and signs the manifest it rebuilt. So the origin,
+# the one input, cannot get anything signed that the main branch does not build, whoever starts the run; an origin that is a
+# preview, or has been altered, serves a manifest no rebuild produces and is refused.
+# The key is the repository secret BUILD_MANIFEST_SIGNING_KEY (the PEM text of the Ed25519 key `node scripts/manifest-keygen.mjs`
+# made elsewhere); only job `sign` sees it, the rebuild runs without it. It never enters the repository, the tag or a log.
+# The workflow runs from main only, and the Clerk key is the repository variable, never an input.
 on:
   workflow_dispatch:
     inputs:
@@ -13,24 +18,73 @@ on:
         required: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  sign:
-    name: Verify, sign and tag the served build
+  rebuild:
+    name: Rebuild the served commit and compare
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    container:
+      image: node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+    steps:
+      - name: Tools the image does not carry
+        run: apt-get update -qq && apt-get install -y -qq git curl openssl ca-certificates && corepack enable && corepack prepare pnpm@10 --activate
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Read the manifest the origin serves, and take its commit
+        id: served
+        env:
+          ORIGIN: ${{ inputs.origin }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          case "$ORIGIN" in https://*) ;; *) echo "The origin must be an https address"; exit 1 ;; esac
+          mkdir -p served
+          curl --fail --silent --show-error --max-time 60 "$ORIGIN/.well-known/thecord/build-manifest.json" -o served/build-manifest.json
+          commit=$(node scripts/check-served-build.mjs commit --manifest served/build-manifest.json --branch origin/main)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Rebuild that commit from nothing, and refuse unless the manifest is the same
+        env:
+          COMMIT: ${{ steps.served.outputs.commit }}
+          CLERK_KEY: ${{ vars.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+        run: |
+          node scripts/reproduce-build.mjs --commit "$COMMIT" --clerk-key "$CLERK_KEY" --work "$RUNNER_TEMP/rebuild" --against served/build-manifest.json
+          mkdir -p rebuilt
+          cp "$RUNNER_TEMP/rebuild/out/build-manifest.json" rebuilt/build-manifest.json
+          node scripts/check-served-build.mjs same --rebuilt rebuilt/build-manifest.json --served served/build-manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rebuilt-manifest
+          path: rebuilt/build-manifest.json
+
+  sign:
+    name: Verify, sign and tag the build public source makes
+    needs: rebuild
+    runs-on: ubuntu-latest
+    # The environment `signing`, limited to the main branch, is where the signing secret belongs (docs/build-verification.md).
+    environment: signing
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Read the manifest the origin serves, and check the files
+      - uses: actions/download-artifact@v4
+        with:
+          name: rebuilt-manifest
+          path: rebuilt
+      - name: The origin still serves what was rebuilt, and its files are that build
         env:
           ORIGIN: ${{ inputs.origin }}
         run: |
-          mkdir -p build-manifest
-          curl --fail --silent --show-error "$ORIGIN/.well-known/thecord/build-manifest.json" -o build-manifest/build-manifest.json
+          mkdir -p served build-manifest
+          curl --fail --silent --show-error --max-time 60 "$ORIGIN/.well-known/thecord/build-manifest.json" -o served/build-manifest.json
+          node scripts/check-served-build.mjs same --rebuilt rebuilt/build-manifest.json --served served/build-manifest.json
           node scripts/verify-manifest.mjs --origin "$ORIGIN" --unsigned
+          # What is signed is the manifest rebuilt from source: the same bytes as the served one, as checked above
+          cp rebuilt/build-manifest.json build-manifest/build-manifest.json
       - name: Sign
         env:
           BUILD_MANIFEST_SIGNING_KEY: ${{ secrets.BUILD_MANIFEST_SIGNING_KEY }}

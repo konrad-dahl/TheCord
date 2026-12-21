@@ -33,7 +33,7 @@ The service worker pins the manifest and key it first saw. Open the chat origin'
 
 ## 5. Check the headers
 
-Open a chat page on the chat origin while signed in and read the response headers of the page in the browser's network panel. (A signed-out visit is sent to the main origin to sign in, so a plain `curl` of a chat address shows a redirect, not the page.) With the cut-over on, the `content-security-policy` must have `default-src 'self'`, a `script-src` of `'self'`, a nonce and `'wasm-unsafe-eval'` with no host, `connect-src` of `'self'` and the voice server only, `frame-src 'none'`, `frame-ancestors 'none'`, and `cross-origin-opener-policy: same-origin`. No Clerk host appears in it. (Today, with the switch off, the chat host answers with the main origin's policy, which does include Clerk's hosts; that is expected until the cut-over.)
+Open a chat page on the chat origin while signed in and read the response headers of the page in the browser's network panel. (A signed-out visit is sent to the main origin to sign in, so a plain `curl` of a chat address shows a redirect, not the page.) With the cut-over on, the `content-security-policy` must have `default-src 'self'`, a `script-src` of `'self'` and `'wasm-unsafe-eval'` with no host and no nonce, `connect-src` of `'self'` and the voice server only, `frame-src 'none'`, `frame-ancestors 'none'`, and `cross-origin-opener-policy: same-origin`. No Clerk host appears in it. (Today, with the switch off, the chat host answers with the main origin's policy, which does include Clerk's hosts; that is expected until the cut-over.)
 
 ## What this proves, and what it does not
 

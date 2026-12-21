@@ -929,7 +929,7 @@ export default function ServerWorkspace({
             const link = (event.target as HTMLElement).closest<HTMLElement>("[data-channel-link]");
             if (!link) return;
             panels.show("chat");
-            // The link handled the tap itself (a plain click, not a new tab): the channel shows now and the page follows
+            // The link handled the tap itself (a plain click; a click for a new tab is left to the browser): the channel shows now and the page follows
             const id = link.dataset.channelId;
             if (event.defaultPrevented && id && id !== channelId) setPending(id);
           }}

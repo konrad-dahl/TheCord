@@ -10248,3 +10248,287 @@ input.sf-backup-input {
   font-family: var(--font-sans);
   font-size: var(--font-size-sm);
 }
+
+// ---- Settings: a column of cards beside a list of the sections ----
+
+.page-title {
+  margin: 0;
+  font-size: clamp(1.75rem, 4vw, 2.25rem);
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.page-header {
+  margin-bottom: var(--space-lg);
+}
+
+.page-lede {
+  max-width: 36rem;
+  margin: var(--space-sm) 0 0;
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-normal);
+}
+
+.settings-page {
+  max-width: 62rem;
+}
+
+.settings-layout {
+  display: grid;
+  grid-template-columns: 12.5rem minmax(0, 1fr);
+  gap: var(--space-xl);
+  align-items: start;
+}
+
+.settings-nav {
+  position: sticky;
+  top: var(--space-lg);
+
+  ul {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  a {
+    display: block;
+    padding: 6px var(--space-sm);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-secondary);
+    border-radius: var(--radius-md);
+    text-decoration: none;
+    transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        color: var(--color-text-primary);
+        background: var(--color-bg-secondary);
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-border-focus);
+      outline-offset: 1px;
+    }
+  }
+}
+
+.settings-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+}
+
+// Each section is a card: the heading, then what it holds, one column
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  scroll-margin-top: var(--space-lg);
+}
+
+.settings-heading {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.015em;
+}
+
+.settings-body {
+  align-items: stretch;
+  gap: var(--space-md);
+
+  > .btn,
+  .gdpr-actions .btn,
+  .factor-actions .btn {
+    align-self: flex-start;
+  }
+}
+
+.settings-lead,
+.gdpr-text {
+  max-width: 38rem;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  color: var(--color-text-secondary);
+}
+
+.settings-subheading {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-row {
+  grid-template-columns: 9rem minmax(0, 1fr);
+  padding: var(--space-sm) 0;
+  border-top-color: var(--color-border);
+
+  dd {
+    font-size: var(--font-size-base);
+  }
+}
+
+// What the two-step section holds: each way is a block set off by a rule, the list of passkeys sits inside the card
+.factor-settings > .factor-block + .factor-block {
+  padding-top: var(--space-lg);
+  border-top: 1px solid var(--color-border);
+}
+
+.factor-settings .factor-block {
+  align-items: stretch;
+  width: 100%;
+}
+
+.factor-passkeys {
+  width: 100%;
+  background: var(--color-bg-primary);
+}
+
+.settings-body .sf-actions > .btn {
+  flex: 0 0 auto;
+}
+
+// The one primary action of the section is the authenticator's; adding a passkey is the quieter one
+.settings-body .sf-form .sf-submit {
+  align-self: flex-start;
+  width: auto;
+  margin-top: var(--space-xs);
+  color: var(--color-text-primary);
+  background: transparent;
+  border-color: var(--color-edge);
+
+  &:hover:not(:disabled) {
+    background: var(--color-bg-tertiary);
+    border-color: var(--color-text-secondary);
+  }
+
+  &:disabled {
+    color: var(--color-text-tertiary);
+    border-color: var(--color-border);
+  }
+}
+
+.settings-body .sf-form {
+  max-width: 24rem;
+}
+
+.factor-badge {
+  padding: 1px 0.5rem;
+  border-radius: var(--radius-full);
+}
+
+.notification-servers {
+  max-width: none;
+
+  li {
+    padding: var(--space-md) 0;
+  }
+}
+
+.settings-page .blocked-list,
+.settings-page .audit-empty {
+  max-width: none;
+}
+
+@media (max-width: 900px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .settings-nav {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .settings-section {
+    padding: var(--space-md);
+  }
+
+  .settings-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+
+.settings-body .sf-lead,
+.settings-body .sf-hint {
+  max-width: 38rem;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  text-align: left;
+}
+
+// ---- The terms gate: the card of the second-factor screens, the person's data tools under it ----
+
+.terms-gate-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xl);
+  width: 100%;
+  max-width: 26rem;
+}
+
+.terms-gate .sf-card {
+  max-width: none;
+}
+
+.terms-version {
+  margin: 0;
+}
+
+.terms-form {
+  gap: var(--space-sm);
+  max-width: none;
+  margin: 0;
+}
+
+.terms-check {
+  padding: var(--space-md);
+  border-radius: var(--radius-md);
+}
+
+.terms-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+
+  .btn {
+    width: 100%;
+  }
+
+  .sf-submit {
+    margin-top: 0;
+  }
+}
+
+.terms-data {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.terms-data-lead {
+  max-width: none;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  text-align: center;
+  color: var(--color-text-secondary);
+}

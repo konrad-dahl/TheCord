@@ -1,4 +1,5 @@
 import GdprActions from "@/components/settings/GdprActions";
+import Icon from "@/components/Icon";
 import TermsAcceptance from "@/components/auth/TermsAcceptance";
 import { getT, type Lang } from "@/i18n/dictionary";
 
@@ -11,17 +12,26 @@ export default function TermsGateView({ lang, acceptedVersion, currentVersion }:
   const { t } = getT(lang);
 
   return (
-    <div className="page terms-gate">
-      <header className="page-header">
-        <h1 className="page-title">{t.termsGate.title}</h1>
-        <p className="page-lede">{acceptedVersion ? t.termsGate.changed(acceptedVersion) : t.termsGate.lead}</p>
-        <p className="terms-version">{t.termsGate.version(currentVersion)}</p>
-      </header>
+    <div className="sf-page terms-gate">
+      <div className="terms-gate-stack">
+        <div className="sf-card">
+          <header className="sf-head">
+            <span className="sf-mark">
+              <Icon name="file" size={22} />
+            </span>
+            <h1 className="sf-title">{t.termsGate.title}</h1>
+            <p className="sf-lead">{acceptedVersion ? t.termsGate.changed(acceptedVersion) : t.termsGate.lead}</p>
+            <p className="terms-version">{t.termsGate.version(currentVersion)}</p>
+          </header>
 
-      <TermsAcceptance version={currentVersion} />
+          <TermsAcceptance version={currentVersion} />
+        </div>
 
-      <p className="terms-data-lead">{t.termsGate.dataLead}</p>
-      <GdprActions />
+        <div className="terms-data">
+          <p className="terms-data-lead">{t.termsGate.dataLead}</p>
+          <GdprActions />
+        </div>
+      </div>
     </div>
   );
 }

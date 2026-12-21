@@ -82,7 +82,7 @@ export default function TermsAcceptance({ version }: { version: string }) {
       )}
 
       <div className="terms-actions">
-        <button type="submit" className="btn" disabled={!terms || !age || busy}>
+        <button type="submit" className="btn sf-submit" disabled={!terms || !age || busy}>
           {busy ? t.termsGate.saving : t.termsGate.accept}
         </button>
         <SignOutButton />

@@ -67,85 +67,112 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
     .map((m) => ({ id: m.server.id, name: shownName(m.server), level: m.notifications[0]?.level ?? null }))
     .sort((a, b) => a.name.localeCompare(b.name, t.dateLocale));
 
+  const siteOwner = isSiteOwner(user);
+  const nav = [
+    { id: "settings-account", label: t.settings.account },
+    { id: "settings-profile", label: t.settings.profileTitle },
+    { id: "settings-two-step", label: t.secondFactor.settingsTitle },
+    { id: "settings-blocked", label: t.safety.settingsTitle },
+    { id: "settings-security", label: t.settings.securityTitle },
+    ...(siteOwner ? [{ id: "settings-site-reports", label: t.safety.siteReportsLink }] : []),
+    { id: "settings-notifications", label: t.notifications.title },
+    { id: "settings-export", label: t.settings.yourData },
+    { id: "settings-delete", label: t.settings.deleteTitle },
+  ];
+
   return (
-    <div className="page">
+    <div className="page settings-page">
       <header className="page-header">
         <h1 className="page-title">{t.settings.title}</h1>
       </header>
 
-      <section className="settings-section" aria-labelledby="settings-account">
-        <h2 id="settings-account" className="settings-heading">{t.settings.account}</h2>
-        <dl className="settings-list">
-          <div className="settings-row">
-            <dt>{t.settings.name}</dt>
-            <dd>{userData.name || t.settings.notSet}</dd>
-          </div>
-          <div className="settings-row">
-            <dt>{t.settings.email}</dt>
-            <dd>{userData.email}</dd>
-          </div>
-          <div className="settings-row">
-            <dt>{t.settings.memberSince}</dt>
-            <dd>
-              {new Date(userData.createdAt).toLocaleDateString(t.dateLocale, {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              })}
-            </dd>
-          </div>
-          <div className="settings-row">
-            <dt>{t.settings.servers}</dt>
-            <dd>
-              {t.settings.serverCount(joined, owned)}
-            </dd>
-          </div>
-        </dl>
-      </section>
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label={t.settings.title}>
+          <ul>
+            {nav.map((item) => (
+              <li key={item.id}>
+                <a href={`#${item.id}`}>{item.label}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
 
-      <section className="settings-section" aria-labelledby="settings-profile">
-        <h2 id="settings-profile" className="settings-heading">{t.settings.profileTitle}</h2>
-        <div className="settings-body">
-          <p className="settings-lead">{t.settings.profileLead}</p>
-          <PictureControl name={displayName(userData)} pictureId={userData.avatarId} endpoint="/api/user/avatar" field="avatarId" />
+        <div className="settings-main">
+          <section className="settings-section" aria-labelledby="settings-account">
+            <h2 id="settings-account" className="settings-heading">{t.settings.account}</h2>
+            <dl className="settings-list">
+              <div className="settings-row">
+                <dt>{t.settings.name}</dt>
+                <dd>{userData.name || t.settings.notSet}</dd>
+              </div>
+              <div className="settings-row">
+                <dt>{t.settings.email}</dt>
+                <dd>{userData.email}</dd>
+              </div>
+              <div className="settings-row">
+                <dt>{t.settings.memberSince}</dt>
+                <dd>
+                  {new Date(userData.createdAt).toLocaleDateString(t.dateLocale, {
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  })}
+                </dd>
+              </div>
+              <div className="settings-row">
+                <dt>{t.settings.servers}</dt>
+                <dd>
+                  {t.settings.serverCount(joined, owned)}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <section className="settings-section" aria-labelledby="settings-profile">
+            <h2 id="settings-profile" className="settings-heading">{t.settings.profileTitle}</h2>
+            <div className="settings-body">
+              <p className="settings-lead">{t.settings.profileLead}</p>
+              <PictureControl name={displayName(userData)} pictureId={userData.avatarId} endpoint="/api/user/avatar" field="avatarId" />
+            </div>
+          </section>
+
+          <TwoStepSettings
+            totp={factors.totp}
+            backupCodesLeft={factors.backupCodesLeft}
+            passkeys={passkeys.map((key) => ({
+              id: key.id,
+              name: key.name,
+              createdAt: key.createdAt.toISOString(),
+              lastUsedAt: key.lastUsedAt?.toISOString() ?? null,
+              backedUp: key.backedUp,
+            }))}
+          />
+
+          <section className="settings-section" aria-labelledby="settings-blocked">
+            <h2 id="settings-blocked" className="settings-heading">{t.safety.settingsTitle}</h2>
+            <BlockedPeople people={blockedPeople} />
+          </section>
+
+          <section className="settings-section" aria-labelledby="settings-security">
+            <h2 id="settings-security" className="settings-heading">{t.settings.securityTitle}</h2>
+            <SecurityLog events={securityEvents} />
+          </section>
+
+          {siteOwner && (
+            <section className="settings-section" aria-labelledby="settings-site-reports">
+              <h2 id="settings-site-reports" className="settings-heading">{t.safety.siteReportsLink}</h2>
+              <div className="settings-body">
+                <p className="settings-lead">{t.safety.siteReportsLinkLead}</p>
+                <Link href={pathTo(lang, "siteReports")} className="btn btn-secondary btn-sm">{t.safety.reportsTitle}</Link>
+              </div>
+            </section>
+          )}
+
+          <NotificationSettings servers={servers} closedPush={e2eeEnabled()} />
+
+          <GdprActions />
         </div>
-      </section>
-
-      <TwoStepSettings
-        totp={factors.totp}
-        backupCodesLeft={factors.backupCodesLeft}
-        passkeys={passkeys.map((key) => ({
-          id: key.id,
-          name: key.name,
-          createdAt: key.createdAt.toISOString(),
-          lastUsedAt: key.lastUsedAt?.toISOString() ?? null,
-          backedUp: key.backedUp,
-        }))}
-      />
-
-      <section className="settings-section" aria-labelledby="settings-blocked">
-        <h2 id="settings-blocked" className="settings-heading">{t.safety.settingsTitle}</h2>
-        <BlockedPeople people={blockedPeople} />
-      </section>
-
-      <section className="settings-section" aria-labelledby="settings-security">
-        <h2 id="settings-security" className="settings-heading">{t.settings.securityTitle}</h2>
-        <SecurityLog events={securityEvents} />
-      </section>
-
-      {isSiteOwner(user) && (
-        <section className="settings-section" aria-labelledby="settings-site-reports">
-          <h2 id="settings-site-reports" className="settings-heading">{t.safety.siteReportsLink}</h2>
-          <div className="settings-body">
-            <p className="settings-lead">{t.safety.siteReportsLinkLead}</p>
-            <Link href={pathTo(lang, "siteReports")} className="btn btn-secondary btn-sm">{t.safety.reportsTitle}</Link>
-          </div>
-        </section>
-      )}
-
-      <NotificationSettings servers={servers} closedPush={e2eeEnabled()} />
-
-      <GdprActions />
+      </div>
     </div>
   );
 }

@@ -1,35 +1,70 @@
 "use client";
 
-import { Fragment, useEffect, useRef, Dispatch, SetStateAction, useState } from "react";
-import { MemberRole } from "@prisma/client";
+import { Fragment, useEffect, useLayoutEffect, useRef, Dispatch, SetStateAction, useState } from "react";
+import type { MemberRole } from "@prisma/client";
 import type { ClientMessage, SealedDirect } from "./ChatContainer";
 import type { SealedChannels } from "./sealed";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
-import Avatar from "@/components/Avatar";
 import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
 import { applyRealtimeEvent, compareMessages, withoutMessage } from "@/lib/realtime/merge";
-import { mentionsAsText, toEditable, toTokens, type MentionPick } from "@/lib/mentions";
-import { mentionsUser } from "@/lib/realtime/unread";
+import { toEditable, toTokens, type MentionPick } from "@/lib/mentions";
 import { hasReacted } from "@/lib/reactions";
 import { excerpt as excerptOf, type ReplyQuote } from "@/lib/reply";
-import MessageText from "./MessageText";
-import ReactionChips from "./ReactionChips";
+import MessageRow, { type MessageRowApi } from "./MessageRow";
 import EmojiPicker from "./EmojiPicker";
-import MessageAttachments from "./MessageAttachments";
 import ImageViewer from "./ImageViewer";
 import { isImageAttachment } from "@/lib/attachments";
-import { outranks, REASON_MAX } from "@/lib/moderation";
 import { messageAuthor } from "@/lib/message-author";
 import { findFirstUnread } from "@/lib/first-unread";
 import { useBlocks } from "@/components/safety/BlocksProvider";
-import BlockPrompt from "@/components/safety/BlockPrompt";
-import ReportForm from "@/components/safety/ReportForm";
+import { continuesRun } from "@/lib/message-groups";
 import { messagePath } from "@/lib/message-link";
 
 /** How long the message a quote was clicked for stays highlighted. */
 const FLASH_MS = 1400;
+
+/** The shape of a channel waiting for its first page: who speaks (a name bar) or goes on (text only), and how long each line runs. */
+const SKELETON_ROWS = [
+  { name: 14, lines: [78] },
+  { grouped: true, name: 0, lines: [46] },
+  { name: 20, lines: [88, 52] },
+  { name: 11, lines: [34] },
+  { grouped: true, name: 0, lines: [71] },
+  { grouped: true, name: 0, lines: [58] },
+  { name: 16, lines: [92, 84, 36] },
+  { name: 13, lines: [61] },
+  { name: 18, lines: [74, 28] },
+  { grouped: true, name: 0, lines: [49] },
+].map((row) => ({ grouped: false, ...row }));
+
+/** How many sent messages come after the last one the person read (all of them when it is not in the list). One pass. */
+function countAfter(messages: ClientMessage[], lastReadId: string | null): number {
+  if (!lastReadId) return 0;
+  const at = messages.findIndex((m) => m.id === lastReadId);
+  let count = 0;
+  for (let i = at + 1; i < messages.length; i++) if (messages[i].status === "SENT") count++;
+  return count;
+}
+
+/**
+ * An object whose methods always call the newest handlers of `latest`, and which is itself made once. The rows of the
+ * list take it as a prop, so a render of the list does not change any row's props.
+ */
+function useStableApi<T extends object>(latest: T): T {
+  const ref = useRef(latest);
+  useEffect(() => {
+    ref.current = latest;
+  });
+  const [stable] = useState(
+    () =>
+      new Proxy({} as T, {
+        get: (_target, key) => (...args: unknown[]) => (ref.current as unknown as Record<PropertyKey, (...a: unknown[]) => unknown>)[key](...args),
+      }),
+  );
+  return stable;
+}
 
 interface MessageListProps {
   serverId: string;
@@ -62,6 +97,11 @@ interface MessageListProps {
   onCancelReply: () => void;
   /** The viewer is an owner or a moderator: a message gets Pin and Unpin (a channel's messages only; a conversation has no pins). */
   canPin?: boolean;
+  /**
+   * The messages are those of the channel that was on show a moment ago, kept while the next channel's page is fetched: the list is
+   * dimmed and does not answer to the pointer or the keyboard, and it is replaced the moment the real messages arrive.
+   */
+  stale?: boolean;
   /**
    * A message to scroll to and highlight once it is in the list (a search hit). A new `n` asks again for the same
    * message. A list that starts with an anchor opens at it and not at the newest message.
@@ -110,6 +150,7 @@ export default function MessageList({
   anchor = null,
   readAt = null,
   canPin = false,
+  stale = false,
   sealed,
   direct,
 }: MessageListProps) {
@@ -123,11 +164,10 @@ export default function MessageList({
   const [removeReason, setRemoveReason] = useState("");
   // Deleting one's own message asks first, inline under the message the way the servers list asks about a server
   const [confirmingMessageId, setConfirmingMessageId] = useState<string | null>(null);
-  const [hoveredMessageId, setHoveredMessageId] = useState<string | null>(null);
   // Blocking and reporting: the message whose question is open under it, and the blocked people's messages the viewer opened
   const [safetyFor, setSafetyFor] = useState<{ messageId: string; mode: "block" | "report" } | null>(null);
   const [revealedIds, setRevealedIds] = useState<ReadonlySet<string>>(new Set());
-  const { blocked, unblock } = useBlocks();
+  const { blocked } = useBlocks();
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
   // The members picked from the mentions of the message being edited, to write its tokens back on save
@@ -136,9 +176,8 @@ export default function MessageList({
   const [picker, setPicker] = useState<{ messageId: string; anchor: HTMLElement } | null>(null);
   // The picture on show in the viewer: the message it is on, the picture and the thumbnail that opened it
   const [viewer, setViewer] = useState<{ messageId: string; imageId: string; opener: HTMLElement } | null>(null);
-  // The message that has the keyboard (arrows move between messages, R replies) and the one with focus inside it
+  // The message that has the keyboard (arrows move between messages, R replies)
   const [rovingId, setRovingId] = useState<string | null>(null);
-  const [focusWithinId, setFocusWithinId] = useState<string | null>(null);
   // Jumping to the original of a reply: the id being looked for, whether pages are being loaded for it, the one highlighted
   const [jumpTarget, setJumpTarget] = useState<string | null>(anchor?.id ?? null);
   const [seenAnchor, setSeenAnchor] = useState(anchor?.n ?? null);
@@ -177,10 +216,13 @@ export default function MessageList({
   const { t, err, lang } = useI18n();
 
   // Scrolls the message list itself. scrollIntoView would also scroll the page on a phone, past the server header.
-  const scrollToBottom = () => {
+  // The first time the list holds the channel's own messages it lands on the newest at once: a smooth scroll from the top
+  // would run past a hundred messages in front of the reader. Later arrivals scroll the short way.
+  const filledRef = useRef(false);
+  const scrollToBottom = (instant = false) => {
     const container = scrollContainerRef.current;
     if (!container) return;
-    container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+    container.scrollTo({ top: container.scrollHeight, behavior: instant ? "auto" : "smooth" });
   };
 
   const dividerElement = () => scrollContainerRef.current?.querySelector<HTMLElement>("[data-unread-divider]") ?? null;
@@ -588,10 +630,12 @@ export default function MessageList({
     return () => container.removeEventListener("scroll", handleScroll);
   }, [messages, setLastReadMessageId, onAtBottomChange]);
 
-  // Scroll to bottom when messages update (only if user WAS at bottom)
-  useEffect(() => {
+  // Scroll to bottom when messages update (only if user WAS at bottom). A layout effect, so the list is never painted at the top first.
+  useLayoutEffect(() => {
     // While the list is filled upward to reach the original of a reply, it stays where it is
     if (jumpingRef.current || jumpTarget) return;
+    // Another channel's messages held in its place are no list to land on
+    if (stale) return;
 
     // The first time the channel has its messages and its read marker: when the unread messages fit in one screen the
     // list opens at the divider, and otherwise at the newest message, with the button to jump
@@ -611,7 +655,9 @@ export default function MessageList({
       }
     }
     if (wasAtBottomRef.current || messages.length === 1) {
-      scrollToBottom();
+      const first = !filledRef.current && messages.length > 0;
+      if (messages.length > 0) filledRef.current = true;
+      scrollToBottom(first);
       // Mark as read
       const latestMessage = messages[messages.length - 1];
       if (latestMessage && latestMessage.status === "SENT") {
@@ -619,14 +665,7 @@ export default function MessageList({
       }
     } else {
       // User is scrolled up, check for new messages
-      const unreadCount = messages.filter((m) => {
-        if (!lastReadMessageId || m.status !== "SENT") return false;
-        const lastReadIndex = messages.findIndex(
-          (msg) => msg.id === lastReadMessageId
-        );
-        const currentIndex = messages.indexOf(m);
-        return currentIndex > lastReadIndex;
-      }).length;
+      const unreadCount = countAfter(messages, lastReadMessageId);
 
       if (unreadCount > 0) {
         // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -634,7 +673,7 @@ export default function MessageList({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages]);
+  }, [messages, stale]);
 
   // Detect scroll to top for pagination
   useEffect(() => {
@@ -652,6 +691,50 @@ export default function MessageList({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadingOlder, hasMoreMessages, messages]);
 
+  // The one tab stop of the list: the message that has the keyboard, else the newest
+  const stopId = rovingId && messages.some((m) => m.id === rovingId) ? rovingId : (messages[messages.length - 1]?.id ?? null);
+
+  const api = useStableApi<MessageRowApi>({
+    container: () => scrollContainerRef.current,
+    setRoving: (id) => setRovingId((prev) => (prev === id ? prev : id)),
+    cancelReply: onCancelReply,
+    startReply,
+    startEdit,
+    setEditContent,
+    saveEdit: (id) => void handleEditMessage(id),
+    cancelEdit,
+    togglePicker: (id, anchor) => setPicker((open) => (open?.messageId === id ? null : { messageId: id, anchor })),
+    toggleSafety: (id, mode) => setSafetyFor((open) => (open?.messageId === id && open.mode === mode ? null : { messageId: id, mode })),
+    closeSafety: () => setSafetyFor(null),
+    copyLink,
+    pin: handlePin,
+    askDelete: (id, needsReason) => {
+      if (needsReason) {
+        setConfirmingMessageId(null);
+        setRemoveReason("");
+        setRemovingMessageId(id);
+      } else {
+        setRemovingMessageId(null);
+        setConfirmingMessageId(id);
+      }
+    },
+    setRemoveReason,
+    cancelRemove: () => setRemovingMessageId(null),
+    cancelConfirm: () => setConfirmingMessageId(null),
+    deleteMessage: handleDeleteMessage,
+    setRevealed: (id, shown) =>
+      setRevealedIds((prev) => {
+        const next = new Set(prev);
+        if (shown) next.add(id);
+        else next.delete(id);
+        return next;
+      }),
+    jumpTo,
+    retry: onRetry,
+    openImage: (messageId, imageId, opener) => setViewer({ messageId, imageId, opener }),
+    react: toggleReaction,
+  });
+
   // Shown only after the live connection has been gone for a few seconds. It floats over the list, so it moves nothing.
   const reconnectingNote = reconnecting ? (
     <div className="connection-note" role="status">
@@ -664,11 +747,20 @@ export default function MessageList({
     return (
       <div className="relative h-full">
         {reconnectingNote}
-        <div className="chat-state" role="status">
-          <span className="state-icon state-icon-pulse">
-            <Icon name="message" size={22} />
-          </span>
-          <p className="state-text">{t.chat.loading}</p>
+        {/* Rows the size of real messages, so the page does not move when they arrive */}
+        <div className="message-list-container message-skeleton" role="status" aria-busy="true">
+          <span className="sr-only">{t.chat.loading}</span>
+          {SKELETON_ROWS.map((row, i) => (
+            <div key={i} className={`skeleton-row${row.grouped ? " is-grouped" : ""}`} aria-hidden="true">
+              {!row.grouped && <span className="skeleton-avatar" />}
+              <div className="skeleton-body">
+                {!row.grouped && <span className="skeleton-line skeleton-name" style={{ width: `${row.name}%` }} />}
+                {row.lines.map((width, n) => (
+                  <span key={n} className="skeleton-line" style={{ width: `${width}%` }} />
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     );
@@ -692,12 +784,7 @@ export default function MessageList({
     );
   }
 
-  const unreadCount = messages.filter((m) => {
-    if (!lastReadMessageId || m.status !== "SENT") return false;
-    const lastReadIndex = messages.findIndex((msg) => msg.id === lastReadMessageId);
-    const currentIndex = messages.indexOf(m);
-    return currentIndex > lastReadIndex;
-  }).length;
+  const unreadCount = countAfter(messages, lastReadMessageId);
 
   // The pictures of the message the viewer is on (none once that message is gone, which closes the viewer)
   const viewerImages = viewer ? (messages.find((m) => m.id === viewer.messageId)?.attachments ?? []).filter(isImageAttachment) : [];
@@ -748,7 +835,12 @@ export default function MessageList({
   return (
     <div className="relative h-full">
       {reconnectingNote}
-      <div ref={scrollContainerRef} className="message-list-container">
+      <div
+        ref={scrollContainerRef}
+        className={`message-list-container${stale ? " is-stale" : ""}`}
+        aria-busy={stale || undefined}
+        inert={stale}
+      >
       {/* Top indicator */}
       {!hasMoreMessages && messages.length > 0 && (
         <div className="message-list-note">
@@ -777,511 +869,50 @@ export default function MessageList({
         </div>
       )}
 
-      {messages.map((message) => {
-        // The author is the account on the message; the membership is gone after a kick, a ban or a deleted account,
-        // and then there is no role to colour or rank by, but the name stays. Only a deleted account reads "Deleted user".
-        const author = message.member;
-        const person = messageAuthor(message);
-
-        const roleColor = !author
-          ? "var(--color-text-tertiary)"
-          : author.role === "OWNER"
-          ? "var(--color-accent)"
-          : author.role === "MODERATOR"
-          ? "var(--color-signal)"
-          : "var(--color-text-secondary)";
-
-        // Delete permission logic (matches RBAC matrix: the ladder of canKickMember)
-        const isOwnMessage = !!person && person.id === currentMember.user.id;
-        const isOwner = currentMember.role === MemberRole.OWNER;
-        const isModerator = currentMember.role === MemberRole.MODERATOR;
-
-        const canDelete = !author
-          ? isOwnMessage || isOwner || isModerator // A message whose author has left: an owner or a moderator removes it
-          : isOwnMessage || // Anyone can delete own messages
-            outranks(currentMember.role, author.role as MemberRole); // Owner: moderators' and guests'; Moderator: guests'
-        // Someone else's message goes with a reason, for the moderation log (a direct conversation has no moderation)
-        // (an encrypted channel's removal is a signed message to the group, which has no log to give a reason to)
-        const needsReason = !direct && !sealed && !isOwnMessage;
-
-        // In debug mode, show delete button on all messages (a direct conversation has no roles to try)
-        const showDeleteButton = canDelete || (isDebug && !direct);
-
-        // A message of a person the viewer has blocked is a notice with a button, until the viewer opens it
-        const authorId = person ? person.id : null;
-        const authorName = person?.name ?? "";
-        const isBlockedAuthor = !isOwnMessage && authorId !== null && blocked.has(authorId);
-        const hidden = isBlockedAuthor && !revealedIds.has(message.id);
-        const canSafety = !isOwnMessage && authorId !== null && message.status === "SENT";
-
-        const mentionsViewer = !isOwnMessage && !isBlockedAuthor && mentionsUser(message.content, currentMember.user.id);
-        const isDeleting = deletingMessageId === message.id;
-        const isEditing = editingMessageId === message.id;
-        const isSent = message.status === "SENT";
-
-        // Replying and reacting are posting, so the same rule applies; debug mode shows them to try the refusal
-        const mayPost = !direct && (canPost || isDebug);
-        const showActions =
-          isSent && !isEditing && !hidden && (hoveredMessageId === message.id || focusWithinId === message.id || picker?.messageId === message.id || safetyFor?.messageId === message.id);
-        // The buttons are tab stops only while the message has the focus or the pointer
-        const buttonTab = showActions ? 0 : -1;
-        const quote = message.replyTo;
-        // What a blocked person wrote is not quoted either
-        const quoteBlocked = quote?.author ? blocked.has(quote.author.id) : false;
-        const quoteAuthor = quote ? (quoteBlocked ? t.safety.blockedMessage : (quote.author?.name ?? t.chat.deletedUser)) : "";
-        const quoteText = quote && !quoteBlocked ? mentionsAsText(quote.excerpt, names, t.chat.deletedUser) || t.chat.attachmentFallback : "";
-
+      {messages.map((message, index) => {
+        const id = message.id;
+        const isEditing = editingMessageId === id;
+        const removing = removingMessageId === id;
+        const authorId = messageAuthor(message)?.id ?? null;
+        const grouped = continuesRun(messages[index - 1], message, { blockedIds: blocked, dividerBefore: dividerId === id });
         return (
-          <Fragment key={message.id}>
-          {dividerId === message.id && (
-            <div
-              data-unread-divider
-              role="separator"
-              aria-label={t.chat.newDivider}
-              className={`unread-divider${dividerPlace === "above" && dividerSeen ? " is-read" : ""}`}
-            >
-              <span aria-hidden="true">{t.chat.newDivider}</span>
-            </div>
-          )}
-          <div
-            data-message-id={message.id}
-            tabIndex={(rovingId && messages.some((m) => m.id === rovingId) ? rovingId : messages[messages.length - 1]?.id) === message.id ? 0 : -1}
-            aria-keyshortcuts={isSent && mayPost ? "r" : undefined}
-            className={`message-item ${isOwnMessage ? "message-own" : "message-other"}${isEditing ? " message-editing" : ""}${mentionsViewer ? " message-mentions-you" : ""}${flashId === message.id ? " is-flash" : ""}`}
-            onMouseEnter={() => setHoveredMessageId(message.id)}
-            onMouseLeave={() => setHoveredMessageId(null)}
-            onFocus={() => {
-              setFocusWithinId(message.id);
-              if (rovingId !== message.id) setRovingId(message.id);
-            }}
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocusWithinId(null);
-            }}
-            onKeyDown={(e) => {
-              // Keys the message itself answers to; typing in its edit box or pressing a button inside it is left alone
-              if (e.target !== e.currentTarget || e.nativeEvent.isComposing) return;
-              if (e.key === "Escape" && replyingToId) {
-                e.preventDefault();
-                onCancelReply();
-              } else if ((e.key === "r" || e.key === "R") && !e.ctrlKey && !e.metaKey && !e.altKey && isSent && mayPost) {
-                e.preventDefault();
-                startReply(message);
-              } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-                const items = [...(scrollContainerRef.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [])];
-                const next = items[items.indexOf(e.currentTarget) + (e.key === "ArrowDown" ? 1 : -1)];
-                if (next) {
-                  e.preventDefault();
-                  next.focus();
-                }
-              }
-            }}
-          >
-            {/* Reply, react, edit and delete float over the top edge of the message */}
-            {showActions && (
-              <div className="message-actions">
-                {mayPost && (
-                  <>
-                    <button
-                      type="button"
-                      tabIndex={buttonTab}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const anchor = e.currentTarget;
-                        setPicker((open) => (open?.messageId === message.id ? null : { messageId: message.id, anchor }));
-                      }}
-                      className="btn btn-ghost btn-icon"
-                      title={t.chat.react}
-                      aria-label={t.chat.react}
-                      aria-haspopup="dialog"
-                      aria-expanded={picker?.messageId === message.id}
-                    >
-                      <Icon name="smile" />
-                    </button>
-                    <button
-                      type="button"
-                      tabIndex={buttonTab}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        startReply(message);
-                      }}
-                      className="btn btn-ghost btn-icon"
-                      title={t.chat.reply}
-                      aria-label={t.chat.reply}
-                    >
-                      <Icon name="reply" />
-                    </button>
-                  </>
-                )}
-                {isOwnMessage && (
-                  <button
-                    type="button"
-                    tabIndex={buttonTab}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      startEdit(message);
-                    }}
-                    className="btn btn-ghost btn-icon"
-                    title={t.chat.edit}
-                    aria-label={t.chat.edit}
-                  >
-                    <Icon name="pencil" />
-                  </button>
-                )}
-                {canSafety && (
-                  <>
-                    {/* A report names a message the server holds; an encrypted channel's messages are ciphertext to it, so there is nothing to name */}
-                    {!sealed && (
-                    <button
-                      type="button"
-                      tabIndex={buttonTab}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSafetyFor((open) => (open?.messageId === message.id && open.mode === "report" ? null : { messageId: message.id, mode: "report" }));
-                      }}
-                      className="btn btn-ghost btn-icon"
-                      title={t.safety.reportMessageTitle}
-                      aria-label={t.safety.reportMessageTitle}
-                      aria-expanded={safetyFor?.messageId === message.id && safetyFor.mode === "report"}
-                    >
-                      <Icon name="flag" />
-                    </button>
-                    )}
-                    <button
-                      type="button"
-                      tabIndex={buttonTab}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (isBlockedAuthor) {
-                          void unblock(authorId);
-                        } else {
-                          setSafetyFor((open) => (open?.messageId === message.id && open.mode === "block" ? null : { messageId: message.id, mode: "block" }));
-                        }
-                      }}
-                      className="btn btn-ghost btn-icon"
-                      title={isBlockedAuthor ? t.safety.unblock : t.safety.blockTitle(authorName)}
-                      aria-label={isBlockedAuthor ? t.safety.unblock : t.safety.blockTitle(authorName)}
-                      aria-expanded={safetyFor?.messageId === message.id && safetyFor.mode === "block"}
-                    >
-                      <Icon name="ban" />
-                    </button>
-                  </>
-                )}
-                {!direct && (
-                  <button
-                    type="button"
-                    tabIndex={buttonTab}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      copyLink(message);
-                    }}
-                    className="btn btn-ghost btn-icon"
-                    title={copiedId === message.id ? t.pins.linkCopied : t.pins.copyLink}
-                    aria-label={copiedId === message.id ? t.pins.linkCopied : t.pins.copyLink}
-                  >
-                    <Icon name={copiedId === message.id ? "check" : "link"} />
-                  </button>
-                )}
-                {!direct && !sealed && (canPin || isDebug) && (
-                  <button
-                    type="button"
-                    tabIndex={buttonTab}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handlePin(message);
-                    }}
-                    disabled={pinningId === message.id}
-                    className={`btn btn-ghost btn-icon${message.pinnedAt ? " is-active" : ""}`}
-                    title={message.pinnedAt ? t.pins.unpin : t.pins.pin}
-                    aria-label={message.pinnedAt ? t.pins.unpin : t.pins.pin}
-                    aria-pressed={Boolean(message.pinnedAt)}
-                  >
-                    <Icon name="pin" />
-                  </button>
-                )}
-                {showDeleteButton && (
-                  <button
-                    type="button"
-                    tabIndex={buttonTab}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (needsReason) {
-                        setConfirmingMessageId(null);
-                        setRemoveReason("");
-                        setRemovingMessageId(message.id);
-                      } else {
-                        setRemovingMessageId(null);
-                        setConfirmingMessageId(message.id);
-                      }
-                    }}
-                    disabled={isDeleting}
-                    className="btn btn-ghost btn-icon btn-danger-quiet message-action-delete"
-                    title={isDebug && !canDelete ? t.members.blocked : t.chat.delete}
-                    aria-label={t.chat.delete}
-                  >
-                    <Icon name="x" />
-                  </button>
-                )}
+          <Fragment key={id}>
+            {dividerId === id && (
+              <div
+                data-unread-divider
+                role="separator"
+                aria-label={t.chat.newDivider}
+                className={`unread-divider${dividerPlace === "above" && dividerSeen ? " is-read" : ""}`}
+              >
+                <span aria-hidden="true">{t.chat.newDivider}</span>
               </div>
             )}
-
-            {hidden ? (
-              <div className="message-content message-blocked">
-                <Icon name="ban" size={14} />
-                <span className="message-blocked-text">{t.safety.blockedMessageFrom(authorName)}</span>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm message-blocked-show"
-                  onClick={() => setRevealedIds((prev) => new Set(prev).add(message.id))}
-                >
-                  {t.safety.showBlocked}
-                </button>
-              </div>
-            ) : (
-            <>
-            <Avatar
-              className="avatar avatar-sm bg-tertiary message-avatar"
-              style={{ borderColor: roleColor }}
-              name={person ? person.name : "?"}
-              pictureId={person ? person.avatarId : null}
+            <MessageRow
+              message={message}
+              api={api}
+              currentMember={currentMember}
+              names={names}
+              isTabStop={stopId === id}
+              grouped={grouped && authorId !== null}
+              isEditing={isEditing}
+              editContent={isEditing ? editContent : ""}
+              flash={flashId === id}
+              isDeleting={deletingMessageId === id}
+              confirming={confirmingMessageId === id}
+              removing={removing}
+              removeReason={removing ? removeReason : ""}
+              pickerOpen={picker?.messageId === id}
+              safety={safetyFor?.messageId === id ? safetyFor.mode : null}
+              copied={copiedId === id}
+              pinning={pinningId === id}
+              revealed={revealedIds.has(id)}
+              replying={replyingToId !== null}
+              canPost={canPost}
+              canPin={canPin}
+              isDebug={isDebug}
+              sealed={sealed}
+              isDirect={Boolean(direct)}
             />
-            <div className="message-content">
-              {quote ? (
-                <button
-                  type="button"
-                  className="message-quote"
-                  onClick={() => void jumpTo(quote.id)}
-                  aria-label={t.chat.replyQuoteLabel(quoteAuthor, quoteText)}
-                >
-                  <Icon name="reply" size={12} />
-                  <span className="message-quote-author">{quoteAuthor}</span>
-                  <span className="message-quote-text">{quoteText}</span>
-                </button>
-              ) : (
-                message.replyToDeleted && (
-                  <p className="message-quote message-quote-gone">
-                    <Icon name="reply" size={12} />
-                    <span>{t.chat.originalDeleted}</span>
-                  </p>
-                )
-              )}
-              <div className="message-header">
-                <span className="message-author" style={{ color: roleColor }}>
-                  {person ? person.name : t.chat.deletedUser}
-                </span>
-                {isOwnMessage && <span className="message-you">{t.chat.you}</span>}
-                {isBlockedAuthor && (
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm message-blocked-hide"
-                    onClick={() =>
-                      setRevealedIds((prev) => {
-                        const next = new Set(prev);
-                        next.delete(message.id);
-                        return next;
-                      })
-                    }
-                  >
-                    {t.safety.hideBlocked}
-                  </button>
-                )}
-                {message.pinnedAt && (
-                  <span className="message-pinned" title={t.pins.pinnedMark}>
-                    <Icon name="pin" size={12} />
-                    <span className="sr-only">{t.pins.pinnedMark}</span>
-                  </span>
-                )}
-                <span className="message-timestamp">
-                  {new Date(message.sentAt).toLocaleTimeString(t.dateLocale, {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    hour12: false,
-                  })}
-                </span>
-                {message.editedAt && (
-                  <time
-                    className="message-edited"
-                    dateTime={message.editedAt}
-                    title={t.chat.editedAt(
-                      new Date(message.editedAt).toLocaleString(t.dateLocale, {
-                        year: "numeric",
-                        month: "short",
-                        day: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                        hour12: false,
-                      }),
-                    )}
-                  >
-                    {t.chat.edited}
-                  </time>
-                )}
-                {/* Status indicator */}
-                {message.status === "PENDING" && (
-                  <span
-                    className="message-status"
-                    title={t.chat.sending}
-                  >
-                    <Icon name="clock" size={14} />
-                  </span>
-                )}
-                {message.status === "SENT" && (
-                  <span
-                    className="message-status message-status-sent"
-                    title={t.chat.sent}
-                  >
-                    <Icon name="check" size={14} />
-                  </span>
-                )}
-                {message.status === "FAILED" && (
-                  <button
-                    onClick={() => onRetry(message)}
-                    className="btn btn-ghost btn-danger-quiet message-retry"
-                    title={message.error ? err(message.error) : t.chat.sendFailed}
-                  >
-                    <Icon name="x" size={12} /> {t.chat.retry}
-                  </button>
-                )}
-              </div>
-              {isEditing ? (
-                <div className="message-edit-form">
-                  <textarea
-                    value={editContent}
-                    onChange={(e) => setEditContent(e.target.value)}
-                    className="message-edit-textarea"
-                    maxLength={2000}
-                    autoFocus
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        handleEditMessage(message.id);
-                      }
-                      if (e.key === "Escape") {
-                        cancelEdit();
-                      }
-                    }}
-                  />
-                  <div className="message-edit-actions">
-                    <button
-                      onClick={() => handleEditMessage(message.id)}
-                      className="btn btn-sm"
-                      disabled={!editContent.trim()}
-                    >
-                      {t.chat.save}
-                    </button>
-                    <button
-                      onClick={cancelEdit}
-                      className="btn btn-sm btn-secondary"
-                    >
-                      {t.chat.cancel}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                message.content && (
-                  <div className="message-text">
-                    <MessageText
-                      content={message.content}
-                      names={names}
-                      deletedLabel={t.chat.deletedUser}
-                      viewerId={currentMember.user.id}
-                    />
-                  </div>
-                )
-              )}
-              {removingMessageId === message.id && (
-                <form
-                  className="message-remove-form"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (removeReason.trim()) void handleDeleteMessage(message.id, removeReason.trim());
-                  }}
-                >
-                  <label htmlFor={`remove-reason-${message.id}`}>{t.moderation.removeMessageLabel}</label>
-                  <input
-                    id={`remove-reason-${message.id}`}
-                    type="text"
-                    value={removeReason}
-                    onChange={(e) => setRemoveReason(e.target.value)}
-                    maxLength={REASON_MAX}
-                    placeholder={t.moderation.removeMessagePlaceholder}
-                    autoComplete="off"
-                    autoFocus
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") setRemovingMessageId(null);
-                    }}
-                  />
-                  <div className="message-remove-actions">
-                    <button type="submit" className="btn btn-sm btn-danger" disabled={isDeleting || !removeReason.trim()}>
-                      {t.moderation.removeMessageConfirm}
-                    </button>
-                    <button type="button" className="btn btn-sm btn-secondary" onClick={() => setRemovingMessageId(null)}>
-                      {t.chat.cancel}
-                    </button>
-                  </div>
-                </form>
-              )}
-              {confirmingMessageId === message.id && (
-                <div
-                  className="message-confirm"
-                  role="alert"
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      e.stopPropagation();
-                      setConfirmingMessageId(null);
-                    }
-                  }}
-                >
-                  <p>{t.chat.confirmDelete}</p>
-                  <div className="message-confirm-actions">
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => setConfirmingMessageId(null)}
-                      disabled={isDeleting}
-                      autoFocus
-                    >
-                      {t.chat.keep}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      onClick={() => void handleDeleteMessage(message.id)}
-                      disabled={isDeleting}
-                    >
-                      {t.chat.delete}
-                    </button>
-                  </div>
-                </div>
-              )}
-              {safetyFor?.messageId === message.id && authorId !== null && (
-                safetyFor.mode === "block" ? (
-                  <BlockPrompt userId={authorId} name={authorName} onDone={() => setSafetyFor(null)} />
-                ) : (
-                  <ReportForm
-                    target={direct ? { kind: "directMessage", messageId: message.id } : { kind: "message", messageId: message.id }}
-                    title={t.safety.reportMessageTitle}
-                    onDone={() => setSafetyFor(null)}
-                  />
-                )
-              )}
-              {!isEditing && message.attachments && message.attachments.length > 0 && (
-                <MessageAttachments
-                  attachments={message.attachments}
-                  onOpenImage={(imageId, opener) => setViewer({ messageId: message.id, imageId, opener })}
-                />
-              )}
-              {isSent && !direct && (
-                <ReactionChips
-                  reactions={message.reactions ?? []}
-                  viewerId={currentMember.user.id}
-                  canReact={mayPost}
-                  onToggle={(emoji) => void toggleReaction(message, emoji)}
-                />
-              )}
-            </div>
-            </>
-            )}
-          </div>
           </Fragment>
         );
       })}

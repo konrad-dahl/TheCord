@@ -90,6 +90,8 @@ interface ChatContainerProps {
   anchor?: { id: string; n: number } | null;
   /** The viewer is an owner or a moderator: a message gets Pin and Unpin. */
   canPin?: boolean;
+  /** `messages` are the previous channel's, held in place while this channel's first page is fetched (see MessageList). */
+  stale?: boolean;
   /** How far the person had read this channel when it opened: the New divider goes after it. */
   readAt?: string | null;
   /** The time-out the person is under (when it ends and why): the composer shows it in place of the box, and nothing can be posted. */
@@ -138,6 +140,7 @@ export default function ChatContainer({
   onAtBottomChange,
   anchor = null,
   canPin = false,
+  stale = false,
   readAt = null,
   timedOut = null,
   legacyFrozen = false,
@@ -388,6 +391,7 @@ export default function ChatContainer({
           onCancelReply={() => setReplyingTo(null)}
           anchor={anchor}
           canPin={canPin}
+          stale={stale}
           readAt={readAt}
           sealed={sealed}
           direct={direct}

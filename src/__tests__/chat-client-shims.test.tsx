@@ -5,7 +5,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import dynamic from "../chat-client/shims/dynamic";
 import Link from "../chat-client/shims/link";
-import { setPageLoader } from "../chat-client/shims/location";
+import { setOwnedPaths, setPageLoader } from "../chat-client/shims/location";
+import { MemberRole as shimRole } from "../chat-client/shims/prisma-client";
+import { MemberRole } from "@prisma/client";
 import { usePathname, useRouter, useSearchParams } from "../chat-client/shims/navigation";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -98,6 +100,38 @@ describe("next/link stand-in", () => {
     expect(click(links[0], { ctrlKey: true }).defaultPrevented).toBe(false);
     expect(links[1].getAttribute("href")).toBe("/en/messages?a=1");
     expect(click(links[2]).defaultPrevented).toBe(false);
+  });
+});
+
+describe("the paths the app draws itself", () => {
+  afterEach(() => setOwnedPaths(null));
+
+  it("leaves a link and a router call for any other path of this origin to the browser", () => {
+    setOwnedPaths((pathname) => pathname.startsWith("/servers"));
+    mount(
+      <>
+        <Where />
+        <Link href="/servers/s1">own</Link>
+        <Link href="/settings">settings</Link>
+      </>,
+    );
+    const links = Array.from(host.querySelectorAll("a"));
+    expect(click(links[0]).defaultPrevented).toBe(true);
+    expect(text("at")).toBe("/servers/s1");
+    expect(click(links[1]).defaultPrevented).toBe(false);
+    expect(text("at")).toBe("/servers/s1");
+  });
+
+  it("is every path while none is registered", () => {
+    mount(<><Where /><Link href="/settings">settings</Link></>);
+    expect(click(host.querySelector("a")!).defaultPrevented).toBe(true);
+    expect(text("at")).toBe("/settings");
+  });
+});
+
+describe("the role enum in the bundle", () => {
+  it("is the enum of the schema (the real package resolves to a file the generated client writes, which the build does not wait for)", () => {
+    expect(shimRole).toEqual({ ...MemberRole });
   });
 });
 

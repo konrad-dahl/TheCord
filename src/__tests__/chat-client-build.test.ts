@@ -79,6 +79,18 @@ describe("the chat client build", () => {
     }
   });
 
+  it("holds no Clerk code and no import it cannot resolve: the chat origin loads no third-party script, and every file of the bundle exists", () => {
+    const assets = path.join(first, "chat-app/assets");
+    const names = readdirSync(assets);
+    expect(names.filter((name) => /clerk/i.test(name))).toEqual([]);
+    for (const name of names.filter((file) => file.endsWith(".js"))) {
+      const text = readFileSync(path.join(assets, name), "utf8");
+      expect(text, name).not.toMatch(/@clerk\/|\.prisma\/client|next\/dist/);
+      // every static import and import() of the bundle names a file that was written
+      for (const [, file] of text.matchAll(/(?:from|import\()\s*["']\.\/([^"']+)["']/g)) expect(names, `${name} imports ${file}`).toContain(file);
+    }
+  });
+
   it("is listed in the build manifest, with the shell and every file of the bundle", () => {
     const dist = path.join(tmp, "dist");
     mkdirSync(path.join(dist, "static"), { recursive: true });

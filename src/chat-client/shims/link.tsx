@@ -1,7 +1,7 @@
 // Stands in for "next/link" in the chat client's bundle: an <a> that goes to an address of this origin without loading the shell
 // again, and is a plain link for anything else (a modified click, a new tab, another origin, a download).
 import { forwardRef, type AnchorHTMLAttributes, type MouseEvent } from "react";
-import { navigate, resolveSameOrigin } from "./location";
+import { navigate, resolveOwned } from "./location";
 
 type UrlObject = { pathname?: string | null; search?: string | null; query?: Record<string, string | number | boolean | undefined> | null; hash?: string | null };
 
@@ -43,7 +43,7 @@ const Link = forwardRef<HTMLAnchorElement, LinkProps>(function Link(props, ref) 
         onClick?.(event);
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
         if ((target && target !== "_self") || download !== undefined) return;
-        if (!resolveSameOrigin(to)) return;
+        if (!resolveOwned(to)) return;
         event.preventDefault();
         navigate(to, replace ? "replace" : "push");
         void scroll;

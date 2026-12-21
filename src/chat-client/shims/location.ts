@@ -9,6 +9,7 @@ type PageLoader = () => void | Promise<void>;
 
 const listeners = new Set<Listener>();
 let loader: PageLoader | null = null;
+let owns: ((pathname: string) => boolean) | null = null;
 let snapshot: Place = read();
 
 function read(): Place {
@@ -45,9 +46,23 @@ export function resolveSameOrigin(href: string): URL | null {
   }
 }
 
+/**
+ * Which paths of this origin the app draws itself. An address on this origin outside them (the settings, the start page) is the
+ * server's to answer, so a link to it and a router call for it are a normal navigation. With none registered every path is the app's.
+ */
+export function setOwnedPaths(next: ((pathname: string) => boolean) | null): void {
+  owns = next;
+}
+
+/** The address when it is on this origin and one the app draws itself; null for anything the browser should load. */
+export function resolveOwned(href: string): URL | null {
+  const url = resolveSameOrigin(href);
+  return url && (!owns || owns(url.pathname)) ? url : null;
+}
+
 /** Goes to an address of this origin without loading the shell again; an address of another origin is a normal navigation. */
 export function navigate(href: string, mode: "push" | "replace" = "push") {
-  const url = resolveSameOrigin(href);
+  const url = resolveOwned(href);
   if (!url) {
     if (mode === "replace") window.location.replace(href);
     else window.location.assign(href);

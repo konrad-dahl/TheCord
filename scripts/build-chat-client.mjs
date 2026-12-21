@@ -40,6 +40,10 @@ const result = await build({
       { find: /^next\/link$/, replacement: path.join(shims, "link.tsx") },
       { find: /^next\/navigation$/, replacement: path.join(shims, "navigation.ts") },
       { find: /^next\/dynamic$/, replacement: path.join(shims, "dynamic.tsx") },
+      // The role enum, without the generated client's browser file (written after this build runs)
+      { find: /^@prisma\/client$/, replacement: path.join(shims, "prisma-client.ts") },
+      // The chat origin loads no Clerk code: the sign-out button's lazy Clerk version is left out, and the chat frame never draws it
+      { find: /^\.\/ClerkSignOut$/, replacement: path.join(shims, "sign-out-stub.tsx") },
     ],
   },
   // Replaced as text, so the bundle is the same whatever the machine's environment holds. isDemoAuth is false in a production build.

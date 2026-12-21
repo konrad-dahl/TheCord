@@ -10532,3 +10532,121 @@ input.sf-backup-input {
   text-align: center;
   color: var(--color-text-secondary);
 }
+
+// ---- The legal texts: a document with its sections listed beside it ----
+
+.doc-page {
+  max-width: 62rem;
+}
+
+.legal-applies {
+  margin: var(--space-sm) 0 0;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
+}
+
+.doc-layout {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  gap: var(--space-xl) var(--space-2xl);
+  align-items: start;
+}
+
+.doc-nav {
+  position: sticky;
+  top: var(--space-lg);
+  max-height: calc(100dvh - 2 * var(--space-lg));
+  overflow-y: auto;
+
+  ol {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  a {
+    display: block;
+    padding: 5px var(--space-sm);
+    font-size: var(--font-size-sm);
+    line-height: var(--line-height-tight);
+    color: var(--color-text-secondary);
+    border-radius: var(--radius-md);
+    text-decoration: none;
+    transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        color: var(--color-text-primary);
+        background: var(--color-bg-secondary);
+      }
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-border-focus);
+      outline-offset: 1px;
+    }
+  }
+}
+
+.doc-main {
+  min-width: 0;
+}
+
+.doc-section {
+  padding: var(--space-xl) 0;
+  border-top: 1px solid var(--color-border);
+  scroll-margin-top: var(--space-lg);
+
+  &:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+
+.doc-heading {
+  margin: 0 0 var(--space-md);
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.02em;
+  line-height: var(--line-height-tight);
+  scroll-margin-top: var(--space-lg);
+}
+
+.legal-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+
+  p,
+  ul {
+    max-width: 42rem;
+    font-size: var(--font-size-base);
+    line-height: 1.7;
+  }
+
+  a {
+    color: var(--color-accent);
+  }
+
+  code {
+    padding: 1px 6px;
+    font-size: 0.9em;
+    background: var(--color-bg-tertiary);
+    border-radius: var(--radius-sm);
+  }
+}
+
+@media (max-width: 900px) {
+  .doc-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .doc-nav {
+    display: none;
+  }
+}

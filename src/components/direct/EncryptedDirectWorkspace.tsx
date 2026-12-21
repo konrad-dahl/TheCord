@@ -330,6 +330,9 @@ function ConversationPane({
   const [status, setStatus] = useState<PaneStatus>("opening");
   const [contact, setContact] = useState<ContactStatus | null>(null);
   const [showSafety, setShowSafety] = useState(false);
+  // True while the safety number is on screen because this conversation asked for it (a key not yet compared), not because the person opened it
+  const [asking, setAsking] = useState(false);
+  const asked = useRef(false);
   const [messages, setMessages] = useState<ClientMessage[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -410,6 +413,12 @@ function ConversationPane({
       }
       if (!live) return;
       setContact(status);
+      // A key that has not been compared is put in front of the person once: the first conversation, and the key a person accepted after a change
+      if (status && status.status !== "changed" && !status.verified && !status.deferred && !asked.current) {
+        asked.current = true;
+        setShowSafety(true);
+        setAsking(true);
+      }
       // A key that changed holds the conversation behind the warning: nothing is read or sent until it is accepted
       if (status?.status === "changed") return setStatus("failed");
       setStatus(next);
@@ -470,6 +479,10 @@ function ConversationPane({
         sending.current++;
         try {
           return toClientMessage(await client.dm.send(conversationId, { text: content }), conversationId, people, t.chat.deletedUser);
+        } catch (error) {
+          // The other person's key changed while the conversation was open: look again, which puts the warning in place of the composer
+          if (errorName(error) === "KeyChangedError") setReopen((n) => n + 1);
+          throw error;
         } finally {
           sending.current--;
           if (sending.current === 0 && reloadAfterSend.current) {
@@ -544,8 +557,13 @@ function ConversationPane({
           <ContactKeyWarning
             name={otherName}
             contact={contact}
-            onAccept={async () => {
+            onAccept={async (verified) => {
               await client.acceptKeyChange(other.id);
+              // The numbers were compared against the new key: it is marked as verified at once
+              if (verified) await client.markVerified(other.id);
+              // The new key, if it was not compared, is put in front of the person again once the conversation opens
+              asked.current = false;
+              setAsking(false);
               setReopen((n) => n + 1);
             }}
           />
@@ -554,10 +572,20 @@ function ConversationPane({
           <SafetyNumber
             name={otherName}
             contact={contact}
+            first={asking && !contact.verified}
             onVerified={async () => {
               await client.markVerified(other.id);
               setContact(await client.contact(other.id));
             }}
+            onLater={
+              contact.verified || !asking
+                ? undefined
+                : async () => {
+                    await client.deferVerification(other.id);
+                    setShowSafety(false);
+                    setAsking(false);
+                  }
+            }
           />
         )}
         {unreadable && (

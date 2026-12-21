@@ -213,6 +213,7 @@ const contact = (over: Partial<ContactStatus> = {}): ContactStatus => ({
   userId: "u-bertil",
   status: "unchanged",
   verified: false,
+  deferred: false,
   safetyNumber: "12345 67890 12345 67890 12345 67890 12345 67890 12345 67890 12345 67890",
   qr: "TC-SN1:AAAA",
   devices: [],
@@ -231,6 +232,21 @@ describe("a contact", () => {
     expect(document.querySelector("[role=status]")?.textContent).toBe(dictionary.en.e2ee.safetyVerified);
   });
 
+  it("asks for the comparison in a first conversation, in both languages, and lets it wait", async () => {
+    const onLater = vi.fn(async () => {});
+    show(<SafetyNumber name="Bertil" contact={contact()} onVerified={async () => {}} first onLater={onLater} />);
+    expect(document.querySelector(".e2ee-safety .settings-lead")?.textContent).toBe(dictionary.en.e2ee.safetyFirstLead("Bertil"));
+    await click(button("Not now"));
+    expect(onLater).toHaveBeenCalledTimes(1);
+    show(<SafetyNumber name="Bertil" contact={contact()} onVerified={async () => {}} first onLater={onLater} />, "sv");
+    expect(document.querySelector(".e2ee-safety .settings-lead")?.textContent).toBe(dictionary.sv.e2ee.safetyFirstLead("Bertil"));
+    expect(button("Inte nu")).toBeTruthy();
+    // without the ask, the lead is the plain one and nothing offers to leave it
+    show(<SafetyNumber name="Bertil" contact={contact()} onVerified={async () => {}} />);
+    expect(document.querySelector(".e2ee-safety .settings-lead")?.textContent).toBe(dictionary.en.e2ee.safetyLead);
+    expect(document.body.textContent).not.toContain("Not now");
+  });
+
   it("shows nothing for a key that has not changed", () => {
     show(<ContactKeyWarning name="Bertil" contact={contact()} onAccept={async () => {}} />);
     expect(container.textContent).toBe("");
@@ -244,8 +260,12 @@ describe("a contact", () => {
     expect(document.body.textContent).toContain(changed.previousSafetyNumber);
     expect(document.body.textContent).toContain(changed.safetyNumber);
     expect(onAccept).not.toHaveBeenCalled();
-    await click(button("Accept the new key"));
-    expect(onAccept).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("[role=alert] .factor-qr svg")).not.toBeNull();
+    await click(button("Accept without comparing"));
+    expect(onAccept).toHaveBeenLastCalledWith(false);
+    await click(button("The numbers match: accept the new key"));
+    expect(onAccept).toHaveBeenLastCalledWith(true);
+    expect(onAccept).toHaveBeenCalledTimes(2);
     show(<ContactKeyWarning name="Bertil" contact={changed} onAccept={onAccept} />, "sv");
     expect(document.querySelector("[role=alert] h3")?.textContent).toBe("Bertils säkerhetsnyckel har ändrats");
   });

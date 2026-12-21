@@ -467,14 +467,116 @@ describe("the identity screens are reachable from the page", () => {
     await alice.unmount();
   });
 
-  it("shows the safety number with the other person from the conversation", async () => {
+  it("asks for the comparison of the safety number in the first conversation, and not again once it is put off", async () => {
     await setUp("alice");
     await setUp("bob");
     const alice = await mount("alice");
-    await settle(() => !!button(dictionary.en.direct.safetyButton), "the safety button");
-    await click(button(dictionary.en.direct.safetyButton));
+    // Without a click: the number, the code to scan and the first-conversation lead are on screen beside a composer that works
     await settle(() => !!document.querySelector(".e2ee-safety"), "the safety number");
     expect(document.querySelector(".e2ee-safety code")?.textContent).toMatch(/^(\d{5} ?){12}$/);
+    expect(document.querySelector(".e2ee-safety .factor-qr svg")).not.toBeNull();
+    expect(document.querySelector(".e2ee-safety .settings-lead")?.textContent).toBe(dictionary.en.e2ee.safetyFirstLead(B.name));
+    expect(button(dictionary.en.e2ee.safetyMarkVerified)).toBeTruthy();
+    await settle(() => !!composer(), "the composer, not blocked by the ask");
+    await click(button(dictionary.en.e2ee.safetyLater));
+    await settle(() => !document.querySelector(".e2ee-safety"), "the number put away");
+    await alice.unmount();
+
+    // A reload does not ask again for the same key; the button still opens it
+    const again = await mount("alice");
+    await settle(() => !!composer() && !!button(dictionary.en.direct.safetyButton), "the reopened conversation");
+    expect(document.querySelector(".e2ee-safety")).toBeNull();
+    await click(button(dictionary.en.direct.safetyButton));
+    await settle(() => !!document.querySelector(".e2ee-safety"), "the safety number from the button");
+    expect(document.querySelector(".e2ee-safety .settings-lead")?.textContent).toBe(dictionary.en.e2ee.safetyLead);
+    await again.unmount();
+  });
+
+  it("asks in Swedish too, and does not ask again after the numbers were compared", async () => {
+    await setUp("alice");
+    await setUp("bob");
+    const alice = await mount("alice", { lang: "sv" });
+    await settle(() => !!document.querySelector(".e2ee-safety"), "the safety number");
+    expect(document.querySelector(".e2ee-safety .settings-lead")?.textContent).toBe(dictionary.sv.e2ee.safetyFirstLead(B.name));
+    expect(dictionary.sv.e2ee.safetyFirstLead(B.name)).toMatch(/första konversation/);
+    await click(button(dictionary.sv.e2ee.safetyMarkVerified));
+    await settle(() => document.querySelector(".e2ee-safety [role=status]")?.textContent === dictionary.sv.e2ee.safetyVerified, "the verified note");
+    await alice.unmount();
+
+    const again = await mount("alice", { lang: "sv" });
+    await settle(() => !!composer() && !!button(dictionary.sv.direct.safetyButton), "the reopened conversation");
+    expect(document.querySelector(".e2ee-safety")).toBeNull();
+    await again.unmount();
+  });
+
+  it("holds the conversation at a changed key until it is acknowledged, and asks for the comparison again for the new key", async () => {
+    await setUp("alice");
+    await setUp("bob");
+    const first = await mount("alice");
+    await settle(() => !!composer(), "the composer");
+    await click(button(dictionary.en.e2ee.safetyMarkVerified));
+    await settle(() => !!document.querySelector(".e2ee-safety [role=status]"), "the first key verified");
+    await first.unmount();
+
+    const bobStartsOver = async () => {
+      browsers.set("bob", newBrowser());
+      const fresh = await engineFor("bob", browsers.get("bob")!);
+      expect((await fresh.open()).state).toBe("enrol");
+      await fresh.beginSetup();
+      await fresh.completeSetup({ acknowledged: true });
+    };
+    await bobStartsOver();
+
+    // The change: the old and the new number, the code of the new one, and no composer to send from
+    const alice = await mount("alice");
+    await settle(() => !!document.querySelector(".e2ee-warning-box"), "the warning");
+    const warning = document.querySelector(".e2ee-warning-box")!;
+    expect(warning.querySelectorAll("code")).toHaveLength(2);
+    expect(warning.querySelector(".factor-qr svg")).not.toBeNull();
+    expect(warning.textContent).toContain(dictionary.en.e2ee.contactCompare(B.name));
+    expect(composer()).toBeNull();
+    const sealedBefore = db.current.tables.e2eeMessage.rows.length;
+
+    // Acknowledged without comparing: the conversation opens, and the new key is put to the person to compare
+    await click(button(dictionary.en.e2ee.contactAccept));
+    await settle(() => !document.querySelector(".e2ee-warning-box") && !!composer(), "the composer after acknowledging");
+    await settle(() => document.querySelector(".e2ee-safety .settings-lead")?.textContent === dictionary.en.e2ee.safetyFirstLead(B.name), "the new key put to the person");
+    expect(document.querySelector(".e2ee-safety [role=status]")).toBeNull();
+    expect(db.current.tables.e2eeMessage.rows.length).toBe(sealedBefore);
+    await alice.unmount();
+
+    // A second change, acknowledged after comparing: the new key is verified and nothing is asked again
+    await bobStartsOver();
+    const again = await mount("alice", { lang: "sv" });
+    await settle(() => !!document.querySelector(".e2ee-warning-box"), "the second warning");
+    expect(document.querySelector(".e2ee-warning-box h3")?.textContent).toBe(dictionary.sv.e2ee.contactChangedTitle(B.name));
+    expect(composer()).toBeNull();
+    await click(button(dictionary.sv.e2ee.contactAcceptVerified));
+    await settle(() => !document.querySelector(".e2ee-warning-box") && !!composer(), "the composer after the match");
+    expect(document.querySelector(".e2ee-safety")).toBeNull();
+    await click(button(dictionary.sv.direct.safetyButton));
+    await settle(() => document.querySelector(".e2ee-safety [role=status]")?.textContent === dictionary.sv.e2ee.safetyVerified, "the new key is verified");
+    await again.unmount();
+  });
+
+  it("puts the warning in place of the composer when the key changes while the conversation is open", async () => {
+    await setUp("alice");
+    await setUp("bob");
+    const alice = await mount("alice");
+    await settle(() => !!composer(), "the composer");
+    await send("while the key is the first one, 6d02-needle");
+    await settle(() => /6d02-needle/.test(document.querySelector(".chat-feed")?.textContent ?? ""), "the message");
+
+    browsers.set("bob", newBrowser());
+    const fresh = await engineFor("bob", browsers.get("bob")!);
+    await fresh.open();
+    await fresh.beginSetup();
+    await fresh.completeSetup({ acknowledged: true });
+
+    await send("after the key changed, 0b77-needle");
+    await settle(() => !!document.querySelector(".e2ee-warning-box"), "the warning");
+    expect(composer()).toBeNull();
+    expect(db.current.dump()).not.toContain("0b77-needle");
     await alice.unmount();
   });
 

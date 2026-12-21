@@ -42,3 +42,7 @@ next-env.d.ts
 /.next-test-build/
 /build-manifest/
 /.next-chat-build-test/
+
+# the chat client build (scripts/build-chat-client.mjs): the bundle and the fixed shell that loads it
+/public/chat-app/
+/public/chat-shell.html

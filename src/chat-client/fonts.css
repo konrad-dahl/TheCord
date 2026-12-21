@@ -1,0 +1,22 @@
+/* The two typefaces are the woff2 files in src/fonts, the same ones src/site/fonts.ts loads for the Next pages. Vite copies each to a
+   hashed name under /chat-app/assets, so no font host is called. The theme reads the family names through these two variables. */
+@font-face {
+  font-family: "Schibsted Grotesk";
+  src: url("../fonts/SchibstedGrotesk.woff2") format("woff2");
+  font-weight: 400 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/JetBrainsMono.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-schibsted: "Schibsted Grotesk";
+  --font-jetbrains-mono: "JetBrains Mono";
+}

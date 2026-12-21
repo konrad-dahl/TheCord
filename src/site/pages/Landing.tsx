@@ -76,40 +76,42 @@ export default function Landing({
           </div>
         </div>
 
-        <table className="roles-table">
-          <caption>{t.landing.tableCaption}</caption>
-          <thead>
-            <tr>
-              <th scope="col">
-                <span className="sr-only">{t.landing.tableAction}</span>
-              </th>
-              {roles.map((role) => (
-                <th key={role} scope="col" className={`role-label role-${role.toLowerCase()}`}>
-                  {t.common.roles[role]}
+        <div className="roles-card">
+          <table className="roles-table">
+            <caption>{t.landing.tableCaption}</caption>
+            <thead>
+              <tr>
+                <th scope="col">
+                  <span className="sr-only">{t.landing.tableAction}</span>
                 </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {abilities.map(({ action, allowed }) => (
-              <tr key={action}>
-                <th scope="row">{action}</th>
-                {allowed.map((yes, index) => (
-                  <td key={roles[index]}>
-                    {yes ? (
-                      <>
-                        <Icon name="check" size={18} />
-                        <span className="sr-only">{t.common.yes}</span>
-                      </>
-                    ) : (
-                      <span className="sr-only">{t.common.no}</span>
-                    )}
-                  </td>
+                {roles.map((role) => (
+                  <th key={role} scope="col" className={`role-label role-${role.toLowerCase()}`}>
+                    {t.common.roles[role]}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {abilities.map(({ action, allowed }) => (
+                <tr key={action}>
+                  <th scope="row">{action}</th>
+                  {allowed.map((yes, index) => (
+                    <td key={roles[index]}>
+                      {yes ? (
+                        <>
+                          <Icon name="check" size={18} />
+                          <span className="sr-only">{t.common.yes}</span>
+                        </>
+                      ) : (
+                        <span className="sr-only">{t.common.no}</span>
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section className="landing-section" aria-labelledby="landing-how">
@@ -131,7 +133,7 @@ export default function Landing({
         <div className="landing-section-inner">
           <h2 id="landing-where" className="landing-section-title">{t.landing.whereTitle}</h2>
           <p className="landing-where">
-            {t.landing.where}
+            <RichText lang={lang} text={t.landing.where} />
           </p>
         </div>
       </section>

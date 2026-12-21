@@ -193,7 +193,7 @@ button, .btn {
   min-height: 44px;
   padding: 0 1.4rem;
   border: 1px solid transparent;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-md);
   cursor: pointer;
   transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
   text-decoration: none;
@@ -223,9 +223,9 @@ button, .btn {
     box-shadow: none;
 
     &:hover {
-      background: var(--color-text-primary);
-      border-color: var(--color-text-primary);
-      color: var(--color-bg-primary);
+      background: var(--color-bg-tertiary);
+      border-color: var(--color-text-secondary);
+      color: var(--color-text-primary);
     }
 
     &:active {
@@ -8833,7 +8833,7 @@ input.sf-backup-input {
 // last, so what it says about the server page wins over the earlier, scattered rules for the same parts.
 // ----------------------------------------------------------------------------
 
-.server-chat-page:not(.direct-page) {
+.server-chat-page {
   --rail-w: 64px;
   --channels-w: 15.5rem;
   --members-w: 15rem;
@@ -8868,7 +8868,7 @@ input.sf-backup-input {
 
 // ---- The rail: one tile per server, in every width ----
 
-.server-chat-page:not(.direct-page) .server-rail,
+.server-chat-page .server-rail,
 .has-panels .server-rail {
   position: relative; // the open server's tile measures its place from here
   display: flex;
@@ -9016,7 +9016,7 @@ input.sf-backup-input {
 
 // ---- The channel column: the server on one line, its menu behind it, then the channels ----
 
-.server-chat-page:not(.direct-page) .channel-column {
+.server-chat-page .channel-column {
   background: var(--color-bg-secondary);
   border-right: 1px solid var(--color-border);
 
@@ -9907,4 +9907,176 @@ input.sf-backup-input {
 
 .code-check-outside {
   display: contents;
+}
+
+// ----------------------------------------------------------------------------
+// The remaining pages (#1298): the start page, sign-in and the closed beta, settings, direct messages, the terms gate, the legal
+// texts and the pages of a missing or refused thing. They follow the second-factor card and the servers view: one radius scale
+// (8px for fields and buttons, 16px for a card), the spacing tokens, the page's own colours and one primary action per view.
+// This block sits last, so what it says wins over the earlier rules for the same parts.
+// ----------------------------------------------------------------------------
+
+// ---- Direct messages: the rail, the conversation column and the conversation, the way a server's page has them ----
+
+.server-chat-page.direct-page {
+  grid-template-columns: var(--rail-w) var(--channels-w) minmax(0, 1fr);
+}
+
+// ---- The start page: a calm headline, one button, and the table of roles in a card ----
+
+.landing-hero {
+  align-items: start;
+  gap: var(--space-xl) clamp(32px, 5vw, 72px);
+  min-height: 0;
+  padding: clamp(40px, 7vw, 88px) var(--gutter) clamp(40px, 6vw, 72px);
+}
+
+.landing-hero-text {
+  gap: var(--space-lg);
+  padding-top: var(--space-md);
+}
+
+.landing-title {
+  max-width: 17ch;
+  margin: 0;
+  font-size: clamp(2.125rem, 4.6vw, 3.25rem);
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+}
+
+.landing-lead {
+  max-width: 32rem;
+  margin: 0;
+  font-size: var(--font-size-lg);
+  line-height: var(--line-height-relaxed);
+}
+
+.landing-cta {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-lg);
+}
+
+.landing-signin {
+  gap: var(--space-md);
+}
+
+.landing-consent,
+.landing-note {
+  max-width: 28rem;
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  color: var(--color-text-tertiary);
+}
+
+.landing-note {
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--color-border);
+}
+
+.roles-card {
+  padding: var(--space-lg) var(--space-lg) var(--space-sm);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+}
+
+.roles-table {
+  caption {
+    padding-bottom: var(--space-md);
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-bold);
+    letter-spacing: -0.015em;
+    color: var(--color-text-primary);
+  }
+
+  th,
+  td {
+    padding: var(--space-sm) 0;
+    border-top-color: var(--color-border);
+  }
+
+  tbody tr:last-child th,
+  tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  td {
+    width: 4.75rem;
+  }
+}
+
+.landing-section {
+  border-top: 1px solid var(--color-border);
+}
+
+.landing-section-inner {
+  padding: clamp(40px, 6vw, 72px) var(--gutter);
+}
+
+.landing-section-title {
+  margin: 0 0 var(--space-lg);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.025em;
+  text-transform: none;
+  color: var(--color-text-primary);
+}
+
+.landing-steps {
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+}
+
+.landing-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-lg);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+
+  h3 {
+    margin: 0;
+    font-size: var(--font-size-lg);
+    letter-spacing: -0.015em;
+  }
+
+  p {
+    margin: 0;
+    font-size: var(--font-size-base);
+    line-height: var(--line-height-normal);
+  }
+}
+
+.landing-step-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  width: 2rem;
+  height: 2rem;
+  margin-bottom: var(--space-sm);
+  font-size: var(--font-size-sm);
+  color: var(--color-accent);
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.landing-where {
+  margin: 0;
+  max-width: 40rem;
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-relaxed);
+
+  a {
+    color: var(--color-accent);
+    text-underline-offset: 0.2em;
+  }
 }

@@ -232,8 +232,7 @@ export default function EncryptedDirectWorkspace({
           }}
         >
           <div className="server-info-header">
-            <div className="server-info-text">
-              <p className="eyebrow">{t.direct.eyebrow}</p>
+            <div className="server-menu-head">
               <h1 className="server-info-title">{t.direct.title}</h1>
             </div>
           </div>

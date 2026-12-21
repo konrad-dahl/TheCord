@@ -1666,7 +1666,6 @@ const en = {
   },
   direct: {
     title: "Messages",
-    eyebrow: "Direct messages",
     listLabel: "Conversations",
     emptyTitle: "No conversations yet",
     emptyText: "Open a server, choose a member in the list and press Message to start one.",
@@ -2728,7 +2727,6 @@ const sv: Dict = {
   },
   direct: {
     title: "Meddelanden",
-    eyebrow: "Direktmeddelanden",
     listLabel: "Konversationer",
     emptyTitle: "Inga konversationer än",
     emptyText: "Öppna en server, välj en medlem i listan och tryck på Meddelande för att starta en.",

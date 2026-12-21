@@ -1,16 +1,39 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
+import { useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
 import { enterReturn } from "@/lib/chat-origin";
 import { post } from "@/lib/second-factor-client";
 import CodeForm from "./CodeForm";
+import { FactorDivider, FactorHead } from "./FactorCard";
 import PasskeyAdd from "./PasskeyAdd";
 import PasskeyVerify from "./PasskeyVerify";
 import SignOutButton from "./SignOutButton";
 import TotpSetup from "./TotpSetup";
 import { factorMessage } from "./second-factor-errors";
+
+/** The centred card every screen of the gate sits in. `wide` is the set-up, which has two columns for a moment. */
+function GateCard({ wide = false, children }: { wide?: boolean; children: ReactNode }) {
+  return (
+    <div className="page sf-page">
+      <div className={wide ? "sf-card sf-card-wide" : "sf-card"}>{children}</div>
+    </div>
+  );
+}
+
+function GateFoot({ hint = true }: { hint?: boolean }) {
+  const { t } = useI18n();
+  return (
+    <footer className="sf-foot">
+      {hint && <span>{t.secondFactor.signedOutHint}</span>}
+      <SignOutButton />
+    </footer>
+  );
+}
+
+type Method = "totp" | "passkey";
+const METHODS: Method[] = ["totp", "passkey"];
 
 /**
  * What a signed-in person sees in place of the app until their session holds a proof of the second factor: the set-up
@@ -32,7 +55,11 @@ export default function SecondFactorGate({
 }) {
   const router = useRouter();
   const { t } = useI18n();
+  const s = t.secondFactor;
   const [, startTransition] = useTransition();
+  const [method, setMethod] = useState<Method>("totp");
+  const [secretMade, setSecretMade] = useState(false);
+  const tabs = useRef<Record<Method, HTMLButtonElement | null>>({ totp: null, passkey: null });
   const done = () => {
     const back = enterReturn(window.location.search);
     if (back) window.location.assign(back);
@@ -41,51 +68,73 @@ export default function SecondFactorGate({
 
   if (impersonated) {
     return (
-      <div className="page terms-gate factor-gate">
-        <header className="page-header">
-          <h1 className="page-title">{t.secondFactor.verifyTitle}</h1>
-          <p className="page-lede">{t.secondFactor.verifyImpersonated}</p>
-        </header>
-        <SignOutButton />
-      </div>
+      <GateCard>
+        <FactorHead title={s.verifyTitle} lead={s.verifyImpersonated} />
+        <GateFoot hint={false} />
+      </GateCard>
     );
   }
 
   if (step === "enrol") {
+    const pick = (next: Method) => {
+      setMethod(next);
+      tabs.current[next]?.focus();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      const at = METHODS.indexOf(method);
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") pick(METHODS[(at + 1) % METHODS.length]);
+      else if (event.key === "ArrowLeft" || event.key === "ArrowUp") pick(METHODS[(at + METHODS.length - 1) % METHODS.length]);
+      else if (event.key === "Home") pick(METHODS[0]);
+      else if (event.key === "End") pick(METHODS[METHODS.length - 1]);
+      else return;
+      event.preventDefault();
+    };
     return (
-      <div className="page terms-gate factor-gate">
-        <header className="page-header">
-          <h1 className="page-title">{t.secondFactor.enrolTitle}</h1>
-          <p className="page-lede">{t.secondFactor.enrolLead}</p>
-        </header>
-        <section className="factor-section" aria-labelledby="gate-totp">
-          <h2 id="gate-totp" className="settings-heading">
-            {t.secondFactor.totpTitle}
-          </h2>
-          <TotpSetup onDone={done} />
-        </section>
-        <section className="factor-section" aria-labelledby="gate-passkey">
-          <h2 id="gate-passkey" className="settings-heading">
-            {t.secondFactor.passkeysTitle}
-          </h2>
-          <p className="settings-lead">{t.secondFactor.passkeysLead}</p>
-          <PasskeyAdd onAdded={done} />
-        </section>
-        <SignOutButton />
-      </div>
+      <GateCard wide>
+        <FactorHead title={s.enrolTitle} lead={s.enrolLead} />
+        {!secretMade && (
+          <div className="sf-tabs" role="tablist" aria-label={s.enrolMethods} onKeyDown={onKeyDown}>
+            {METHODS.map((id) => (
+              <button
+                key={id}
+                ref={(node) => {
+                  tabs.current[id] = node;
+                }}
+                type="button"
+                role="tab"
+                id={`gate-tab-${id}`}
+                className="sf-tab"
+                aria-selected={method === id}
+                aria-controls={`gate-panel-${id}`}
+                tabIndex={method === id ? 0 : -1}
+                onClick={() => setMethod(id)}
+              >
+                {id === "totp" ? s.totpTitle : s.passkeysTitle}
+              </button>
+            ))}
+          </div>
+        )}
+        <div role="tabpanel" id="gate-panel-totp" aria-labelledby="gate-tab-totp" hidden={method !== "totp"}>
+          <TotpSetup onDone={done} onStarted={() => setSecretMade(true)} />
+        </div>
+        <div role="tabpanel" id="gate-panel-passkey" aria-labelledby="gate-tab-passkey" hidden={method !== "passkey" || secretMade}>
+          <div className="sf-stack">
+            <p className="sf-lead">{s.passkeysLead}</p>
+            <PasskeyAdd onAdded={done} />
+          </div>
+        </div>
+        <GateFoot />
+      </GateCard>
     );
   }
 
   return (
-    <div className="page terms-gate factor-gate">
-      <header className="page-header">
-        <h1 className="page-title">{t.secondFactor.verifyTitle}</h1>
-        <p className="page-lede">{t.secondFactor.verifyLead}</p>
-      </header>
+    <GateCard>
+      <FactorHead title={s.verifyTitle} lead={totp ? s.verifyLeadCode : s.verifyLeadPasskey} />
       {totp && (
         <CodeForm
           autoFocus
-          submitLabel={t.secondFactor.confirm}
+          submitLabel={s.confirm}
           onSubmit={async (code) => {
             const reply = await post("/verify", { method: "code", code });
             if (!reply.ok) return factorMessage(t, reply);
@@ -94,10 +143,9 @@ export default function SecondFactorGate({
           }}
         />
       )}
-      {totp && passkeys > 0 && <p className="factor-or">{t.secondFactor.or}</p>}
-      {passkeys > 0 && <PasskeyVerify onVerified={done} />}
-      <p className="factor-hint">{t.secondFactor.signedOutHint}</p>
-      <SignOutButton />
-    </div>
+      {totp && passkeys > 0 && <FactorDivider>{s.or}</FactorDivider>}
+      {passkeys > 0 && <PasskeyVerify onVerified={done} primary={!totp} />}
+      <GateFoot />
+    </GateCard>
   );
 }

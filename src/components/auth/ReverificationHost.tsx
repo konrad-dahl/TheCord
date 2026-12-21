@@ -5,6 +5,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { registerReverificationPrompt } from "@/lib/reverify-client";
 import { post } from "@/lib/second-factor-client";
 import CodeForm from "./CodeForm";
+import { FactorDivider, FactorHead } from "./FactorCard";
 import PasskeyVerify from "./PasskeyVerify";
 import { factorMessage } from "./second-factor-errors";
 
@@ -45,16 +46,15 @@ export default function ReverificationHost({ totp, passkeys }: { totp: boolean; 
     if (!node || !open || node.open) return;
     if (typeof node.showModal === "function") node.showModal();
     else node.setAttribute("open", "");
+    // showModal puts the focus on the first control, which is the link above the field: the code field is where the person types
+    node.querySelector<HTMLElement>("input")?.focus();
   }, [open]);
 
   return (
     <dialog ref={dialog} className="factor-dialog" aria-labelledby="reverify-title" onCancel={(event) => { event.preventDefault(); close(false); }} onClose={() => open && close(false)}>
       {open && (
         <div className="factor-dialog-body">
-          <h2 id="reverify-title" className="settings-heading">
-            {t.secondFactor.reverifyTitle}
-          </h2>
-          <p className="settings-lead">{t.secondFactor.reverifyLead}</p>
+          <FactorHead as="h2" id="reverify-title" title={t.secondFactor.reverifyTitle} lead={t.secondFactor.reverifyLead} />
           {totp && (
             <CodeForm
               autoFocus
@@ -67,8 +67,9 @@ export default function ReverificationHost({ totp, passkeys }: { totp: boolean; 
               }}
             />
           )}
-          {passkeys > 0 && <PasskeyVerify onVerified={() => close(true)} />}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => close(false)}>
+          {totp && passkeys > 0 && <FactorDivider>{t.secondFactor.or}</FactorDivider>}
+          {passkeys > 0 && <PasskeyVerify onVerified={() => close(true)} primary={!totp} />}
+          <button type="button" className="btn btn-ghost sf-cancel" onClick={() => close(false)}>
             {t.secondFactor.reverifyCancel}
           </button>
         </div>

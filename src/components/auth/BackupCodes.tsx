@@ -2,9 +2,13 @@
 
 import { useState } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
+import { FactorSteps } from "./FactorCard";
 
-/** The ten backup codes, shown once, with a copy button and the button that says they are saved. */
-export default function BackupCodes({ codes, onSaved }: { codes: string[]; onSaved: () => void }) {
+/**
+ * The ten backup codes, shown once, with a copy button and the button that says they are saved. `step` puts "Step 2 of 2"
+ * above them when the codes are the last step of a set-up.
+ */
+export default function BackupCodes({ codes, onSaved, step }: { codes: string[]; onSaved: () => void; step?: { current: number; total: number } }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
@@ -18,9 +22,12 @@ export default function BackupCodes({ codes, onSaved }: { codes: string[]; onSav
   };
 
   return (
-    <div className="factor-codes">
-      <h3 className="settings-subheading">{t.secondFactor.backupTitle}</h3>
-      <p className="settings-lead">{t.secondFactor.backupLead}</p>
+    <div className="sf-stack">
+      {step && <FactorSteps current={step.current} total={step.total} label={t.secondFactor.step(step.current, step.total)} />}
+      <div className="sf-section-head">
+        <h3 className="sf-subtitle">{t.secondFactor.backupTitle}</h3>
+        <p className="sf-lead">{t.secondFactor.backupLead}</p>
+      </div>
       <ul className="factor-code-list">
         {codes.map((code) => (
           <li key={code}>
@@ -28,11 +35,11 @@ export default function BackupCodes({ codes, onSaved }: { codes: string[]; onSav
           </li>
         ))}
       </ul>
-      <div className="factor-actions">
-        <button type="button" className="btn btn-secondary btn-sm" onClick={copy}>
+      <div className="sf-actions">
+        <button type="button" className="btn btn-secondary" onClick={copy}>
           {copied ? t.secondFactor.backupCopied : t.secondFactor.backupCopy}
         </button>
-        <button type="button" className="btn btn-sm" onClick={onSaved}>
+        <button type="button" className="btn" onClick={onSaved}>
           {t.secondFactor.backupSaved}
         </button>
       </div>

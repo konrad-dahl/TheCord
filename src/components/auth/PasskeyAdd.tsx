@@ -36,10 +36,10 @@ export default function PasskeyAdd({ onAdded }: { onAdded: (name: string) => voi
     }
   };
 
-  if (!supported) return <p className="settings-lead">{t.secondFactor.passkeyUnsupported}</p>;
+  if (!supported) return <p className="sf-hint">{t.secondFactor.passkeyUnsupported}</p>;
 
   return (
-    <form className="factor-form" onSubmit={submit} noValidate>
+    <form className="sf-form" onSubmit={submit} noValidate>
       <label htmlFor={id}>{t.secondFactor.passkeyName}</label>
       <input
         id={id}
@@ -56,7 +56,7 @@ export default function PasskeyAdd({ onAdded }: { onAdded: (name: string) => voi
           {error}
         </p>
       )}
-      <button type="submit" className="btn btn-sm" disabled={busy || name.trim() === ""}>
+      <button type="submit" className="btn sf-submit" disabled={busy || name.trim() === ""}>
         {busy ? t.secondFactor.passkeyWaiting : t.secondFactor.passkeyAdd}
       </button>
     </form>

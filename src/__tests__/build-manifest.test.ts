@@ -1,7 +1,9 @@
 // @vitest-environment node
 // The build manifest and its signature (scripts/lib/manifest.mjs and the scripts around it): what is listed, that the signed
 // bytes are canonical, that a signature verifies only for its own manifest and key, and that a changed file is found.
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -104,6 +106,61 @@ describe("the signature", () => {
     const text = readFileSync(manifestPath(), "utf8");
     writeFileSync(path.join(tmp, "m.sig"), lib.signManifest(text, impostor.privateKeyPem));
     expect(() => script("verify-manifest.mjs", "--manifest", manifestPath(), "--sig", path.join(tmp, "m.sig"), "--key", owner.publicKeyBase64)).toThrow(/DOES NOT VERIFY/);
+  });
+});
+
+describe("the verifying script against an origin", () => {
+  // The script runs as a child process while this process serves the origin, so it is run asynchronously.
+  const run = (...args: string[]) =>
+    new Promise<{ code: number | null; stderr: string; stdout: string }>((resolve) => {
+      execFile(process.execPath, [path.join(root, "scripts", "verify-manifest.mjs"), ...args], { encoding: "utf8" }, (error, stdout, stderr) => {
+        resolve({ code: error ? ((error as { code?: number }).code ?? 1) : 0, stderr, stdout });
+      });
+    });
+
+  async function withOrigin(files: Record<string, string>, check: (origin: string, requests: string[]) => Promise<void>) {
+    const requests: string[] = [];
+    const server = createServer((req, res) => {
+      requests.push(req.url ?? "");
+      const body = files[(req.url ?? "").replace("/.well-known/thecord/", "")];
+      res.statusCode = body === undefined ? 404 : 200;
+      res.end(body ?? "");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      await check(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, requests);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
+
+  function publish(keys: { privateKeyPem: string; publicKeyBase64: string }) {
+    build();
+    const text = readFileSync(manifestPath(), "utf8");
+    return { [lib.MANIFEST_FILE]: text, [lib.SIGNATURE_FILE]: lib.signManifest(text, keys.privateKeyPem), [lib.KEY_FILE]: keys.publicKeyBase64 };
+  }
+
+  it("is refused without a key, or with an empty one, before anything is fetched", async () => {
+    const files = publish(lib.generateKeyPair());
+    await withOrigin(files, async (origin, requests) => {
+      for (const args of [["--origin", origin], ["--origin", origin, "--key", ""], ["--origin", origin, "--key", "  "], ["--origin", origin, "--key", "--dist"]]) {
+        const result = await run(...args);
+        expect(result.code).not.toBe(0);
+        expect(result.stderr).toContain("Pass --key");
+        expect(result.stdout).not.toContain("signature verifies");
+      }
+      expect(requests).toEqual([]);
+    });
+  });
+
+  it("throws when the key the origin publishes is not the key you pass, and never takes the origin's key instead", async () => {
+    const files = publish(lib.generateKeyPair());
+    await withOrigin(files, async (origin) => {
+      const result = await run("--origin", origin, "--key", lib.generateKeyPair().publicKeyBase64);
+      expect(result.code).not.toBe(0);
+      expect(result.stderr).toContain("is not the key you pass");
+      expect(result.stdout).not.toContain("signature verifies");
+    });
   });
 });
 

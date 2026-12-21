@@ -26,7 +26,11 @@ const origin = option("origin")?.replace(/\/+$/, "");
 let manifest;
 let signature;
 const unsigned = process.argv.includes("--unsigned");
-let key = option("key") ? publicKeyBase64(await text(option("key"))) : undefined;
+const given = option("key")?.trim();
+const hasKey = Boolean(given) && !given.startsWith("--");
+// The key is the person's own, checked before anything is fetched: an origin never supplies the key it is checked with.
+if (!unsigned && !hasKey) throw new Error("Pass --key: the public key to check against");
+const key = hasKey ? publicKeyBase64(await text(given)) : undefined;
 
 if (option("manifest")) {
   manifest = readFileSync(option("manifest"), "utf8");
@@ -41,13 +45,11 @@ if (option("manifest")) {
   if (!unsigned) {
     signature = await get(SIGNATURE_FILE);
     const published = (await get(KEY_FILE)).trim();
-    if (key && published !== key) throw new Error("The key the origin publishes is not the key you pass");
-    key ??= published;
+    if (published !== key) throw new Error("The key the origin publishes is not the key you pass");
   }
 } else {
   throw new Error("Pass --manifest and --sig, or --origin");
 }
-if (!unsigned && !key) throw new Error("Pass --key: the public key to check against");
 if (unsigned && !origin) throw new Error("--unsigned needs --origin");
 
 if (!unsigned && !verifyManifest(manifest, signature, key)) {

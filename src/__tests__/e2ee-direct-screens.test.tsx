@@ -192,9 +192,9 @@ async function mount(person: Who, options: { browser?: string; active?: boolean;
 }
 
 /** Lets what the page started finish: the worker, the routes, the stream. */
-async function settle(until: () => boolean, what: string) {
+async function settle(until: () => boolean | Promise<boolean>, what: string) {
   for (let i = 0; i < 400; i++) {
-    if (until()) return;
+    if (await until()) return;
     await act(async () => {
       await new Promise((r) => setTimeout(r, 25));
     });
@@ -514,6 +514,16 @@ describe("the history of a person's own devices, from the Encryption block", () 
     await typeInto(first.container.querySelector<HTMLInputElement>(".direct-encryption input[type=text]")!, code);
     await click([...first.container.querySelectorAll("button")].find((b) => b.textContent === s.approveButton));
     await settle(() => !second.container.querySelector(".e2ee-new-device"), "the new device ready");
+    // The new device is ready once it is approved, but the first device adds it to its groups (its own and the conversation's) a moment
+    // later, and asking for the history before that is refused. Wait until the server lists the new device in every group the first is in.
+    const firstId = (await (await engineFor("alice", browsers.get("alice")!)).open()).deviceId;
+    const phoneId = (await (await engineFor("alice", browsers.get("alice-phone")!)).open()).deviceId;
+    const api = new E2eeApi(routeFetch("alice"));
+    await settle(async () => {
+      const ofFirst = (await api.groups(firstId)).map((g) => g.groupId);
+      const ofPhone = new Set((await api.groups(phoneId)).map((g) => g.groupId));
+      return ofFirst.length >= 2 && ofFirst.every((id) => ofPhone.has(id));
+    }, "the new device added to the groups of the first");
     return { first, second };
   }
   const within = (screen: Screen, label: string) => [...screen.container.querySelectorAll("button")].find((b) => b.textContent === label);

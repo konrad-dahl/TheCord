@@ -6,6 +6,9 @@ import type { RealtimeChannel } from "@/lib/realtime/bus";
 import type { ServerSettings } from "@/lib/notification-levels";
 import type { ConversationSummary } from "@/lib/direct";
 import type { FactorStatus } from "@/lib/second-factor/store";
+import type { AuditPage } from "@/lib/audit";
+import type { CutoverStatus, LegacyCounts } from "@/lib/legacy-cutover";
+import type { ReportRow } from "@/lib/reports";
 
 /** The second-factor step of a session that has not shown it (the step "ok" is the absence of this outcome). */
 export interface FactorNeeded {
@@ -150,3 +153,55 @@ export interface ChatMe {
   /** Which factors the person has; null when the second factor is switched off for this process. */
   factors: FactorStatus | null;
 }
+
+/** One person on the server's ban list, with whether the viewer outranks the role the person had (only then is the lift offered). */
+export interface SettingsBan {
+  id: string;
+  userId: string;
+  user: PublicUser;
+  reason: string;
+  createdAt: string;
+  canUnban: boolean;
+}
+
+export interface ServerSettingsOk {
+  kind: "ok";
+  serverId: string;
+  server: { name: string; iconId: string | null; description: string | null; requireApproval: boolean };
+  /** The viewer's role: an owner or a moderator, nobody else gets this answer. */
+  role: MemberRole;
+  /** The members the owner may hand the server to; empty for a moderator, who is not offered the form. */
+  transferCandidates: PublicUser[];
+  /** The people waiting to be let in, oldest first. */
+  pending: { userId: string; name: string; avatarId: string | null; requestedAt: string }[];
+  /** The page of the moderation log `before` asks for (the newest one without it). */
+  audit: AuditPage;
+  /** The `before` the page was read with, as the address carried it: the paging shows the way back to the newest when it is set. */
+  before: string | null;
+  bans: SettingsBan[];
+  /** The owner's switch to end-to-end encryption, only for an owner and only while the encryption is on. */
+  cutover: { status: CutoverStatus; legacy: LegacyCounts; backupWindowDays: number } | null;
+}
+
+/** A server's settings: the page, or why there is none. The person who is out because of a ban reads why, as on the server's own page. */
+export type ServerSettingsPage =
+  | ServerSettingsOk
+  | PageNotFound
+  | { kind: "noAccess" }
+  | { kind: "banned"; serverName: string; nameSealed: boolean; reason: string };
+
+export interface ReportsOk {
+  kind: "ok";
+  /** The server whose queue it is; null for the site's own queue (the main origin's page, not a chat address). */
+  serverId: string | null;
+  serverName: string;
+  showHandled: boolean;
+  reports: ReportRow[];
+}
+
+/** A queue of reports: the page, or why there is none (for a person who may not read it, "noAccess" and nothing of the queue). */
+export type ReportsPage =
+  | ReportsOk
+  | PageNotFound
+  | { kind: "noAccess" }
+  | { kind: "banned"; serverName: string; nameSealed: boolean; reason: string };

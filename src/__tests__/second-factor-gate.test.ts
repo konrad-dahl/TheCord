@@ -115,6 +115,8 @@ const NOT_GATED: Record<string, string> = {
   "/api/chat/servers": "answers kind factorNeeded before any data (getChatPageUser)",
   "/api/chat/servers/[id]": "answers kind factorNeeded before any data (getChatPageUser)",
   "/api/chat/servers/[id]/channels/[channelId]": "answers kind factorNeeded before any data (getChatPageUser)",
+  "/api/chat/servers/[id]/settings": "answers kind factorNeeded before any data (getChatPageUser)",
+  "/api/chat/servers/[id]/reports": "answers kind factorNeeded before any data (getChatPageUser)",
   "/api/chat/conversations": "answers kind factorNeeded before any data (getChatPageUser)",
   "/api/chat/conversations/[id]": "answers kind factorNeeded before any data (getChatPageUser)",
 };

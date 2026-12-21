@@ -1,0 +1,90 @@
+import type { User } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { getServerMember } from "@/lib/rbac";
+import { outranks, roleCanModerate } from "@/lib/moderation";
+import { loadAuditPage } from "@/lib/audit";
+import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
+import { countLegacy, LEGACY_BACKUP_WINDOW_DAYS, toCutoverStatus } from "@/lib/legacy-cutover";
+import { bannedOutcome } from "./out";
+import type { ServerSettingsPage } from "./types";
+
+export interface ServerSettingsParams {
+  serverId: string;
+  /** The id of the last entry of the page before (`?before=`); absent for the newest page. */
+  before?: string | null;
+}
+
+/**
+ * Everything a server's settings page is made of, for a person who is signed in, has shown the second factor and has accepted the
+ * terms. Only the server's owner and its moderators read it: a guest and a person who is not a member get "noAccess" (or "banned",
+ * with the reason, for a person the server banned) and no entry, request or ban is read for them.
+ */
+export async function loadServerSettingsPage(user: User, params: ServerSettingsParams): Promise<ServerSettingsPage> {
+  const { serverId } = params;
+  const before = params.before || null;
+
+  const member = await getServerMember(user.id, serverId);
+  if (!member) return (await bannedOutcome(user.id, serverId)) ?? { kind: "noAccess" };
+  if (!roleCanModerate(member.role)) return { kind: "noAccess" };
+
+  // The members the owner may hand the server to; a moderator is not offered the form
+  const others =
+    member.role === "OWNER"
+      ? await prisma.member.findMany({
+          where: { serverId, userId: { not: user.id } },
+          include: { user: { select: PUBLIC_USER_SELECT } },
+          orderBy: { createdAt: "asc" },
+        })
+      : [];
+
+  // The people waiting to be let in (a refused request is not in the list), oldest first
+  const waiting = await prisma.joinRequest.findMany({
+    where: { serverId, status: "PENDING" },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { createdAt: true, user: { select: PUBLIC_USER_SELECT } },
+  });
+
+  const [audit, bans] = await Promise.all([
+    loadAuditPage(serverId, before),
+    prisma.ban.findMany({
+      where: { serverId },
+      include: { user: { select: PUBLIC_USER_SELECT } },
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
+
+  // The owner's switch to end-to-end encryption, shown only while the encryption is on
+  const cutover =
+    member.role === "OWNER" && e2eeEnabled()
+      ? { status: toCutoverStatus(member.server), legacy: await countLegacy(serverId), backupWindowDays: LEGACY_BACKUP_WINDOW_DAYS }
+      : null;
+
+  return {
+    kind: "ok",
+    serverId,
+    server: {
+      name: member.server.name,
+      iconId: member.server.iconId,
+      description: member.server.description,
+      requireApproval: member.server.requireApproval,
+    },
+    role: member.role,
+    transferCandidates: others.map((m) => toPublicUser(m.user)),
+    pending: waiting.map((row) => {
+      const person = toPublicUser(row.user);
+      return { userId: row.user.id, name: person.name, avatarId: person.avatarId, requestedAt: row.createdAt.toISOString() };
+    }),
+    audit,
+    before,
+    bans: bans.map((ban) => ({
+      id: ban.id,
+      userId: ban.userId,
+      user: toPublicUser(ban.user),
+      reason: ban.reason,
+      createdAt: ban.createdAt.toISOString(),
+      canUnban: outranks(member.role, ban.role),
+    })),
+    cutover,
+  };
+}

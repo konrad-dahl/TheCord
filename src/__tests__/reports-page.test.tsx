@@ -19,6 +19,8 @@ vi.mock("@/lib/rbac", () => ({ getServerMember: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     server: { findUnique: vi.fn(async () => ({ name: "Crew" })) },
+    // A person who is out is asked for a ban to read why; none here, so the page says "no access" as it always did
+    ban: { findUnique: vi.fn(async () => null) },
     report: {
       findMany: reads.findMany.mockImplementation(async ({ where }: { where: Row }) =>
         state.reports.filter((r) => {

@@ -36,6 +36,9 @@ vi.mock("@/lib/prisma", () => ({
     message: { findFirst: vi.fn(async () => null) },
     timeout: { findMany: vi.fn(async () => []) },
     user: { findUnique: vi.fn() },
+    joinRequest: { findMany: vi.fn(async () => []) },
+    ban: { findMany: vi.fn(async () => []) },
+    auditEntry: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
   },
 }));
 vi.mock("@/lib/rbac", () => ({ getServerMember: vi.fn(), canGenerateInvite: vi.fn(async () => false), roleCanShareInvite: (role: string) => role !== "GUEST" }));
@@ -46,7 +49,7 @@ vi.mock("@/lib/moderation-db", async () => ({
 }));
 vi.mock("@/lib/channel-access", () => ({ listReadableChannels: vi.fn(async () => []) }));
 vi.mock("@/lib/blocks", () => ({ blockedIdsOf: vi.fn(async () => []) }));
-vi.mock("@/lib/reports", () => ({ openReportCount: vi.fn(async () => 0) }));
+vi.mock("@/lib/reports", () => ({ openReportCount: vi.fn(async () => 0), loadQueue: vi.fn(async () => []) }));
 vi.mock("@/lib/unread", async () => ({
   ...(await vi.importActual<object>("@/lib/unread")),
   unreadByChannel: vi.fn(async () => new Map()),
@@ -62,12 +65,15 @@ vi.mock("@/lib/direct", async () => ({
 import { prisma } from "@/lib/prisma";
 import { getServerMember, canGenerateInvite } from "@/lib/rbac";
 import { getBan, getActiveTimeout } from "@/lib/moderation-db";
+import { loadQueue } from "@/lib/reports";
 import { listReadableChannels } from "@/lib/channel-access";
 import { findConversationFor, listConversations, unreadTotal } from "@/lib/direct";
 import { TERMS_VERSION, E2EE_TERMS_VERSION } from "@/lib/terms";
 import { GET as ME } from "@/app/api/chat/me/route";
 import { GET as SERVERS } from "@/app/api/chat/servers/route";
 import { GET as SERVER } from "@/app/api/chat/servers/[id]/route";
+import { GET as SETTINGS } from "@/app/api/chat/servers/[id]/settings/route";
+import { GET as REPORTS } from "@/app/api/chat/servers/[id]/reports/route";
 import { GET as CHANNEL } from "@/app/api/chat/servers/[id]/channels/[channelId]/route";
 import { GET as CONVERSATIONS } from "@/app/api/chat/conversations/route";
 import { GET as CONVERSATION } from "@/app/api/chat/conversations/[id]/route";
@@ -119,6 +125,8 @@ const screens: [string, Call][] = [
   ["GET /api/chat/servers", () => SERVERS(get("/api/chat/servers"))],
   ["GET /api/chat/servers/[id]", () => SERVER(get("/api/chat/servers/s1"), ctx({ id: "s1" }))],
   ["GET /api/chat/servers/[id]/channels/[channelId]", () => CHANNEL(get("/api/chat/servers/s1/channels/c1"), ctx({ id: "s1", channelId: "c1" }))],
+  ["GET /api/chat/servers/[id]/settings", () => SETTINGS(get("/api/chat/servers/s1/settings"), ctx({ id: "s1" }))],
+  ["GET /api/chat/servers/[id]/reports", () => REPORTS(get("/api/chat/servers/s1/reports"), ctx({ id: "s1" }))],
   ["GET /api/chat/conversations", () => CONVERSATIONS(get("/api/chat/conversations"))],
   ["GET /api/chat/conversations/[id]", () => CONVERSATION(get("/api/chat/conversations/cv1"), ctx({ id: "cv1" }))],
 ];
@@ -127,7 +135,8 @@ const dataScreens = screens.filter(([name]) => name !== "GET /api/chat/me");
 function touchedData(): boolean {
   const calls = [
     prisma.server.findUnique, prisma.member.findMany, prisma.message.findFirst, prisma.timeout.findMany, prisma.user.findUnique,
-    getServerMember, getBan, listReadableChannels, findConversationFor, listConversations,
+    getServerMember, getBan, listReadableChannels, findConversationFor, listConversations, loadQueue,
+    prisma.joinRequest.findMany, prisma.ban.findMany, prisma.auditEntry.findMany,
   ];
   return calls.some((fn) => vi.mocked(fn).mock.calls.length > 0);
 }
@@ -145,6 +154,12 @@ beforeEach(() => {
   vi.mocked(canGenerateInvite).mockResolvedValue(false);
   vi.mocked(getBan).mockResolvedValue(null);
   vi.mocked(getActiveTimeout).mockResolvedValue(null);
+  vi.mocked(prisma.server.findUnique).mockReset();
+  vi.mocked(prisma.joinRequest.findMany).mockResolvedValue([]);
+  vi.mocked(prisma.ban.findMany).mockResolvedValue([]);
+  vi.mocked(prisma.auditEntry.findMany).mockResolvedValue([]);
+  vi.mocked(prisma.auditEntry.findFirst).mockResolvedValue(null);
+  vi.mocked(loadQueue).mockResolvedValue([]);
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -440,6 +455,123 @@ describe("GET /api/chat/servers/[id] and its channel", () => {
   });
 });
 
+describe("GET /api/chat/servers/[id]/settings", () => {
+  const settings = (query = "") => SETTINGS(get(`/api/chat/servers/s1/settings${query}`), ctx({ id: "s1" }));
+  const as = (role: MemberRole) =>
+    vi.mocked(getServerMember).mockResolvedValue({ id: "m-me", role, serverId: "s1", server: { id: "s1", name: "Guild", iconId: "i1", description: "A place", requireApproval: true, e2eeEnabledAt: null, legacyPurgedAt: null } } as never);
+  const auditRow = (id: string, minute: number) => ({
+    id, action: "KICK", reason: "Rude", durationSeconds: null, role: null, createdAt: new Date(at.getTime() - minute * 60_000),
+    actor: { id: "u-me", name: "Me", email: "me@example.test", avatarId: null }, target: null,
+  });
+
+  it("is the owner's page: the forms' data, the log, the waiting people and the bans, with the lift offered only for a lower role", async () => {
+    as(MemberRole.OWNER);
+    vi.mocked(prisma.member.findMany).mockResolvedValue([{ id: "m-2", userId: "u-2", user: { id: "u-2", name: "Two", email: "two@example.test", avatarId: "a2" } }] as never);
+    vi.mocked(prisma.joinRequest.findMany).mockResolvedValue([{ createdAt: at, user: { id: "u-3", name: "Three", email: "three@example.test", avatarId: null } }] as never);
+    vi.mocked(prisma.auditEntry.findMany).mockResolvedValue([auditRow("e1", 1)] as never);
+    vi.mocked(prisma.ban.findMany).mockResolvedValue([
+      { id: "b1", userId: "u-4", role: "MODERATOR", reason: "Spam", createdAt: at, user: { id: "u-4", name: "Four", email: "four@example.test", avatarId: null } },
+      { id: "b2", userId: "u-5", role: "OWNER", reason: "Old", createdAt: at, user: { id: "u-5", name: "Five", email: "five@example.test", avatarId: null } },
+    ] as never);
+    const response = await settings();
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({
+      kind: "ok",
+      serverId: "s1",
+      server: { name: "Guild", iconId: "i1", description: "A place", requireApproval: true },
+      role: "OWNER",
+      transferCandidates: [{ id: "u-2", name: "Two", avatarId: "a2" }],
+      pending: [{ userId: "u-3", name: "Three", avatarId: null, requestedAt: at.toISOString() }],
+      audit: { entries: [{ id: "e1", action: "KICK", reason: "Rude", actor: { id: "u-me", name: "Me" }, target: null }], nextBefore: null },
+      before: null,
+      bans: [{ id: "b1", userId: "u-4", reason: "Spam", canUnban: true }, { id: "b2", userId: "u-5", canUnban: false }],
+      cutover: null,
+    });
+    expect(JSON.stringify(body)).not.toContain("example.test");
+  });
+
+  it("a moderator gets no transfer candidates (the members are not even read), and the log is theirs", async () => {
+    as(MemberRole.MODERATOR);
+    const body = await (await settings()).json();
+    expect(body).toMatchObject({ kind: "ok", role: "MODERATOR", transferCandidates: [] });
+    expect(prisma.member.findMany).not.toHaveBeenCalled();
+  });
+
+  it("pages the log with before: the cursor is this server's entry, and the answer says which page it is", async () => {
+    as(MemberRole.MODERATOR);
+    vi.mocked(prisma.auditEntry.findFirst).mockResolvedValue({ createdAt: at, id: "e5" } as never);
+    await settings("?before=e5");
+    expect(prisma.auditEntry.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "e5", serverId: "s1" } }));
+    expect((await (await settings("?before=e5")).json()).before).toBe("e5");
+    expect((await (await settings()).json()).before).toBeNull();
+  });
+
+  it("a guest and a stranger are noAccess and nothing of the page is read", async () => {
+    as(MemberRole.GUEST);
+    expect(await (await settings()).json()).toEqual({ kind: "noAccess" });
+    vi.mocked(getServerMember).mockResolvedValue(null as never);
+    expect(await (await settings()).json()).toEqual({ kind: "noAccess" });
+    for (const read of [prisma.member.findMany, prisma.joinRequest.findMany, prisma.auditEntry.findMany, prisma.ban.findMany]) expect(read).not.toHaveBeenCalled();
+  });
+
+  it("a person the server banned reads why, and a sealed server's name is not sent", async () => {
+    vi.mocked(getBan).mockResolvedValue({ reason: "Rules" } as never);
+    vi.mocked(prisma.server.findUnique).mockResolvedValue({ name: "Guild", nameSealed: null } as never);
+    expect(await (await settings()).json()).toEqual({ kind: "banned", serverName: "Guild", nameSealed: false, reason: "Rules" });
+    vi.stubEnv("E2EE_ENABLED", "true");
+    state.user = person(E2EE_TERMS_VERSION);
+    vi.mocked(prisma.server.findUnique).mockResolvedValue({ name: "s1", nameSealed: Buffer.from("x") } as never);
+    expect(await (await settings()).json()).toEqual({ kind: "banned", serverName: "", nameSealed: true, reason: "Rules" });
+  });
+
+  it("an id that is not storable is a 404 and nothing is read", async () => {
+    const response = await SETTINGS(get("/api/chat/servers/a%00b/settings"), ctx({ id: "a\u0000b" }));
+    expect(response.status).toBe(404);
+    expect(getServerMember).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/chat/servers/[id]/reports", () => {
+  const reports = (query = "") => REPORTS(get(`/api/chat/servers/s1/reports${query}`), ctx({ id: "s1" }));
+  const as = (role: MemberRole | null) => vi.mocked(getServerMember).mockResolvedValue((role ? { id: "m-me", role, serverId: "s1" } : null) as never);
+  const row = { id: "r1", reason: "SPAM", note: null, createdAt: at.toISOString(), handledAt: null, handledBy: null, reporter: "Two", target: { id: "u-2", name: "Two", avatarId: null }, text: "t", kind: "message", messageGone: false };
+
+  it("is the open queue of the server, with its name, for a moderator", async () => {
+    as(MemberRole.MODERATOR);
+    vi.mocked(prisma.server.findUnique).mockResolvedValue({ name: "Guild" } as never);
+    vi.mocked(loadQueue).mockResolvedValue([row] as never);
+    const body = await (await reports()).json();
+    expect(body).toEqual({ kind: "ok", serverId: "s1", serverName: "Guild", showHandled: false, reports: [row] });
+    expect(loadQueue).toHaveBeenCalledWith({ serverId: "s1" }, "u-me", false);
+  });
+
+  it("show=handled is the handled queue, and any other value is the open one", async () => {
+    as(MemberRole.OWNER);
+    vi.mocked(prisma.server.findUnique).mockResolvedValue({ name: "Guild" } as never);
+    expect((await (await reports("?show=handled")).json()).showHandled).toBe(true);
+    expect(loadQueue).toHaveBeenLastCalledWith({ serverId: "s1" }, "u-me", true);
+    expect((await (await reports("?show=all")).json()).showHandled).toBe(false);
+    expect(loadQueue).toHaveBeenLastCalledWith({ serverId: "s1" }, "u-me", false);
+  });
+
+  it("a guest and a stranger are noAccess and no report is read", async () => {
+    as(MemberRole.GUEST);
+    expect(await (await reports()).json()).toEqual({ kind: "noAccess" });
+    as(null);
+    expect(await (await reports()).json()).toEqual({ kind: "noAccess" });
+    expect(loadQueue).not.toHaveBeenCalled();
+  });
+
+  it("a person the server banned reads why", async () => {
+    as(null);
+    vi.mocked(getBan).mockResolvedValue({ reason: "Rules" } as never);
+    vi.mocked(prisma.server.findUnique).mockResolvedValue({ name: "Guild", nameSealed: null } as never);
+    expect(await (await reports()).json()).toEqual({ kind: "banned", serverName: "Guild", nameSealed: false, reason: "Rules" });
+    expect(loadQueue).not.toHaveBeenCalled();
+  });
+});
+
 describe("GET /api/chat/conversations and one conversation", () => {
   const summary = { id: "cv1", other: { id: "u-2", name: "Two", avatarId: null }, last: { excerpt: "hi", sentAt: at.toISOString(), authorId: "u-2" }, unread: 1 };
 
@@ -491,6 +623,8 @@ describe("the old pages and the frame draw from the same loaders", () => {
   const source = (file: string) => readFileSync(join(process.cwd(), "src", file), "utf8");
   it.each([
     ["site/pages/ServerChatPage.tsx", "loadServerPage"],
+    ["site/pages/ServerSettingsPage.tsx", "loadServerSettingsPage"],
+    ["site/pages/ReportsPage.tsx", "loadReportsPage"],
     ["site/pages/ServersPage.tsx", "loadServersPage"],
     ["site/pages/MessagesPage.tsx", "loadMessagesPage"],
     ["site/SiteFrame.tsx", "loadMe"],
@@ -502,6 +636,8 @@ describe("the old pages and the frame draw from the same loaders", () => {
     ["app/api/chat/me/route.ts", "loadMe"],
     ["app/api/chat/servers/route.ts", "loadServersPage"],
     ["app/api/chat/servers/[id]/route.ts", "loadServerPage"],
+    ["app/api/chat/servers/[id]/settings/route.ts", "loadServerSettingsPage"],
+    ["app/api/chat/servers/[id]/reports/route.ts", "loadReportsPage"],
     ["app/api/chat/servers/[id]/channels/[channelId]/route.ts", "loadServerPage"],
     ["app/api/chat/conversations/route.ts", "loadMessagesPage"],
     ["app/api/chat/conversations/[id]/route.ts", "loadMessagesPage"],

@@ -61,7 +61,8 @@ vi.mock("@/lib/prisma", () => ({
       ),
     },
     member: { findMany: vi.fn(async () => []) },
-    ban: { findMany: reads.banFindMany.mockImplementation(async ({ where }: { where: { serverId: string } }) => (state.bans as BanRow[]).filter((b) => b.serverId === where.serverId)) },
+    // A person who is out is asked for a ban to read why; none here, so the page says "no access" as it always did
+    ban: { findUnique: vi.fn(async () => null), findMany: reads.banFindMany.mockImplementation(async ({ where }: { where: { serverId: string } }) => (state.bans as BanRow[]).filter((b) => b.serverId === where.serverId)) },
   },
 }));
 

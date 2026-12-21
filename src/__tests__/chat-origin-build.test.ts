@@ -4,12 +4,13 @@
 // none of the chat pages), under a policy with no Clerk host and no nonce, and the build manifest written from the build, which
 // lists the shell and the bundle, is signed and checked. The build takes about half a minute and runs in a folder of its own (THECORD_BUILD_TEST_DIR).
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
 import { promisify } from "node:util";
+import { removeTestBuildGlobs } from "./build-test-tsconfig";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const root = path.resolve(__dirname, "../..");
@@ -37,11 +38,6 @@ const env = {
 };
 delete (env as Record<string, unknown>).AUTH_MODE;
 delete (env as Record<string, unknown>).NEXT_PUBLIC_AUTH_MODE;
-
-const touched = ["tsconfig.json", "next-env.d.ts"].map((file) => {
-  const full = path.join(root, file);
-  return { full, text: existsSync(full) ? readFileSync(full, "utf8") : null };
-});
 
 function walk(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -99,7 +95,8 @@ describe("the chat origin in a production build", () => {
     server?.kill();
     rmSync(dist, { recursive: true, force: true });
     rmSync(out, { recursive: true, force: true });
-    for (const { full, text } of touched) if (text !== null) writeFileSync(full, text);
+    // The build adds the globs of its folder to tsconfig.json; they are taken out again
+    removeTestBuildGlobs(root);
   });
 
   it("has no page of the chat origin in the Next tree, while the main origin's pages hold Clerk", () => {

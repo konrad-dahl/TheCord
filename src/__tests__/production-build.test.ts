@@ -5,10 +5,11 @@
 // /demo routes are there and answer 404 (src/site/demo.ts), and local demo mode still works in development, as the second
 // half shows. The build takes about twenty seconds.
 import { execFile } from "node:child_process";
-import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { NextRequest } from "next/server";
+import { removeTestBuildGlobs } from "./build-test-tsconfig";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 const root = path.resolve(__dirname, "../..");
@@ -29,16 +30,6 @@ function filesUnder(dir: string): string[] {
     return statSync(file).isDirectory() ? filesUnder(file) : [file];
   });
 }
-
-// The build rewrites tsconfig.json and next-env.d.ts to name its folder; they are put back as they were
-const touched = ["tsconfig.json", "next-env.d.ts"].map((file) => {
-  const full = path.join(root, file);
-  try {
-    return { full, text: readFileSync(full, "utf8") };
-  } catch {
-    return { full, text: null };
-  }
-});
 
 describe("a real build in production mode", () => {
   beforeAll(async () => {
@@ -65,7 +56,8 @@ describe("a real build in production mode", () => {
 
   afterAll(() => {
     rmSync(dist, { recursive: true, force: true });
-    for (const { full, text } of touched) if (text !== null) writeFileSync(full, text);
+    // The build adds the globs of its folder to tsconfig.json; they are taken out again
+    removeTestBuildGlobs(root);
   });
 
   it("holds none of the demo login: not the cookie resolver, the switcher, the demo sign-out or the demo users", () => {

@@ -367,7 +367,7 @@ Three more public pages, in both languages and with the same layout as the polic
 
 ## Testing
 
-3131 unit tests in [Vitest](https://vitest.dev), across thirty-eight areas:
+6143 unit tests in 248 files in [Vitest](https://vitest.dev) (`pnpm test` prints the count of the day), across these areas:
 
 - **RBAC functions** (43 tests): every permission rule for message, member, role and channel handling, written from BDD scenarios. The channel rules cover create, rename, reorder and delete for the owner, a moderator, a guest and an outsider, the last channel of a server, and a message reached through the wrong channel.
 - **Zod validation** (26 tests): correct input validation and protection against injection.

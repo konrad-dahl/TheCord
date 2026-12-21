@@ -997,6 +997,7 @@ export default function ServerWorkspace({
                 </div>
               )}
               {/* What the server held as plaintext before the switch: its own list, labelled, read-only, apart from the encrypted messages */}
+              {sealed?.notice}
               {sealed && <LegacyChannelMessages serverId={serverId} channelId={active.id} names={names} />}
               {sealed?.gate ? (
                 <div className="direct-identity" data-sealed-gate>

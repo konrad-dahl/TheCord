@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
+import { setBuildPinFrom } from "@/lib/build-pin";
 
 /** What the service worker (public/chat-sw.js) says about the build the page came from. */
 export type BuildState = "pinned" | "update" | "refused" | "unverified";
@@ -29,6 +30,8 @@ export default function BuildGuard() {
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type !== BUILD_MESSAGE) return;
       setState(event.data.state as BuildState);
+      // The pinned build, for the groups this client is in to compare (src/lib/e2ee/builds.ts)
+      setBuildPinFrom(event.data);
       // The worker says "pinned" once it holds the new manifest, which is when a reload loads the new build
       if (event.data.state === "pinned" && acceptingRef.current) window.location.reload();
     };

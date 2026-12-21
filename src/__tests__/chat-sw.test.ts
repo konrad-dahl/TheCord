@@ -111,8 +111,9 @@ async function installed() {
 
 describe("the first visit", () => {
   it("pins a manifest whose signature verifies, and tells the page", async () => {
-    const { told } = await installed();
-    expect(told.at(-1)).toEqual({ type: "thecord-build", state: "pinned", sequence: 10 });
+    const { told, server } = await installed();
+    // The page is also told which manifest and which key the pin is, as hashes, for the groups it is in to compare
+    expect(told.at(-1)).toEqual({ type: "thecord-build", state: "pinned", sequence: 10, hash: sha(server.manifest), key: sha(OWNER.publicKey) });
   });
 
   it("pins nothing when the build is not signed, the signature is wrong, or the key is missing, and says it is unverified", async () => {
@@ -213,7 +214,7 @@ describe("a changed bundle", () => {
     const accepted = await guard.onFetch(new Request(`${ORIGIN}${ACCEPT_PATH}`, { method: "POST", body: form }));
     expect(accepted?.status).toBe(303);
     expect(accepted?.headers.get("location")).toBe(`${ORIGIN}/servers/1?m=2`);
-    expect(told.at(-1)).toEqual({ type: "thecord-build", state: "pinned", sequence: 11 });
+    expect(told.at(-1)).toEqual({ type: "thecord-build", state: "pinned", sequence: 11, hash: sha(server.manifest), key: sha(OWNER.publicKey) });
     expect(await guard.onFetch(navigate("/servers/1"))).toBeNull();
     const file = await guard.onFetch(get("/_next/static/chunks/app.js"));
     expect(await file?.text()).toBe("console.log('v2')");
@@ -221,10 +222,12 @@ describe("a changed bundle", () => {
 
   it("can be accepted by the open page's own prompt, by message", async () => {
     const { guard, server } = await installed();
+    const pinned = sha(server.manifest);
     server.publish({ sequence: 11, files: V2, signer: OWNER });
     const replies: unknown[] = [];
     await guard.onMessage({ type: "thecord-build-status" }, (m) => replies.push(m));
-    expect(replies).toEqual([{ type: "thecord-build", state: "update", sequence: 10 }]);
+    // While an update waits, what is reported is still the build that is pinned and running
+    expect(replies).toEqual([{ type: "thecord-build", state: "update", sequence: 10, hash: pinned, key: sha(OWNER.publicKey) }]);
     await guard.onMessage({ type: "thecord-build-accept" }, () => undefined);
     expect(await guard.evaluate()).toBe("pinned");
   });

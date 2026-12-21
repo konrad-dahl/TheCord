@@ -1666,6 +1666,13 @@ const en = {
     encryptionTitle: "Encryption",
     encryptionDevices: "Add a new device",
   },
+  buildCheck: {
+    title: "A member's TheCord is not the build yours is",
+    key: (names: string) => `${names}: running a build that was not signed by the key your browser trusts. Do not trust what that client shows or sends.`,
+    unknown: (names: string) => `${names}: running a build that does not match the one your browser pinned, though it claims the same version. Do not trust what that client shows or sends.`,
+    behind: (names: string) => `${names}: running an older build than yours. They may only be out of date.`,
+    several: (count: number) => `${count} members`,
+  },
   sealedChannels: {
     note: "End-to-end encrypted. Only the members of this server can read new messages here.",
     hint: "Enter sends. Shift+Enter adds a line. Messages are encrypted on this device.",
@@ -2682,6 +2689,13 @@ const sv: Dict = {
     safetyButton: "Säkerhetsnummer",
     encryptionTitle: "Kryptering",
     encryptionDevices: "Lägg till en ny enhet",
+  },
+  buildCheck: {
+    title: "En medlems TheCord är inte samma version som din",
+    key: (names: string) => `${names}: kör en version som inte är signerad med nyckeln som din webbläsare litar på. Lita inte på det den klienten visar eller skickar.`,
+    unknown: (names: string) => `${names}: kör en version som inte stämmer med den din webbläsare har fäst, fast den uppger samma versionsnummer. Lita inte på det den klienten visar eller skickar.`,
+    behind: (names: string) => `${names}: kör en äldre version än din. Det kan bara vara att den inte är uppdaterad.`,
+    several: (count: number) => `${count} medlemmar`,
   },
   sealedChannels: {
     note: "End-to-end-krypterat. Bara servrens medlemmar kan läsa nya meddelanden här.",

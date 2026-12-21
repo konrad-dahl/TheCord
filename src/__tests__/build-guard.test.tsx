@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import BuildGuard from "@/components/chat/BuildGuard";
 import { I18nProvider } from "@/i18n/I18nProvider";
+import { getBuildPin, setBuildPinFrom } from "@/lib/build-pin";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -31,6 +32,7 @@ beforeEach(() => {
   root = createRoot(container);
 });
 afterEach(() => {
+  setBuildPinFrom(null);
   act(() => root.unmount());
   container.remove();
   reload.mockClear();
@@ -48,6 +50,19 @@ async function show(lang: "en" | "sv" = "en") {
 const say = (data: unknown) => act(() => worker.say(data));
 
 describe("BuildGuard", () => {
+  it("hands the pinned build to the page's groups: the sequence, the manifest's hash and the key's, from the worker's message", async () => {
+    await show();
+    const pin = { sequence: 12, hash: "sha384-" + "A".repeat(64), key: "sha384-" + "B".repeat(64) };
+    await say({ type: "thecord-build", state: "pinned", ...pin });
+    expect(getBuildPin()).toEqual(pin);
+    // While an update waits the pinned build is still the one that runs
+    await say({ type: "thecord-build", state: "update", ...pin });
+    expect(getBuildPin()).toEqual(pin);
+    // A browser that could not check the signature pins nothing, and reports nothing
+    await say({ type: "thecord-build", state: "unverified", sequence: null, hash: null, key: null });
+    expect(getBuildPin()).toBeNull();
+  });
+
   it("registers the worker and asks it where the build stands, and shows nothing while the build is the pinned one", async () => {
     await show();
     expect(worker.register).toHaveBeenCalledWith("/chat-sw.js");

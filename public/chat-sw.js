@@ -164,11 +164,22 @@ function createBuildGuard(env) {
     return "pinned";
   }
 
+  /**
+   * What the pin is, for the page to tell the groups it is in (src/lib/e2ee/builds.ts): the manifest's sequence, the sha384 of the
+   * manifest's bytes and the sha384 of the key text that signed it. All null when nothing is pinned.
+   */
+  async function pinInfo() {
+    const pin = await readSlot("pin");
+    if (!pin) return { sequence: null, hash: null, key: null };
+    const encoder = new TextEncoder();
+    return { sequence: pin.parsed.sequence, hash: await sha384(encoder.encode(pin.manifest)), key: await sha384(encoder.encode(pin.key.trim())) };
+  }
+
   async function tell(state) {
     current = state;
     if (!env.clients) return;
-    const sequence = (await readSlot("pin"))?.parsed.sequence ?? null;
-    for (const client of await env.clients.matchAll({ type: "window" })) client.postMessage({ type: MESSAGE, state, sequence });
+    const info = await pinInfo();
+    for (const client of await env.clients.matchAll({ type: "window" })) client.postMessage({ type: MESSAGE, state, ...info });
   }
 
   /** Compares what the server publishes now with the pin. One check at a time; the answer is the state, and it is told to the pages. */
@@ -325,7 +336,7 @@ function createBuildGuard(env) {
     if (!data) return;
     if (data.type === STATUS) {
       const state = await evaluate();
-      reply({ type: MESSAGE, state, sequence: (await readSlot("pin"))?.parsed.sequence ?? null });
+      reply({ type: MESSAGE, state, ...(await pinInfo()) });
     } else if (data.type === ACCEPT) {
       await accept();
     }

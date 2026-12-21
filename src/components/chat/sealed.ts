@@ -58,6 +58,8 @@ export interface SealedServer {
    * no message is read and none can be sent. Null once the device can read and write.
    */
   gate: ReactNode | null;
+  /** A note over the messages while there is something the person should know (a member's client on another build); null otherwise. */
+  notice?: ReactNode | null;
   channels: SealedChannels;
   /** The newest messages of a channel as the device holds them, or all of them when `around` names a message (the device has them all). */
   page(channelId: string, around: string | null): Promise<{ messages: ClientMessage[]; hasOlder: boolean }>;

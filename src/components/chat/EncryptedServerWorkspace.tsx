@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ServerWorkspace, { type ServerWorkspaceProps } from "./ServerWorkspace";
+import BuildWarnings, { type NamedBuildWarning } from "./BuildWarnings";
 import { SealedServerName } from "./SealedNames";
 import type { ClientMessage } from "./ChatContainer";
 import type { SearchHit, SearchState } from "./MessageSearch";
@@ -12,6 +13,7 @@ import IdentitySetup from "@/components/e2ee/IdentitySetup";
 import type { IdentityEvent, Subscribe } from "@/components/e2ee/types";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { AttachmentWire } from "@/lib/attachments";
+import { useBuildPin } from "@/lib/build-pin";
 import { isInlineImage, UNKNOWN_TYPE } from "@/lib/file-type";
 import type { ChannelMessageView } from "@/lib/e2ee/channels";
 import type { FileRef } from "@/lib/e2ee/dm-protocol";
@@ -72,6 +74,9 @@ function startOfDay(date: string, plusDays = 0): number {
  * panel holds the identity screens; until it is in the server's group, a note says why. What the server held as plaintext before the
  * switch is a read-only list of its own above the messages, labelled legacy.
  *
+ * Each client also tells the group which build it runs (the pin of the chat origin's service worker) and warns when a member's
+ * differs from its own (src/lib/e2ee/builds.ts); that rides the same messages and the same events.
+ *
  * Nothing here polls: the person's stream says that a message was stored in a group (`e2ee.message`, no content), that a device asked
  * into the group (`e2ee.join.requested`, answered by an owner's or a moderator's device), that a member was approved
  * (`e2ee.join.approved`) or that this person's device was added to the group (`e2ee.join.admitted`), and each is answered once.
@@ -90,6 +95,10 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   // The server's own name as this device opened it (null while it holds no name key for it)
   const [serverName, setServerName] = useState<string | null>(null);
   const published = useRef(false);
+  // The build this client runs, as the service worker pinned it, and the members whose reported build does not match it
+  const pin = useBuildPin();
+  const pinRef = useRef(pin);
+  const [buildWarnings, setBuildWarnings] = useState<NamedBuildWarning[]>([]);
 
   // The device's state is read once it is open, from an external system
   useEffect(() => {
@@ -187,6 +196,31 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     }
   }, [client, serverId, serverNameSealed]);
 
+  /** Sends this client's pinned build into the group (nothing while there is no pin), for the other members' clients to compare. */
+  const publishBuild = useCallback(async () => {
+    const mine = pinRef.current;
+    if (!client || !mine || !groupId.current) return;
+    try {
+      await client.builds.publish(groupId.current, mine);
+    } catch (error) {
+      if ((error as Error)?.message !== "closed") console.error("Failed to send this client's build:", error);
+    }
+  }, [client]);
+
+  /** The members whose reported build does not match the one pinned here, from the reports the device has opened. */
+  const checkBuilds = useCallback(async () => {
+    if (!client) return;
+    try {
+      // A person who is no longer a member is not warned about; the others are named as the page's member list names them
+      const found = (await client.builds.warnings(serverId, pinRef.current))
+        .filter((w) => w.userId !== viewerId && people.current.members.some((m) => m.id === w.userId))
+        .map((w): NamedBuildWarning => ({ userId: w.userId, kind: w.kind, name: userOf(w.userId).name }));
+      setBuildWarnings((prev) => (JSON.stringify(prev) === JSON.stringify(found) ? prev : found));
+    } catch (error) {
+      if ((error as Error)?.message !== "closed") console.error("Failed to compare the members' builds:", error);
+    }
+  }, [client, serverId, viewerId, userOf]);
+
   /** Takes in what the group holds (and the read markers of the person's other devices) and tells the page. */
   const receive = useCallback(async () => {
     if (!client) return;
@@ -195,14 +229,16 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         await client.dm.receiveMarkers().catch(() => undefined);
         // The name key first: reading the channels acknowledges every message of the group, the key's among them
         await takeNames();
+        // The channel reader opens every message of the group, the members' build reports among them
         await client.channels.receive(serverId);
+        await checkBuilds();
       });
       notify();
     } catch (error) {
       // A page that was left while it read closed the device under it; any other failure is read again with the next event
       if ((error as Error)?.message !== "closed") console.error("Failed to read the server's encrypted channels:", error);
     }
-  }, [client, serverId, serial, notify, takeNames]);
+  }, [client, serverId, serial, notify, takeNames, checkBuilds]);
 
   /** Makes the server's group or asks into it, adds the members' devices that are missing, and reads. */
   const openGroup = useCallback(async () => {
@@ -213,6 +249,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       setStanding(!result.groupId ? "waiting" : !result.joined ? "joining" : "ready");
       if (result.joined) {
         await serial(() => client.dm.syncDevices().catch(() => undefined));
+        await serial(publishBuild);
         // The owner's device that switched the server sends the name key once a page of it is open: members added while it was away get it now
         if (currentMember.role === "OWNER" && !published.current) {
           published.current = true;
@@ -225,7 +262,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       if (!(error as { name?: string })?.name?.includes("SetupRequired")) console.error("Failed to open the server's encrypted channels:", error);
       setStanding("failed");
     }
-  }, [client, serverId, serial, receive, publishNameKey, currentMember.role]);
+  }, [client, serverId, serial, receive, publishNameKey, publishBuild, currentMember.role]);
 
   useEffect(() => {
     if (!client || !ready) return;
@@ -258,7 +295,10 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
           // A device admitted into the group reads from its join on: the name key is sent again for it
           void serial(async () => {
             const admitted = await client.channels.admit(serverId).catch(() => null);
-            if (admitted && admitted.added.length > 0) await publishNameKey();
+            if (admitted && admitted.added.length > 0) {
+              await publishNameKey();
+              await publishBuild();
+            }
           });
         }
       } else if (signal.type === "e2ee.join.approved") {
@@ -270,7 +310,17 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         if (signal.groupId === groupId.current) void serial(() => client.applyRemovals(signal.groupId).catch(() => undefined));
       }
     });
-  }, [client, ready, direct, serverId, receive, openGroup, serial, publishNameKey]);
+  }, [client, ready, direct, serverId, receive, openGroup, serial, publishNameKey, publishBuild]);
+
+  // The worker pinned a build, or a new one (the person accepted an update): the group is told, and what it holds is compared again
+  useEffect(() => {
+    pinRef.current = pin;
+    if (!client || !ready || standingRef.current !== "ready") return;
+    void serial(async () => {
+      await publishBuild();
+      await checkBuilds();
+    });
+  }, [pin, client, ready, serial, publishBuild, checkBuilds]);
 
   // ---- the objects the shared pages are given ----
 
@@ -376,6 +426,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     };
     return {
       gate,
+      notice: buildWarnings.length > 0 ? <BuildWarnings warnings={buildWarnings} /> : null,
       names: device
         ? {
             channels: async (list: SealedListed[]) => {
@@ -428,7 +479,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     };
     // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels, client, serverId, toClient, serial, ready, standing, phase?.kind]);
+  }, [channels, client, serverId, toClient, serial, ready, standing, phase?.kind, buildWarnings]);
 
   return (
     <SealedServerName name={serverName}>

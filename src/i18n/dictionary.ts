@@ -1149,6 +1149,8 @@ const en = {
     text: "The address is wrong, or the page was removed.",
     back: "Back to the start",
   },
+  // What the chat client draws while a screen's data is read from /api/chat, and when the read fails
+  chatClient: { loading: "Loading…", failed: "The page could not be loaded. Check your connection and try again.", retry: "Try again" },
   landing: {
     title: "Chat servers for closed groups",
     lead: "Create a server, share its invite link and talk. Owners, moderators and guests each get the permissions their role carries.",
@@ -2190,6 +2192,7 @@ const sv: Dict = {
     text: "Adressen är fel, eller så har sidan tagits bort.",
     back: "Tillbaka till start",
   },
+  chatClient: { loading: "Laddar…", failed: "Sidan kunde inte laddas. Kontrollera anslutningen och försök igen.", retry: "Försök igen" },
   landing: {
     title: "Chattservrar för slutna grupper",
     lead: "Skapa en server, dela dess inbjudningslänk och prata. Ägare, moderatorer och gäster får var och en de behörigheter som deras roll ger.",

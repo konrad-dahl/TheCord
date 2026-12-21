@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { E2eeClient } from "@/lib/e2ee/client";
+import type { E2eeClient } from "@/lib/e2ee/client";
 
 /** Where the person's device stands: being opened, not openable in this browser, or open (its `state` says whether it is ready). */
 export type E2eePhase = { kind: "starting" } | { kind: "failed"; error: unknown } | { kind: "open"; client: E2eeClient };
@@ -26,7 +26,8 @@ export default function E2eeProvider({ enabled, profile, open, children }: { ena
   useEffect(() => {
     let cancelled = false;
     let opened: E2eeClient | null = null;
-    (openRef.current ? openRef.current() : E2eeClient.open({ enabled, profile })).then(
+    // The client (its worker and its wasm) is loaded here, when a device is opened, and not with the page that mounts the provider
+    (openRef.current ? openRef.current() : import("@/lib/e2ee/client").then(({ E2eeClient }) => E2eeClient.open({ enabled, profile }))).then(
       (client) => {
         // The page left before the device was open: close it again, and the next mount opens its own
         if (cancelled) return client.close();

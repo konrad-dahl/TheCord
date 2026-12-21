@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
+import { enterReturn } from "@/lib/chat-origin";
 import { post } from "@/lib/second-factor-client";
 import CodeForm from "./CodeForm";
 import PasskeyAdd from "./PasskeyAdd";
@@ -14,7 +15,9 @@ import { factorMessage } from "./second-factor-errors";
 /**
  * What a signed-in person sees in place of the app until their session holds a proof of the second factor: the set-up
  * (an authenticator app or a passkey) for a person who has none, and the check for one who has. When it succeeds the
- * server renders the same address again, now with the proof, and the page they came for shows.
+ * server renders the same address again, now with the proof, and the page they came for shows. When the address carries a way
+ * back to /chat-enter (`enterReturn`: the person was sent here from the chat origin's way in), the person goes there instead, and
+ * /chat-enter hands the chat origin a proof made from this one.
  */
 export default function SecondFactorGate({
   step,
@@ -30,7 +33,11 @@ export default function SecondFactorGate({
   const router = useRouter();
   const { t } = useI18n();
   const [, startTransition] = useTransition();
-  const done = () => startTransition(() => router.refresh());
+  const done = () => {
+    const back = enterReturn(window.location.search);
+    if (back) window.location.assign(back);
+    else startTransition(() => router.refresh());
+  };
 
   if (impersonated) {
     return (

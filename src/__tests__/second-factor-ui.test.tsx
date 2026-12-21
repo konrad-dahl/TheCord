@@ -161,6 +161,32 @@ describe("the check a session shows before the app opens", () => {
     expect(router.refresh).toHaveBeenCalled();
   });
 
+  it("goes back to the way into the chat when the address names one, and renders the page again otherwise", async () => {
+    const back = `/chat-enter?to=%2Fservers%2F1&n=${"a".repeat(43)}`;
+    for (const [search, expected] of [
+      [`?enter=${encodeURIComponent(back)}`, back],
+      ["?enter=https%3A%2F%2Fevil.example%2F", null],
+      ["?enter=%2F%2Fevil.example", null],
+      ["?enter=%2Fsettings", null],
+      ["", null],
+    ] as const) {
+      const assign = vi.fn();
+      vi.stubGlobal("location", { search, assign });
+      router.refresh.mockReset();
+      show(<SecondFactorGate step="verify" totp passkeys={0} />);
+      answers(ok);
+      await type(container.querySelector("input")!, "654321");
+      await submit(container.querySelector("form"));
+      if (expected) {
+        expect(assign, search).toHaveBeenCalledWith(expected);
+        expect(router.refresh, search).not.toHaveBeenCalled();
+      } else {
+        expect(assign, search).not.toHaveBeenCalled();
+        expect(router.refresh, search).toHaveBeenCalled();
+      }
+    }
+  });
+
   it("says when the factor is locked, in minutes", async () => {
     show(<SecondFactorGate step="verify" totp passkeys={0} />);
     answers({ status: 429, body: { error: "locked", retryAfterSeconds: 900 } });

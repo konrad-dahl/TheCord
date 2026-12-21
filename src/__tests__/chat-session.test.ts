@@ -18,7 +18,10 @@ import {
   resetSpentTickets,
   sessionLive,
   signChatSession,
+  wayInJustRan,
+  WAY_IN_RECENT_MS,
 } from "@/lib/chat-session";
+import { mac } from "@/lib/second-factor/crypto";
 import { setClerkApi, type ClerkSessionAnswer } from "@/lib/clerk-api";
 
 const KEY = Buffer.alloc(32, 7).toString("base64");
@@ -37,6 +40,12 @@ function fakeClerk(answers: ClerkSessionAnswer["status"][]) {
   return asked;
 }
 
+/** A value signed the way the app signs one, whatever its fields: what an earlier release of this code would have made. */
+const signedAs = (purpose: "chat-ticket" | "chat-session", fields: unknown[]) => {
+  const body = Buffer.from(JSON.stringify(fields)).toString("base64url");
+  return `${body}.${mac(purpose, body)}`;
+};
+
 const withCookie = (value: string) => new Headers({ cookie: `a=b; thecord_chat=${value}; c=d` });
 
 beforeEach(() => {
@@ -50,7 +59,7 @@ afterEach(() => {
 });
 
 describe("the ticket", () => {
-  const ticket = () => ({ ...PERSON, nonceHash: newEnterNonce().hash, to: "/servers/1" });
+  const ticket = () => ({ ...PERSON, userId: "u_1", verifiedAt: NOW - 90_000, nonceHash: newEnterNonce().hash, to: "/servers/1" });
 
   it("gives back what was put in, once", () => {
     const made = ticket();
@@ -68,13 +77,34 @@ describe("the ticket", () => {
   it("is refused when it has been changed, signed with another key or cut", () => {
     const value = mintTicket(ticket(), NOW);
     const [body, signature] = value.split(".");
-    const forged = Buffer.from(JSON.stringify([1, "user_2", "sess_1", "x", "/servers", NOW + 1000, "id"])).toString("base64url");
+    const forged = Buffer.from(JSON.stringify([2, "user_2", "u_2", "sess_1", NOW, "x", "/servers", NOW + 1000, "id"])).toString("base64url");
     expect(redeemTicket(`${forged}.${signature}`, NOW)).toBeNull();
     expect(redeemTicket(`${body}.`, NOW)).toBeNull();
     expect(redeemTicket(body, NOW)).toBeNull();
     expect(redeemTicket("", NOW)).toBeNull();
     vi.stubEnv("TWO_FACTOR_KEY", Buffer.alloc(32, 9).toString("base64"));
     expect(redeemTicket(value, NOW)).toBeNull();
+  });
+
+  it("carries the person's id and when the second factor was last shown, unchanged", () => {
+    const made = ticket();
+    expect(redeemTicket(mintTicket(made, NOW), NOW + 1)).toMatchObject({ userId: "u_1", verifiedAt: NOW - 90_000 });
+  });
+
+  it("from before the second factor crossed (the old field count) is refused cleanly, though its signature is ours", () => {
+    const old = signedAs("chat-ticket", [1, "user_1", "sess_1", newEnterNonce().hash, "/servers/1", NOW + 30_000, "id_old"]);
+    expect(() => redeemTicket(old, NOW)).not.toThrow();
+    expect(redeemTicket(old, NOW)).toBeNull();
+  });
+
+  it("with the right version and the wrong number of fields, or a field of the wrong kind, is refused", () => {
+    const hash = newEnterNonce().hash;
+    const fields = (n: number) => [2, "user_1", "u_1", "sess_1", NOW, hash, "/servers/1", NOW + 30_000, "id_n"].slice(0, n);
+    expect(redeemTicket(signedAs("chat-ticket", fields(9)), NOW)).not.toBeNull();
+    expect(redeemTicket(signedAs("chat-ticket", fields(8)), NOW)).toBeNull();
+    expect(redeemTicket(signedAs("chat-ticket", [...fields(9), "extra"]), NOW)).toBeNull();
+    expect(redeemTicket(signedAs("chat-ticket", [2, "user_1", "u_1", "sess_1", "yesterday", hash, "/servers/1", NOW + 30_000, "id_t"]), NOW)).toBeNull();
+    expect(redeemTicket(signedAs("chat-ticket", [3, "user_1", "u_1", "sess_1", NOW, hash, "/servers/1", NOW + 30_000, "id_v"]), NOW)).toBeNull();
   });
 
   it("is not a chat cookie, and a chat cookie is not a ticket", () => {
@@ -101,10 +131,23 @@ describe("the chat cookie", () => {
   it("runs out, and is nothing when it was changed or signed with another key", () => {
     const value = signChatSession(PERSON, NOW);
     expect(readChatCookie(withCookie(value), NOW + CHAT_SESSION_MS)).toBeNull();
-    const forged = `${Buffer.from(JSON.stringify([1, "user_2", "sess_1", NOW + 1000])).toString("base64url")}.${value.split(".")[1]}`;
+    const forged = `${Buffer.from(JSON.stringify([2, "user_2", "sess_1", NOW + 1000, NOW])).toString("base64url")}.${value.split(".")[1]}`;
     expect(readChatCookie(withCookie(forged), NOW)).toBeNull();
     vi.stubEnv("TWO_FACTOR_KEY", Buffer.alloc(32, 9).toString("base64"));
     expect(readChatCookie(withCookie(value), NOW)).toBeNull();
+  });
+
+  it("of an earlier shape (no time it was given) is nobody, though it is signed by us", () => {
+    const old = signedAs("chat-session", [1, "user_1", "sess_1", NOW + CHAT_SESSION_MS]);
+    expect(readChatCookie(withCookie(old), NOW + 1)).toBeNull();
+  });
+
+  it("says the way in has just run for a minute after it was given, and not after", () => {
+    const headers = withCookie(signChatSession(PERSON, NOW));
+    expect(wayInJustRan(headers, NOW + 1)).toBe(true);
+    expect(wayInJustRan(headers, NOW + WAY_IN_RECENT_MS - 1)).toBe(true);
+    expect(wayInJustRan(headers, NOW + WAY_IN_RECENT_MS)).toBe(false);
+    expect(wayInJustRan(new Headers(), NOW)).toBe(false);
   });
 
   it("is nobody when there is no cookie or no application key", () => {

@@ -1,7 +1,7 @@
 // Which origin a request came to, and which pages belong to which (docs/decisions/chat-origin.md). The chat client runs on
 // its own origin, which loads no Clerk script; the rest of the site stays on the main origin. This file imports nothing
 // that needs a server, because the proxy reads it.
-import { langOf, matchRoute, routes, SITE, type RouteKey } from "@/site/routes";
+import { langOf, matchRoute, pathTo, routes, SITE, type RouteKey } from "@/site/routes";
 
 /** The request header the proxy sets on a request that came to the chat origin. A value a client sends is always replaced. */
 export const CHAT_HEADER = "x-chat-origin";
@@ -116,9 +116,40 @@ export function startUrl(split: ChatSplit, path: string): string {
   return `${split.chat}/chat-start?to=${encodeURIComponent(path)}`;
 }
 
+/** The path and query of /chat-enter, which the main origin answers; `enterUrl` puts the main origin in front of it. */
+export function enterPath(path: string, nonceHash?: string): string {
+  return `/chat-enter?to=${encodeURIComponent(path)}${nonceHash ? `&n=${encodeURIComponent(nonceHash)}` : ""}`;
+}
+
 /** The address on the main origin that signs the visitor in and hands the browser with this nonce hash a ticket for the chat origin. */
 export function enterUrl(split: ChatSplit, path: string, nonceHash?: string): string {
-  return `${split.main}/chat-enter?to=${encodeURIComponent(path)}${nonceHash ? `&n=${encodeURIComponent(nonceHash)}` : ""}`;
+  return `${split.main}${enterPath(path, nonceHash)}`;
+}
+
+/** The query parameter of the main origin's second-factor screen that names where to go once the person has shown a factor. */
+export const ENTER_RETURN_PARAM = "enter";
+
+/**
+ * Where /chat-enter sends a person whose second factor is not "ok": the page of the main origin that shows the set-up or the
+ * check in place of itself (the settings page; `secondFactorBarrier` is the same screen every page uses), with the way back to
+ * /chat-enter. The screen reads the way back from the address when the factor is shown (`enterReturn`).
+ */
+export function secondFactorUrl(split: ChatSplit, path: string, nonceHash: string): string {
+  return `${split.main}${pathTo(langOf(path), "settings")}?${ENTER_RETURN_PARAM}=${encodeURIComponent(enterPath(path, nonceHash))}`;
+}
+
+/**
+ * The way back the second-factor screen may follow, read from the address's query: a path of /chat-enter on this origin and
+ * nothing else (one slash and no second, no address, no backslash), so the parameter cannot be made to lead anywhere else.
+ */
+export function enterReturn(search: string): string | null {
+  const value = new URLSearchParams(search).get(ENTER_RETURN_PARAM);
+  return value !== null && /^\/chat-enter\?[A-Za-z0-9%._~&=!*'()-]*$/.test(value) ? value : null;
+}
+
+/** Where a page of the chat origin whose second-factor step is not "ok" sends the person: the start of the way in, back to this same page, so the proof is renewed through the main origin. */
+export function wayInUrl(split: ChatSplit, path: string | null): string {
+  return startUrl(split, safeChatTarget(path));
 }
 
 /** Whether a request came to the chat origin (by its host), with the split on. */

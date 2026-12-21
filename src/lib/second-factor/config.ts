@@ -1,3 +1,5 @@
+import { chatSplit } from "../chat-origin";
+
 /**
  * TheCord's own second factor (D-0417: Clerk's MFA is paid and instance-wide, and the Clerk instance is shared with other
  * projects, so nothing here touches Clerk's settings). Every number the factor depends on is named here once.
@@ -32,7 +34,11 @@ export function secondFactorExempt(env: Record<string, string | undefined> = pro
   return env.NEXT_PUBLIC_AUTH_MODE === "demo" && env.NODE_ENV !== "production";
 }
 
-/** The WebAuthn relying party: the host name of TheCord, and the origins a browser may sign for it. */
+/**
+ * The WebAuthn relying party: the host name of TheCord, and the origins a browser may sign for it. With the chat origin on, it
+ * is one of them: a passkey is bound to the id (`thecord.konradsystems.se`), and WebAuthn lets a page on any host under that
+ * id use it, so the check and the set-up that run on the chat origin sign for the same relying party.
+ */
 export function relyingParty(env: Record<string, string | undefined> = process.env): { id: string; name: string; origins: string[] } {
   const production = env.NODE_ENV === "production";
   const id = (env.WEBAUTHN_RP_ID ?? (production ? "thecord.konradsystems.se" : "localhost")).trim().toLowerCase();
@@ -41,5 +47,7 @@ export function relyingParty(env: Record<string, string | undefined> = process.e
     .map((origin) => origin.trim().replace(/\/+$/, "").toLowerCase())
     .filter(Boolean);
   const origins = listed.length > 0 ? listed : [production ? `https://${id}` : "http://localhost:3000"];
+  const chat = chatSplit(env)?.chat.toLowerCase();
+  if (chat && !origins.includes(chat)) origins.push(chat);
   return { id, name: "TheCord", origins };
 }

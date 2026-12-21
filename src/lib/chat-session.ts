@@ -2,7 +2,9 @@
 // Clerk script and runs no Clerk handshake, so it has a session of its own: a signed, HTTP-only cookie that names the person and
 // the Clerk session they signed in with. It is given in exchange for a ticket, which the main origin makes for a person whose
 // Clerk session it has just checked. The ticket lives one minute, works once and is tied to the browser that asked for it.
-// Every request on the chat origin then checks, through Clerk's Backend API, that the Clerk session is still active.
+// Every request on the chat origin then checks, through Clerk's Backend API, that the Clerk session is still active. TheCord's
+// own second factor crosses with the ticket as well: the ticket carries the person's id and the time their factor was last
+// shown on the main origin, and the chat origin writes its own proof cookie from them (src/app/chat-session/route.ts).
 import { createHash, randomBytes } from "node:crypto";
 import { clerkApi, type ClerkSessionAnswer } from "./clerk-api";
 import { mac, safeEqual } from "./second-factor/crypto";
@@ -32,24 +34,38 @@ export interface ChatIdentity {
 }
 
 export interface Ticket extends ChatIdentity {
+  /** The app's id for the person (`User.id`), which the proof of the second factor is bound to. */
+  userId: string;
+  /** When the person last showed a second factor on the main origin (the proof's `verifiedAt`); the ten-minute rule reads it on the chat origin too. */
+  verifiedAt: number;
   /** The hash of the nonce in the browser's thecord_enter cookie. */
   nonceHash: string;
   /** The chat path to land on. */
   to: string;
 }
 
-function seal(purpose: "chat-ticket" | "chat-session", fields: unknown[]): string {
-  const body = Buffer.from(JSON.stringify(fields)).toString("base64url");
+/**
+ * What each signed value is: the number its first field carries and how many fields it holds. A value of an earlier shape (a
+ * ticket made before the second factor crossed, which has seven fields) is refused here, whatever its signature says.
+ */
+const SHAPES = {
+  "chat-ticket": { version: 2, fields: 9 },
+  "chat-session": { version: 2, fields: 5 },
+} as const;
+
+function seal(purpose: keyof typeof SHAPES, fields: unknown[]): string {
+  const body = Buffer.from(JSON.stringify([SHAPES[purpose].version, ...fields])).toString("base64url");
   return `${body}.${mac(purpose, body)}`;
 }
 
-function open(purpose: "chat-ticket" | "chat-session", value: string): unknown[] | null {
+function open(purpose: keyof typeof SHAPES, value: string): unknown[] | null {
   const [body, signature, extra] = value.split(".");
   if (!body || !signature || extra !== undefined) return null;
   if (!safeEqual(signature, mac(purpose, body))) return null;
   try {
     const fields = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
-    return Array.isArray(fields) && fields[0] === 1 ? fields : null;
+    const shape = SHAPES[purpose];
+    return Array.isArray(fields) && fields[0] === shape.version && fields.length === shape.fields ? fields : null;
   } catch {
     return null;
   }
@@ -80,7 +96,16 @@ export const isNonceHash = (value: string | null | undefined): value is string =
 
 /** Makes the ticket for a person whose Clerk session the caller has just checked. */
 export function mintTicket(ticket: Ticket, now = Date.now()): string {
-  return seal("chat-ticket", [1, ticket.clerkId, ticket.sessionId, ticket.nonceHash, ticket.to, now + TICKET_TTL_MS, randomBytes(12).toString("base64url")]);
+  return seal("chat-ticket", [
+    ticket.clerkId,
+    ticket.userId,
+    ticket.sessionId,
+    ticket.verifiedAt,
+    ticket.nonceHash,
+    ticket.to,
+    now + TICKET_TTL_MS,
+    randomBytes(12).toString("base64url"),
+  ]);
 }
 
 // A ticket works once. The chat origin and the main origin are one process, so the tickets spent are kept in its memory until
@@ -97,34 +122,53 @@ export function resetSpentTickets(): void {
 export function redeemTicket(value: string, now = Date.now()): Ticket | null {
   const fields = open("chat-ticket", value);
   if (!fields) return null;
-  const [, clerkId, sessionId, nonceHash, to, until, id] = fields;
-  if (!isText(clerkId) || !isText(sessionId) || !isText(nonceHash) || !isText(to) || !isText(id) || typeof until !== "number") return null;
+  const [, clerkId, userId, sessionId, verifiedAt, nonceHash, to, until, id] = fields;
+  if (!isText(clerkId) || !isText(userId) || !isText(sessionId) || !isText(nonceHash) || !isText(to) || !isText(id)) return null;
+  if (typeof until !== "number" || typeof verifiedAt !== "number" || !Number.isFinite(verifiedAt)) return null;
   if (now >= until || until > now + TICKET_TTL_MS + 1000) return null;
   for (const [key, expires] of spent) if (expires <= now) spent.delete(key);
   if (spent.has(id) || spent.size >= MAX_REMEMBERED) return null;
   spent.set(id, until);
-  return { clerkId, sessionId, nonceHash, to };
+  return { clerkId, userId, sessionId, verifiedAt, nonceHash, to };
 }
 
 /** The value of the chat cookie for this person. */
 export function signChatSession(identity: ChatIdentity, now = Date.now()): string {
-  return seal("chat-session", [1, identity.clerkId, identity.sessionId, now + CHAT_SESSION_MS]);
+  return seal("chat-session", [identity.clerkId, identity.sessionId, now + CHAT_SESSION_MS, now]);
 }
 
-/** Who the chat cookie of a request names, when its signature holds and it has not run out; Clerk is not asked. */
-export function readChatCookie(headers: Headers, now = Date.now()): ChatIdentity | null {
+function readChatFields(headers: Headers, now: number): (ChatIdentity & { issuedAt: number }) | null {
   const raw = cookieFrom(headers, CHAT_SESSION_COOKIE);
   if (!raw) return null;
   try {
     const fields = open("chat-session", raw);
     if (!fields) return null;
-    const [, clerkId, sessionId, until] = fields;
-    if (!isText(clerkId) || !isText(sessionId) || typeof until !== "number" || now >= until) return null;
-    return { clerkId, sessionId };
+    const [, clerkId, sessionId, until, issuedAt] = fields;
+    if (!isText(clerkId) || !isText(sessionId) || typeof until !== "number" || typeof issuedAt !== "number" || now >= until) return null;
+    return { clerkId, sessionId, issuedAt };
   } catch {
     // No application key: nothing can be checked, so nobody is signed in
     return null;
   }
+}
+
+/** Who the chat cookie of a request names, when its signature holds and it has not run out; Clerk is not asked. */
+export function readChatCookie(headers: Headers, now = Date.now()): ChatIdentity | null {
+  const read = readChatFields(headers, now);
+  return read ? { clerkId: read.clerkId, sessionId: read.sessionId } : null;
+}
+
+/** How long after the chat cookie was given a way in that has just run still counts as just run (see `wayInJustRan`). */
+export const WAY_IN_RECENT_MS = 60 * 1000;
+
+/**
+ * Whether the chat cookie of this request was given less than a minute ago, which is to say the way in (/chat-start,
+ * /chat-enter, /chat-session) has just run. A page whose second-factor step is not "ok" right after it does not send the person
+ * round the way in a second time: that would be a loop, so it shows the check on the chat origin itself.
+ */
+export function wayInJustRan(headers: Headers, now = Date.now()): boolean {
+  const read = readChatFields(headers, now);
+  return read !== null && now - read.issuedAt < WAY_IN_RECENT_MS;
 }
 
 interface Verdict {

@@ -8,14 +8,14 @@ import { langOf, matchRoute, type RouteKey } from "@/site/routes";
 
 /** The screen an address is, with the endpoint that answers for it. `family` keeps what is on show while the address moves inside one. */
 export interface Screen {
-  key: Extract<RouteKey, "servers" | "server" | "channel" | "messages" | "conversation">;
+  key: Extract<RouteKey, "servers" | "server" | "serverSettings" | "serverReports" | "channel" | "messages" | "conversation">;
   params: Record<string, string>;
   lang: Lang;
   url: string;
   family: string;
 }
 
-const SCREENS = new Set<string>(["servers", "server", "channel", "messages", "conversation"]);
+const SCREENS = new Set<string>(["servers", "server", "serverSettings", "serverReports", "channel", "messages", "conversation"]);
 
 /** An address with no trailing slash, as the proxy reads one (a path of the chat pages is never written with it). */
 export function cleanPath(pathname: string): string {
@@ -42,6 +42,22 @@ export function screenOf(pathname: string, search: string): Screen | null {
       url = `/api/chat/servers/${id}`;
       family = `server:${id}`;
       break;
+    case "serverSettings": {
+      // The moderation log pages backwards: `before` is the id of the last entry of the page before. A page of it is a family of its own,
+      // so a move to the settings never shows the server's channel data (another shape) while it waits
+      url = `/api/chat/servers/${id}/settings`;
+      family = `settings:${id}`;
+      const before = new URLSearchParams(search).get("before");
+      if (before) url += `?${new URLSearchParams({ before })}`;
+      return { key, params: hit.params, lang, url, family };
+    }
+    case "serverReports": {
+      // `show=handled` is the handled tab; anything else is the open one, as the page reads it
+      url = `/api/chat/servers/${id}/reports`;
+      family = `reports:${id}`;
+      if (new URLSearchParams(search).get("show") === "handled") url += "?show=handled";
+      return { key, params: hit.params, lang, url, family };
+    }
     case "channel":
       url = `/api/chat/servers/${id}/channels/${channelId}`;
       family = `server:${id}`;

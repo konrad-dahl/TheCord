@@ -61,7 +61,7 @@ export function originOfRequest(headers: Headers, split: ChatSplit): "chat" | "m
 }
 
 /** The pages of the chat client: the servers (and what is under one) and the direct messages, in both languages. */
-const CHAT_KEYS: RouteKey[] = ["servers", "server", "serverSettings", "serverReports", "channel", "messages", "conversation"];
+export const CHAT_KEYS: RouteKey[] = ["servers", "server", "serverSettings", "serverReports", "channel", "messages", "conversation"];
 
 /** The first path segment of the chat client's pages, in each language. */
 const CHAT_BASES = [routes.sv.servers, routes.sv.messages, routes.en.servers, routes.en.messages];

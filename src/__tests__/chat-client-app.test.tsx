@@ -14,6 +14,9 @@ import BannedNotice from "@/site/pages/BannedNotice";
 import NotFound from "@/site/NotFound";
 import TermsGate from "@/site/pages/TermsGate";
 import { E2EE_TERMS_VERSION, TERMS_VERSION } from "@/lib/terms";
+import { CHAT_KEYS } from "@/lib/chat-origin";
+import { screenOf } from "../chat-client/data";
+import { matchRoute, pathTo, routes } from "@/site/routes";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -332,9 +335,199 @@ describe("the direct messages", () => {
   });
 });
 
+const entry = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  action: "KICK",
+  actor: { id: "u-anna", name: "Anna", avatarId: null },
+  target: { id: "u-bob", name: "Bob", avatarId: null },
+  reason: "Rude",
+  durationSeconds: null,
+  role: null,
+  createdAt: "2026-12-15T12:00:00.000Z",
+  ...over,
+});
+const settingsOk = (over: Record<string, unknown> = {}) => ({
+  kind: "ok",
+  serverId: "s1",
+  server: { name: "Crew", iconId: null, description: null, requireApproval: false },
+  role: "MODERATOR",
+  transferCandidates: [],
+  pending: [],
+  audit: { entries: [entry("e1")], nextBefore: "e1" },
+  before: null,
+  bans: [{ id: "b1", userId: "u-bob", user: { id: "u-bob", name: "Bob", avatarId: null }, reason: "Spam", createdAt: "2026-12-15T12:00:00.000Z", canUnban: true }],
+  cutover: null,
+  ...over,
+});
+const reportRow = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  reason: "SPAM",
+  note: "A note",
+  createdAt: "2026-12-15T12:00:00.000Z",
+  handledAt: null,
+  handledBy: null,
+  reporter: "Gus",
+  target: { id: "u-bob", name: "Bob", avatarId: null },
+  text: "<b>buy now</b>",
+  kind: "message",
+  messageGone: false,
+  ...over,
+});
+const reportsOk = (over: Record<string, unknown> = {}) => ({ kind: "ok", serverId: "s1", serverName: "Crew", showHandled: false, reports: [reportRow("r1")], ...over });
+
+describe("a server's settings", () => {
+  it.each(["sv", "en"] as const)("is drawn from /api/chat/servers/[id]/settings in %s, with the log and the ban list", async (lang) => {
+    answers["/api/chat/servers/s1/settings"] = { body: settingsOk() };
+    await open(pathTo(lang, "serverSettings", { id: "s1" }));
+    const d = dictionary[lang].serverSettings;
+    expect(fetched).toContain("/api/chat/servers/s1/settings");
+    expect(host.querySelector("header.header")).toBeTruthy();
+    expect(host.querySelector(".page.server-settings")).toBeTruthy();
+    expect(host.querySelector(".page-title")?.textContent).toBe(d.title);
+    expect(host.querySelector(".eyebrow")?.textContent).toBe("Crew");
+    expect(host.querySelector(".audit-badge")?.textContent).toBe(d.actions.KICK);
+    expect(host.querySelector(".ban-name")?.textContent).toBe("Bob");
+    expect(host.querySelector(".ban-reason")?.textContent).toBe("Spam");
+    // a moderator is not offered the owner's forms
+    expect(host.querySelector("#identity-heading")).toBeNull();
+    expect(host.querySelector("#danger-heading")).toBeNull();
+    expect(host.querySelector<HTMLAnchorElement>(".page-header a.btn")?.getAttribute("href")).toBe(pathTo(lang, "server", { id: "s1" }));
+  });
+
+  it("draws the owner's forms for an owner, and no lift of a ban the role does not outrank", async () => {
+    answers["/api/chat/servers/s1/settings"] = {
+      body: settingsOk({ role: "OWNER", bans: [{ id: "b1", userId: "u-bob", user: { id: "u-bob", name: "Bob", avatarId: null }, reason: "Spam", createdAt: "2026-12-15T12:00:00.000Z", canUnban: false }] }),
+    };
+    await open("/en/servers/s1/settings");
+    expect(host.querySelector("#identity-heading")).toBeTruthy();
+    expect(host.querySelector("#danger-heading")).toBeTruthy();
+    expect(host.querySelector(".ban-item button")).toBeNull();
+  });
+
+  it("pages backwards with before: the older link carries the entry, and the address reads the page after it", async () => {
+    answers["/api/chat/servers/s1/settings"] = { body: settingsOk() };
+    answers["/api/chat/servers/s1/settings?before=e1"] = { body: settingsOk({ before: "e1", audit: { entries: [entry("e0", { action: "BAN" })], nextBefore: null } }) };
+    await open("/en/servers/s1/settings");
+    const older = host.querySelector<HTMLAnchorElement>(".audit-paging a")!;
+    expect(older.getAttribute("href")).toBe("/en/servers/s1/settings?before=e1");
+    expect(host.querySelector(".audit-paging a")?.textContent).toBe(dictionary.en.serverSettings.older);
+    act(() => older.click());
+    await settle();
+    expect(fetched).toContain("/api/chat/servers/s1/settings?before=e1");
+    expect(host.querySelector(".audit-badge")?.textContent).toBe(dictionary.en.serverSettings.actions.BAN);
+    // the way back to the newest, and no older page
+    const links = [...host.querySelectorAll<HTMLAnchorElement>(".audit-paging a")];
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/en/servers/s1/settings"]);
+    expect(links[0].textContent).toBe(dictionary.en.serverSettings.newest);
+  });
+
+  it("opens on a before in the address: the endpoint is asked for that page", async () => {
+    answers["/api/chat/servers/s1/settings?before=e1"] = { body: settingsOk({ before: "e1", audit: { entries: [], nextBefore: null } }) };
+    await open("/servers/s1/settings?before=e1");
+    expect(fetched).toContain("/api/chat/servers/s1/settings?before=e1");
+    expect(text()).toContain(dictionary.sv.serverSettings.empty);
+  });
+
+  it.each(["sv", "en"] as const)("a person who may not open it reads the settings' own no-access page in %s", async (lang) => {
+    answers["/api/chat/servers/s1/settings"] = { body: { kind: "noAccess" } };
+    await open(pathTo(lang, "serverSettings", { id: "s1" }));
+    expect(text()).toContain(dictionary[lang].serverSettings.noAccessTitle);
+    expect(host.querySelector(".page.server-settings")).toBeNull();
+  });
+
+  it("tells a banned person why, and says a missing server is missing", async () => {
+    answers["/api/chat/servers/s1/settings"] = { body: { kind: "banned", serverName: "Crew", nameSealed: false, reason: "Rules" } };
+    await open("/en/servers/s1/settings");
+    expect(text()).toContain(dictionary.en.moderation.bannedTitle);
+    expect(text()).toContain("Rules");
+    answers["/api/chat/servers/s2/settings"] = { body: { kind: "notFound", what: "server" } };
+    await open("/en/servers/s2/settings");
+    expect(text()).toContain(dictionary.en.server.notFoundTitle);
+  });
+
+  it("goes round the way in for a 401, and draws the second-factor check and the terms in its place", async () => {
+    answers["/api/chat/servers/s1/settings?before=e1"] = { status: 401, body: { error: "Unauthorized" } };
+    await open("/en/servers/s1/settings?before=e1");
+    expect(assign).toHaveBeenCalledWith("/chat-start?to=" + encodeURIComponent("/en/servers/s1/settings?before=e1"));
+    answers["/api/chat/servers/s3/settings"] = { body: { kind: "termsNeeded", acceptedVersion: null, currentVersion: TERMS_VERSION } };
+    await open("/en/servers/s3/settings");
+    expect(host.querySelector(".page.server-settings")).toBeNull();
+    expect(text()).toContain(dictionary.en.terms.title);
+  });
+});
+
+describe("a server's reports", () => {
+  it.each(["sv", "en"] as const)("draw the open queue from /api/chat/servers/[id]/reports in %s", async (lang) => {
+    answers["/api/chat/servers/s1/reports"] = { body: reportsOk() };
+    await open(pathTo(lang, "serverReports", { id: "s1" }));
+    const d = dictionary[lang].safety;
+    expect(fetched).toContain("/api/chat/servers/s1/reports");
+    expect(host.querySelector(".page-title")?.textContent).toBe(d.reportsTitle);
+    expect(host.querySelector("#reports-heading")?.textContent).toBe(d.tabOpen);
+    expect(host.querySelector(".report-reason")?.textContent).toBe(d.reasons.SPAM);
+    // the text is a text node, never markup
+    expect(host.querySelector(".report-text-body")?.textContent).toBe("<b>buy now</b>");
+    expect(host.querySelector(".report-text-body b")).toBeNull();
+    expect(host.querySelector(".report-foot button")).toBeTruthy();
+    const tabs = [...host.querySelectorAll<HTMLAnchorElement>(".report-tabs a")];
+    expect(tabs.map((a) => a.getAttribute("href"))).toEqual([pathTo(lang, "serverReports", { id: "s1" }), `${pathTo(lang, "serverReports", { id: "s1" })}?show=handled`]);
+    expect(tabs[0].getAttribute("aria-current")).toBe("page");
+  });
+
+  it("asks for the handled ones when show=handled is in the address, and the tab link moves between the two", async () => {
+    answers["/api/chat/servers/s1/reports"] = { body: reportsOk() };
+    answers["/api/chat/servers/s1/reports?show=handled"] = {
+      body: reportsOk({ showHandled: true, reports: [reportRow("r2", { handledAt: "2026-12-16T08:00:00.000Z", handledBy: "Anna" })] }),
+    };
+    await open("/en/servers/s1/reports");
+    act(() => host.querySelectorAll<HTMLAnchorElement>(".report-tabs a")[1].click());
+    await settle();
+    expect(fetched).toContain("/api/chat/servers/s1/reports?show=handled");
+    expect(host.querySelector("#reports-heading")?.textContent).toBe(dictionary.en.safety.tabHandled);
+    expect(host.querySelector(".report-handled")?.textContent).toContain(dictionary.en.safety.handledBy("Anna"));
+    expect(host.querySelector(".report-foot button")).toBeNull();
+    expect(host.querySelectorAll<HTMLAnchorElement>(".report-tabs a")[1].getAttribute("aria-current")).toBe("page");
+    // a different value of show is the open queue, as the page reads it
+    await open("/en/servers/s1/reports?show=other");
+    expect(fetched.filter((url) => url.includes("show=other"))).toEqual([]);
+  });
+
+  it("says when a queue is empty", async () => {
+    answers["/api/chat/servers/s1/reports?show=handled"] = { body: reportsOk({ showHandled: true, reports: [] }) };
+    await open("/servers/s1/reports?show=handled");
+    expect(text()).toContain(dictionary.sv.safety.handledEmpty);
+  });
+
+  it.each(["sv", "en"] as const)("a person who may not read it gets the queue's no-access page in %s, and a banned one reads why", async (lang) => {
+    answers["/api/chat/servers/s1/reports"] = { body: { kind: "noAccess" } };
+    await open(pathTo(lang, "serverReports", { id: "s1" }));
+    expect(text()).toContain(dictionary[lang].safety.noAccessTitle);
+    expect(text()).toContain(dictionary[lang].safety.noAccessText);
+    expect(host.querySelector(".report-queue")).toBeNull();
+    answers["/api/chat/servers/s2/reports"] = { body: { kind: "banned", serverName: "Crew", nameSealed: false, reason: "Rules" } };
+    await open(pathTo(lang, "serverReports", { id: "s2" }));
+    expect(text()).toContain(dictionary[lang].moderation.bannedTitle);
+  });
+});
+
+describe("every address of the chat origin is a screen of the client", () => {
+  it("has a screen for each key in CHAT_KEYS, in both languages: no chat address draws the missing page", () => {
+    for (const lang of ["sv", "en"] as const) {
+      for (const key of CHAT_KEYS) {
+        const template = routes[lang][key as keyof (typeof routes)["sv"]] as string;
+        const path = template.replace("[id]", "s1").replace("[channelId]", "c1");
+        expect(matchRoute(lang, path)?.key, path).toBe(key);
+        const screen = screenOf(path, "");
+        expect(screen, path).not.toBeNull();
+        expect(screen!.key).toBe(key);
+        expect(screen!.url.startsWith("/api/chat/"), path).toBe(true);
+      }
+    }
+  });
+});
+
 describe("an address that is none of the screens", () => {
   it.each([
-    ["/servers/s1/settings", "sv"],
     ["/en/servers/a/b/c", "en"],
     ["/nothing-here", "sv"],
   ] as const)("%s is the missing page in %s, and reads no screen", async (path, lang) => {

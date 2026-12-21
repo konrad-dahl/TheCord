@@ -12,15 +12,17 @@ import SecondFactorGate from "@/components/auth/SecondFactorGate";
 import TermsGateView from "@/components/auth/TermsGateView";
 import { I18nProvider, useI18n } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
-import type { ChatMe, FactorNeeded, MessagesPage, ServerPage, ServersPage, TermsNeeded } from "@/lib/chat-page-data/types";
+import type { ChatMe, FactorNeeded, MessagesPage, ReportsPage, ServerPage, ServerSettingsPage, ServersPage, TermsNeeded } from "@/lib/chat-page-data/types";
 import { isChatPath } from "@/lib/chat-origin";
 import NotFound from "@/site/NotFound";
 import BannedNotice from "@/site/pages/BannedNotice";
+import { ReportsNoAccess } from "@/site/pages/ReportsView";
+import { ServerSettingsNoAccess } from "@/site/pages/ServerSettingsView";
 import { langOf } from "@/site/routes";
 import { cleanPath, screenOf, useChatJson, type Screen } from "./data";
 import type { loadE2eeClient } from "./e2ee-loader";
 import ChatFrame from "./frame";
-import { MessagesScreen, ServerScreen, ServersScreen, ServerState, type OpenDevice } from "./screens";
+import { MessagesScreen, ReportsScreen, ServerScreen, ServerSettingsScreen, ServersScreen, ServerState, type OpenDevice } from "./screens";
 import { setOwnedPaths, setPageLoader } from "./shims/location";
 import { useRouter, usePathname, useSearchParams } from "./shims/navigation";
 
@@ -30,7 +32,7 @@ export const TITLE = "TheCord";
 /** The way in of the chat origin: /chat-start gives the browser a nonce and sends it on to the main origin, which signs the visitor in. */
 export const signInAddress = (path: string) => `/chat-start?to=${encodeURIComponent(path)}`;
 
-type Answer = ServersPage | ServerPage | MessagesPage | FactorNeeded | TermsNeeded;
+type Answer = ServersPage | ServerPage | ServerSettingsPage | ReportsPage | MessagesPage | FactorNeeded | TermsNeeded;
 
 export interface ChatClientProps {
   /** The lazy loader of the e2ee client (e2ee-loader.ts); a test gives its own. */
@@ -119,12 +121,17 @@ export function Answered({ screen, answer, place, assign, openDevice }: { screen
       // A server on end-to-end encryption holds its row's id as its name: a person who is out has no key for the real one
       return <BannedNotice lang={lang} serverName={answer.nameSealed ? t.sealedChannels.serverNameLocked : answer.serverName} reason={answer.reason} />;
     case "noAccess":
+      // The settings and the queue of reports have a no-access page of their own, as the pages always had
+      if (screen.key === "serverSettings") return <ServerSettingsNoAccess lang={lang} />;
+      if (screen.key === "serverReports") return <ReportsNoAccess lang={lang} site={false} />;
       return <ServerState kind="noAccess" />;
     case "notFound":
       return answer.what === "server" ? <ServerState kind="notFound" /> : <NotFound only={lang} />;
     case "ok":
       break;
   }
+  if (screen.key === "serverSettings") return <ServerSettingsScreen data={answer as Extract<ServerSettingsPage, { kind: "ok" }>} />;
+  if (screen.key === "serverReports") return <ReportsScreen data={answer as Extract<ReportsPage, { kind: "ok" }>} />;
   if (screen.key === "servers") return <ServersScreen data={answer as ServersPage} />;
   if (screen.key === "messages" || screen.key === "conversation") return <MessagesScreen data={answer as Extract<MessagesPage, { kind: "ok" }>} openDevice={openDevice} />;
   return <ServerScreen data={answer as Extract<ServerPage, { kind: "ok" }>} serverId={screen.params.id} openDevice={openDevice} />;

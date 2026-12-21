@@ -24,7 +24,9 @@ import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import ServerNotificationButton from "@/components/notifications/ServerNotificationButton";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
 import { useI18n } from "@/i18n/I18nProvider";
-import type { MessagesPageOk, ServerPageOk, ServersPage } from "@/lib/chat-page-data/types";
+import type { MessagesPageOk, ReportsOk, ServerPageOk, ServerSettingsOk, ServersPage } from "@/lib/chat-page-data/types";
+import ReportsView from "@/site/pages/ReportsView";
+import ServerSettingsView from "@/site/pages/ServerSettingsView";
 import { pathTo } from "@/site/routes";
 
 /** Opens the person's device for the groups under it; the chat client gives the loader of its lazy chunk (e2ee-loader.ts). */
@@ -56,6 +58,16 @@ export function ServerState({ kind }: { kind: "noAccess" | "notFound" }) {
       </div>
     </div>
   );
+}
+
+/** A server's settings: the body ServerSettingsPage draws, from the answer of /api/chat/servers/[id]/settings. */
+export function ServerSettingsScreen({ data }: { data: ServerSettingsOk }) {
+  return <ServerSettingsView lang={useI18n().lang} data={data} />;
+}
+
+/** A server's queue of reports: the body ReportsPage draws, from the answer of /api/chat/servers/[id]/reports. */
+export function ReportsScreen({ data }: { data: ReportsOk }) {
+  return <ReportsView lang={useI18n().lang} data={data} />;
 }
 
 export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageOk; serverId: string; openDevice: OpenDevice }) {

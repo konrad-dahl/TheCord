@@ -50,7 +50,7 @@ export const storageAllowlist: StorageEntry[] = [
     key: "thecord_2fa",
     where: "cookie",
     purpose:
-      "The proof that this Clerk session has shown the second factor: signed, HTTP-only, tied to the Clerk session id, twelve hours from the last use. Essential: the app refuses a session without it, and it is set only after the person has entered a code or used a passkey.",
+      "The proof that this Clerk session has shown the second factor: signed, HTTP-only, tied to the Clerk session id, twelve hours from the last use. Essential: the app refuses a session without it, and it is set only after the person has entered a code or used a passkey. Cookies are host-only, so the chat origin has its own copy: /chat-session writes it from the ticket (the same person, the same Clerk session and the `verifiedAt` the main origin's proof held), so the factor is shown once, on the main origin, and the ten-minute rule reads the same time on both.",
     essential: true,
     inProduction: true,
   },

@@ -68,6 +68,19 @@ with `.next` from your own build of the commit in the manifest. Rebuilding the c
 - **Every navigation** fetches the published manifest. The same one: nothing happens. A newer one signed by the pinned key: the worker answers the navigation with its own page (a form, no script) asking the person to update, and the new files stay refused until they press the button, which moves the pin and goes back to the page they asked for. One that does not verify, is older, or whose worker file differs from the one it names: refused, with a page that says nothing of it was loaded. An open page is told by message and shows the same prompt.
 - Nothing runs on a timer.
 
+## Members checking each other's build
+
+The signature above protects a person from the server. It says nothing of the other people in a group: a client that was patched, or runs a build another key signed, is invisible to them. So the clients check each other, with no action from anyone (`src/lib/e2ee/builds.ts`).
+
+- **What is sent.** The worker tells the page which build it pinned: the manifest's sequence, the sha384 of the manifest's bytes and the sha384 of the key text that signed it. The page puts these into a `build` application message of each server's MLS group, signed with the person's identity key like every other group message, when its device joins the group, when it is added, and whenever the worker pins a different build (after an accepted update). The server stores ciphertext and learns none of it. A client with no pin (the browser could not check the signature, or the worker has not pinned yet) sends nothing and compares nothing.
+- **What is compared.** Whoever opens the group's messages (the channel reader) keeps each person's newest report, taken by the sender's own time so a report replayed into the group by another member does not move it; a report counts only when its signature checks against the sender's identity key. Against this client's own pin, a member is:
+  - `key`: reporting a build signed by another key. Shown as an alert, whatever the sequence.
+  - `unknown`: the same key and sequence but another manifest hash. Shown as an alert.
+  - `behind`: the same key and a lower sequence. Shown as a note: it may only be out of date.
+  - nothing, for the same build, for a newer build under the same key (the client's own update prompt covers that), and for a member who has sent no report.
+- **Where it shows.** A banner over the messages of an encrypted server, naming the members (or their count when there are more than three), in English and Swedish.
+- **The limit.** A client that is rigged can report whatever it likes about itself, so this does not prove another person's client is honest. It catches a client that is honestly on another build or key, and any client whose reported build is not the one the honest member pinned; it is one more signal beside the signed manifest, not a replacement for it.
+
 ## Turning the chat origin on (and the first thing to check)
 
 Set `E2EE_ENABLED=true`, `CHAT_ORIGIN=https://chat.thecord.konradsystems.se` and list both origins in `AUTH_ALLOWED_ORIGINS` (the server refuses to start otherwise). Then, once, with a real sign-in:

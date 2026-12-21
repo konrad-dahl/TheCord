@@ -205,6 +205,7 @@ describe("nothing visible changes", () => {
       });
     const mounts = walk(src).filter((file) => /from\s+["'](@\/components\/e2ee|(\.\.?\/)+(components\/)?e2ee)(\/[^"']*)?["']/.test(readFileSync(file, "utf8")));
     expect(mounts.map((file) => path.relative(src, file)).sort()).toEqual([
+      path.join("chat-client", "screens.tsx"),
       path.join("components", "chat", "EncryptedServerWorkspace.tsx"),
       path.join("components", "direct", "EncryptedDirectWorkspace.tsx"),
       path.join("site", "pages", "MessagesPage.tsx"),
@@ -225,5 +226,13 @@ describe("nothing visible changes", () => {
     expect(channels.indexOf("<EncryptedServerWorkspace")).toBeGreaterThan(channels.indexOf("<E2eeProvider"));
     expect(channels.indexOf("<ServerWorkspace")).toBeGreaterThan(channels.indexOf("<EncryptedServerWorkspace"));
     expect(channels.match(/<E2eeProvider/g)).toHaveLength(1);
+    // The chat client's screens: the same two branches, opened by what the endpoint said of the switch (`encrypted`), never by the browser
+    const client = readFileSync(path.join(src, "chat-client", "screens.tsx"), "utf8");
+    expect(client.match(/<E2eeProvider/g)).toHaveLength(2);
+    expect(client.indexOf("<E2eeProvider")).toBeGreaterThan(client.indexOf("data.encrypted"));
+    expect(client.indexOf("<EncryptedServerWorkspace")).toBeGreaterThan(client.indexOf("data.encrypted ?"));
+    expect(client.indexOf("<ServerWorkspace")).toBeGreaterThan(client.indexOf("<EncryptedServerWorkspace"));
+    expect(client.indexOf("<EncryptedDirectWorkspace")).toBeGreaterThan(client.indexOf("if (data.encrypted)"));
+    expect(client.indexOf("<DirectWorkspace")).toBeGreaterThan(client.indexOf("<EncryptedDirectWorkspace"));
   });
 });

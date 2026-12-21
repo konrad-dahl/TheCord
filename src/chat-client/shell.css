@@ -1,0 +1,5 @@
+/* The shell's one mount point is not a box of its own: the header, the main area and the footer are children of the body, as they are
+   in the Next pages, so the body's column layout (.layout-body) and its rules for the phone's app view keep working. */
+#root {
+  display: contents;
+}

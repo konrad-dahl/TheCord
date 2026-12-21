@@ -1,0 +1,199 @@
+// The chat client's screens, each drawn from the answer of its endpoint under /api/chat (lib/chat-page-data/types). They are the
+// bodies of src/site/pages/ServersPage, ServerChatPage and MessagesPage with the server-only reads taken out: who the person is comes
+// from the answer, the encryption switch is its `encrypted` field, and what a page did with `redirect()`, `notFound()` and
+// `redirectToSignIn()` is a state of the answer (see ChatClient).
+import type { ComponentProps } from "react";
+import Link from "next/link";
+import Avatar from "@/components/Avatar";
+import DebugToggle from "@/components/DebugToggle";
+import Icon from "@/components/Icon";
+import InviteControls from "@/components/InviteControls";
+import LeaveServerButton from "@/components/LeaveServerButton";
+import ServersList from "@/components/ServersList";
+import EncryptedServerWorkspace from "@/components/chat/EncryptedServerWorkspace";
+import MembersList from "@/components/chat/MembersList";
+import { Panel, PanelTrack } from "@/components/chat/Panels";
+import { PresenceProvider } from "@/components/chat/PresenceContext";
+import { ServerIcon, ServerNameText } from "@/components/chat/SealedNames";
+import ServerMenu from "@/components/chat/ServerMenu";
+import ServerRail from "@/components/chat/ServerRail";
+import ServerWorkspace from "@/components/chat/ServerWorkspace";
+import DirectWorkspace from "@/components/direct/DirectWorkspace";
+import EncryptedDirectWorkspace from "@/components/direct/EncryptedDirectWorkspace";
+import E2eeProvider from "@/components/e2ee/E2eeProvider";
+import ServerNotificationButton from "@/components/notifications/ServerNotificationButton";
+import { BlocksProvider } from "@/components/safety/BlocksProvider";
+import { useI18n } from "@/i18n/I18nProvider";
+import type { MessagesPageOk, ServerPageOk, ServersPage } from "@/lib/chat-page-data/types";
+import { pathTo } from "@/site/routes";
+
+/** Opens the person's device for the groups under it; the chat client gives the loader of its lazy chunk (e2ee-loader.ts). */
+export type OpenDevice = (profile: string) => ReturnType<NonNullable<ComponentProps<typeof E2eeProvider>["open"]>>;
+
+export function ServersScreen({ data }: { data: ServersPage }) {
+  return (
+    <div className="page">
+      <ServersList initialServers={data.servers} firstName={data.firstName} />
+    </div>
+  );
+}
+
+/** A server the person has no access to, or an address that names no server: the same two cards the server's page drew. */
+export function ServerState({ kind }: { kind: "noAccess" | "notFound" }) {
+  const { lang, t } = useI18n();
+  const missing = kind === "notFound";
+  return (
+    <div className="state-page">
+      <div className="state-card">
+        <span className="state-icon">
+          <Icon name={missing ? "help" : "ban"} size={24} />
+        </span>
+        <h1 className="state-title">{missing ? t.server.notFoundTitle : t.server.noAccessTitle}</h1>
+        <p className="state-text">{missing ? t.server.notFoundText : t.server.noAccessText}</p>
+        <Link href={pathTo(lang, "servers")} className="btn">
+          {t.common.yourServers}
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageOk; serverId: string; openDevice: OpenDevice }) {
+  const { lang, t } = useI18n();
+  const serversPath = pathTo(lang, "servers");
+  const { server, member, channels, rail: railServers, moderates, openReports, invite, timeouts } = data;
+  const serverNameSealed = server.nameSealed;
+  const channelId = data.channelId;
+
+  // The server's name and actions sit on top of the channel column.
+  const header = (
+    <div className="server-info-header">
+      <ServerMenu>
+        <div className="server-info-head">
+          {serverNameSealed ? (
+            <ServerIcon className="avatar avatar-md bg-tertiary server-info-icon" plain="" sealed pictureId={server.iconId} />
+          ) : (
+            <Avatar className="avatar avatar-md bg-tertiary server-info-icon" name={server.name} pictureId={server.iconId} />
+          )}
+          <h1 className="server-info-title">{serverNameSealed ? <ServerNameText plain="" sealed /> : server.name}</h1>
+        </div>
+        {/* The description is plain text, placed as a text node */}
+        {server.description && <p className="server-info-description">{server.description}</p>}
+        <p className="server-info-meta">
+          <span className={`role-label role-${member.role.toLowerCase()}`}>{t.common.roles[member.role] ?? member.role}</span>
+          {server.isRestricted && (
+            <span className="chip">
+              <Icon name="lock" size={12} /> {t.server.restricted}
+            </span>
+          )}
+        </p>
+        <div className="server-info-actions">
+          <Link href={serversPath} className="btn btn-secondary btn-sm">
+            <Icon name="arrow-left" /> {t.server.back}
+          </Link>
+          <ServerNotificationButton />
+          {invite && (
+            <InviteControls serverId={serverId} inviteCode={invite.code} expiresAt={invite.expiresAt} maxUses={invite.maxUses} uses={invite.uses} />
+          )}
+          {/* The owner hands the server over in its settings before leaving it */}
+          {member.role !== "OWNER" && <LeaveServerButton serverId={serverId} serverName={serverNameSealed ? "" : server.name} nameSealed={!!serverNameSealed} memberId={member.id} />}
+          {moderates && (
+            <Link href={pathTo(lang, "serverReports", { id: serverId })} className="btn btn-secondary btn-sm" title={t.safety.reportsLinkTitle}>
+              <Icon name="flag" /> {openReports > 0 ? t.safety.reportsLinkCount(openReports) : t.safety.reportsLink}
+            </Link>
+          )}
+          {moderates && (
+            <Link
+              href={pathTo(lang, "serverSettings", { id: serverId })}
+              className="btn btn-secondary btn-sm"
+              title={member.role === "OWNER" ? t.serverSettings.linkOwnerTitle : t.serverSettings.linkTitle}
+            >
+              <Icon name="lock" /> {member.role === "OWNER" ? t.serverSettings.linkOwner : t.serverSettings.link}
+            </Link>
+          )}
+        </div>
+      </ServerMenu>
+    </div>
+  );
+
+  // The same props for both workspaces: the encrypted one only changes where the messages, what is unread and the search come from
+  const workspaceProps = {
+    serverId,
+    header,
+    rail: <ServerRail servers={railServers} activeId={serverId} />,
+    initialChannels: channels,
+    channelId,
+    currentMember: { id: member.id, role: member.role, user: data.viewer },
+    isRestricted: server.isRestricted,
+    initialMembers: data.members.map((m) => m.user),
+    initialRoles: Object.fromEntries(data.members.map((m) => [m.userId, m.role])),
+    initialUnread: data.unread,
+    initialNotifications: data.notifications,
+    otherMentions: data.otherMentions,
+    initialTimeout: data.ownTimeout,
+    initialMessageId: data.linkedMessageId,
+    voiceAvailable: data.voiceAvailable,
+    legacyFrozen: server.legacyFrozen,
+  };
+
+  return (
+    <BlocksProvider initial={data.blockedIds}>
+      <PresenceProvider>
+        {/* Three columns on a wide screen; on a phone a row of panels to swipe between: drawer, chat, members */}
+        <PanelTrack className="server-chat-page has-panels">
+          {/* Channel column (server name on top) and the chat; the workspace holds the live connection for both */}
+          {data.encrypted ? (
+            <E2eeProvider enabled profile={data.viewer.id} open={() => openDevice(data.viewer.id)}>
+              <EncryptedServerWorkspace key={serverId} {...workspaceProps} serverNameSealed={serverNameSealed} />
+            </E2eeProvider>
+          ) : (
+            <ServerWorkspace {...workspaceProps} />
+          )}
+
+          {/* Sidebar: Members */}
+          <Panel name="members">
+            <div className="chat-sidebar">
+              <MembersList members={data.members} currentUserId={data.viewer.id} currentUserRole={member.role} serverId={serverId} timeouts={timeouts} />
+              <DebugToggle />
+            </div>
+          </Panel>
+        </PanelTrack>
+      </PresenceProvider>
+    </BlocksProvider>
+  );
+}
+
+/**
+ * The person's direct messages: the list of conversations, and beside it the conversation the address names (none on the list's own
+ * address). With the encryption switch on, the conversations are made and read on the person's device.
+ */
+export function MessagesScreen({ data, openDevice }: { data: MessagesPageOk; openDevice: OpenDevice }) {
+  const { active } = data;
+  const workspaceProps = {
+    viewer: data.viewer,
+    initialConversations: data.conversations,
+    initialNow: data.now,
+    active,
+    rail: <ServerRail servers={data.rail} activeId={null} messagesActive />,
+  };
+
+  if (data.encrypted) {
+    return (
+      <BlocksProvider initial={data.blockedIds}>
+        <E2eeProvider enabled profile={data.viewer.id} open={() => openDevice(data.viewer.id)}>
+          <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
+            <EncryptedDirectWorkspace {...workspaceProps} />
+          </PanelTrack>
+        </E2eeProvider>
+      </BlocksProvider>
+    );
+  }
+
+  return (
+    <BlocksProvider initial={data.blockedIds}>
+      <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
+        <DirectWorkspace {...workspaceProps} />
+      </PanelTrack>
+    </BlocksProvider>
+  );
+}

@@ -2,6 +2,8 @@ import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { authMode, azpAllowed, readConfig } from "@konrad-dahl/clerk-kit/core";
 import { DEMO_SIGNED_OUT } from "./auth-mode";
+import { chatSplit, originOfRequest } from "./chat-origin";
+import { readChatCookie } from "./chat-session";
 
 /**
  * What the proxy knows of the request's session once Clerk has read it. `signedIn` is true for a request that carries a
@@ -29,13 +31,20 @@ const demoSignedIn: (request: NextRequest) => boolean =
 /**
  * Clerk's proxy (what createClerkProxy of the kit gives) with one addition: the handler is told whether the request carries a
  * session. The kit's own `withMiddleware` drops Clerk's `auth` argument, and the global `auth()` has no context inside a
- * proxy, so the proxy file asks here. In demo mode there is no Clerk and the demo_user cookie answers. It needs no store, so
+ * proxy, so the proxy file asks here. In demo mode there is no Clerk and the demo_user cookie answers. On the chat origin Clerk's proxy
+ * does not run at all (its handshake is a redirect between this host and Clerk's Frontend API, which does not complete there, and
+ * the origin loads nothing of Clerk's); a request there is signed in when its chat cookie is (src/lib/chat-session.ts), and the
+ * Clerk session behind it is checked where the person is read, not here. It needs no store, so
  * this file never imports the database. Built on first use because `next build` runs without the runtime configuration.
  */
 export function createSessionProxy(env: Env = process.env) {
   function withMiddleware(handler: SessionHandler) {
     let wrapped: ((request: NextRequest, event: NextFetchEvent) => unknown) | undefined;
     return async (request: NextRequest, event: NextFetchEvent) => {
+      const split = authMode(env) === "demo" ? null : chatSplit(env);
+      if (split && originOfRequest(request.headers, split) === "chat") {
+        return (await handler(request, event, { signedIn: readChatCookie(request.headers) !== null })) as NextResponse | Response | undefined;
+      }
       wrapped ??=
         authMode(env) === "demo"
           ? (req, evt) => handler(req, evt, { signedIn: demoSignedIn(req) })

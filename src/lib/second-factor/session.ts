@@ -1,4 +1,6 @@
 import { auth } from "@clerk/nextjs/server";
+import { onChatOrigin } from "../chat-origin";
+import { chatSessionOf } from "../chat-session";
 import { bearerToken, cookieValue, readConfig, remoteKeys, verifySessionToken } from "@konrad-dahl/clerk-kit/node";
 
 /** What the second factor needs to know about the Clerk session behind a request. */
@@ -20,6 +22,9 @@ const hasActor = (value: unknown): boolean => value !== null && value !== undefi
  */
 export async function readSession(headers: Headers, options: { outsideProxy?: boolean; demoUserId?: string; demo?: boolean }): Promise<SessionInfo> {
   if (options.demo) return { sessionId: options.demoUserId ? `demo:${options.demoUserId}` : null, impersonated: false };
+  // The chat origin has no Clerk: its session is the chat cookie, which names the Clerk session the person signed in with on the
+  // main origin. A session an impersonator holds is never handed over (src/app/chat-enter/route.ts), so none is impersonated here.
+  if (onChatOrigin(headers)) return { sessionId: (await chatSessionOf(headers))?.sessionId ?? null, impersonated: false };
   if (!options.outsideProxy) {
     const session = await auth();
     return {

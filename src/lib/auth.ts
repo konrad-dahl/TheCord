@@ -18,7 +18,8 @@ import { isClerkUserId } from "./clerk-api";
 import { syncSession } from "./session-sync";
 import { requestPlace } from "./security-mail";
 import { Prisma } from "@prisma/client";
-import { enterUrl } from "./chat-origin";
+import { onChatOrigin, startUrl } from "./chat-origin";
+import { chatSessionOf } from "./chat-session";
 import { chatRequest } from "./chat-origin-server";
 import { BetaClosedError, betaClosedRefusal, betaExempt, isBetaClosed, isBetaRefused } from "./beta";
 
@@ -162,7 +163,21 @@ async function resolveUser(headers: Headers, options: SessionOptions): Promise<S
   return { user, betaClosed: false };
 }
 
+/**
+ * The chat origin has no Clerk (no script, no handshake, no proxy), so a request there is the chat session cookie, whose Clerk
+ * session is checked through Clerk's Backend API (src/lib/chat-session.ts). The account is the one the main origin made when the
+ * person signed in there: a Clerk user the app has no row for is nobody here.
+ */
+async function loadChatUser(headers: Headers): Promise<User | null> {
+  const identity = await chatSessionOf(headers);
+  if (!identity) return null;
+  const user = await store.findByClerkId(identity.clerkId);
+  if (!user || user.orphanedAt) return null;
+  return syncSession(user, { sessionId: identity.sessionId, browserId: headers.get(BROWSER_HEADER), userAgent: headers.get("user-agent"), place: requestPlace(headers) });
+}
+
 async function loadUser(headers: Headers, options: SessionOptions): Promise<User | null> {
+  if (!isDemoAuth && onChatOrigin(headers)) return loadChatUser(headers);
   if (options.outsideProxy) {
     const user = await outsideProxy().authenticate(headers);
     return user && !user.orphanedAt ? user : null;
@@ -282,13 +297,14 @@ export async function redirectToSignIn(returnBackUrl: string): Promise<never> {
   if (isDemoAuth) redirect(pathTo(langOf(returnBackUrl), "home"));
   // While the beta is closed the start page holds the only way into Clerk, a small link for the testers
   if (isBetaClosed() && !betaExempt()) redirect(pathTo(langOf(returnBackUrl), "home"));
+  // The chat origin has no Clerk to ask or to send anyone to: the visitor goes through the main origin, which signs them in and
+  // hands the browser a ticket (/chat-start, /chat-enter, /chat-session)
+  const chat = await chatRequest();
+  if (chat) redirect(startUrl(chat, returnBackUrl));
   const session = await auth();
   // A Clerk session with no app user is a refused sign-in. Clerk's sign-in would send the person straight back here,
   // in a loop, so they go to the home page, which says what happened and offers a sign-out.
   if (session.userId) redirect(pathTo(langOf(returnBackUrl), "home"));
-  // The chat origin has no Clerk to send anyone to: the main origin signs the visitor in and sends them back (/chat-enter)
-  const chat = await chatRequest();
-  if (chat) redirect(enterUrl(chat, returnBackUrl));
   return session.redirectToSignIn({ returnBackUrl }) as never;
 }
 

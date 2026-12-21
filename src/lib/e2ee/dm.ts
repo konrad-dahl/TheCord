@@ -218,6 +218,9 @@ export class DirectMessages {
       // Adds the devices that are missing; with none missing this is a few reads and no commit
       await this.engine.addDevices(groupId, otherUserId);
       if (made || me.userId) await this.engine.addDevices(groupId, me.userId);
+      // A device its person revoked (a lost phone, a start over with a new key) is still a leaf of the group's tree, and would read
+      // what is sent until a commit takes it out; no message goes to the group while it is there
+      await this.engine.applyRemovals(groupId);
     }
     const group = groupId;
     await this.updateIndex((index) => {

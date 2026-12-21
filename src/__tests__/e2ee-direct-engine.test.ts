@@ -233,6 +233,51 @@ describe("a conversation", () => {
   });
 });
 
+describe("a contact whose key changed", () => {
+  /** Bob loses everything and starts over on a fresh browser: the key log is valid and names a new identity. */
+  async function bobStartsOver() {
+    bobBrowser = newBrowser();
+    const fresh = await device(bobBrowser, "bob");
+    await provision(fresh).catch(async () => {
+      // A fresh browser of a person who has an identity answers "enrol": starting over is the way out
+      await fresh.beginSetup();
+      await fresh.completeSetup({ acknowledged: true });
+    });
+    return fresh;
+  }
+
+  it("is refused a message, an edit, a delete and a reaction until the person accepts the new key, and nothing is stored meanwhile", async () => {
+    const { a } = await pair();
+    const first = await a.dm.send(CONVERSATION, { text: "before the change" });
+    await bobStartsOver();
+    const stored = db.current.tables.e2eeMessage.rows.length;
+    await expect(a.dm.send(CONVERSATION, { text: "after the change" })).rejects.toMatchObject({ name: "KeyChangedError" });
+    await expect(a.dm.edit(CONVERSATION, first.id, "edited after the change")).rejects.toMatchObject({ name: "KeyChangedError" });
+    await expect(a.dm.react(CONVERSATION, first.id, "👍")).rejects.toMatchObject({ name: "KeyChangedError" });
+    await expect(a.dm.remove(CONVERSATION, first.id)).rejects.toMatchObject({ name: "KeyChangedError" });
+    // Opening the conversation adds nobody for the new key either
+    await expect(a.dm.open(CONVERSATION, B)).rejects.toMatchObject({ name: "KeyChangedError" });
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(stored);
+    expect(db.current.dump()).not.toContain("after the change");
+    expect((await a.dm.messages(CONVERSATION)).map((m) => m.text)).toEqual(["before the change"]);
+  });
+
+  it("goes on once the new key is accepted: the old key's device is taken out of the group and the new device reads from then on", async () => {
+    const { a } = await pair();
+    await a.dm.send(CONVERSATION, { text: "before the change" });
+    const fresh = await bobStartsOver();
+    await expect(a.dm.send(CONVERSATION, { text: "blocked" })).rejects.toMatchObject({ name: "KeyChangedError" });
+
+    await a.acceptKeyChange(B);
+    await a.dm.open(CONVERSATION, B);
+    await a.dm.send(CONVERSATION, { text: "after accepting" });
+    await fresh.dm.open(CONVERSATION, A);
+    const seen = await fresh.dm.receive(CONVERSATION);
+    expect(seen.messages.map((m) => m.text)).toEqual(["after accepting"]);
+    expect(db.current.dump()).not.toContain("blocked");
+  });
+});
+
 describe("a hostile member", () => {
   /** Sends the bytes of a body as `who`, signed by `signer` (which need not be `who`): what a client that skipped the checks above could send. */
   async function forge(sender: E2eeEngine, groupId: string, claimedUserId: string, body: Parameters<typeof encodeBody>[0], signer: E2eeEngine = sender) {

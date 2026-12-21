@@ -57,17 +57,18 @@ describe("a reply's quote", () => {
 });
 
 describe("the terms gate", () => {
-  it("is a full page frame, the same as the header's, with only its content held to a reading width", () => {
+  it("is the second-factor card in a centred page, with the person's data tools under it in the same width", () => {
     const html = renderToStaticMarkup(<TermsGate lang="en" acceptedVersion={null} />);
-    expect(html).toMatch(/class="page terms-gate"/);
+    expect(html).toMatch(/class="sf-page terms-gate"/);
     expect(html).not.toContain("page-narrow");
-    // The frame: as wide as the header's container, centred, with the page's gutter
-    expect(bodyOf(".page", 1440)).toMatch(/max-width:\s*1240px/);
-    expect(bodyOf(".header .header-container", 1440)).toMatch(/max-width:\s*1240px/);
-    expect(bodyOf(".page", 1440)).toMatch(/padding:[^;]*var\(--gutter\)/);
-    expect(bodyOf(".header .header-container", 1440)).toMatch(/padding:\s*0 var\(--gutter\)/);
-    // Its children are the narrow part
-    expect(bodyOf(".terms-gate > *", 1440)).toMatch(/max-width:\s*52rem/);
+    expect(html).toMatch(/class="terms-gate-stack"/);
+    expect(html).toMatch(/class="sf-card"/);
+    expect(html).toMatch(/class="terms-data"/);
+    // The page centres what is in it, under the page's own top space and gutter
+    expect(bodyOf(".sf-page", 1440)).toMatch(/justify-content:\s*center/);
+    // The card and the data tools under it share one column
+    expect(bodyOf(".terms-gate-stack", 1440)).toMatch(/max-width:\s*26rem/);
+    expect(bodyOf(".terms-gate .sf-card", 1440)).toMatch(/max-width:\s*none/);
   });
 });
 

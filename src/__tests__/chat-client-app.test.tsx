@@ -638,7 +638,7 @@ describe("the terms", () => {
     expect(host.querySelector(".terms-gate h1")?.textContent).toBe(d.title);
     expect(text()).toContain(d.lead);
     expect(text()).toContain(d.version(E2EE_TERMS_VERSION));
-    expect(host.querySelector(".page-lede")?.textContent).toBe(d.lead);
+    expect(host.querySelector(".terms-gate .sf-lead")?.textContent).toBe(d.lead);
     expect(host.querySelector('input[type="checkbox"]')).toBeTruthy();
     // the same words as the server's page, for the version the server names (the old page reads it from the process: the switch on here)
     vi.stubEnv("E2EE_ENABLED", "true");
@@ -651,7 +651,7 @@ describe("the terms", () => {
   it("says the terms have changed to a person who accepted an earlier version", async () => {
     answers["/api/chat/conversations"] = { body: { kind: "termsNeeded", acceptedVersion: "2026-12-01", currentVersion: TERMS_VERSION } };
     await open("/meddelanden");
-    expect(host.querySelector(".page-lede")?.textContent).toBe(dictionary.sv.termsGate.changed("2026-12-01"));
+    expect(host.querySelector(".terms-gate .sf-lead")?.textContent).toBe(dictionary.sv.termsGate.changed("2026-12-01"));
   });
 });
 

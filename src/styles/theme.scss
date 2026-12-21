@@ -10169,6 +10169,7 @@ input.sf-backup-input {
 
   .waitlist-form {
     align-self: center;
+    width: calc(100% - 2 * var(--gutter));
     margin-bottom: var(--section-gap);
   }
 

@@ -8709,3 +8709,943 @@ input.sf-backup-input {
   color: var(--color-text-primary);
   border-bottom: 2px solid var(--color-error);
 }
+
+// ----------------------------------------------------------------------------
+// The servers view (#1297): the rail, the channel column, the chat and the member column, drawn as one tight workspace.
+// The palette is the page's own; this block sets density, hierarchy and the states a pointer and a keyboard meet. It sits
+// last, so what it says about the server page wins over the earlier, scattered rules for the same parts.
+// ----------------------------------------------------------------------------
+
+.server-chat-page:not(.direct-page) {
+  --rail-w: 64px;
+  --channels-w: 15.5rem;
+  --members-w: 15rem;
+  --row-edge: 16px; // where a message row starts and ends, in the chat's own padding
+  --row-avatar: 36px;
+  --row-gap: 12px;
+}
+
+@media (min-width: 769px) {
+  .server-chat-page:not(.direct-page) {
+    grid-template-columns: var(--rail-w) var(--channels-w) minmax(0, 1fr) var(--members-w);
+
+    // The member column is the chat bar's button away from gone
+    &[data-members="closed"] {
+      grid-template-columns: var(--rail-w) var(--channels-w) minmax(0, 1fr);
+
+      .chat-sidebar {
+        display: none;
+      }
+
+      .chat-main-area {
+        border-right: 0;
+      }
+    }
+
+    // The channel bar's menu button is the phone's; the members button is the wide screen's as well
+    .chat-channel-bar .chat-bar-members {
+      display: inline-flex;
+    }
+  }
+}
+
+// ---- The rail: one tile per server, in every width ----
+
+.server-chat-page:not(.direct-page) .server-rail,
+.has-panels .server-rail {
+  position: relative; // the open server's tile measures its place from here
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  flex: none;
+  width: var(--rail-w, 64px);
+  height: 100%;
+  padding: 12px 0;
+  background: var(--color-bg-rail);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.server-rail {
+  .rail-tile {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-full);
+    background: var(--color-bg-secondary);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-bold);
+    text-decoration: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    transition: border-radius 180ms var(--ease-out), background-color 150ms var(--ease-out), color 150ms var(--ease-out), transform 160ms var(--ease-out);
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        border-radius: 14px;
+        background: var(--color-bg-tertiary);
+      }
+    }
+
+    &:active {
+      transform: scale(0.95);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-border-focus);
+      outline-offset: 2px;
+    }
+  }
+
+  .rail-messages {
+    color: var(--color-text-secondary);
+  }
+
+  .rail-add {
+    background: transparent;
+    border: 1px dashed var(--color-edge);
+    color: var(--color-text-secondary);
+  }
+
+  .rail-divider {
+    flex: none;
+    width: 28px;
+    height: 2px;
+    margin: 2px 0;
+    border: 0;
+    border-radius: 1px;
+    background: var(--color-border);
+  }
+
+  .rail-list {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-sm);
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .rail-item {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    width: 100%;
+
+    // The bar on the rail's edge: tall for the server that is open, a short one for a server with something unread
+    &.is-active::before,
+    &.is-unread::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 50%;
+      width: 4px;
+      height: 8px;
+      border-radius: 0 4px 4px 0;
+      background: var(--color-text-primary);
+      transform: translateY(-50%);
+      transition: height 180ms var(--ease-out);
+    }
+
+    &.is-active::before {
+      height: 28px;
+      background: var(--color-accent);
+    }
+
+    &.is-active .rail-tile {
+      border-radius: 14px;
+      background: var(--color-accent);
+      color: var(--color-accent-ink);
+
+      .rail-icon {
+        color: var(--color-accent-ink);
+      }
+    }
+  }
+
+  .rail-icon {
+    font-size: var(--font-size-base);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  // A count on the corner of a tile, cut out of the rail's colour so it reads as sitting on the tile
+  .rail-badge {
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    box-shadow: 0 0 0 3px var(--color-bg-rail);
+  }
+}
+
+@media screen and (max-width: 768px) {
+  .server-rail .rail-tile {
+    width: 48px;
+    height: 48px;
+  }
+}
+
+// ---- The channel column: the server on one line, its menu behind it, then the channels ----
+
+.server-chat-page:not(.direct-page) .channel-column {
+  background: var(--color-bg-secondary);
+  border-right: 1px solid var(--color-border);
+
+  .server-info-header {
+    display: block;
+    padding: 0;
+    gap: 0;
+    background: transparent;
+    border-bottom: 1px solid var(--color-border);
+  }
+}
+
+.server-menu {
+  position: relative;
+}
+
+.server-menu-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding: 0 var(--space-sm) 0 14px;
+}
+
+.server-info-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+  padding-right: 32px; // the room of the chevron
+  // Over the button that covers the line, and letting the press through to it
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.server-chat-page .server-info-icon.avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+.server-chat-page .server-info-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.01em;
+  line-height: var(--line-height-tight);
+}
+
+// The button covers the whole line: the name is the thing to press, the chevron says so
+.server-menu-toggle {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0 14px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text-tertiary);
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
+
+  svg {
+    transition: transform 180ms var(--ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: var(--color-bg-tertiary);
+      color: var(--color-text-primary);
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: -2px;
+  }
+}
+
+.server-menu.is-open .server-menu-toggle {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-primary);
+
+  svg {
+    transform: rotate(180deg);
+  }
+}
+
+// The panel hangs from the line over the channels, so opening it moves nothing under it
+.server-menu-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: var(--space-sm);
+  right: var(--space-sm);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  max-height: min(70vh, 32rem);
+  padding: var(--space-md);
+  overflow-y: auto;
+  background: var(--color-bg-tertiary);
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  transform-origin: top center;
+  animation: scaleIn 150ms var(--ease-out);
+
+  &[hidden] {
+    display: none;
+  }
+
+  .server-info-description {
+    margin: 0;
+    font-size: var(--font-size-sm);
+    line-height: var(--line-height-normal);
+    color: var(--color-text-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  .server-info-meta {
+    font-size: var(--font-size-xs);
+  }
+
+  // The actions read as a menu: one row each, left aligned, the icon in front
+  .server-info-actions {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 2px;
+    margin: 0 calc(-1 * var(--space-xs));
+
+    .btn,
+    .server-notify-wrap > .btn {
+      width: 100%;
+      justify-content: flex-start;
+      min-height: 36px;
+      height: auto;
+      padding: var(--space-xs) var(--space-sm);
+      border-color: transparent;
+      text-align: left;
+      white-space: normal;
+      border-radius: var(--radius-md);
+      background: transparent;
+      color: var(--color-text-primary);
+      font-size: var(--font-size-sm);
+      font-weight: var(--font-weight-medium);
+
+      @media (hover: hover) and (pointer: fine) {
+        &:hover {
+          background: var(--color-bg-secondary);
+        }
+      }
+    }
+
+    .btn-danger,
+    .btn-danger-quiet {
+      color: var(--color-error);
+    }
+  }
+
+  .server-notify-wrap {
+    display: block;
+  }
+}
+
+.server-chat-page .channel-column .search-box {
+  margin: var(--space-sm) var(--space-sm) 0;
+}
+
+.channel-nav {
+  padding: var(--space-md) var(--space-sm) var(--space-sm);
+}
+
+.channel-nav-head {
+  padding: 0 var(--space-sm) var(--space-xs);
+}
+
+// Section labels of the columns say what the list is, quietly: sentence case, no capitals or tracking
+.channel-nav-title,
+.members-title,
+.member-group-label {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-text-secondary);
+}
+
+.channel-item {
+  margin-bottom: 1px;
+  border-radius: var(--radius-md);
+
+  &.is-active {
+    background: var(--color-bg-tertiary);
+
+    // The mark sits inside the row, so the column's edge stays straight
+    &::before {
+      left: 0;
+      top: 9px;
+      bottom: 9px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+    }
+  }
+}
+
+.channel-link {
+  min-height: 34px;
+  padding: 0 var(--space-sm);
+  gap: 6px;
+  font-size: var(--font-size-sm);
+
+  &:focus-visible {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: -2px;
+  }
+}
+
+.channel-shortcut {
+  display: none;
+}
+
+// ---- The bar over the messages ----
+
+.server-chat-page .chat-channel-bar {
+  min-height: 52px;
+  padding: 0 var(--space-md) 0 var(--row-edge, 16px);
+  gap: var(--space-xs);
+  background: var(--color-bg-primary);
+  border-bottom: 1px solid var(--color-border);
+
+  .chat-channel-title {
+    font-size: 15px;
+    letter-spacing: -0.01em;
+    align-items: center;
+  }
+
+  .channel-hash {
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-normal);
+  }
+
+  .chat-channel-topic {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-tertiary);
+  }
+
+  .chat-bar-members {
+    flex: none;
+    margin-left: var(--space-xs);
+    color: var(--color-text-secondary);
+
+    &.is-on {
+      color: var(--color-text-primary);
+      background: var(--color-bg-tertiary);
+    }
+  }
+}
+
+// ---- The messages ----
+
+.server-chat-page .message-list-container,
+.message-list-container {
+  gap: 0;
+  padding: var(--space-sm) 0 var(--space-md);
+  overscroll-behavior: contain;
+}
+
+.message-item {
+  display: grid;
+  grid-template-columns: var(--row-avatar, 36px) minmax(0, 1fr);
+  column-gap: var(--row-gap, 12px);
+  align-items: start;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 5px var(--space-lg) 5px calc(var(--row-edge, 16px) - 2px);
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  transition: background-color 120ms var(--ease-out);
+
+  // A message by the viewer reads like every other; the "You" tag is the mark
+  &.message-own {
+    background: transparent;
+  }
+
+  &.message-editing {
+    background: var(--color-bg-secondary);
+  }
+
+  // A notice for a person the viewer blocked, or an edit form, takes the row's whole width
+  > .message-blocked {
+    grid-column: 1 / -1;
+  }
+
+  &.is-grouped {
+    padding-top: 1px;
+    padding-bottom: 1px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: var(--color-bg-secondary);
+    }
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: -2px;
+    background: var(--color-bg-secondary);
+  }
+
+  &.message-mentions-you {
+    border-left-color: var(--color-accent);
+    background: rgba(230, 159, 12, 0.08);
+  }
+
+  &.is-flash {
+    background: rgba(230, 159, 12, 0.2);
+    border-left-color: var(--color-accent);
+  }
+}
+
+// The two classes the flash rule of earlier styles names are the same row: one rule for it
+.message-item.message-own.is-flash,
+.message-item.message-other.is-flash {
+  border-color: transparent;
+  border-left-color: var(--color-accent);
+}
+
+.avatar.message-avatar {
+  width: var(--row-avatar, 36px);
+  height: var(--row-avatar, 36px);
+  margin-top: 1px;
+  font-size: var(--font-size-base);
+}
+
+// The time of a message in the middle of a run, in the place the avatar has above it: shown for the pointer and the keyboard
+.message-gutter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 1.5rem; // the first line of the text
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-tertiary);
+  opacity: 0;
+  transition: opacity 120ms var(--ease-out);
+
+  .message-item:hover &,
+  .message-item:focus-within & {
+    opacity: 1;
+  }
+}
+
+// What a run's header still says to a screen reader: the name, the time and the status, with no box on the page
+.message-header-quiet {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.message-header {
+  gap: var(--space-sm);
+  margin-bottom: 1px;
+  line-height: 1.3;
+}
+
+.message-author {
+  font-size: 15px;
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.005em;
+}
+
+.message-timestamp {
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.message-you {
+  padding: 0 6px;
+  border-color: transparent;
+  background: var(--color-bg-tertiary);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+// A sent message needs no mark on every row: the check stays for a screen reader, a pending or failed one is still drawn
+.message-status.message-status-sent {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.message-text {
+  font-size: max(0.9375rem, 15px);
+  line-height: 1.5;
+}
+
+// The toolbar over a row's top edge
+.message-actions {
+  top: -14px;
+  right: var(--space-md);
+  padding: 2px;
+  gap: 1px;
+  background: var(--color-bg-secondary);
+  border-color: var(--color-edge);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+
+  .btn-icon {
+    border-radius: var(--radius-sm);
+    color: var(--color-text-secondary);
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        color: var(--color-text-primary);
+        background: var(--color-bg-tertiary);
+      }
+    }
+  }
+}
+
+// A pointer needs a smaller button than a thumb: the phone keeps its 44 px ones
+@media (min-width: 769px) {
+  .message-actions .btn-icon {
+    width: 30px;
+    height: 30px;
+    min-height: 0;
+  }
+}
+
+// The channel's messages held in place while the next channel's page is fetched
+.message-list-container.is-stale {
+  opacity: 0.4;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 160ms var(--ease-out);
+}
+
+// The channel waiting for its first page: rows the size of real messages, so nothing moves when they arrive
+.message-skeleton {
+  overflow: hidden;
+  padding-top: var(--space-md);
+}
+
+.skeleton-row {
+  display: grid;
+  grid-template-columns: var(--row-avatar, 36px) minmax(0, 1fr);
+  column-gap: var(--row-gap, 12px);
+  padding: 5px var(--space-lg) 5px var(--row-edge, 16px);
+
+  &.is-grouped {
+    padding-top: 1px;
+    padding-bottom: 1px;
+
+    .skeleton-body {
+      grid-column: 2;
+    }
+  }
+}
+
+.skeleton-avatar,
+.skeleton-line {
+  display: block;
+  background: var(--color-bg-tertiary);
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
+}
+
+.skeleton-avatar {
+  width: var(--row-avatar, 36px);
+  height: var(--row-avatar, 36px);
+  border-radius: var(--radius-full);
+}
+
+.skeleton-body {
+  min-width: 0;
+}
+
+.skeleton-line {
+  height: 12px;
+  margin: 5px 0;
+  border-radius: 6px;
+}
+
+.skeleton-name {
+  height: 11px;
+  margin: 4px 0 7px;
+}
+
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-avatar,
+  .skeleton-line {
+    animation: none;
+  }
+}
+
+// ---- The composer ----
+
+.server-chat-page .chat-input-wrapper {
+  padding: var(--space-sm) var(--row-edge, 16px) var(--space-sm);
+  border-top: 0;
+  background: var(--color-bg-primary);
+}
+
+.server-chat-page .message-input-form {
+  gap: 2px;
+}
+
+// The row is the field: the paperclip, the text and the send button sit in one box that takes the focus ring as a whole
+.server-chat-page .message-input-row {
+  align-items: flex-end;
+  gap: var(--space-xs);
+  padding: 4px 6px 4px 4px;
+  background: var(--color-bg-input);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  transition: border-color 150ms var(--ease-out);
+
+  &:focus-within {
+    border-color: var(--color-border-focus);
+  }
+
+  .btn.composer-attach {
+    width: 36px;
+    height: 36px;
+    min-height: 0;
+    border-radius: var(--radius-md);
+  }
+
+  .message-input-field {
+    min-height: 36px;
+    padding: 7px var(--space-xs);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    outline: none;
+    font-size: max(0.9375rem, 15px);
+    line-height: 1.5;
+  }
+
+  .message-send {
+    flex: none;
+    min-height: 36px;
+    padding: 0 14px;
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-sm);
+  }
+}
+
+.server-chat-page .message-input-hint {
+  padding: 0 var(--space-xs);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+}
+
+.typing-line {
+  padding: 0 var(--space-xs);
+}
+
+// ---- Empty states and the first-time view of a chat ----
+
+.chat-state {
+  gap: var(--space-xs);
+
+  .state-icon {
+    width: 44px;
+    height: 44px;
+    margin-bottom: var(--space-sm);
+    border-radius: var(--radius-lg);
+  }
+
+  .state-title {
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: -0.01em;
+  }
+
+  .state-text {
+    font-size: var(--font-size-sm);
+    max-width: 22rem;
+  }
+}
+
+// ---- The member column ----
+
+.server-chat-page .chat-sidebar {
+  border-left: 0;
+}
+
+.server-chat-page .members-sidebar {
+  padding: var(--space-md) var(--space-sm);
+}
+
+.server-chat-page .members-title {
+  margin: 0 var(--space-sm) var(--space-sm);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-primary);
+}
+
+.member-group {
+  margin-bottom: var(--space-md);
+}
+
+.member-group-label {
+  margin: 0 var(--space-sm) 2px;
+  color: var(--color-text-tertiary);
+}
+
+.member-item {
+  margin-bottom: 1px;
+}
+
+.member-row {
+  gap: 10px;
+  padding: 4px var(--space-sm);
+  border-radius: var(--radius-md);
+
+  &.clickable:focus-visible {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: -2px;
+  }
+}
+
+.member-name {
+  font-size: var(--font-size-sm);
+}
+
+.server-chat-page .debug-toggle-container {
+  padding: var(--space-sm) var(--space-md);
+  border-top: 1px solid var(--color-border);
+
+  .debug-toggle-text {
+    font-size: var(--font-size-sm);
+
+    small {
+      font-size: var(--font-size-xs);
+      line-height: 1.35;
+    }
+  }
+}
+
+// ---- The server list: one card per server, the way in on the right ----
+
+.page:has(.server-rows) {
+  .page-header {
+    margin-bottom: var(--space-lg);
+  }
+
+  .page-title {
+    margin-top: 0;
+    font-size: clamp(1.75rem, 4vw, 2.25rem);
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+  }
+
+  .page-lede {
+    margin-top: var(--space-xs);
+    font-size: var(--font-size-base);
+    line-height: var(--line-height-normal);
+  }
+}
+
+.server-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 0;
+}
+
+.server-row {
+  padding: var(--space-md) var(--space-lg);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      border-color: var(--color-edge);
+    }
+  }
+}
+
+.server-row-main {
+  column-gap: 14px;
+}
+
+.server-mark {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  font-size: var(--font-size-lg);
+  letter-spacing: 0;
+  background: var(--color-bg-tertiary);
+}
+
+.server-row-name {
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: -0.015em;
+}
+
+.server-row-description {
+  margin: 2px 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.server-row-last {
+  margin-top: 6px;
+  font-size: var(--font-size-sm);
+}
+
+@media screen and (max-width: 768px) {
+  .server-row {
+    padding: var(--space-md);
+  }
+}

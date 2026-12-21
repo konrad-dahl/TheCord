@@ -1,8 +1,8 @@
 // @vitest-environment node
-// The chat origin in a real production build with Clerk switched on (docs/decisions/chat-origin.md): no page of the chat
-// client references a file that holds Clerk's code, a server started from the build answers the chat host's pages under a
-// policy with no Clerk host and puts `integrity` on every script it sends, and the build manifest written from the build is
-// signed and checked. The build takes about half a minute and runs in a folder of its own (THECORD_BUILD_TEST_DIR).
+// The chat origin in a real production build with Clerk switched on (docs/decisions/chat-origin.md): a server started from the
+// build answers every chat address on the chat host with the bytes of public/chat-shell.html (status 404 for an address that is
+// none of the chat pages), under a policy with no Clerk host and no nonce, and the build manifest written from the build, which
+// lists the shell and the bundle, is signed and checked. The build takes about half a minute and runs in a folder of its own (THECORD_BUILD_TEST_DIR).
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -16,6 +16,7 @@ const root = path.resolve(__dirname, "../..");
 const dist = path.join(root, ".next-chat-build-test");
 const out = mkdtempSync(path.join(os.tmpdir(), "chat-build-"));
 const run = promisify(execFile);
+const shellFile = path.join(root, "public/chat-shell.html");
 const PORT = 3200 + Math.floor(Math.random() * 500);
 const CHAT_HOST = "chat.thecord.konradsystems.se";
 
@@ -77,6 +78,8 @@ let server: ChildProcess | undefined;
 describe("the chat origin in a production build", () => {
   beforeAll(async () => {
     rmSync(dist, { recursive: true, force: true });
+    // The first step of `pnpm run build`: the shell and the bundle the chat host answers with, in public/
+    await run(process.execPath, [path.join(root, "scripts/build-chat-client.mjs")], { cwd: root, timeout: 120_000 });
     await run(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "build"], { cwd: root, timeout: 280_000, maxBuffer: 64 * 1024 * 1024, env });
     // The manifest step the image build runs: the manifest, and the hashes Next puts on its scripts
     await run(process.execPath, [path.join(root, "scripts/build-manifest.mjs"), "--dist", dist, "--out", out, "--commit", "0123456789abcdef", "--sequence", "1700000000"], { cwd: root });
@@ -99,59 +102,62 @@ describe("the chat origin in a production build", () => {
     for (const { full, text } of touched) if (text !== null) writeFileSync(full, text);
   });
 
-  it("references no file that holds Clerk's code from any page of the chat origin, while the main origin's pages do", () => {
+  it("has no page of the chat origin in the Next tree, while the main origin's pages hold Clerk", () => {
     const manifests = walk(path.join(dist, "server/app")).filter((file) => file.endsWith("_client-reference-manifest.js"));
-    const chat = manifests.filter((file) => file.includes(`${path.sep}chat-origin${path.sep}`));
-    expect(chat.length).toBeGreaterThanOrEqual(15);
-    for (const file of chat) {
-      for (const [entry, files] of Object.entries(entries(file))) {
-        // the main origin's missing page is an entry of every manifest, and the chat origin never renders it
-        if (entry.endsWith("/global-not-found")) continue;
-        expect(files.filter(holdsClerk), `${path.relative(dist, file)} -> ${entry}`).toEqual([]);
-      }
-    }
+    expect(manifests.filter((file) => file.includes(`${path.sep}chat-origin${path.sep}`))).toEqual([]);
     // and the check can see Clerk when it is there
     const main = manifests.find((file) => file.endsWith(path.join("(site-sv)", "settings", "page_client-reference-manifest.js")))!;
     const layout = Object.entries(entries(main)).find(([entry]) => entry.endsWith("(site-sv)/layout"))!;
     expect(layout[1].some(holdsClerk)).toBe(true);
   });
 
-  const chatPage = async (pathname: string) => {
-    const response = await get(pathname, CHAT_HOST);
-    return { response, html: response.body };
-  };
+  // Every address of a chat page in both languages, the one a real page has and the ones that are none
+  const known = ["/servers", "/servers/1", "/servers/1/2", "/servers/1/2?m=3", "/servers/1/settings", "/meddelanden", "/meddelanden/7", "/en/servers", "/en/servers/1", "/en/servers/1/2", "/en/messages", "/en/messages/7"];
+  const unknown = ["/servers/1/2/3/4", "/en/servers/1/2/3/4", "/meddelanden/7/8/9", "/en/messages/7/8/9"];
+  const shellBytes = () => readFileSync(shellFile);
 
-  it("answers a page of the chat host with the chat policy and no Clerk in it or in any of its scripts", async () => {
-    const { response, html } = await chatPage("/servers/1/2/3/4");
-    expect(response.status).toBe(404);
-    const csp = String(response.headers["content-security-policy"]);
-    expect(csp).toContain("'wasm-unsafe-eval'");
-    expect(csp).toContain("base-uri 'none'");
-    expect(csp).not.toMatch(/clerk|cloudflare/i);
-    expect(response.headers["cross-origin-opener-policy"]).toBe("same-origin");
-    expect(response.headers["permissions-policy"]).toContain("microphone=(self)");
-
-    const tags = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)];
-    expect(tags.length).toBeGreaterThan(3);
-    for (const [tag, src] of tags) {
-      expect(tag, src).toContain('nonce="');
-      const script = (await get(src, CHAT_HOST)).body;
-      expect(script, src).not.toMatch(CLERK_CODE);
+  it("answers each chat address in sv and en with the bytes of the fixed shell, and 404 with the same bytes for an unknown one", async () => {
+    const shell = shellBytes().toString("utf8");
+    expect(shell.length).toBeGreaterThan(100);
+    for (const pathname of [...known, ...unknown]) {
+      const { status, body } = await get(pathname, CHAT_HOST);
+      expect(status, pathname).toBe(unknown.includes(pathname) ? 404 : 200);
+      expect(body === shell, pathname).toBe(true);
     }
-    expect(html).not.toMatch(/clerk/i);
-    expect(html).not.toMatch(/<script[^>]*src="https?:/);
   });
 
-  it("gives the scripts Next writes the sha384 the manifest holds for them, and every script of the page is a file the manifest pins", async () => {
+  it("serves the shell under a policy with no Clerk, no nonce and no inline script, and the shell holds none", async () => {
+    const response = await get("/servers/1", CHAT_HOST);
+    const csp = String(response.headers["content-security-policy"]);
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval'");
+    expect(csp).toContain("base-uri 'none'");
+    expect(csp).not.toMatch(/clerk|cloudflare|nonce/i);
+    expect(/script-src ([^;]*)/.exec(csp)![1]).not.toContain("unsafe-inline");
+    expect(response.headers["cross-origin-opener-policy"]).toBe("same-origin");
+    expect(response.headers["permissions-policy"]).toContain("microphone=(self)");
+    const scripts = [...response.body.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0][1]).toMatch(/\bsrc="\/chat-app\//);
+    expect(scripts[0][1]).not.toContain("nonce");
+    expect(scripts[0][2]).toBe("");
+    expect(response.body).not.toMatch(/clerk/i);
+  });
+
+  it("serves the shell and its bundle as files of the chat origin, the same bytes as on disk, and pins them in the manifest", async () => {
     const manifest = JSON.parse(readFileSync(path.join(out, "build-manifest.json"), "utf8"));
-    const { html } = await chatPage("/servers/1/2/3/4");
-    const tags = [...html.matchAll(/<script\b[^>]*\bsrc="([^"?]+)[^"]*"[^>]*>/g)];
-    // Next 16 writes `integrity` on the scripts that start the app and the ones it preloads, and not on the entry scripts of a
-    // route, which it writes itself with no hash (docs/decisions/chat-origin.md); the worker's pin of the manifest covers all of them
-    const withHash = tags.filter(([tag]) => /\bintegrity="/.test(tag));
-    expect(withHash.length).toBeGreaterThanOrEqual(5);
-    for (const [tag, src] of withHash) expect(manifest.files[src.slice(1)], src).toBe(/\bintegrity="([^"]+)"/.exec(tag)![1]);
-    for (const [, src] of tags) expect(manifest.files[src.slice(1)], src).toMatch(/^sha384-/);
+    expect(manifest.files["chat-shell.html"]).toMatch(/^sha384-/);
+    const direct = await get("/chat-shell.html", CHAT_HOST);
+    expect(direct.status).toBe(200);
+    expect(direct.headers.location).toBeUndefined();
+    expect(direct.body === shellBytes().toString("utf8")).toBe(true);
+    const tags = [...direct.body.matchAll(/<(?:script|link)\b[^>]*(?:src|href)="(\/chat-app\/[^"]+)"[^>]*>/g)];
+    expect(tags.length).toBeGreaterThanOrEqual(2);
+    for (const [, src] of tags) {
+      const file = await get(src, CHAT_HOST);
+      expect(file.status, src).toBe(200);
+      expect(file.headers.location, src).toBeUndefined();
+      expect(manifest.files[src.slice(1)], src).toMatch(/^sha384-/);
+    }
   });
 
   it("sends a chat page asked for on the main origin to the chat host, and the main origin's pages asked for on the chat host back", async () => {
@@ -160,7 +166,6 @@ describe("the chat origin in a production build", () => {
     expect(main.headers.location).toBe(`https://${CHAT_HOST}/servers/9?m=1`);
     const back = await get("/om", CHAT_HOST);
     expect(back.headers.location).toBe("https://thecord.konradsystems.se/om");
-    expect((await get("/chat-origin/servers", CHAT_HOST)).status).toBe(404);
   });
 
   it("serves the worker with its own narrow policy and the whole origin as its scope", async () => {

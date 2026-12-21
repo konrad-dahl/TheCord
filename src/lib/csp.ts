@@ -130,7 +130,6 @@ export function pageCsp({ nonce, publishableKey, voiceUrl, development }: PageCs
 }
 
 export interface ChatCspOptions {
-  nonce: string;
   /** The voice server's address (ws, wss, http or https), when there is one. */
   voiceUrl?: string;
   /** Development needs eval for React's debugging; a production build never gets it. */
@@ -139,15 +138,15 @@ export interface ChatCspOptions {
 
 /**
  * The policy of a page on the chat origin, the one that holds the key store. No third party appears in it: scripts come
- * from this origin or carry the nonce (and WebAssembly may compile), and the page may talk to this origin and the voice
+ * from this origin's files (and WebAssembly may compile), with no nonce and no inline script, and the page may talk to this origin and the voice
  * server only, so there is no Clerk host in any directive. `base-uri` is closed and so are frames, in and out.
  */
-export function chatCsp({ nonce, voiceUrl, development }: ChatCspOptions): string {
+export function chatCsp({ voiceUrl, development }: ChatCspOptions): string {
   const voice = originOf(voiceUrl);
   const voiceSources = voice ? (/^(https|wss):/.test(voice) ? ["https:", "wss:"] : ["http:", "ws:"]).map((scheme) => voice.replace(/^[a-z]+:/, scheme)) : [];
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
-    "script-src": ["'self'", `'nonce-${nonce}'`, "'wasm-unsafe-eval'", ...(development ? ["'unsafe-eval'"] : [])],
+    "script-src": ["'self'", "'wasm-unsafe-eval'", ...(development ? ["'unsafe-eval'"] : [])],
     "style-src": ["'self'", "'unsafe-inline'"],
     "img-src": ["'self'", "data:", "blob:"],
     "font-src": ["'self'"],

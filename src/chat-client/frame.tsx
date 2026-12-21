@@ -1,4 +1,4 @@
-// The frame of every chat screen, as ChatShell and SiteFrame draw it on the server: the build guard, the header, the prompt of the
+// The frame of every chat screen, as SiteFrame draws it on the server: the build guard, the header, the prompt of the
 // ten-minute rule, the screen, the footer, and the live connection of a person who has shown the second factor and accepted the
 // terms. What the server's frame reads from the session, this one reads from /api/chat/me.
 import type { ReactNode } from "react";

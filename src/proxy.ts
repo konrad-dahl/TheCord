@@ -6,7 +6,7 @@ import { withPath } from '@/site/request-path';
 import { BROWSER_COOKIE, BROWSER_COOKIE_MAX_AGE, BROWSER_HEADER, browserIdFor, withBrowserId } from '@/lib/browser-id';
 import { CHAT_HEADERS, DATA_CSP, PAGE_CSP_HEADER, chatCsp, generateNonce, pageCsp } from '@/lib/csp';
 import { readVoiceConfig } from '@/lib/voice/config';
-import { CHAT_HEADER, CHAT_TREE, chatServes, chatSplit, chatTarget, isChatPath, originOfRequest } from '@/lib/chat-origin';
+import { CHAT_HEADER, chatServes, chatSplit, chatTarget, isChatPath, originOfRequest } from '@/lib/chat-origin';
 
 // Clerk's proxy, or a pass-through in demo mode (the kit decides), which also tells this file whether the request carries a
 // session (src/lib/session-proxy.ts). It needs no store, so this file never imports the database.
@@ -46,12 +46,10 @@ function crossOrigin(request: NextRequest): NextResponse | null {
   return null;
 }
 
-// The pages the chat origin draws live under CHAT_TREE, in a frame with no Clerk in it (src/app/chat-origin). A request is
-// rewritten to them by this file and by nothing else, so the address itself answers 404 to anyone who asks for it.
+// Every chat address on the chat origin is answered with one fixed HTML file (public/chat-shell.html) that loads the chat
+// client's bundle; the client reads each screen's data from /api/chat. The shell holds no inline script, so the chat
+// origin's policy has no nonce.
 const clerkProxy = createSessionProxy().withMiddleware((request, _event, session) => {
-  if (request.nextUrl.pathname === CHAT_TREE || request.nextUrl.pathname.startsWith(`${CHAT_TREE}/`)) {
-    return NextResponse.json({ error: 'Not found' }, { status: 404, headers: { 'Content-Security-Policy': DATA_CSP } });
-  }
   const moved = crossOrigin(request);
   if (moved) return moved;
   const split = chatSplit();
@@ -68,16 +66,15 @@ const clerkProxy = createSessionProxy().withMiddleware((request, _event, session
   // The newsletter sign-up is open to anyone and sets no cookie, the browser's id included
   if (request.nextUrl.pathname === '/api/waitlist') return NextResponse.next({ request: { headers } });
   if (request.nextUrl.pathname.startsWith('/api/')) return withBrowserCookie(NextResponse.next({ request: { headers } }), browser, session.signedIn);
-  const nonce = generateNonce();
   const development = process.env.NODE_ENV !== 'production';
   // The page may reach the media server the voice routes send it to: the same LIVEKIT_URL, read when the request is made
   // (a NEXT_PUBLIC_ name would be fixed when the image is built, and the build does not know the server's address)
   const voiceUrl = readVoiceConfig()?.url;
-  // The chat origin's policy has no Clerk host in it at all
+  // The chat origin's policy has no Clerk host and no nonce in it at all: its pages carry no inline script
   const csp = onChat
-    ? chatCsp({ nonce, voiceUrl, development })
+    ? chatCsp({ voiceUrl, development })
     : pageCsp({
-        nonce,
+        nonce: generateNonce(),
         publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
         voiceUrl,
         development,

@@ -1,7 +1,6 @@
-// What both page frames draw inside <body>: the header, the footer and the live connections of a signed-in person. The
-// main origin's frame (AppShell) and the chat origin's (ChatShell) share it; they differ in the header, which on the main
-// origin holds Clerk's account control and on the chat origin must not (docs/decisions/chat-origin.md). This file imports
-// nothing of Clerk's, because ChatShell's pages must not reach any code of it.
+// What the page frame draws inside <body>: the header, the footer and the live connections of a signed-in person. The
+// main origin's frame (AppShell) draws it; the chat client's frame (src/chat-client/frame.tsx) draws the same parts from
+// /api/chat/me. The header differs: on the main origin it holds Clerk's account control (docs/decisions/chat-origin.md).
 import { headers } from "next/headers";
 import type { User } from "@prisma/client";
 import ConditionalFooter from "@/components/ConditionalFooter";

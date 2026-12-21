@@ -71,24 +71,24 @@ export function isChatPath(pathname: string): boolean {
   return CHAT_BASES.some((base) => pathname === base || pathname.startsWith(`${base}/`));
 }
 
+/** The one fixed HTML file the chat origin answers every chat address with (written by scripts/build-chat-client.mjs). */
+export const CHAT_SHELL = "/chat-shell.html";
+
 /**
- * Where on the chat origin's own tree a chat path is drawn: the page itself when the address is one of the chat client's
- * pages, else the chat frame's missing page with status 404, because the main origin's missing page holds Clerk.
+ * What the chat origin answers a chat path with: the fixed shell for every address, with status 404 for an address that is
+ * none of the chat client's pages. The bytes are the same either way (the client draws its own missing page), and the main
+ * origin's missing page is never used because it holds Clerk.
  */
 export function chatTarget(pathname: string): { path: string; status?: number } {
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
-  const lang = langOf(clean);
-  const hit = matchRoute(lang, clean);
-  if (hit && CHAT_KEYS.includes(hit.key)) return { path: `${CHAT_TREE}${clean}` };
-  return { path: `${CHAT_TREE}${lang === "en" ? routes.en.home : ""}/missing`, status: 404 };
+  const hit = matchRoute(langOf(clean), clean);
+  if (hit && CHAT_KEYS.includes(hit.key)) return { path: CHAT_SHELL };
+  return { path: CHAT_SHELL, status: 404 };
 }
 
-/** Where the chat origin's own pages live inside the app; src/proxy.ts rewrites to them, and an outside request for it is a 404. */
-export const CHAT_TREE = "/chat-origin";
-
 /** The paths that are not pages of the chat client and are still served on the chat origin. */
-const SHARED_PREFIXES = ["/api/", "/_next/", "/.well-known/thecord/"];
-const SHARED_FILES = ["/api", "/chat-sw.js", "/chat-start", "/chat-session", "/favicon.ico", "/icon.svg", "/apple-icon.png"];
+const SHARED_PREFIXES = ["/api/", "/_next/", "/.well-known/thecord/", "/chat-app/"];
+const SHARED_FILES = ["/api", "/chat-sw.js", "/chat-shell.html", "/chat-start", "/chat-session", "/favicon.ico", "/icon.svg", "/apple-icon.png"];
 
 /** Whether the chat origin serves the path itself; anything else is sent to the main origin. */
 export function chatServes(pathname: string): boolean {

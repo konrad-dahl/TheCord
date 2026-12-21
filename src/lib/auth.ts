@@ -295,12 +295,14 @@ const isDemoLogin = (): boolean => process.env.NEXT_PUBLIC_AUTH_MODE === "demo";
 export async function redirectToSignIn(returnBackUrl: string): Promise<never> {
   // The demo login has no Clerk to send anyone to: a visitor who chose "signed out" goes to the start page, which offers the demo sign-in.
   if (isDemoAuth) redirect(pathTo(langOf(returnBackUrl), "home"));
-  // While the beta is closed the start page holds the only way into Clerk, a small link for the testers
-  if (isBetaClosed() && !betaExempt()) redirect(pathTo(langOf(returnBackUrl), "home"));
   // The chat origin has no Clerk to ask or to send anyone to: the visitor goes through the main origin, which signs them in and
-  // hands the browser a ticket (/chat-start, /chat-enter, /chat-session)
+  // hands the browser a ticket (/chat-start, /chat-enter, /chat-session). This comes before the closed-beta check: the start
+  // page is on the main origin, and a chat visitor sent there is sent back to the chat origin by the signed-in start page, which
+  // is a loop that never reaches /chat-start. The closed beta still applies on the main origin, where /chat-enter asks it.
   const chat = await chatRequest();
   if (chat) redirect(startUrl(chat, returnBackUrl));
+  // While the beta is closed the start page holds the only way into Clerk, a small link for the testers
+  if (isBetaClosed() && !betaExempt()) redirect(pathTo(langOf(returnBackUrl), "home"));
   const session = await auth();
   // A Clerk session with no app user is a refused sign-in. Clerk's sign-in would send the person straight back here,
   // in a loop, so they go to the home page, which says what happened and offers a sign-out.

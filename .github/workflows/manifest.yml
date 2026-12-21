@@ -1,7 +1,7 @@
 name: Sign the build
 
-# Signs what is deployed, with the owner's key, and publishes the signed manifest to a git tag. It runs by hand, after a deploy
-# (docs/build-verification.md). It signs a build only when public source builds it: the manifest the chat origin serves names a
+# Signs what is deployed, with the owner's key, publishes the signed manifest to a git tag and hands the signature to the server.
+# It runs by itself after every successful Deploy of main, and by hand (docs/build-verification.md). It signs a build only when public source builds it: the manifest the chat origin serves names a
 # commit; job `rebuild` builds that commit from nothing in the Node image pinned by digest in Dockerfile.deploy (as reproduce.yml
 # does) and is refused unless the manifest it writes is the same bytes as the served one. Job `sign` then checks the served
 # manifest again, checks that every file the origin serves hashes as it says, and signs the manifest it rebuilt. So the origin,
@@ -10,12 +10,18 @@ name: Sign the build
 # The key is the repository secret BUILD_MANIFEST_SIGNING_KEY (the PEM text of the Ed25519 key `node scripts/manifest-keygen.mjs`
 # made elsewhere); only job `sign` sees it, the rebuild runs without it. It never enters the repository, the tag or a log.
 # The workflow runs from main only, and the Clerk key is the repository variable, never an input.
+# The address it signs is the input when run by hand, otherwise the repository variable SIGN_ORIGIN (the chat origin while it is
+# on), otherwise the main origin.
 on:
   workflow_dispatch:
     inputs:
       origin:
         description: The chat origin to sign, as an address (https://chat.thecord.konradsystems.se)
         required: true
+  workflow_run:
+    workflows: [Deploy]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
@@ -23,7 +29,7 @@ permissions:
 jobs:
   rebuild:
     name: Rebuild the served commit and compare
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     container:
       image: node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
@@ -36,7 +42,7 @@ jobs:
       - name: Read the manifest the origin serves, and take its commit
         id: served
         env:
-          ORIGIN: ${{ inputs.origin }}
+          ORIGIN: ${{ inputs.origin || vars.SIGN_ORIGIN || 'https://thecord.konradsystems.se' }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           case "$ORIGIN" in https://*) ;; *) echo "The origin must be an https address"; exit 1 ;; esac
@@ -77,7 +83,7 @@ jobs:
           path: rebuilt
       - name: The origin still serves what was rebuilt, and its files are that build
         env:
-          ORIGIN: ${{ inputs.origin }}
+          ORIGIN: ${{ inputs.origin || vars.SIGN_ORIGIN || 'https://thecord.konradsystems.se' }}
         run: |
           mkdir -p served build-manifest
           curl --fail --silent --show-error --max-time 60 "$ORIGIN/.well-known/thecord/build-manifest.json" -o served/build-manifest.json
@@ -105,3 +111,22 @@ jobs:
         with:
           name: signed-manifest
           path: build-manifest/
+      # The server relays the signature only once it has it. The key SIGN_PLACE_KEY may run one command on the server,
+      # thecord-manifest-sig, which reads the signature on stdin and puts it beside the served manifest only when it verifies
+      # against that manifest with the owner's public key, so the key can neither forge a signature nor remove a good one.
+      - name: Hand the signature to the server
+        env:
+          SIGN_PLACE_KEY: ${{ secrets.SIGN_PLACE_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SIGN_PLACE_KEY" > ~/.ssh/sign
+          chmod 600 ~/.ssh/sign
+          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/.ssh/sign -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" sign < build-manifest/build-manifest.sig
+          rm -f ~/.ssh/sign
+      - name: The origin now serves a signature that verifies
+        env:
+          ORIGIN: ${{ inputs.origin || vars.SIGN_ORIGIN || 'https://thecord.konradsystems.se' }}
+        run: node scripts/verify-manifest.mjs --origin "$ORIGIN" --key "$(cat build-manifest/build-key)"

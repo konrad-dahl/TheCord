@@ -10650,3 +10650,20 @@ input.sf-backup-input {
     display: none;
   }
 }
+
+@media (max-width: 640px) {
+  .roles-card {
+    padding: var(--space-md) var(--space-md) var(--space-xs);
+  }
+
+  .roles-table {
+    td,
+    thead th {
+      width: 3.6rem;
+    }
+
+    thead th {
+      font-size: var(--font-size-xs);
+    }
+  }
+}

@@ -2,10 +2,11 @@
 // because it is served as it is and its own hash is in the published manifest.
 //
 // The first time it sees a build manifest whose signature verifies against the published key (Ed25519), it pins the
-// manifest and the key. From then on a script, style or wasm file under /_next/static is answered only when its sha384 is
+// manifest and the key. From then on a script, style or wasm file under /_next/static or /chat-app/ is answered only when its sha384 is
 // in the pinned manifest. On a navigation it fetches the published manifest again: a different one that verifies against
 // the pinned key and has a higher sequence is a new build, and the worker answers the navigation with its own page that asks
-// the person to update (a form, no script); one that does not verify is refused. Only a press of that button, or the same
+// the person to update (a form, no script); one that does not verify is refused. A page the chat origin answers (a navigation
+// whose response is text/html) is hashed as well and must be the pinned chat-shell.html. Only a press of that button, or the same
 // message from the chat page's prompt, moves the pin. Nothing here runs on a timer: every check is a navigation, a request
 // for a file, or a message.
 "use strict";
@@ -17,6 +18,10 @@ const SIGNATURE_PATH = "/.well-known/thecord/build-manifest.sig";
 const KEY_PATH = "/.well-known/thecord/build-key";
 const ACCEPT_PATH = "/.well-known/thecord/accept-update";
 const WORKER_FILE = "chat-sw.js";
+// The one HTML page of the chat client, a build file like any other: a page the chat origin answers must hash to this entry
+const SHELL_FILE = "chat-shell.html";
+// The session's own hand-over, whose ticket works once: the worker never fetches these itself
+const HANDOVER_PATHS = ["/chat-start", "/chat-enter", "/chat-session"];
 const MESSAGE = "thecord-build";
 const STATUS = "thecord-build-status";
 const ACCEPT = "thecord-build-accept";
@@ -272,31 +277,86 @@ function createBuildGuard(env) {
     return new Response(body, { status: 200, headers });
   }
 
+  function updatePage(candidate, url) {
+    const commit = String(candidate?.parsed.commit ?? "").replace(/[^0-9a-f]/gi, "").slice(0, 12);
+    const next = escapeHtml(safeNext(url.pathname + url.search));
+    return page(
+      "TheCord update / uppdatering",
+      `<h1>A new version of TheCord is ready</h1>` +
+        `<p>The chat has changed since you last opened it. The change is signed by TheCord's owner key${commit ? ` (build <code>${escapeHtml(commit)}</code>)` : ""}, and none of it has been loaded.</p>` +
+        `<h1>En ny version av TheCord är redo</h1><p>Chatten har ändrats sedan du senast öppnade den. Ändringen är signerad med TheCords ägarnyckel och inget av den har laddats.</p>` +
+        `<form method="post" action="${ACCEPT_PATH}"><input type="hidden" name="next" value="${next}"><button type="submit">Update / Uppdatera</button></form>`,
+      200,
+    );
+  }
+
+  function refusedPage() {
+    return page(
+      "TheCord refused / nekades",
+      `<h1>This version of TheCord was refused</h1><p>The files the server sent are not the ones you installed, and the change is not signed by TheCord's owner key. Nothing of it was loaded. Do not enter anything here.</p>` +
+        `<h1>Den här versionen av TheCord nekades</h1><p>Filerna servern skickade är inte de du installerade, och ändringen är inte signerad med TheCords ägarnyckel. Inget av dem laddades. Skriv inte in något här.</p>`,
+      503,
+    );
+  }
+
+  const isHtml = (response) => /^\s*text\/html\b/i.test(response.headers.get("content-type") ?? "");
+
+  /** The same navigation again, past the browser's HTTP cache. */
+  function fetchFresh(request) {
+    return network(new Request(request, { cache: "no-store" }));
+  }
+
+  /**
+   * Fetches a navigation and answers it only when it is not a page, or is the pinned shell. The bytes that are hashed are the
+   * bytes that are answered: the page is never fetched a second time for the browser. A body that was already consumed, or
+   * that does not hash as pinned and may be a copy from the HTTP cache, is fetched again with cache "no-store" before anything
+   * is decided. Null when the server cannot be reached; { mismatch: true } when the page is not the pinned shell.
+   */
+  async function guardedPage(request, expected) {
+    let response;
+    try {
+      response = await network(request);
+    } catch {
+      return null;
+    }
+    // A redirect, JSON, an image: not a page, and passed on as it came
+    if (!isHtml(response)) return { response };
+    let fresh = request.cache === "no-store";
+    let body = response.bodyUsed ? null : await response.arrayBuffer();
+    if (body === null || (!fresh && (!expected || (await sha384(body)) !== expected))) {
+      try {
+        response = await fetchFresh(request);
+      } catch {
+        return null;
+      }
+      fresh = true;
+      if (!isHtml(response)) return { response };
+      body = response.bodyUsed ? null : await response.arrayBuffer();
+    }
+    if (!expected || body === null || (await sha384(body)) !== expected) return { mismatch: true };
+    const headers = new Headers(response.headers);
+    headers.delete("content-encoding");
+    headers.set("content-length", String(body.byteLength));
+    return { response: new Response(body, { status: response.status, statusText: response.statusText, headers }) };
+  }
+
   async function navigation(request, url) {
     const state = await evaluate();
-    if (state === "update") {
-      const candidate = await readSlot("candidate");
-      const commit = String(candidate?.parsed.commit ?? "").replace(/[^0-9a-f]/gi, "").slice(0, 12);
-      const next = escapeHtml(safeNext(url.pathname + url.search));
-      return page(
-        "TheCord update / uppdatering",
-        `<h1>A new version of TheCord is ready</h1>` +
-          `<p>The chat has changed since you last opened it. The change is signed by TheCord's owner key${commit ? ` (build <code>${escapeHtml(commit)}</code>)` : ""}, and none of it has been loaded.</p>` +
-          `<h1>En ny version av TheCord är redo</h1><p>Chatten har ändrats sedan du senast öppnade den. Ändringen är signerad med TheCords ägarnyckel och inget av den har laddats.</p>` +
-          `<form method="post" action="${ACCEPT_PATH}"><input type="hidden" name="next" value="${next}"><button type="submit">Update / Uppdatera</button></form>`,
-        200,
-      );
-    }
-    if (state === "refused") {
-      return page(
-        "TheCord refused / nekades",
-        `<h1>This version of TheCord was refused</h1><p>The files the server sent are not the ones you installed, and the change is not signed by TheCord's owner key. Nothing of it was loaded. Do not enter anything here.</p>` +
-          `<h1>Den här versionen av TheCord nekades</h1><p>Filerna servern skickade är inte de du installerade, och ändringen är inte signerad med TheCords ägarnyckel. Inget av dem laddades. Skriv inte in något här.</p>`,
-        503,
-      );
-    }
-    return null;
+    if (state === "update") return updatePage(await readSlot("candidate"), url);
+    if (state === "refused") return refusedPage();
+    if (HANDOVER_PATHS.includes(url.pathname)) return null;
+    const pin = await readSlot("pin");
+    if (!pin) return null;
+    const answer = await guardedPage(request, pin.parsed.files[SHELL_FILE]);
+    if (!answer) return null;
+    if (answer.response) return answer.response;
+    // Not the pinned shell, or the manifest names none: nothing the server sent is loaded. A newer signed build may be why.
+    if ((await evaluate()) === "update") return updatePage(await readSlot("candidate"), url);
+    return refusedPage();
   }
+
+  /** The files the pin covers: the Next build, the chat client's bundle (public/chat-app) and wasm. */
+  const isBuildFile = (path) => path.startsWith("/_next/static/") || path.startsWith("/chat-app/") || path.endsWith(".wasm");
 
   /** Decided before respondWith is called, so it reads the request and nothing else. */
   function handles(request) {
@@ -309,7 +369,7 @@ function createBuildGuard(env) {
     if (url.origin !== origin) return false;
     if (request.method === "POST") return url.pathname === ACCEPT_PATH;
     if (request.method !== "GET" || url.pathname.startsWith("/.well-known/thecord/")) return false;
-    return request.mode === "navigate" || url.pathname.startsWith("/_next/static/") || url.pathname.endsWith(".wasm");
+    return request.mode === "navigate" || isBuildFile(url.pathname);
   }
 
   async function onFetch(request) {
@@ -328,7 +388,7 @@ function createBuildGuard(env) {
     if (request.method !== "GET") return null;
     if (url.pathname.startsWith("/.well-known/thecord/")) return null;
     if (request.mode === "navigate") return navigation(request, url);
-    if (url.pathname.startsWith("/_next/static/") || url.pathname.endsWith(".wasm")) return guardedFile(request, url.pathname);
+    if (isBuildFile(url.pathname)) return guardedFile(request, url.pathname);
     return null;
   }
 

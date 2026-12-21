@@ -13,6 +13,8 @@ export interface FactorNeeded {
   step: "enrol" | "verify";
   /** The session is an impersonated one: it can never hold a proof, and the check is not offered. */
   impersonated: boolean;
+  /** The chat origin's way in finished less than a minute ago: the person is not sent round it again (a loop), the check is drawn. */
+  wayInJustRan: boolean;
   totp: boolean;
   passkeys: number;
 }
@@ -139,7 +141,9 @@ export type MessagesPage = MessagesPageOk | PageNotFound;
 /** What the frame needs of the signed-in person (GET /api/chat/me). */
 export interface ChatMe {
   user: PublicUser & { email: string };
-  secondFactor: { step: "ok" | "enrol" | "verify"; impersonated: boolean };
+  secondFactor: { step: "ok" | "enrol" | "verify"; impersonated: boolean; wayInJustRan: boolean };
+  /** The main origin (scheme and host): where the account page and the sign-out are, which the chat origin links to. */
+  mainOrigin: string;
   terms: { accepted: boolean; acceptedVersion: string | null; currentVersion: string };
   /** Direct messages not yet read; null while the session has no proof or the terms are not accepted (no live connection is opened then). */
   unreadTotal: number | null;

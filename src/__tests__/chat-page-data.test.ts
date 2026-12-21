@@ -14,7 +14,10 @@ const state = vi.hoisted(() => ({
   step: "ok" as "ok" | "enrol" | "verify",
   impersonated: false,
   exempt: false,
+  wayIn: false,
 }));
+// Whether the chat cookie was given less than a minute ago is the cookie's to say (lib/chat-session, tested there); the answers carry it
+vi.mock("@/lib/chat-session", () => ({ wayInJustRan: () => state.wayIn }));
 
 vi.mock("@/lib/auth", () => ({
   getChatPageUser: async () => ({ user: state.user, refusal: null }),
@@ -134,6 +137,7 @@ beforeEach(() => {
   state.user = person();
   state.step = "ok";
   state.impersonated = false;
+  state.wayIn = false;
   state.exempt = false;
   vi.mocked(prisma.member.findMany).mockResolvedValue([]);
   vi.mocked(listReadableChannels).mockResolvedValue([]);
@@ -160,8 +164,15 @@ describe.each(dataScreens)("%s: the gates in front of the data", (_name, call) =
     state.step = step;
     const response = await call();
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ kind: "factorNeeded", step, impersonated: false, totp: true, passkeys: 2 });
+    expect(await response.json()).toEqual({ kind: "factorNeeded", step, impersonated: false, wayInJustRan: false, totp: true, passkeys: 2 });
     expect(touchedData()).toBe(false);
+  });
+
+  it("says whether the way in of the chat origin ran less than a minute ago, so the client draws the check and does not go round again", async () => {
+    state.step = "verify";
+    expect((await (await call()).json()).wayInJustRan).toBe(false);
+    state.wayIn = true;
+    expect(await (await call()).json()).toMatchObject({ kind: "factorNeeded", step: "verify", wayInJustRan: true });
   });
 
   it("an impersonated session is factorNeeded and says so", async () => {
@@ -196,17 +207,29 @@ describe("GET /api/chat/me", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       user: { id: "u-me", name: "Me", avatarId: null, email: "me@example.test" },
-      secondFactor: { step: "ok", impersonated: false },
+      secondFactor: { step: "ok", impersonated: false, wayInJustRan: false },
+      mainOrigin: "https://thecord.konradsystems.se",
       terms: { accepted: true, acceptedVersion: TERMS_VERSION, currentVersion: TERMS_VERSION },
       unreadTotal: 3,
       factors: { totp: true, passkeys: 2, backupCodesLeft: 4 },
     });
   });
 
+  it("tells the client the main origin (the site's own address when the split is off, MAIN_ORIGIN when it is on) and whether the way in just ran", async () => {
+    expect((await (await ME(get("/api/chat/me"))).json()).mainOrigin).toBe("https://thecord.konradsystems.se");
+    vi.stubEnv("E2EE_ENABLED", "true");
+    vi.stubEnv("CHAT_ORIGIN", "https://chat.example.test");
+    vi.stubEnv("MAIN_ORIGIN", "https://main.example.test");
+    state.wayIn = true;
+    const body = await (await ME(get("/api/chat/me"))).json();
+    expect(body.mainOrigin).toBe("https://main.example.test");
+    expect(body.secondFactor.wayInJustRan).toBe(true);
+  });
+
   it("answers a person who has not shown the second factor or accepted the terms (that is what it tells them), with no unread total", async () => {
     state.step = "verify";
     const verify = await (await ME(get("/api/chat/me"))).json();
-    expect(verify.secondFactor).toEqual({ step: "verify", impersonated: false });
+    expect(verify.secondFactor).toEqual({ step: "verify", impersonated: false, wayInJustRan: false });
     expect(verify.unreadTotal).toBeNull();
     expect(verify.factors).toEqual({ totp: true, passkeys: 2, backupCodesLeft: 4 });
 

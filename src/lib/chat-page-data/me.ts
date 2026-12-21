@@ -2,6 +2,9 @@ import type { User } from "@prisma/client";
 import { secondFactorGate } from "@/lib/second-factor/gate";
 import { secondFactorExempt } from "@/lib/second-factor/config";
 import { factorStatus } from "@/lib/second-factor/store";
+import { chatSplit } from "@/lib/chat-origin";
+import { wayInJustRan } from "@/lib/chat-session";
+import { SITE } from "@/site/routes";
 import { unreadTotal } from "@/lib/direct";
 import { currentTermsVersion, hasAcceptedTerms } from "@/lib/terms";
 import { toPublicUser } from "@/lib/public-user";
@@ -32,7 +35,8 @@ export async function loadMe(user: User, headers: Headers, options: LoadOptions 
   ]);
   return {
     user: { ...toPublicUser(user), email: user.email },
-    secondFactor: { step, impersonated },
+    secondFactor: { step, impersonated, wayInJustRan: wayInJustRan(headers) },
+    mainOrigin: (chatSplit() ?? { main: SITE }).main,
     terms: { accepted, acceptedVersion: user.termsVersion, currentVersion: currentTermsVersion() },
     unreadTotal: total,
     factors,
@@ -47,7 +51,7 @@ export async function loadGate(user: User, headers: Headers, options: LoadOption
   const { step, session } = await secondFactorGate(user, headers, { renew: options.renew });
   if (step !== "ok") {
     const status = await factorStatus(user.id);
-    return { kind: "factorNeeded", step, impersonated: Boolean(session?.impersonated), totp: status.totp, passkeys: status.passkeys };
+    return { kind: "factorNeeded", step, impersonated: Boolean(session?.impersonated), wayInJustRan: wayInJustRan(headers), totp: status.totp, passkeys: status.passkeys };
   }
   if (!hasAcceptedTerms(user)) return { kind: "termsNeeded", acceptedVersion: user.termsVersion, currentVersion: currentTermsVersion() };
   return null;

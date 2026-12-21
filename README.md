@@ -273,6 +273,12 @@ Configuration and infrastructure:
 
 The chat client (the servers and the direct messages) is the one part of TheCord that will hold decrypted messages and keys in the browser, so it runs on an origin of its own that loads no Clerk script, no third-party script at all, under a policy that allows scripts from that origin and the page's nonce only (`chatCsp` in `src/lib/csp.ts`; `Cross-Origin-Opener-Policy: same-origin`). Sign-in stays on the main origin. The chat origin reads the Clerk session cookie on the server, with the same kit, and sends a visitor with no session to `/chat-enter` on the main origin and back. The build is published with a manifest of its files' hashes signed by the owner's key, and a service worker (`public/chat-sw.js`) pins the manifest it first saw, refuses a file that is not in it and asks before a new signed build. `docs/decisions/chat-origin.md` has the reasons, where this differs from the audit's plan and what it cannot do (it does not stop a server that ships altered code to a person's first visit); `docs/build-verification.md` has how to sign and check a build and `docs/verify-build.md` how anyone rebuilds it and compares the hash. The web version protects messages from our database, backups, logs and media server; a person who controls our web server can ship altered code to the web client, and TheCord has no desktop or mobile app today, so this limit applies to everyone who uses it. Off until `E2EE_ENABLED=true` and `CHAT_ORIGIN` are set.
 
+The owner's public key for the signed build of `chat.thecord.konradsystems.se` (Ed25519, base64 of its SPKI). Check a build against this copy, never against the one the server hands out:
+
+```
+MCowBQYDK2VwAyEAV6FrC+Cpogt5OtSQoganygYvUf51l9ioOua3nyo772Y=
+```
+
 ### CI/CD
 
 Features are built in vertical slices (for example Auth, Server CRUD, Messaging). Each slice goes through a branch and a pull request, so `main` can always be deployed. CI (`ci.yml`) installs with a frozen lockfile, generates the Prisma client and runs lint and the tests on every push and pull request to `main`. When CI is green on `main`, Deploy (`deploy.yml`) signs in to the server over SSH with a key that may run one single command, so it can deploy this project and nothing else. The server's own deploy script then applies the migrations, builds the image (with the dependency audit) and swaps the container. If the migrations or the build fail, the deployment stops before the swap and the running version stays up. The full flow is in [docs/architecture.md](docs/architecture.md#deploy-flow).

@@ -106,6 +106,8 @@ interface Pin {
   identityKey: string;
   verified: boolean;
   firstSeen: number;
+  /** The person was asked to compare safety numbers for this key and chose to do it later: the page does not ask again by itself. */
+  deferred?: boolean;
 }
 interface SetupMeta {
   /** The identity seed and the recovery key made for this set-up, base64url; they are in the sealed state only until it is complete. */
@@ -194,6 +196,8 @@ export interface ContactStatus {
   status: "new" | "unchanged" | "changed";
   /** The person compared safety numbers (or scanned the code) for the key pinned. */
   verified: boolean;
+  /** The person was asked to compare for the key pinned and chose to do it later: the page asks once per key, not at every visit. */
+  deferred: boolean;
   /** Sixty digits in groups of five: the same on both phones. For a changed key, the number of the new key. */
   safetyNumber: string;
   /** The text of the QR code for the safety number (draw it with the QR encoder; a scan is compared with `matchesScanned`). */
@@ -851,6 +855,7 @@ export class E2eeEngine {
         userId,
         status,
         verified: pin.verified && status !== "changed",
+        deferred: pin.deferred === true && status !== "changed",
         safetyNumber: await safetyNumber(me, them),
         qr: safetyQrPayload(me, them),
         ...(status === "changed" ? { previousSafetyNumber: await safetyNumber(me, { userId, identityKey: fromB64u(pin.identityKey) }) } : {}),
@@ -866,6 +871,17 @@ export class E2eeEngine {
       const keys = await this.personKeys(s, userId);
       if (!pin || !keys || pin.identityKey !== keys.identityKey) throw new KeyChangedError(userId);
       pin.verified = true;
+      await this.save(s);
+    });
+  }
+
+  /** The person was asked to compare safety numbers and chose to do it later: the page does not ask again for this key. */
+  deferVerification(userId: string): Promise<void> {
+    return this.txn("exclusive", async (s) => {
+      const pin = s.meta.pins[userId];
+      const keys = await this.personKeys(s, userId);
+      if (!pin || !keys || pin.identityKey !== keys.identityKey) throw new KeyChangedError(userId);
+      pin.deferred = true;
       await this.save(s);
     });
   }

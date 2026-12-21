@@ -30,6 +30,7 @@ export const METHODS = [
   "addPasskeyUnlock",
   "contact",
   "markVerified",
+  "deferVerification",
   "acceptKeyChange",
   "scanMatches",
 ] as const;

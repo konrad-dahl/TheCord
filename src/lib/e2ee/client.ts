@@ -247,6 +247,9 @@ export class E2eeClient {
   markVerified(userId: string) {
     return this.call({ method: "markVerified", args: [userId] }) as Promise<void>;
   }
+  deferVerification(userId: string) {
+    return this.call({ method: "deferVerification", args: [userId] }) as Promise<void>;
+  }
   acceptKeyChange(userId: string) {
     return this.call({ method: "acceptKeyChange", args: [userId] }) as Promise<void>;
   }

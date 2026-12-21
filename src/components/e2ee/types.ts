@@ -17,6 +17,7 @@ export type IdentityClient = Pick<
   | "recoveryStatus"
   | "contact"
   | "markVerified"
+  | "deferVerification"
   | "acceptKeyChange"
 >;
 

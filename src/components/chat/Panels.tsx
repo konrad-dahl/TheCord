@@ -23,9 +23,13 @@ interface PanelsValue {
   phone: boolean;
   /** Slide to a panel. Does nothing on a wider screen. */
   show: (name: PanelName) => void;
+  /** On a wider screen the member list is a column the person can hide; it is open to begin with. On a phone it is a panel and this is always true. */
+  membersOpen: boolean;
+  /** Hide or show the member column of a wider screen. Does nothing on a phone, where the members are a panel to slide to. */
+  toggleMembers: () => void;
 }
 
-const idle: PanelsValue = { view: "chat", phone: false, show: () => {} };
+const idle: PanelsValue = { view: "chat", phone: false, show: () => {}, membersOpen: true, toggleMembers: () => {} };
 
 const PanelsContext = createContext<PanelsValue>(idle);
 
@@ -102,6 +106,9 @@ export function PanelTrack({
   const [scrolledTo, setScrolledTo] = useState<PanelName>(initial);
   const phone = useSyncExternalStore(subscribePhone, onPhone, onServer);
   const view = phone ? scrolledTo : "chat";
+  const [columnOpen, setColumnOpen] = useState(true);
+  const toggleMembers = useCallback(() => setColumnOpen((was) => !was), []);
+  const membersOpen = phone || columnOpen;
   useVisualViewport(phone);
 
   // The row starts on the chat, not on the drawer that comes first in it, unless the page is its list or a tap on the
@@ -149,11 +156,11 @@ export function PanelTrack({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [away, show]);
 
-  const value = useMemo(() => ({ view, phone, show }), [view, phone, show]);
+  const value = useMemo(() => ({ view, phone, show, membersOpen, toggleMembers }), [view, phone, show, membersOpen, toggleMembers]);
 
   return (
     <PanelsContext.Provider value={value}>
-      <div ref={trackRef} className={className} data-view={view} onScroll={onScroll}>
+      <div ref={trackRef} className={className} data-view={view} data-members={membersOpen ? "open" : "closed"} onScroll={onScroll}>
         {children}
       </div>
     </PanelsContext.Provider>
@@ -167,8 +174,9 @@ export function PanelTrack({
  */
 export function Panel({ name, keepInteractive = false, children }: { name: PanelName; keepInteractive?: boolean; children: ReactNode }) {
   const { t } = useI18n();
-  const { view, phone, show } = usePanels();
-  const active = !phone || view === name;
+  const { view, phone, show, membersOpen } = usePanels();
+  // The member column of a wide screen can be hidden, and a hidden column is out of reach of the keyboard too
+  const active = phone ? view === name : name !== "members" || membersOpen;
   const interactive = active || keepInteractive;
 
   // A panel that slides into reach takes the focus, so the keyboard and a screen reader carry on in it and not on the

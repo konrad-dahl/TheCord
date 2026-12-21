@@ -13,6 +13,7 @@ import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { sealedOnWire } from "@/lib/sealed-names";
 import { ServerIcon, ServerNameText } from "@/components/chat/SealedNames";
 import ServerRail from "@/components/chat/ServerRail";
+import ServerMenu from "@/components/chat/ServerMenu";
 import { Panel, PanelTrack } from "@/components/chat/Panels";
 import MembersList from "@/components/chat/MembersList";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
@@ -193,8 +194,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
   // The server's name and actions sit on top of the channel column.
   const header = (
     <div className="server-info-header">
-      <div className="server-info-text">
-        <p className="eyebrow">{t.server.eyebrow}</p>
+      <ServerMenu>
         <div className="server-info-head">
           {serverNameSealed ? (
             <ServerIcon className="avatar avatar-md bg-tertiary server-info-icon" plain="" sealed pictureId={server.iconId} />
@@ -213,45 +213,45 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
             </span>
           )}
         </p>
-      </div>
-      <div className="server-info-actions">
-        <Link href={serversPath} className="btn btn-secondary btn-sm">
-          <Icon name="arrow-left" /> {t.server.back}
-        </Link>
-        <ServerNotificationButton />
-        {showInvite && (() => {
-          const live = pickLiveInvite(server.invites);
-          return (
-            <InviteControls
-              serverId={serverId}
-              inviteCode={live?.token ?? null}
-              expiresAt={live?.expiresAt.toISOString() ?? null}
-              maxUses={live?.maxUses ?? null}
-              uses={live?.uses ?? 0}
-            />
-          );
-        })()}
-        {/* The owner hands the server over in its settings before leaving it */}
-        {member.role !== "OWNER" && <LeaveServerButton serverId={serverId} serverName={serverNameSealed ? "" : server.name} nameSealed={!!serverNameSealed} memberId={member.id} />}
-        {moderates && (
-          <Link
-            href={pathTo(lang, "serverReports", { id: serverId })}
-            className="btn btn-secondary btn-sm"
-            title={t.safety.reportsLinkTitle}
-          >
-            <Icon name="flag" /> {openReports > 0 ? t.safety.reportsLinkCount(openReports) : t.safety.reportsLink}
+        <div className="server-info-actions">
+          <Link href={serversPath} className="btn btn-secondary btn-sm">
+            <Icon name="arrow-left" /> {t.server.back}
           </Link>
-        )}
-        {moderates && (
-          <Link
-            href={pathTo(lang, "serverSettings", { id: serverId })}
-            className="btn btn-secondary btn-sm"
-            title={member.role === "OWNER" ? t.serverSettings.linkOwnerTitle : t.serverSettings.linkTitle}
-          >
-            <Icon name="lock" /> {member.role === "OWNER" ? t.serverSettings.linkOwner : t.serverSettings.link}
-          </Link>
-        )}
-      </div>
+          <ServerNotificationButton />
+          {showInvite && (() => {
+            const live = pickLiveInvite(server.invites);
+            return (
+              <InviteControls
+                serverId={serverId}
+                inviteCode={live?.token ?? null}
+                expiresAt={live?.expiresAt.toISOString() ?? null}
+                maxUses={live?.maxUses ?? null}
+                uses={live?.uses ?? 0}
+              />
+            );
+          })()}
+          {/* The owner hands the server over in its settings before leaving it */}
+          {member.role !== "OWNER" && <LeaveServerButton serverId={serverId} serverName={serverNameSealed ? "" : server.name} nameSealed={!!serverNameSealed} memberId={member.id} />}
+          {moderates && (
+            <Link
+              href={pathTo(lang, "serverReports", { id: serverId })}
+              className="btn btn-secondary btn-sm"
+              title={t.safety.reportsLinkTitle}
+            >
+              <Icon name="flag" /> {openReports > 0 ? t.safety.reportsLinkCount(openReports) : t.safety.reportsLink}
+            </Link>
+          )}
+          {moderates && (
+            <Link
+              href={pathTo(lang, "serverSettings", { id: serverId })}
+              className="btn btn-secondary btn-sm"
+              title={member.role === "OWNER" ? t.serverSettings.linkOwnerTitle : t.serverSettings.linkTitle}
+            >
+              <Icon name="lock" /> {member.role === "OWNER" ? t.serverSettings.linkOwner : t.serverSettings.link}
+            </Link>
+          )}
+        </div>
+      </ServerMenu>
     </div>
   );
 

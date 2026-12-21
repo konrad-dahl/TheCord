@@ -1,6 +1,7 @@
 import BetaBanner from "@/components/beta/BetaBanner";
 import WaitlistForm from "@/components/beta/WaitlistForm";
 import SignOutButton from "@/components/auth/SignOutButton";
+import Icon from "@/components/Icon";
 import { getT, type Lang } from "@/i18n/dictionary";
 
 /**
@@ -10,14 +11,19 @@ import { getT, type Lang } from "@/i18n/dictionary";
 export default function BetaClosedScreen({ lang }: { lang: Lang }) {
   const { t } = getT(lang);
   return (
-    <div className="page beta-closed">
+    <div className="beta-closed">
       <BetaBanner lang={lang} />
-      <header className="page-header">
-        <h1 className="page-title">{t.landing.beta.closedTitle}</h1>
-        <p className="page-lede">{t.landing.beta.closedText}</p>
-      </header>
-      <div className="beta-closed-actions">
-        <SignOutButton />
+      <div className="state-page">
+        <div className="state-card">
+          <span className="state-icon">
+            <Icon name="lock" size={22} />
+          </span>
+          <h1 className="state-title">{t.landing.beta.closedTitle}</h1>
+          <p className="state-text">{t.landing.beta.closedText}</p>
+          <div className="beta-closed-actions">
+            <SignOutButton />
+          </div>
+        </div>
       </div>
       <WaitlistForm />
     </div>

@@ -1163,6 +1163,7 @@ const en = {
     signOut: "Sign out",
     note: "We built this as a showcase project. You can export or delete everything you create from Settings.",
     consent: "By signing in you accept the [terms](terms). The [privacy policy](privacy) says what we store.",
+    signInLead: "Continue with Google to open your servers and messages.",
     beta: {
       banner: "In development, account creation restricted",
       lead: "TheCord is closed to everyone but its testers while it is built. Leave your email address and you get one message when it opens.",
@@ -2224,6 +2225,7 @@ const sv: Dict = {
     signOut: "Logga ut",
     note: "Vi har byggt det här som ett portföljprojekt. Du kan exportera eller radera allt du skapar under Inställningar.",
     consent: "Genom att logga in godkänner du [villkoren](terms). [Integritetspolicyn](privacy) säger vad vi sparar.",
+    signInLead: "Fortsätt med Google för att öppna dina servrar och meddelanden.",
     beta: {
       banner: "Under utveckling, kontoskapande är begränsat",
       lead: "TheCord är stängt för alla utom testarna medan det byggs. Lämna din e-postadress så får du ett meddelande när det öppnar.",

@@ -10080,3 +10080,171 @@ input.sf-backup-input {
     text-underline-offset: 0.2em;
   }
 }
+
+// ---- Pages of one message: sign-in, a missing page, no access, an invite, the closed beta ----
+// The card of the second-factor screens: 16px radius, the page's panel colour, one mark, one heading, one action.
+
+.state-page {
+  padding: clamp(var(--space-lg), 9vh, 5rem) var(--gutter) var(--section-gap);
+}
+
+.state-card {
+  gap: var(--space-sm);
+  max-width: 26rem;
+  padding: var(--space-xl);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  animation: sf-settle 220ms var(--ease-out) both;
+
+  .btn {
+    margin-top: var(--space-sm);
+  }
+}
+
+.state-icon {
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-bottom: var(--space-xs);
+  background: var(--color-bg-tertiary);
+  border-radius: var(--radius-md);
+}
+
+.state-title {
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.state-text {
+  max-width: 100%;
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-normal);
+}
+
+.state-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-sm);
+  width: 100%;
+  margin-top: var(--space-sm);
+
+  .btn {
+    width: 100%;
+    margin-top: 0;
+  }
+}
+
+// The small print under an action: what pressing it means
+.state-fine {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+  text-wrap: pretty;
+  color: var(--color-text-tertiary);
+
+  a {
+    color: var(--color-text-secondary);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+
+    &:hover {
+      color: var(--color-accent);
+    }
+  }
+}
+
+// A page of several cards one under the other (the closed beta)
+.beta-closed {
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+
+  .state-page {
+    padding-bottom: var(--space-lg);
+  }
+
+  .waitlist-form {
+    align-self: center;
+    margin-bottom: var(--section-gap);
+  }
+
+  > .tester-signin {
+    align-self: center;
+  }
+}
+
+.beta-closed-actions {
+  justify-content: center;
+  width: 100%;
+  margin-top: var(--space-sm);
+
+  .btn {
+    width: 100%;
+    margin-top: 0;
+  }
+}
+
+// The notice of the closed beta: a calm band in the accent's tint, with the words in the page's own type
+.beta-banner {
+  padding: var(--space-sm) var(--gutter);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-primary);
+  background: rgba(230, 159, 12, 0.12);
+  border-bottom: 1px solid rgba(230, 159, 12, 0.35);
+
+  strong {
+    font-weight: inherit;
+  }
+}
+
+// The newsletter sign-up is a card of its own, on the start page and on the screen of a person who is not a tester
+.landing-beta {
+  gap: var(--space-md);
+  max-width: 28rem;
+}
+
+.waitlist-form {
+  gap: var(--space-md);
+  max-width: 28rem;
+  padding: var(--space-lg);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+
+  .btn {
+    width: 100%;
+  }
+}
+
+.waitlist-title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.015em;
+}
+
+.waitlist-message {
+  min-height: 0;
+
+  &:empty {
+    display: none;
+  }
+}
+
+.waitlist-done {
+  padding: var(--space-md) var(--space-lg);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.tester-signin {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+}

@@ -3,9 +3,9 @@ import { redirect } from "next/navigation";
 import { getSessionState, isRefusedSignIn } from "@/lib/auth";
 import { isDemoAuth } from "@/lib/auth-mode";
 import SignInStart from "@/components/auth/SignInStart";
-import { getT, type Lang } from "@/i18n/dictionary";
+import SignInCard from "@/components/auth/SignInCard";
+import type { Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
-import RichText from "@/site/RichText";
 
 /**
  * Where a visitor's Sign in button leads. The start page and the header load no Clerk script for a visitor, so the sign-in
@@ -19,16 +19,9 @@ export default async function SignInPage({ lang }: { lang: Lang }) {
   const { user } = await getSessionState(await headers());
   if (user) redirect(pathTo(lang, "servers"));
   if (await isRefusedSignIn(null)) redirect(pathTo(lang, "home"));
-  const { t } = getT(lang);
   return (
-    <div className="state-page">
-      <div className="state-card">
-        <h1 className="state-title">{t.header.signIn}</h1>
-        <SignInStart />
-        <p className="landing-consent">
-          <RichText lang={lang} text={t.landing.consent} />
-        </p>
-      </div>
-    </div>
+    <SignInCard lang={lang}>
+      <SignInStart />
+    </SignInCard>
   );
 }

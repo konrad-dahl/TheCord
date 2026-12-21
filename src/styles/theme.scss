@@ -10668,3 +10668,38 @@ input.sf-backup-input {
     }
   }
 }
+
+// ---- The server list's owner row: the switch above, what the invite says on a line of its own, then the buttons in one row ----
+
+@media (min-width: 769px) {
+  .server-row-side {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--space-sm);
+  }
+
+  .server-row-actions {
+    justify-content: flex-end;
+
+    .invite-terms {
+      order: -1;
+      flex: 1 1 100%;
+      margin: 0;
+      text-align: right;
+    }
+  }
+}
+
+// A small line above a page's title (the server a page belongs to) is plain text in the page's own type, and the way back sits clear of the title
+.eyebrow {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--color-text-secondary);
+}
+
+.page-header .btn {
+  margin-top: var(--space-md);
+}

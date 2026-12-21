@@ -9,12 +9,8 @@ import { DebugProvider } from "@/contexts/DebugContext";
 import DirectProvider from "@/components/direct/DirectProvider";
 import NotificationBridge from "@/components/notifications/NotificationBridge";
 import { getAuthenticatedUser } from "@/lib/auth";
-import { getSecondFactorStep } from "@/lib/second-factor/step";
+import { loadMe } from "@/lib/chat-page-data/me";
 import ReverificationHost from "@/components/auth/ReverificationHost";
-import { secondFactorExempt } from "@/lib/second-factor/config";
-import { factorStatus } from "@/lib/second-factor/store";
-import { unreadTotal } from "@/lib/direct";
-import { hasAcceptedTerms } from "@/lib/terms";
 import type { Lang } from "@/i18n/dictionary";
 
 export default async function SiteFrame({
@@ -28,12 +24,16 @@ export default async function SiteFrame({
 }) {
   void lang;
   // The header and the footer follow who is signed in: a signed-in person's home is the app.
-  const user = await getAuthenticatedUser(await headers());
+  const headersList = await headers();
+  const user = await getAuthenticatedUser(headersList);
   // A session that has not shown the second factor gets no live connection (the stream would be refused), and the pages
   // show the check in place of themselves. The prompt of the ten-minute rule needs to know which factors the person has.
-  const second = user ? await getSecondFactorStep(user, await headers()) : null;
-  const proven = second?.step === "ok";
-  const factors = user && proven && !secondFactorExempt() ? await factorStatus(user.id) : null;
+  // A person who has accepted the terms has one live connection for their direct messages and mentions, shared by the
+  // header's count, the messages pages and the browser notifications. Without acceptance the stream would be refused,
+  // so none is opened. What the frame needs is what GET /api/chat/me sends the chat client (lib/chat-page-data).
+  const me = user ? await loadMe(user, headersList, { renew: false }) : null;
+  const proven = me?.secondFactor.step === "ok";
+  const factors = me && proven ? me.factors : null;
   const frame = (
     <DebugProvider>
       {header(user)}
@@ -42,13 +42,7 @@ export default async function SiteFrame({
       <ConditionalFooter signedIn={Boolean(user)} />
     </DebugProvider>
   );
-  // A person who has accepted the terms has one live connection for their direct messages and mentions, shared by the
-  // header's count, the messages pages and the browser notifications. Without acceptance the stream would be refused,
-  // so none is opened.
-  const unread = user && proven && hasAcceptedTerms(user) ? await unreadTotal(user.id).catch((error) => {
-        console.error("Unread direct messages:", error);
-        return 0;
-      }) : null;
+  const unread = me?.unreadTotal ?? null;
   return user && unread !== null ? (
     <DirectProvider initialUnread={unread}>
       {frame}

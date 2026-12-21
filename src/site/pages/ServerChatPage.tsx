@@ -1,16 +1,10 @@
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
-import { canGenerateInvite, getServerMember } from "@/lib/rbac";
-import { getActiveTimeout, getBan, toTimeoutWire } from "@/lib/moderation-db";
-import { roleCanModerate } from "@/lib/moderation";
 import BannedNotice from "@/site/pages/BannedNotice";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import EncryptedServerWorkspace from "@/components/chat/EncryptedServerWorkspace";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
-import { e2eeEnabled } from "@/lib/e2ee-server/flag";
-import { sealedOnWire } from "@/lib/sealed-names";
 import { ServerIcon, ServerNameText } from "@/components/chat/SealedNames";
 import ServerRail from "@/components/chat/ServerRail";
 import ServerMenu from "@/components/chat/ServerMenu";
@@ -18,28 +12,21 @@ import { Panel, PanelTrack } from "@/components/chat/Panels";
 import MembersList from "@/components/chat/MembersList";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
-import { blockedIdsOf } from "@/lib/blocks";
-import { openReportCount } from "@/lib/reports";
 import Link from "next/link";
 import InviteControls from "@/components/InviteControls";
-import { liveInvitesInclude, pickLiveInvite } from "@/lib/invites";
 import LeaveServerButton from "@/components/LeaveServerButton";
 import Icon from "@/components/Icon";
 import Avatar from "@/components/Avatar";
 import DebugToggle from "@/components/DebugToggle";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { getT, type Lang } from "@/i18n/dictionary";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
 import TermsGate from "@/site/pages/TermsGate";
 import { secondFactorBarrier } from "@/site/pages/SecondFactorBarrier";
-import { PUBLIC_USER_SELECT, toPublicMember, toPublicUser } from "@/lib/public-user";
-import { firstChannel, toRealtimeChannel } from "@/lib/realtime/channel";
-import { listReadableChannels } from "@/lib/channel-access";
 import ServerNotificationButton from "@/components/notifications/ServerNotificationButton";
-import { toServerSettings } from "@/lib/notification-levels";
 import { messageIdFromParam, messagePath } from "@/lib/message-link";
-import { readVoiceConfig } from "@/lib/voice/config";
-import { channelsForUnread, membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
+import { loadServerPage } from "@/lib/chat-page-data/server";
 
 interface ServerChatPageProps {
   lang: Lang;
@@ -73,16 +60,13 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
 
   if (!hasAcceptedTerms(user)) return <TermsGate lang={lang} acceptedVersion={user.termsVersion} />;
 
-  // Check membership
-  const member = await getServerMember(user.id, serverId);
-  if (!member) {
-    // A banned person, and a person who was removed and sees this page again, read why they are out
-    const ban = await getBan(user.id, serverId);
-    if (ban) {
-      const banned = await prisma.server.findUnique({ where: { id: serverId }, select: { name: true, nameSealed: true } });
-      // A server on end-to-end encryption holds its row's id as its name: a person who is out has no key for the real one
-      if (banned) return <BannedNotice lang={lang} serverName={e2eeEnabled() && banned.nameSealed ? t.sealedChannels.serverNameLocked : banned.name} reason={ban.reason} />;
-    }
+  const data = await loadServerPage(user, { lang, serverId, channelId, linkedMessageId });
+  if (data.kind === "redirect") redirect(data.target);
+  if (data.kind === "banned") {
+    // A server on end-to-end encryption holds its row's id as its name: a person who is out has no key for the real one
+    return <BannedNotice lang={lang} serverName={data.nameSealed ? t.sealedChannels.serverNameLocked : data.serverName} reason={data.reason} />;
+  }
+  if (data.kind === "noAccess") {
     return (
       <div className="state-page">
         <div className="state-card">
@@ -100,23 +84,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
       </div>
     );
   }
-
-  // Fetch server details
-  const server = await prisma.server.findUnique({
-    where: { id: serverId },
-    include: {
-      members: {
-        include: { user: { select: PUBLIC_USER_SELECT } },
-        orderBy: [
-          { role: "asc" }, // OWNER first
-          { createdAt: "asc" },
-        ],
-      },
-      invites: liveInvitesInclude(),
-    },
-  });
-
-  if (!server) {
+  if (data.kind === "notFound" && data.what === "server") {
     return (
       <div className="state-page">
         <div className="state-card">
@@ -134,62 +102,12 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
       </div>
     );
   }
+  if (data.kind !== "ok") notFound();
 
-  // The channels this person reads: a private channel they are not on is not in the list, and its address is a missing page
-  const channels = (await listReadableChannels(user.id, serverId)).map(toRealtimeChannel);
-
-  if (!channelId) {
-    // The server's own address shows its first channel, at that channel's address.
-    const first = firstChannel(channels);
-    if (first) redirect(pathTo(lang, "channel", { id: serverId, channelId: first.id }));
-  } else if (!channels.some((c) => c.id === channelId)) {
-    // A channel id the server does not have, one that belongs to another server, or a private one this person does not read
-    notFound();
-  }
-
-  // What is unread in every channel of every server of this person: this server's channels get their own marks, and
-  // the mentions waiting elsewhere count in the tab's title with this server's
-  const memberships = await prisma.member.findMany({
-    where: { userId: user.id },
-    orderBy: { createdAt: "asc" }, // the rail keeps the order the person joined in, so its tiles stay where they are
-    select: { ...membershipForUnread(user.id), server: { select: { name: true, nameSealed: true, iconId: true, channels: channelsForUnread(user.id) } } },
-  });
-  // With the encryption switch on, what is unread is counted on the person's device from the messages it has opened (the server holds
-  // ciphertext it cannot count), so the page starts with nothing unread and the workspace fills it in once the device is ready
+  const { server, member, channels, rail: railServers, moderates, openReports, invite, timeouts } = data;
+  const serverNameSealed = data.server.nameSealed;
+  // With the encryption switch on the encrypted workspace is the one drawn; the loader read the same switch for what is unread
   const encrypted = e2eeEnabled();
-  // A server the owner switched keeps its name sealed on the members' devices and its row's id as the plain `name`: what the page draws
-  // for it is the name the device opened (or a placeholder), never the row's value, so the plain text is not handed to the header at all
-  const serverNameSealed = encrypted && server.nameSealed ? sealedOnWire(server.nameSealed) : null;
-  const unreadMap = encrypted ? new Map<string, { unread: boolean; mentions: number }>() : await unreadByChannel(memberships);
-  const initialUnread = Object.fromEntries(channels.map((c) => [c.id, unreadMap.get(c.id) ?? { unread: false, mentions: 0 }]));
-  // The person's own notification settings for this server, for the menus; a channel they cannot read has no entry
-  const ownMembership = memberships.find((m) => m.serverId === serverId);
-  const readable = new Set(channels.map((c) => c.id));
-  const ownNotifications = toServerSettings((ownMembership?.notifications ?? []).filter((row) => row.channelId === null || readable.has(row.channelId)));
-  const otherMentions = encrypted
-    ? 0
-    : memberships.filter((m) => m.serverId !== serverId).reduce((sum, m) => sum + serverUnread(m.server.channels, unreadMap).mentions, 0);
-
-  // The person's servers for the phone's rail, each with what is unread in it
-  const railServers = memberships.map((m) => {
-    const sealed = encrypted && !!m.server.nameSealed;
-    return { id: m.serverId, name: sealed ? "" : m.server.name, ...(sealed && { nameSealed: true }), iconId: m.server.iconId, ...serverUnread(m.server.channels, unreadMap) };
-  });
-
-  // Only an owner or a moderator sees the invite link, the moderation log and who is timed out
-  const showInvite = await canGenerateInvite(user.id, serverId);
-  const moderates = roleCanModerate(member.role);
-  const [blockedIds, openReports] = await Promise.all([blockedIdsOf(user.id), moderates ? openReportCount({ serverId }, user.id) : 0]);
-
-  // A time-out the person is under: the composer says so, with the reason, until it ends
-  const ownTimeout = await getActiveTimeout(user.id, serverId);
-  const timeouts = moderates
-    ? Object.fromEntries(
-        (await prisma.timeout.findMany({ where: { serverId, until: { gt: new Date() } }, select: { userId: true, until: true } })).map(
-          (row) => [row.userId, row.until.toISOString()],
-        ),
-      )
-    : {};
 
   // The server's name and actions sit on top of the channel column.
   const header = (
@@ -218,18 +136,9 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
             <Icon name="arrow-left" /> {t.server.back}
           </Link>
           <ServerNotificationButton />
-          {showInvite && (() => {
-            const live = pickLiveInvite(server.invites);
-            return (
-              <InviteControls
-                serverId={serverId}
-                inviteCode={live?.token ?? null}
-                expiresAt={live?.expiresAt.toISOString() ?? null}
-                maxUses={live?.maxUses ?? null}
-                uses={live?.uses ?? 0}
-              />
-            );
-          })()}
+          {invite && (
+            <InviteControls serverId={serverId} inviteCode={invite.code} expiresAt={invite.expiresAt} maxUses={invite.maxUses} uses={invite.uses} />
+          )}
           {/* The owner hands the server over in its settings before leaving it */}
           {member.role !== "OWNER" && <LeaveServerButton serverId={serverId} serverName={serverNameSealed ? "" : server.name} nameSealed={!!serverNameSealed} memberId={member.id} />}
           {moderates && (
@@ -262,21 +171,21 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
     rail: <ServerRail servers={railServers} activeId={serverId} />,
     initialChannels: channels,
     channelId: channelId ?? null,
-    currentMember: { id: member.id, role: member.role, user: toPublicUser(user) },
+    currentMember: { id: member.id, role: member.role, user: data.viewer },
     isRestricted: server.isRestricted,
-    initialMembers: server.members.map((m) => toPublicUser(m.user)),
-    initialRoles: Object.fromEntries(server.members.map((m) => [m.userId, m.role])),
-    initialUnread,
-    initialNotifications: ownNotifications,
-    otherMentions,
-    initialTimeout: ownTimeout ? toTimeoutWire(ownTimeout) : null,
-    initialMessageId: linkedMessageId,
-    voiceAvailable: readVoiceConfig() !== null,
-    legacyFrozen: !!server.e2eeEnabledAt,
+    initialMembers: data.members.map((m) => m.user),
+    initialRoles: Object.fromEntries(data.members.map((m) => [m.userId, m.role])),
+    initialUnread: data.unread,
+    initialNotifications: data.notifications,
+    otherMentions: data.otherMentions,
+    initialTimeout: data.ownTimeout,
+    initialMessageId: data.linkedMessageId,
+    voiceAvailable: data.voiceAvailable,
+    legacyFrozen: server.legacyFrozen,
   };
 
   return (
-    <BlocksProvider initial={blockedIds}>
+    <BlocksProvider initial={data.blockedIds}>
     <PresenceProvider>
       {/* Three columns on a wide screen; on a phone a row of panels to swipe between: drawer, chat, members */}
       <PanelTrack className="server-chat-page has-panels">
@@ -294,7 +203,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
           <div className="chat-sidebar">
             {/* Members List */}
             <MembersList
-              members={server.members.map(toPublicMember)}
+              members={data.members}
               currentUserId={user.id}
               currentUserRole={member.role}
               serverId={serverId}

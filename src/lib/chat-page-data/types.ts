@@ -1,0 +1,148 @@
+// What the three chat screens and the frame are made of, as plain JSON. The old Next pages draw from these objects and
+// /api/chat/* sends them to the chat client unchanged, so a screen's data is computed in one place whoever asks.
+import type { MemberRole } from "@prisma/client";
+import type { PublicUser } from "@/lib/public-user";
+import type { RealtimeChannel } from "@/lib/realtime/bus";
+import type { ServerSettings } from "@/lib/notification-levels";
+import type { ConversationSummary } from "@/lib/direct";
+import type { FactorStatus } from "@/lib/second-factor/store";
+
+/** The second-factor step of a session that has not shown it (the step "ok" is the absence of this outcome). */
+export interface FactorNeeded {
+  kind: "factorNeeded";
+  step: "enrol" | "verify";
+  /** The session is an impersonated one: it can never hold a proof, and the check is not offered. */
+  impersonated: boolean;
+  totp: boolean;
+  passkeys: number;
+}
+
+/** The person has not accepted the terms in force. */
+export interface TermsNeeded {
+  kind: "termsNeeded";
+  acceptedVersion: string | null;
+  currentVersion: string;
+}
+
+/** A screen that is not the page itself: the person is sent on, the address names nothing, or they are not let in. */
+export type PageRedirect = { kind: "redirect"; target: string };
+export type PageNotFound = { kind: "notFound"; what: "server" | "channel" | "conversation" };
+
+/** A member as the server's page lists them: the public shape, the date as an ISO string. */
+export interface WireMember {
+  id: string;
+  role: MemberRole;
+  userId: string;
+  serverId: string;
+  createdAt: string;
+  user: PublicUser;
+}
+
+/** What each server on the rail shows. A sealed name is sent as an empty `name` with `nameSealed` set, as the page always did. */
+export interface RailEntry {
+  id: string;
+  name: string;
+  nameSealed?: true;
+  iconId: string | null;
+  unread: boolean;
+  mentions: number;
+}
+
+export interface ServerPageOk {
+  kind: "ok";
+  /** The end-to-end encryption switch is on: unread is counted on the device and the encrypted workspace is the one drawn. */
+  encrypted: boolean;
+  serverId: string;
+  /** The channel the address names (null on the server's own address, which has no channel to show). */
+  channelId: string | null;
+  server: {
+    id: string;
+    /** The row's `name`; on a sealed server with the switch on this is the row's own id, so it is never sent: see `nameSealed`. */
+    name: string;
+    /** The sealed name (base64url) when the switch is on and the server's name is sealed; null otherwise. */
+    nameSealed: string | null;
+    description: string | null;
+    iconId: string | null;
+    isRestricted: boolean;
+    /** The server was switched to end-to-end encryption: its plaintext history is frozen. */
+    legacyFrozen: boolean;
+  };
+  viewer: PublicUser;
+  member: { id: string; role: MemberRole };
+  channels: RealtimeChannel[];
+  members: WireMember[];
+  unread: Record<string, { unread: boolean; mentions: number }>;
+  notifications: ServerSettings;
+  /** The mentions waiting in the person's other servers. */
+  otherMentions: number;
+  rail: RailEntry[];
+  /** Present for an owner or a moderator: the live link, or all null when none admits anyone now. */
+  invite: { code: string | null; expiresAt: string | null; maxUses: number | null; uses: number } | null;
+  moderates: boolean;
+  openReports: number;
+  /** Who is timed out and until when, for an owner or a moderator. */
+  timeouts: Record<string, string>;
+  /** The time-out the person is under, or null. */
+  ownTimeout: { until: string; reason: string } | null;
+  blockedIds: string[];
+  /** The message `?m=` names, when the address is a channel's. */
+  linkedMessageId: string | null;
+  voiceAvailable: boolean;
+}
+
+export type ServerPage =
+  | ServerPageOk
+  | PageRedirect
+  | PageNotFound
+  | { kind: "noAccess" }
+  /** A person who is out because of a ban reads why. A sealed server's name is not sent (`serverName` is empty and `nameSealed` set). */
+  | { kind: "banned"; serverName: string; nameSealed: boolean; reason: string };
+
+export interface ServerSummary {
+  id: string;
+  name: string;
+  inviteCode?: string | null;
+  inviteExpiresAt?: string | null;
+  inviteMaxUses?: number | null;
+  inviteUses?: number;
+  isRestricted: boolean;
+  description?: string | null;
+  iconId?: string | null;
+  memberCount: number;
+  role: string;
+  unread: boolean;
+  mentions: number;
+  last: { author: string; text: string; ago: string } | null;
+}
+
+export interface ServersPage {
+  kind: "ok";
+  firstName: string;
+  servers: ServerSummary[];
+}
+
+export interface MessagesPageOk {
+  kind: "ok";
+  encrypted: boolean;
+  viewer: PublicUser;
+  conversations: ConversationSummary[];
+  /** The conversation the address names, or null on the list's own address. */
+  active: { id: string; other: PublicUser | null; canSend: boolean } | null;
+  blockedIds: string[];
+  rail: RailEntry[];
+  /** The time the page was made, for the relative times in the list. */
+  now: string;
+}
+
+export type MessagesPage = MessagesPageOk | PageNotFound;
+
+/** What the frame needs of the signed-in person (GET /api/chat/me). */
+export interface ChatMe {
+  user: PublicUser & { email: string };
+  secondFactor: { step: "ok" | "enrol" | "verify"; impersonated: boolean };
+  terms: { accepted: boolean; acceptedVersion: string | null; currentVersion: string };
+  /** Direct messages not yet read; null while the session has no proof or the terms are not accepted (no live connection is opened then). */
+  unreadTotal: number | null;
+  /** Which factors the person has; null when the second factor is switched off for this process. */
+  factors: FactorStatus | null;
+}

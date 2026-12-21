@@ -12,29 +12,9 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { useMentionTitle } from "@/components/useMentionTitle";
 import { pathTo } from "@/site/routes";
 import { fetchWithReverification } from "@/lib/reverify-client";
+import type { ServerSummary } from "@/lib/chat-page-data/types";
 
-export interface ServerSummary {
-  id: string;
-  name: string;
-  /** Present for an owner or a moderator (null when no link admits anyone now); a guest's row has no code at all. */
-  inviteCode?: string | null;
-  inviteExpiresAt?: string | null;
-  inviteMaxUses?: number | null;
-  inviteUses?: number;
-  isRestricted: boolean;
-  /** What the server says about itself, plain text of up to 240 characters; null for none. */
-  description?: string | null;
-  /** The id of the server's icon; null or absent for the first letter of its name. */
-  iconId?: string | null;
-  memberCount: number;
-  role: string;
-  /** Some channel of the server has messages this person has not read. */
-  unread: boolean;
-  /** The unread messages across the server's channels that mention this person. */
-  mentions: number;
-  /** The newest message, with its time already worded in the page's language; null when nobody has written yet. */
-  last: { author: string; text: string; ago: string } | null;
-}
+export type { ServerSummary };
 
 interface ServersListProps {
   initialServers: ServerSummary[];

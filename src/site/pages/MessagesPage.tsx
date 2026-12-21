@@ -1,18 +1,14 @@
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
-import DirectWorkspace, { type ActiveConversation } from "@/components/direct/DirectWorkspace";
+import DirectWorkspace from "@/components/direct/DirectWorkspace";
 import EncryptedDirectWorkspace from "@/components/direct/EncryptedDirectWorkspace";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import ServerRail from "@/components/chat/ServerRail";
 import { PanelTrack } from "@/components/chat/Panels";
-import { channelsForUnread, membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
-import { findConversationFor, listConversations, mayMessage, otherParticipantId } from "@/lib/direct";
-import { blockedIdsOf } from "@/lib/blocks";
+import { loadMessagesPage } from "@/lib/chat-page-data/messages";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
-import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
 import TermsGate from "@/site/pages/TermsGate";
@@ -40,48 +36,22 @@ export default async function MessagesPage({ lang, params }: { lang: Lang; param
 
   if (!hasAcceptedTerms(user)) return <TermsGate lang={lang} acceptedVersion={user.termsVersion} />;
 
-  let active: ActiveConversation | null = null;
-  if (conversationId) {
-    const conversation = await findConversationFor(user.id, conversationId);
-    if (!conversation) notFound();
-
-    const otherId = otherParticipantId(conversation, user.id);
-    const [other, canSend] = otherId
-      ? await Promise.all([prisma.user.findUnique({ where: { id: otherId }, select: PUBLIC_USER_SELECT }), mayMessage(user.id, otherId)])
-      : [null, false];
-    active = { id: conversation.id, other: other ? toPublicUser(other) : null, canSend };
-  }
-
-  const [conversations, blockedIds] = await Promise.all([listConversations(user.id), blockedIdsOf(user.id)]);
-
-  // The person's servers for the phone's rail, each with what is unread in it. The messages do not depend on it.
-  const railServers = await prisma.member
-    .findMany({
-      where: { userId: user.id },
-      orderBy: { createdAt: "asc" }, // the order the person joined in, as on a server's page
-      select: { ...membershipForUnread(user.id), server: { select: { name: true, iconId: true, channels: channelsForUnread(user.id) } } },
-    })
-    .then(async (memberships) => {
-      const unreadMap = await unreadByChannel(memberships);
-      return memberships.map((m) => ({ id: m.serverId, name: m.server.name, iconId: m.server.iconId, ...serverUnread(m.server.channels, unreadMap) }));
-    })
-    .catch((error) => {
-      console.error("The servers of the rail:", error);
-      return [];
-    });
+  const data = await loadMessagesPage(user, conversationId);
+  if (data.kind !== "ok") notFound();
+  const { active } = data;
 
   const workspaceProps = {
-    viewer: toPublicUser(user),
-    initialConversations: conversations,
-    initialNow: new Date().toISOString(),
+    viewer: data.viewer,
+    initialConversations: data.conversations,
+    initialNow: data.now,
     active,
-    rail: <ServerRail servers={railServers} activeId={null} messagesActive />,
+    rail: <ServerRail servers={data.rail} activeId={null} messagesActive />,
   };
 
   // With the encryption switch on, the conversations are made and read on the person's device; with it off the page is what it was
   if (e2eeEnabled()) {
     return (
-      <BlocksProvider initial={blockedIds}>
+      <BlocksProvider initial={data.blockedIds}>
         <E2eeProvider enabled profile={user.id}>
           <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
             <EncryptedDirectWorkspace {...workspaceProps} />
@@ -92,7 +62,7 @@ export default async function MessagesPage({ lang, params }: { lang: Lang; param
   }
 
   return (
-    <BlocksProvider initial={blockedIds}>
+    <BlocksProvider initial={data.blockedIds}>
       <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
         <DirectWorkspace {...workspaceProps} />
       </PanelTrack>

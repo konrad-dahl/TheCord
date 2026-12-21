@@ -223,6 +223,20 @@ export async function getAcceptedUser(headers: Headers, options: SessionOptions 
 }
 
 /**
+ * For /api/chat/*, the routes that hand the chat client what each screen is made of. They read the person without the second
+ * factor and the terms in front, because the answer for a person who has not passed them is a body the client draws (`kind:
+ * "factorNeeded"` and `"termsNeeded"`, see lib/chat-page-data), and no screen data is read before those two are checked
+ * (`loadGate`). No session gives `user` null and no refusal, so the route keeps its own 401; a person the closed beta turned away
+ * is refused as everywhere.
+ */
+export async function getChatPageUser(headers: Headers, options: SessionOptions = {}): Promise<AcceptedUser> {
+  const { user, betaClosed } = await resolveUser(headers, options);
+  if (betaClosed) return { user: null, refusal: betaClosedRefusal() };
+  if (!user) return { user: null, refusal: null };
+  return { user, refusal: null };
+}
+
+/**
  * The second-factor gate of every route (D-0417: TheCord asks everyone, and never trusts a session that has not shown a
  * factor). Null when this Clerk session holds a proof; otherwise the 403 `{ error: "second_factor_required", step }`
  * (`step` is "enrol" for a person with no factor yet and "verify" for one whose session has not shown it), or a 503 when

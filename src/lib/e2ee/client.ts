@@ -2,7 +2,8 @@ import type { ContactStatus, DeviceState, GroupSummary, Received } from "./engin
 import type { ConversationView, ExportDocument, MessageView, ReportEvidence, SearchHit } from "./dm";
 import type { FileRef } from "./dm-protocol";
 import type { ChannelMessageView, ChannelSearchHit, OpenResult, ServerUnread } from "./channels";
-import type { ChannelMethod, DmMethod, NamesMethod } from "./rpc";
+import type { BuildPin, BuildWarning } from "./builds";
+import type { BuildsMethod, ChannelMethod, DmMethod, NamesMethod } from "./rpc";
 import type { ListedChannel, NamedChannel, NameKind, SwitchNames } from "./names";
 import { E2eeDisabledError, requireE2ee } from "./flag";
 import type { Reply, Request } from "./rpc";
@@ -134,6 +135,16 @@ export class E2eeClient {
     publishKey: (groupId: string, serverId: string) => this.callNames("publishKey", groupId, serverId) as Promise<{ version: number }>,
     receiveKeys: (groupId: string, serverId: string) => this.callNames("receiveKeys", groupId, serverId) as Promise<{ versions: number[] }>,
   };
+
+  /** The builds the server's members run (src/lib/e2ee/builds.ts): this client's pinned build goes into the group, theirs are compared with it. */
+  readonly builds = {
+    publish: (groupId: string, pin: BuildPin) => this.callBuilds("publish", groupId, pin) as Promise<void>,
+    warnings: (serverId: string, mine: BuildPin | null) => this.callBuilds("warnings", serverId, mine) as Promise<BuildWarning[]>,
+  };
+
+  private callBuilds(method: BuildsMethod, ...args: unknown[]): Promise<unknown> {
+    return this.call({ method: `builds.${method}`, args });
+  }
 
   private callNames(method: NamesMethod, ...args: unknown[]): Promise<unknown> {
     return this.call({ method: `names.${method}`, args });

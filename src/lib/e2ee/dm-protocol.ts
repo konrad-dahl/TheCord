@@ -63,7 +63,10 @@ export type Body =
   | { k: "hsend"; id: string; to: string; key: string; blobs: HistoryPiece[]; ts: number }
   | { k: "hack"; id: string; ts: number }
   // The key that opens the sealed names of a server (names.ts), sent in the server's group by an owner or a moderator.
-  | { k: "nkey"; server: string; v: number; key: string; ts: number };
+  | { k: "nkey"; server: string; v: number; key: string; ts: number }
+  // The build a client runs (builds.ts): the sequence and hash of the manifest its service worker pinned and a hash of the key that
+  // signed it, sent into a server's group so the other members' clients can compare it with their own.
+  | { k: "build"; seq: number; hash: string; key: string; ts: number };
 
 /** One encrypted piece of a history bundle: the id of the blob that holds it and its size. */
 export interface HistoryPiece {
@@ -135,6 +138,11 @@ export function file(value: unknown): FileRef {
   const type = typeof value.type === "string" && MEDIA_TYPE.test(value.type) ? (value.type as string).toLowerCase() : "application/octet-stream";
   return { id: uuid(value.id, "a file id"), name: cleanName(typeof value.name === "string" ? value.name : ""), type, size: size as number, key: key as string };
 }
+/** A subresource-integrity style hash, as the service worker writes it: `sha384-` and 64 base64 characters. */
+function digest(value: unknown, what: string): string {
+  if (typeof value !== "string" || !/^sha384-[A-Za-z0-9+/]{64}$/.test(value)) return fail(`${what} is not a sha384 hash`);
+  return value;
+}
 function channelOf(value: unknown): { ch?: string } {
   if (value === undefined) return {};
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(value)) return fail("a channel id out of range");
@@ -198,6 +206,11 @@ export function parseBody(value: unknown): Body {
       const v = value.v;
       if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 1 || v > 1_000_000) return fail("a key version out of range");
       return { k: "nkey", server: uuid(value.server, "a server id"), v: v as number, key: key as string, ts: time(value.ts) };
+    }
+    case "build": {
+      const seq = value.seq;
+      if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0 || seq > 2 ** 42) return fail("a build sequence out of range");
+      return { k: "build", seq: seq as number, hash: digest(value.hash, "a build hash"), key: digest(value.key, "a build key hash"), ts: time(value.ts) };
     }
     default:
       return fail("an unknown kind of message");

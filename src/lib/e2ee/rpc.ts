@@ -85,13 +85,17 @@ export type ChannelMethod = (typeof CHANNEL_METHODS)[number];
 export const NAMES_METHODS = ["hasKey", "createKey", "rotateKey", "seal", "switchNames", "serverName", "channelNames", "searchChannels", "publishKey", "receiveKeys"] as const;
 export type NamesMethod = (typeof NAMES_METHODS)[number];
 
+/** The build-comparison methods the page may call (`builds.<name>`, answered by `engine.builds`). */
+export const BUILDS_METHODS = ["publish", "warnings"] as const;
+export type BuildsMethod = (typeof BUILDS_METHODS)[number];
+
 export interface StartOptions {
   enabled: boolean;
   profile: string;
   apiBase?: string;
 }
 
-export type Request = { id: number; method: "start"; args: [StartOptions] } | { id: number; method: Method | `dm.${DmMethod}` | `channels.${ChannelMethod}` | `names.${NamesMethod}`; args: unknown[] };
+export type Request = { id: number; method: "start"; args: [StartOptions] } | { id: number; method: Method | `dm.${DmMethod}` | `channels.${ChannelMethod}` | `names.${NamesMethod}` | `builds.${BuildsMethod}`; args: unknown[] };
 
 export interface Reply {
   id: number;

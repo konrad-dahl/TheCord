@@ -382,6 +382,11 @@ export class ChannelMessages {
         rejected++;
       }
     });
+    // The builds the members' clients report are theirs to keep, whatever the channels do with the rest
+    await this.engine.builds.take(
+      serverId,
+      valid.flatMap((v) => (v.body.k === "build" ? [{ userId: v.from, body: v.body }] : [])),
+    );
     const cursor = (await this.engine.groups()).find((g) => g.groupId === conv.groupId)?.cursor ?? top;
     const touched = new Set<string>();
     const orphans: string[] = [];

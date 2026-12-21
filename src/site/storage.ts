@@ -55,6 +55,22 @@ export const storageAllowlist: StorageEntry[] = [
     inProduction: true,
   },
   {
+    key: "thecord_chat",
+    where: "cookie",
+    purpose:
+      "The chat origin's own session (src/lib/chat-session.ts): signed, HTTP-only, host-only on the chat origin, naming the person and the Clerk session id they signed in with on the main origin, seven days at most and no longer than that Clerk session, which Clerk's Backend API is asked about. Set only by /chat-session, in exchange for a one-minute, one-use ticket, and only on the chat origin (CHAT_ORIGIN). Essential: the chat origin loads nothing of Clerk's, so this is how it knows who is signed in.",
+    essential: true,
+    inProduction: true,
+  },
+  {
+    key: "thecord_enter",
+    where: "cookie",
+    purpose:
+      "A random nonce that /chat-start gives a browser on the chat origin (HTTP-only, ten minutes) and /chat-session removes: the ticket the main origin makes carries its hash and is accepted only from the browser that holds it, so a ticket made for another browser signs nobody in. Set only on the chat origin (CHAT_ORIGIN). Essential: it protects the person's own sign-in and carries nothing else.",
+    essential: true,
+    inProduction: true,
+  },
+  {
     key: "tc_browser",
     where: "cookie",
     purpose:

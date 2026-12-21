@@ -49,7 +49,7 @@ A rebuild is only the same build when the inputs are the same. There are four, a
        --against /repo/build/build-manifest.json'
    ```
 
-   after `git checkout build-<sequence>` so that `build/build-manifest.json` is the signed one. The script clones the commit into `rebuild/work/src`, runs `pnpm install --frozen-lockfile`, `prisma generate` and `next build`, writes the manifest with `scripts/build-manifest.mjs`, prints its hash, and compares it with the manifest given to `--against` (a file, or the address `https://chat.thecord.konradsystems.se/.well-known/thecord/build-manifest.json`). It ends in one of:
+   after `git checkout build-<sequence>` so that `build/build-manifest.json` is the signed one. The script clones the commit into `rebuild/work/src`, runs `pnpm install --frozen-lockfile`, the chat client build (`scripts/build-chat-client.mjs`), `prisma generate` and `next build`, writes the manifest with `scripts/build-manifest.mjs`, prints its hash, and compares it with the manifest given to `--against` (a file, or the address `https://chat.thecord.konradsystems.se/.well-known/thecord/build-manifest.json`). It ends in one of:
 
    ```
    manifest sha256: 5f1c...

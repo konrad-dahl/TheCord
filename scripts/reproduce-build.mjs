@@ -6,8 +6,8 @@
 //        [--sign-key <private key file>]                 sign the rebuilt manifest with your own Ed25519 key (scripts/manifest-keygen.mjs)
 //        [--modules-from <dir>]                          copy this node_modules instead of running `pnpm install`
 // The commit is cloned from --repo (default: the repository this script is in) into <work>/src, which must not exist yet, and
-// built there with a fixed environment, as Dockerfile.deploy builds it: `pnpm install --frozen-lockfile`, `prisma generate`,
-// `next build`, then scripts/build-manifest.mjs. The manifest, and the signature when --sign-key is given, land in <work>/out.
+// built there with a fixed environment, as Dockerfile.deploy builds it: `pnpm install --frozen-lockfile`, the chat client build
+// (scripts/build-chat-client.mjs), `prisma generate`, `next build`, then scripts/build-manifest.mjs. The manifest, and the signature when --sign-key is given, land in <work>/out.
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -61,6 +61,7 @@ const env = {
   SOURCE_COMMIT: head,
   SOURCE_SEQUENCE: sequence,
 };
+run(process.execPath, ["scripts/build-chat-client.mjs"], { cwd: src, env });
 run(process.execPath, [path.join("node_modules", "prisma", "build", "index.js"), "generate"], { cwd: src, env });
 run(process.execPath, [path.join("node_modules", "next", "dist", "bin", "next"), "build"], { cwd: src, env });
 run(process.execPath, ["scripts/build-manifest.mjs", "--out", out], { cwd: src, env });

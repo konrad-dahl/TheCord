@@ -19,6 +19,7 @@ import { decodeBundle, mergeConversation, openPieces, sealBundle, HistoryError, 
 import { SearchIndex } from "./dm-search";
 import { apply, newConversation, ordered, unread, type ConversationState, type StoredMessage } from "./dm-timeline";
 import type { E2eeEngine } from "./engine";
+import { KeyChangedError } from "./errors";
 import { decryptFile, encryptFile } from "./files";
 
 /**
@@ -593,6 +594,16 @@ export class DirectMessages {
     };
   }
 
+  /**
+   * Refuses to write into a conversation whose other person has a key that is not the one this device first saw (or was told to
+   * accept). The group still holds the devices of the old key, so without this a message would go on to them unannounced.
+   */
+  private async requireKey(conversationId: string): Promise<void> {
+    const other = (await this.index()).conversations[conversationId]?.otherUserId;
+    if (!other || other === (await this.engine.whoami()).userId) return;
+    if ((await this.engine.contact(other)).status === "changed") throw new KeyChangedError(other);
+  }
+
   /** Signs, pads and sends a body to a group; answers its number. */
   private async post(groupId: string, body: Body, notify: string[] = []): Promise<number> {
     // The same checks a receiver makes: a body this device would not take is never sent
@@ -606,6 +617,7 @@ export class DirectMessages {
   async send(conversationId: string, input: { text: string; replyTo?: string; files?: FileRef[] }): Promise<MessageView> {
     const me = await this.engine.whoami();
     const conv = await this.local(conversationId);
+    await this.requireKey(conversationId);
     const content = cleanText(input.text);
     const files = input.files ?? [];
     if (files.length > MAX_FILES) throw new DirectMessageError(`A message holds at most ${MAX_FILES} files`);
@@ -636,6 +648,7 @@ export class DirectMessages {
     const me = await this.engine.whoami();
     const conv = await this.local(conversationId);
     if (conv.messages[messageId]?.from !== me.userId) throw new DirectMessageError("Only the sender edits a message");
+    await this.requireKey(conversationId);
     const body: Body = { k: "edit", id: messageId, ts: this.now(), text: cleanText(newText) };
     const seq = await this.post(conv.groupId, body);
     await this.updateLocal(conversationId, (state, index) => {
@@ -650,6 +663,7 @@ export class DirectMessages {
     const conv = await this.local(conversationId);
     const message = conv.messages[messageId];
     if (message?.from !== me.userId) throw new DirectMessageError("Only the sender deletes a message");
+    await this.requireKey(conversationId);
     const body: Body = { k: "del", id: messageId, ts: this.now() };
     const seq = await this.post(conv.groupId, body);
     await this.updateLocal(conversationId, (state, index) => {
@@ -664,6 +678,7 @@ export class DirectMessages {
     const me = await this.engine.whoami();
     const conv = await this.local(conversationId);
     if (!conv.messages[messageId]) throw new DirectMessageError("That message is not in this conversation");
+    await this.requireKey(conversationId);
     const body: Body = { k: "react", id: messageId, ts: this.now(), emoji, on };
     const seq = await this.post(conv.groupId, body);
     await this.updateLocal(conversationId, (state, index) => {

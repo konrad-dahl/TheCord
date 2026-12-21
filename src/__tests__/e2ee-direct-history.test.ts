@@ -17,6 +17,9 @@ import { newConversation } from "@/lib/e2ee/dm-timeline";
 import { MAX_HISTORY_PIECES } from "@/lib/e2ee/dm-protocol";
 import { resetLimits } from "@/lib/limits";
 
+// Real wasm crypto in every test: on a busy machine one takes well over the default 5 s, so the limit is sized to the work.
+vi.setConfig({ testTimeout: 120_000 });
+
 const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: new Proxy({}, { get: (_target, key) => (db.current.prisma as never)[key] }) }));

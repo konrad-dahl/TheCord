@@ -4,7 +4,7 @@ import "@/styles/theme.scss";
 import "./fonts.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { loadE2eeClient } from "./e2ee";
+import { loadE2eeClient } from "./e2ee-loader";
 import { setPageLoader } from "./shims/location";
 
 export function ChatClient({ openE2ee }: { openE2ee: typeof loadE2eeClient }) {

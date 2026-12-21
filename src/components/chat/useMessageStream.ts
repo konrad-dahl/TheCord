@@ -39,12 +39,12 @@ const EVENT_TYPES = [
   "voice.moved",
 ] as const satisfies readonly RealtimeEvent["type"][];
 
-interface Options<Page> {
+interface Options<Page, Scope extends string = string> {
   serverId: string;
   /** The viewer's own user id: when their membership is removed the stream ends for good. */
   userId: string;
-  /** Fetch the recent page. Rejects when the fetch fails. */
-  loadPage: () => Promise<Page>;
+  /** Fetch the recent page. Rejects when the fetch fails. `scope` is what `reload` asked for (a channel switch needs less than a reconnect). */
+  loadPage: (scope?: Scope) => Promise<Page>;
   /** Put a fetched page into the list. */
   onPage: (page: Page) => void;
   /** Apply one event from the stream to the list. */
@@ -74,11 +74,11 @@ interface Options<Page> {
  * The connection belongs to the server, so it stays open when the viewer moves to another channel of it; `reload`
  * fetches the page again for the channel now on show, through the same path as a reconnect.
  */
-export function useMessageStream<Page>(options: Options<Page>): { reconnecting: boolean; reload: () => void } {
+export function useMessageStream<Page, Scope extends string = string>(options: Options<Page, Scope>): { reconnecting: boolean; reload: (scope?: Scope) => void } {
   const { serverId } = options;
   const [reconnecting, setReconnecting] = useState(false);
-  const reloadRef = useRef<() => void>(() => {});
-  const reload = useCallback(() => reloadRef.current(), []);
+  const reloadRef = useRef<(scope?: Scope) => void>(() => {});
+  const reload = useCallback((scope?: Scope) => reloadRef.current(scope), []);
 
   // The handlers change on every render; the connection must not. It reads the latest ones from here.
   const latest = useRef(options);
@@ -112,11 +112,11 @@ export function useMessageStream<Page>(options: Options<Page>): { reconnecting: 
       if (!disposed) for (const event of events) latest.current.onEvent(event);
     };
 
-    const load = async () => {
+    const load = async (scope?: Scope) => {
       const id = ++latestLoad;
       loading++;
       try {
-        const page = await latest.current.loadPage();
+        const page = await (scope === undefined ? latest.current.loadPage() : latest.current.loadPage(scope));
         // Only the newest request counts: an older answer that arrives late is a staler picture.
         if (!disposed && id === latestLoad) {
           latest.current.onPage(page);
@@ -233,10 +233,10 @@ export function useMessageStream<Page>(options: Options<Page>): { reconnecting: 
 
     connect();
     void load();
-    reloadRef.current = () => {
+    reloadRef.current = (scope) => {
       // The person acted (a channel opened, a jump): a superseded tab connects again, then fetches the page.
       resume();
-      void load();
+      void load(scope);
     };
 
     return () => {

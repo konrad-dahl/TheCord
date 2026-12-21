@@ -618,6 +618,7 @@ export default function ChannelList({
                     aria-current={isActive ? "page" : undefined}
                     tabIndex={isStop ? 0 : -1}
                     data-channel-link
+                    data-channel-id={channel.id}
                   >
                     {isVoice ? (
                       <span className="channel-hash channel-voice-icon" aria-hidden="true">

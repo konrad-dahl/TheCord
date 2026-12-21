@@ -15,8 +15,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 // The chat itself is covered elsewhere; here it only shows what the workspace hands it.
 vi.mock("@/components/chat/ChatContainer", () => ({
-  default: ({ channelId, messages, loaded }: { channelId: string; messages: { id: string; content: string }[]; loaded: boolean }) => (
-    <div data-testid="chat" data-channel={channelId} data-loaded={String(loaded)}>
+  default: ({ channelId, messages, loaded, stale = false }: { channelId: string; messages: { id: string; content: string }[]; loaded: boolean; stale?: boolean }) => (
+    <div data-testid="chat" data-channel={channelId} data-loaded={String(loaded)} data-stale={String(stale)}>
       {messages.map((m) => (
         <p key={m.id}>{m.content}</p>
       ))}
@@ -216,7 +216,7 @@ describe("ServerWorkspace", () => {
     expect(text()).toBe("hello critique");
   });
 
-  it("starts the new channel empty, so the old channel's messages never show under it", async () => {
+  it("holds the old channel's messages in place, marked stale, until the new channel's page arrives", async () => {
     await render("c1");
     await act(async () => FakeEventSource.latest.open());
     const slow: { resolve?: (value: unknown) => void } = {};
@@ -230,10 +230,14 @@ describe("ServerWorkspace", () => {
 
     await render("c3");
 
-    expect(text()).toBe("");
+    // The chat is never blank, and what it holds is marked as the last channel's, so the list can dim it and ignore the pointer
+    expect(text()).toBe("hello general");
+    expect(container.querySelector("[data-testid=chat]")!.getAttribute("data-stale")).toBe("true");
     expect(container.querySelector("[data-testid=chat]")!.getAttribute("data-loaded")).toBe("false");
 
     await act(async () => slow.resolve!(undefined));
+    expect(text()).toBe("");
+    expect(container.querySelector("[data-testid=chat]")!.getAttribute("data-stale")).toBe("false");
     expect(container.querySelector("[data-testid=chat]")!.getAttribute("data-loaded")).toBe("true");
   });
 
@@ -304,6 +308,9 @@ describe("ServerWorkspace", () => {
 
     await altKey("ArrowDown");
     expect(router.push).toHaveBeenLastCalledWith("/en/servers/s1/c3");
+    // The channel below shows at once, before its page has answered, so the next key moves on from it
+    await altKey("ArrowUp");
+    expect(router.push).toHaveBeenLastCalledWith("/en/servers/s1/c2");
     await altKey("ArrowUp");
     expect(router.push).toHaveBeenLastCalledWith("/en/servers/s1/c1");
 

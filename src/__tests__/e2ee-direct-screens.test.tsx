@@ -477,6 +477,8 @@ describe("the identity screens are reachable from the page", () => {
     expect(document.querySelector(".e2ee-safety .factor-qr svg")).not.toBeNull();
     expect(document.querySelector(".e2ee-safety .settings-lead")?.textContent).toBe(dictionary.en.e2ee.safetyFirstLead(B.name));
     expect(button(dictionary.en.e2ee.safetyMarkVerified)).toBeTruthy();
+    // The region that holds the compare step is the roomy one, so its buttons are not left below a small scrolling box
+    expect(document.querySelector(".direct-sealed-top-room .e2ee-safety")).not.toBeNull();
     await settle(() => !!composer(), "the composer, not blocked by the ask");
     await click(button(dictionary.en.e2ee.safetyLater));
     await settle(() => !document.querySelector(".e2ee-safety"), "the number put away");
@@ -534,6 +536,7 @@ describe("the identity screens are reachable from the page", () => {
     expect(warning.querySelectorAll("code")).toHaveLength(2);
     expect(warning.querySelector(".factor-qr svg")).not.toBeNull();
     expect(warning.textContent).toContain(dictionary.en.e2ee.contactCompare(B.name));
+    expect(document.querySelector(".direct-sealed-top-room .e2ee-warning-box")).not.toBeNull();
     expect(composer()).toBeNull();
     const sealedBefore = db.current.tables.e2eeMessage.rows.length;
 

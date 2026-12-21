@@ -544,7 +544,7 @@ function ConversationPane({
 
   return (
     <>
-      <div className="direct-sealed-top">
+      <div className={contact?.status === "changed" || showSafety ? "direct-sealed-top direct-sealed-top-room" : "direct-sealed-top"}>
         <p className="direct-sealed-note">
           <Icon name="lock" size={14} /> {t.direct.sealedNote}
           {contact && contact.status !== "changed" && (

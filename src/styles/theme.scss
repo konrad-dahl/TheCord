@@ -5672,6 +5672,12 @@ input[type="search"].emoji-picker-search {
   padding: 0 var(--space-md);
 }
 
+// The safety number and the warning of a changed key get the room their digits, code and buttons need: a compare step that sits below
+// the fold of a small region is a step nobody takes
+.direct-sealed-top-room {
+  max-height: 85%;
+}
+
 .direct-sealed-note {
   display: flex;
   align-items: center;

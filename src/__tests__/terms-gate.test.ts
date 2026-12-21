@@ -418,6 +418,14 @@ describe("no route can forget the gate", () => {
     "api/user/second-factor/passkeys/register/verify/route.ts": "enrolment of a passkey",
     "api/user/second-factor/passkeys/authenticate/options/route.ts": "shows a passkey as the second factor",
     "api/user/second-factor/passkeys/[id]/route.ts": "management of the second factor",
+    // The chat client's screens answer a person who has not accepted in the body (kind: "termsNeeded"), with no data of the screen
+    // (src/__tests__/chat-page-data.test.ts). Each reads the person through getChatPageUser and checks the gate itself.
+    "api/chat/me/route.ts": "tells the client whether the terms are accepted",
+    "api/chat/servers/route.ts": "answers kind termsNeeded before any data",
+    "api/chat/servers/[id]/route.ts": "answers kind termsNeeded before any data",
+    "api/chat/servers/[id]/channels/[channelId]/route.ts": "answers kind termsNeeded before any data",
+    "api/chat/conversations/route.ts": "answers kind termsNeeded before any data",
+    "api/chat/conversations/[id]/route.ts": "answers kind termsNeeded before any data",
     "api/voice/webhook/route.ts": "called by the media server, which signs it; no person is behind it",
   };
 

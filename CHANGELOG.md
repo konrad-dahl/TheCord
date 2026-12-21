@@ -4,6 +4,10 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- The data of each chat screen is served as JSON under `/api/chat`: `GET /api/chat/me` (the person, the step of their second factor, whether they accepted the terms, the unread direct messages, which factors they have), `/api/chat/servers`, `/api/chat/servers/[id]` and `/api/chat/servers/[id]/channels/[channelId]` (`?m=` and `?lang=`), `/api/chat/conversations` and `/api/chat/conversations/[id]`. A screen's redirect, missing page, ban notice, second-factor check and terms screen are the `kind` of the answer; a visitor with no session gets 401. The pages compute the same data through `src/lib/chat-page-data` (`loadServerPage`, `loadServersPage`, `loadMessagesPage`, `loadMe`), so nothing a person sees changes. Test: `chat-page-data.test.ts`.
+
 ### Changed
 
 - The servers view is redrawn and switches channels without a pause. The server rail shows beside the channels on a wide screen, the server's name is one line over the channels with its description and actions in a menu under it, the member column hides from a button on the chat bar, messages are full-width rows (a run by one person shares an avatar and a name, a mention has a mustard edge), the composer is one box, the empty and loading states have their own look (placeholder rows the size of messages), and the servers list is a card per server. Hovering over the messages no longer redraws all of them (one row at a time), a tap on a channel shows it at once, channels seen a moment ago come back as they were, a channel not seen yet keeps the last one's messages in place (dimmed) where it used to blank the chat under "Loading messages", the list lands on the newest message before it is painted, and a switch fetches only the channel's messages and pins. Colours, routes, behaviour and test ids are unchanged. Tests: `message-rows.test.tsx`, `server-menu.test.tsx`, `server-workspace.test.tsx`.

@@ -109,6 +109,14 @@ const NOT_GATED: Record<string, string> = {
   "/api/user/second-factor/passkeys/register/verify": "the factor's own gate (getFactorUser)",
   "/api/user/second-factor/passkeys/authenticate/options": "gives the proof (getFactorUser, unproven)",
   "/api/user/second-factor/passkeys/[id]": "the factor's own gate (getFactorUser)",
+  // The chat client's screens answer a session with no proof in the body (kind: "factorNeeded") and read no data of the screen
+  // before that; src/__tests__/chat-page-data.test.ts holds the same table for them
+  "/api/chat/me": "tells the client where the person stands with the factor (getChatPageUser)",
+  "/api/chat/servers": "answers kind factorNeeded before any data (getChatPageUser)",
+  "/api/chat/servers/[id]": "answers kind factorNeeded before any data (getChatPageUser)",
+  "/api/chat/servers/[id]/channels/[channelId]": "answers kind factorNeeded before any data (getChatPageUser)",
+  "/api/chat/conversations": "answers kind factorNeeded before any data (getChatPageUser)",
+  "/api/chat/conversations/[id]": "answers kind factorNeeded before any data (getChatPageUser)",
 };
 const gated = entries.filter((e) => !(e.path in NOT_GATED));
 
@@ -186,6 +194,9 @@ describe("every route under src/app/api", () => {
       const source = readFileSync(file, "utf8");
       if (path === "/api/health" || path === "/api/waitlist" || path === "/api/voice/webhook") {
         expect(source, path).not.toMatch(/get(Accepted|Verified|Factor|Authenticated)User\(/);
+      } else if (path.startsWith("/api/chat/")) {
+        expect(source, path).toMatch(/await getChatPageUser\(/);
+        expect(source, path).not.toMatch(/getAuthenticatedUser\(/);
       } else if (path.startsWith("/api/user/second-factor/")) {
         expect(source, path).toMatch(/getFactorUser\(/);
         expect(source, path).not.toMatch(/getAuthenticatedUser\(/);

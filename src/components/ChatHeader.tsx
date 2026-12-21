@@ -4,7 +4,7 @@ import HeaderNav from "@/components/HeaderNav";
 import HeaderProfile from "@/components/HeaderProfile";
 import LangSwitch from "@/i18n/LangSwitch";
 import { getT, type Lang } from "@/i18n/dictionary";
-import { enterUrl, type ChatSplit } from "@/lib/chat-origin";
+import { startUrl, type ChatSplit } from "@/lib/chat-origin";
 import { pathTo } from "@/site/routes";
 
 /**
@@ -28,7 +28,7 @@ export default function ChatHeader({ lang, user, chat }: { lang: Lang; user: Use
           {user ? (
             <HeaderProfile lang={lang} user={user} href={`${chat.main}${pathTo(lang, "settings")}`} />
           ) : (
-            <a className="btn btn-signin" href={enterUrl(chat, pathTo(lang, "servers"))}>
+            <a className="btn btn-signin" href={startUrl(chat, pathTo(lang, "servers"))}>
               {t.header.signIn}
             </a>
           )}

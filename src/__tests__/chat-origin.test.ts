@@ -3,7 +3,7 @@
 // the proxy does with each, and the policy of the origin that holds the keys.
 import { NextRequest, type NextResponse } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CHAT_HEADER, chatServes, chatTarget, chatSplit, enterUrl, isChatPath, originOfRequest, safeChatTarget, validateChatOrigin } from "@/lib/chat-origin";
+import { CHAT_HEADER, chatServes, chatTarget, chatSplit, enterUrl, isChatPath, onChatOrigin, originOfRequest, safeChatTarget, startUrl, validateChatOrigin } from "@/lib/chat-origin";
 import { CHAT_HEADERS, chatCsp, generateNonce } from "@/lib/csp";
 
 vi.mock("@/lib/session-proxy", () => ({
@@ -69,7 +69,7 @@ describe("which pages are the chat client's", () => {
   });
 
   it("serves the API, the build files and its own pages on the chat origin, and sends the rest away", () => {
-    for (const path of ["/servers/1", "/api/e2ee/devices", "/api/health", "/_next/static/chunks/a.js", "/.well-known/thecord/build-key", "/chat-sw.js", "/icon.svg"]) {
+    for (const path of ["/servers/1", "/api/e2ee/devices", "/api/health", "/_next/static/chunks/a.js", "/.well-known/thecord/build-key", "/chat-sw.js", "/icon.svg", "/chat-start", "/chat-session"]) {
       expect(chatServes(path), path).toBe(true);
     }
     for (const path of ["/", "/om", "/settings", "/chat-enter", "/robots.txt", "/apiary"]) expect(chatServes(path), path).toBe(false);
@@ -82,6 +82,18 @@ describe("which pages are the chat client's", () => {
       expect(safeChatTarget(bad), String(bad)).toBe("/servers");
     }
     expect(enterUrl({ chat: CHAT, main: MAIN }, "/servers/a b")).toBe(`${MAIN}/chat-enter?to=%2Fservers%2Fa%20b`);
+    expect(enterUrl({ chat: CHAT, main: MAIN }, "/servers", "abc_-")).toBe(`${MAIN}/chat-enter?to=%2Fservers&n=abc_-`);
+    // the visitor starts on the chat origin, which is where the nonce of their browser is kept
+    expect(startUrl({ chat: CHAT, main: MAIN }, "/servers/a b")).toBe(`${CHAT}/chat-start?to=%2Fservers%2Fa%20b`);
+  });
+});
+
+describe("which origin a request is for", () => {
+  it("is the chat origin by its host when the split is on, and no origin when it is off", () => {
+    expect(onChatOrigin(new Headers({ host: "chat.thecord.konradsystems.se" }), ON)).toBe(true);
+    expect(onChatOrigin(new Headers({ "x-forwarded-host": "chat.thecord.konradsystems.se", host: "localhost:3000" }), ON)).toBe(true);
+    expect(onChatOrigin(new Headers({ host: "thecord.konradsystems.se" }), ON)).toBe(false);
+    expect(onChatOrigin(new Headers({ host: "chat.thecord.konradsystems.se" }), { CHAT_ORIGIN: CHAT })).toBe(false);
   });
 });
 

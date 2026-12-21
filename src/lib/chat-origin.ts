@@ -88,7 +88,7 @@ export const CHAT_TREE = "/chat-origin";
 
 /** The paths that are not pages of the chat client and are still served on the chat origin. */
 const SHARED_PREFIXES = ["/api/", "/_next/", "/.well-known/thecord/"];
-const SHARED_FILES = ["/api", "/chat-sw.js", "/favicon.ico", "/icon.svg", "/apple-icon.png"];
+const SHARED_FILES = ["/api", "/chat-sw.js", "/chat-start", "/chat-session", "/favicon.ico", "/icon.svg", "/apple-icon.png"];
 
 /** Whether the chat origin serves the path itself; anything else is sent to the main origin. */
 export function chatServes(pathname: string): boolean {
@@ -108,7 +108,21 @@ export function safeChatTarget(value: string | null | undefined, fallback: strin
   return isChatPath(pathname) ? value : fallback;
 }
 
-/** The address on the main origin that sends a signed-out visitor through sign-in and back to this chat path. */
-export function enterUrl(split: ChatSplit, path: string): string {
-  return `${split.main}/chat-enter?to=${encodeURIComponent(path)}`;
+/**
+ * The address on the chat origin that starts the way in for a visitor with no session: it gives the browser a nonce and sends it
+ * to the main origin (`enterUrl`), which signs the visitor in if need be and sends back a ticket for this browser alone.
+ */
+export function startUrl(split: ChatSplit, path: string): string {
+  return `${split.chat}/chat-start?to=${encodeURIComponent(path)}`;
+}
+
+/** The address on the main origin that signs the visitor in and hands the browser with this nonce hash a ticket for the chat origin. */
+export function enterUrl(split: ChatSplit, path: string, nonceHash?: string): string {
+  return `${split.main}/chat-enter?to=${encodeURIComponent(path)}${nonceHash ? `&n=${encodeURIComponent(nonceHash)}` : ""}`;
+}
+
+/** Whether a request came to the chat origin (by its host), with the split on. */
+export function onChatOrigin(headers: Headers, env: Record<string, string | undefined> = process.env): boolean {
+  const split = chatSplit(env);
+  return split !== null && originOfRequest(headers, split) === "chat";
 }

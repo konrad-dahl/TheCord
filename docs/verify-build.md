@@ -64,10 +64,10 @@ A rebuild is only the same build when the inputs are the same. There are four, a
 4. **Check the signature** on the manifest you compared with, against the key from the repository:
 
    ```
-   node scripts/verify-manifest.mjs --manifest build/build-manifest.json --sig build/build-manifest.sig --key <the owner's public key>
+   node scripts/verify-manifest.mjs --manifest build/build-manifest.json --sig build/build-manifest.sig --log build/build-log.json --key <the owner's public key>
    ```
 
-   A match in step 3 and a verifying signature here say: the owner signed exactly what this commit builds.
+   A match in step 3 and a verifying signature here say: the owner signed exactly what this commit builds. The `--log` entry says it is also in Sigstore's public Rekor log, so it is a build everyone can see ([the public log](build-verification.md#the-public-log)).
 
 5. **Sign what you rebuilt, with your own key** (optional; it is what makes you a second party on the record). Make a key away from the repository (`node scripts/manifest-keygen.mjs ~/keys/me.pem`), add `--sign-key ~/keys/me.pem` to step 3, and publish `rebuild/work/out/build-manifest.sig` and `build-key` where people can find them (an issue or a pull request on the repository is enough, with the manifest hash and the commit). Anyone checks your attestation with `verify-manifest.mjs --manifest ... --sig ... --key <your public key>`. It is a signature over the same bytes as the owner's: two keys, one hash.
 

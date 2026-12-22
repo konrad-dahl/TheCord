@@ -7,6 +7,9 @@ export interface BuildPin {
   sequence: number;
   hash: string;
   key: string;
+  /** The commit the manifest names and the key text that signed it, for BuildInfo to show; the groups compare only the three above. */
+  commit?: string;
+  publicKey?: string;
 }
 
 /**
@@ -18,10 +21,18 @@ let current: BuildPin | null = null;
 const listeners = new Set<() => void>();
 
 /** Reads the worker's message; a message that carries no complete pin clears it. */
-export function setBuildPinFrom(data: { sequence?: unknown; hash?: unknown; key?: unknown } | null | undefined) {
+export function setBuildPinFrom(data: { sequence?: unknown; hash?: unknown; key?: unknown; commit?: unknown; publicKey?: unknown } | null | undefined) {
   const next: BuildPin | null =
-    data && typeof data.sequence === "number" && typeof data.hash === "string" && typeof data.key === "string" ? { sequence: data.sequence, hash: data.hash, key: data.key } : null;
-  if (current && next && current.sequence === next.sequence && current.hash === next.hash && current.key === next.key) return;
+    data && typeof data.sequence === "number" && typeof data.hash === "string" && typeof data.key === "string"
+      ? {
+          sequence: data.sequence,
+          hash: data.hash,
+          key: data.key,
+          ...(typeof data.commit === "string" ? { commit: data.commit } : {}),
+          ...(typeof data.publicKey === "string" ? { publicKey: data.publicKey } : {}),
+        }
+      : null;
+  if (current && next && current.sequence === next.sequence && current.hash === next.hash && current.key === next.key && current.commit === next.commit && current.publicKey === next.publicKey) return;
   if (!current && !next) return;
   current = next;
   for (const listener of [...listeners]) listener();

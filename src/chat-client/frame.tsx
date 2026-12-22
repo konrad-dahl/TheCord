@@ -1,10 +1,11 @@
-// The frame of every chat screen, as SiteFrame draws it on the server: the build guard, the header, the prompt of the
+// The frame of every chat screen, as SiteFrame draws it on the server: the build guard and the pinned build's details, the header, the prompt of the
 // ten-minute rule, the screen, the footer, and the live connection of a person who has shown the second factor and accepted the
 // terms. What the server's frame reads from the session, this one reads from /api/chat/me.
 import type { ReactNode } from "react";
 import ConditionalFooter from "@/components/ConditionalFooter";
 import ReverificationHost from "@/components/auth/ReverificationHost";
 import BuildGuard from "@/components/chat/BuildGuard";
+import BuildInfo from "@/components/chat/BuildInfo";
 import DirectProvider from "@/components/direct/DirectProvider";
 import NotificationBridge from "@/components/notifications/NotificationBridge";
 import { ChatOriginProvider } from "@/contexts/ChatOriginContext";
@@ -27,6 +28,7 @@ export default function ChatFrame({ lang, me, children }: { lang: Lang; me: Chat
   return (
     <ChatOriginProvider main={me.mainOrigin}>
       <BuildGuard />
+      <BuildInfo />
       {me.unreadTotal !== null ? (
         <DirectProvider initialUnread={me.unreadTotal}>
           {frame}

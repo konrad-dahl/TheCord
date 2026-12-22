@@ -279,6 +279,8 @@ The owner's public key for the signed build of `chat.thecord.konradsystems.se` (
 MCowBQYDK2VwAyEAV6FrC+Cpogt5OtSQoganygYvUf51l9ioOua3nyo772Y=
 ```
 
+Its fingerprint, the form the chat pages show under "Signed build" (SHA-384 of the key text, base64): `sha384-M9fklluSFmYzUybVGMfyXNqaNcQWypywACA8W13YZtC4Q5H3wrW11nsTN3TCu/vT`. A person can make it from the key above with `printf %s '<key>' | openssl dgst -sha384 -binary | base64 -w0`. The chat pages show the pinned build's sequence and commit and the key's fingerprint, and a button that compares the pinned key with this one ([what the browser does](docs/build-verification.md#what-the-browser-does)).
+
 ### CI/CD
 
 Features are built in vertical slices (for example Auth, Server CRUD, Messaging). Each slice goes through a branch and a pull request, so `main` can always be deployed. CI (`ci.yml`) installs with a frozen lockfile, generates the Prisma client and runs lint and the tests on every push and pull request to `main`. When CI is green on `main`, Deploy (`deploy.yml`) signs in to the server over SSH with a key that may run one single command, so it can deploy this project and nothing else. The server's own deploy script then applies the migrations, builds the image (with the dependency audit) and swaps the container. If the migrations or the build fail, the deployment stops before the swap and the running version stays up. The full flow is in [docs/architecture.md](docs/architecture.md#deploy-flow).

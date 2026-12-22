@@ -171,13 +171,20 @@ function createBuildGuard(env) {
 
   /**
    * What the pin is, for the page to tell the groups it is in (src/lib/e2ee/builds.ts): the manifest's sequence, the sha384 of the
-   * manifest's bytes and the sha384 of the key text that signed it. All null when nothing is pinned.
+   * manifest's bytes and the sha384 of the key text that signed it. All null when nothing is pinned. The commit the manifest names
+   * and the key text itself ride along for the page to show the person (BuildInfo); no group compares them.
    */
   async function pinInfo() {
     const pin = await readSlot("pin");
-    if (!pin) return { sequence: null, hash: null, key: null };
+    if (!pin) return { sequence: null, hash: null, key: null, commit: null, publicKey: null };
     const encoder = new TextEncoder();
-    return { sequence: pin.parsed.sequence, hash: await sha384(encoder.encode(pin.manifest)), key: await sha384(encoder.encode(pin.key.trim())) };
+    return {
+      sequence: pin.parsed.sequence,
+      hash: await sha384(encoder.encode(pin.manifest)),
+      key: await sha384(encoder.encode(pin.key.trim())),
+      commit: typeof pin.parsed.commit === "string" ? pin.parsed.commit : null,
+      publicKey: pin.key.trim(),
+    };
   }
 
   async function tell(state) {

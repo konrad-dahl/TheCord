@@ -7,6 +7,10 @@ name: Sign the build
 # manifest again, checks that every file the origin serves hashes as it says, and signs the manifest it rebuilt. So the origin,
 # the one input, cannot get anything signed that the main branch does not build, whoever starts the run; an origin that is a
 # preview, or has been altered, serves a manifest no rebuild produces and is refused.
+# Signing is not enough: the signed manifest is also recorded in Sigstore's public Rekor log (scripts/log-manifest.mjs, which holds no
+# secret and checks the inclusion proof Rekor returns before it writes it), because a server could otherwise show one person a build
+# the owner signed for no one else. Every build the key signs is then listed in a log anyone can read, and the chat worker
+# refuses a build whose proof it cannot check (public/chat-sw.js). The proof goes to the server before the signature does.
 # The key is the repository secret BUILD_MANIFEST_SIGNING_KEY (the PEM text of the Ed25519 key `node scripts/manifest-keygen.mjs`
 # made elsewhere); only job `sign` sees it, the rebuild runs without it. It never enters the repository, the tag or a log.
 # The workflow runs from main only, and the Clerk key is the repository variable, never an input.
@@ -95,11 +99,14 @@ jobs:
         env:
           BUILD_MANIFEST_SIGNING_KEY: ${{ secrets.BUILD_MANIFEST_SIGNING_KEY }}
         run: node scripts/sign-manifest.mjs --manifest build-manifest/build-manifest.json
+      # No secret here: the envelope was signed above, and the log is public
+      - name: Record in Rekor's public log
+        run: node scripts/log-manifest.mjs --manifest build-manifest/build-manifest.json
       - name: Publish to the tag build-<sequence>
         run: |
           sequence=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("build-manifest/build-manifest.json","utf8")).sequence)')
           mkdir -p build
-          cp build-manifest/build-manifest.json build-manifest/build-manifest.sig build-manifest/build-key build/
+          cp build-manifest/build-manifest.json build-manifest/build-manifest.sig build-manifest/build-key build-manifest/build-log.json build/
           git config user.name "build signer"
           git config user.email "noreply@users.noreply.github.com"
           git checkout --detach
@@ -111,10 +118,13 @@ jobs:
         with:
           name: signed-manifest
           path: build-manifest/
-      # The server relays the signature only once it has it. The key SIGN_PLACE_KEY may run one command on the server,
+      # The server relays the signature only once it has it, and the log entry before that: a published signature with no proof would
+      # be refused by every browser. The key SIGN_PLACE_KEY may run one command on the server,
       # thecord-manifest-sig, which reads the signature on stdin and puts it beside the served manifest only when it verifies
-      # against that manifest with the owner's public key, so the key can neither forge a signature nor remove a good one.
-      - name: Hand the signature to the server
+      # against that manifest with the owner's public key, so the key can neither forge a signature nor remove a good one. Its `log` form
+      # reads the Rekor entry on stdin and puts it beside the manifest only when the entry holds that manifest, signed by the owner's key, and
+      # its inclusion proof checks against Rekor's key (the same check as scripts/verify-manifest.mjs).
+      - name: Hand the log entry and the signature to the server
         env:
           SIGN_PLACE_KEY: ${{ secrets.SIGN_PLACE_KEY }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -124,9 +134,10 @@ jobs:
           printf '%s\n' "$SIGN_PLACE_KEY" > ~/.ssh/sign
           chmod 600 ~/.ssh/sign
           ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -i ~/.ssh/sign -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" log < build-manifest/build-log.json
           ssh -i ~/.ssh/sign -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" sign < build-manifest/build-manifest.sig
           rm -f ~/.ssh/sign
-      - name: The origin now serves a signature that verifies
+      - name: The origin now serves a signature that verifies, and the log entry that proves it is public
         env:
           ORIGIN: ${{ inputs.origin || vars.SIGN_ORIGIN || 'https://thecord.konradsystems.se' }}
         run: node scripts/verify-manifest.mjs --origin "$ORIGIN" --key "$(cat build-manifest/build-key)"

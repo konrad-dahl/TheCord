@@ -9,6 +9,12 @@
 // whose response is text/html) is hashed as well and must be the pinned chat-shell.html. Only a press of that button, or the same
 // message from the chat page's prompt, moves the pin. Nothing here runs on a timer: every check is a navigation, a request
 // for a file, or a message.
+//
+// A signature alone does not say that everyone is served the same build: a server could show one person a build the owner
+// signed for no one else. So a build is also required to be in Sigstore's public Rekor log, and the worker checks the proof
+// itself before it pins a build or moves the pin: the log entry holds this manifest, signed by this key, its leaf is
+// in the Merkle tree by the proof that is published with it, and the tree's root is signed by Rekor's own key (below). A
+// build that is signed and has no such proof is refused, and so is one whose proof does not check.
 "use strict";
 
 const PIN_CACHE = "thecord-build-pin";
@@ -16,6 +22,7 @@ const FILE_CACHE = "thecord-build-files";
 const MANIFEST_PATH = "/.well-known/thecord/build-manifest.json";
 const SIGNATURE_PATH = "/.well-known/thecord/build-manifest.sig";
 const KEY_PATH = "/.well-known/thecord/build-key";
+const LOG_PATH = "/.well-known/thecord/build-log.json";
 const ACCEPT_PATH = "/.well-known/thecord/accept-update";
 const WORKER_FILE = "chat-sw.js";
 // The one HTML page of the chat client, a build file like any other: a page the chat origin answers must hash to this entry
@@ -28,6 +35,8 @@ const ACCEPT = "thecord-build-accept";
 
 // What a pinned or candidate record is stored as: one cache entry per part, under a path of its own
 const PARTS = ["manifest", "signature", "key"];
+// The log entry is a part too, but a pin made before the log was required has none and is still a pin
+const OPTIONAL_PARTS = ["log"];
 const pinUrl = (slot, part) => `/__thecord/${slot}/${part}`;
 
 function bytesFromBase64(text) {
@@ -63,6 +72,187 @@ function parseManifest(text) {
   return null;
 }
 
+// Rekor's public key (https://rekor.sigstore.dev/api/v1/log/publicKey), the base64 of its SPKI: ECDSA P-256. It signs the
+// checkpoint of every shard of the log. It is part of this file, so it is covered by the manifest's hash like the rest.
+const REKOR_PUBLIC_KEY = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2G2Y+2tabdTV5BcGiBIx0a9fAFwrkBbmLSGtks4L3qX6yYY0zufBnhC8Ur/iy55GhWP/9A/bY2LhC30M9+RYtw==";
+const REKOR_ORIGIN = "rekor.sigstore.dev";
+
+function hex(bytes) {
+  let out = "";
+  for (const byte of new Uint8Array(bytes)) out += byte.toString(16).padStart(2, "0");
+  return out;
+}
+
+function bytesFromHex(text) {
+  if (typeof text !== "string" || !/^([0-9a-f]{2})+$/i.test(text)) throw new Error("not hex");
+  const bytes = new Uint8Array(text.length / 2);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(text.slice(i * 2, i * 2 + 2), 16);
+  return bytes;
+}
+
+function concat(...parts) {
+  const out = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.length;
+  }
+  return out;
+}
+
+function sameBytes(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+/** An ECDSA signature in DER (what Rekor writes) as the r || s of 64 bytes that Web Crypto takes. Throws on anything else. */
+function rawEcdsa(der) {
+  let at = 0;
+  const read = () => {
+    if (at >= der.length) throw new Error("short");
+    return der[at++];
+  };
+  if (read() !== 0x30) throw new Error("not a sequence");
+  let length = read();
+  if (length & 0x80) {
+    const count = length & 0x7f;
+    if (count < 1 || count > 2) throw new Error("length");
+    length = 0;
+    for (let i = 0; i < count; i++) length = length * 256 + read();
+  }
+  if (at + length !== der.length) throw new Error("length");
+  const out = new Uint8Array(64);
+  for (let half = 0; half < 2; half++) {
+    if (read() !== 0x02) throw new Error("not an integer");
+    const size = read();
+    if (size === 0 || size & 0x80 || at + size > der.length) throw new Error("integer");
+    let value = der.slice(at, at + size);
+    at += size;
+    while (value.length > 32 && value[0] === 0) value = value.slice(1);
+    if (value.length > 32) throw new Error("integer too large");
+    out.set(value, half * 32 + 32 - value.length);
+  }
+  if (at !== der.length) throw new Error("trailing bytes");
+  return out;
+}
+
+/**
+ * The inclusion of a leaf in a Merkle tree (RFC 6962 / RFC 9162): the hash chain of `proof` from the leaf must end in `root`.
+ * Hashes are Uint8Arrays of 32 bytes; `sha256` is async.
+ */
+async function merkleInclusion(sha256, index, size, leaf, proof, root) {
+  if (!Number.isSafeInteger(index) || !Number.isSafeInteger(size) || index < 0 || index >= size) return false;
+  const diff = BigInt(index) ^ BigInt(size - 1);
+  const inner = diff === 0n ? 0 : diff.toString(2).length;
+  const border = (BigInt(index) >> BigInt(inner)).toString(2).replace(/0/g, "").length;
+  if (proof.length !== inner + border) return false;
+  const node = (left, right) => sha256(concat(new Uint8Array([1]), left, right));
+  let result = leaf;
+  for (let i = 0; i < inner; i++) result = ((BigInt(index) >> BigInt(i)) & 1n) === 0n ? await node(result, proof[i]) : await node(proof[i], result);
+  for (let i = inner; i < proof.length; i++) result = await node(proof[i], result);
+  return sameBytes(result, root);
+}
+
+/**
+ * Whether a Rekor log entry (the object Rekor returns for an entry, with its `verification.inclusionProof`) is in the log:
+ * the leaf hash of its body is in the tree by the proof, and the tree's root, with its size, is in a checkpoint signed by
+ * Rekor's key. Says nothing of what the entry is about (see rekorEntryIsFor). Answers { ok: true, logIndex } or { ok: false, reason }.
+ */
+async function verifyRekorInclusion(entry, crypto, rekorKey = REKOR_PUBLIC_KEY) {
+  const sha256 = async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  try {
+    const proof = entry && entry.verification && entry.verification.inclusionProof;
+    if (!proof || typeof entry.body !== "string") return { ok: false, reason: "the entry has no inclusion proof" };
+    const index = proof.logIndex;
+    const size = proof.treeSize;
+    // The proof's index is the entry's place in its own shard's tree (the entry's logIndex counts the shards before it); the leaf hash ties the two
+    const root = bytesFromHex(proof.rootHash);
+    const hashes = proof.hashes.map(bytesFromHex);
+    if (root.length !== 32 || hashes.some((hash) => hash.length !== 32)) return { ok: false, reason: "a hash is not 32 bytes" };
+    const leaf = await sha256(concat(new Uint8Array([0]), bytesFromBase64(entry.body)));
+    if (!(await merkleInclusion(sha256, index, size, leaf, hashes, root))) return { ok: false, reason: "the proof does not reach the root" };
+
+    // The checkpoint: a signed note. Its body is "origin\nsize\nbase64 root\n", then a blank line and one line per signature.
+    const note = String(proof.checkpoint);
+    const split = note.indexOf("\n\n");
+    if (split < 0) return { ok: false, reason: "the checkpoint is not a signed note" };
+    const text = note.slice(0, split + 1);
+    const [origin, sizeLine, rootLine, ...extra] = text.split("\n");
+    if (!origin.startsWith(REKOR_ORIGIN + " - ") || String(size) !== sizeLine || extra.length !== 1 || extra[0] !== "" || !sameBytes(bytesFromBase64(rootLine), root)) {
+      return { ok: false, reason: "the checkpoint is not Rekor's, or is for another tree" };
+    }
+    const spki = bytesFromBase64(rekorKey);
+    const keyId = new Uint8Array(await crypto.subtle.digest("SHA-256", spki));
+    const key = await crypto.subtle.importKey("spki", spki, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    for (const line of note.slice(split + 2).split("\n")) {
+      const match = /^— (\S+) (\S+)$/.exec(line);
+      if (!match || match[1] !== REKOR_ORIGIN) continue;
+      const signed = bytesFromBase64(match[2]);
+      if (signed.length < 5 || !sameBytes(signed.slice(0, 4), keyId.slice(0, 4))) continue;
+      let raw;
+      try {
+        raw = rawEcdsa(signed.slice(4));
+      } catch {
+        continue;
+      }
+      if (await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, raw, new TextEncoder().encode(text))) return { ok: true, logIndex: index };
+    }
+    return { ok: false, reason: "the checkpoint carries no signature of Rekor's key" };
+  } catch {
+    return { ok: false, reason: "the entry is malformed" };
+  }
+}
+
+/** What the manifest is wrapped as when it is logged: the DSSE type its envelope names (scripts/lib/rekor.mjs makes the same). */
+const DSSE_PAYLOAD_TYPE = "application/vnd.thecord.build-manifest.v1+json";
+
+/** The bytes a DSSE signature covers (the pre-authentication encoding): "DSSEv1", then the type and the payload, each with its length. */
+function dssePae(payload) {
+  const encoder = new TextEncoder();
+  const type = encoder.encode(DSSE_PAYLOAD_TYPE);
+  return concat(encoder.encode(`DSSEv1 ${type.length} ${DSSE_PAYLOAD_TYPE} ${payload.length} `), payload);
+}
+
+/**
+ * Whether a Rekor entry's body says what this build says: a `dsse` entry whose payload is this manifest (the sha256 of its bytes)
+ * and which carries a signature over it by the build's own key (the base64 of its SPKI), checked here and not taken from Rekor's word.
+ */
+async function rekorEntryIsFor(entry, { manifest, key }, crypto) {
+  try {
+    const body = JSON.parse(new TextDecoder().decode(bytesFromBase64(entry.body)));
+    if (!body || body.kind !== "dsse" || body.apiVersion !== "0.0.1" || !body.spec) return false;
+    const payload = new TextEncoder().encode(manifest);
+    const hash = body.spec.payloadHash;
+    if (!hash || hash.algorithm !== "sha256" || String(hash.value).toLowerCase() !== hex(await crypto.subtle.digest("SHA-256", payload))) return false;
+    const spki = bytesFromBase64(key);
+    const publicKey = await crypto.subtle.importKey("spki", spki, { name: "Ed25519" }, false, ["verify"]);
+    for (const signed of body.spec.signatures || []) {
+      const pem = new TextDecoder().decode(bytesFromBase64(signed.verifier));
+      if (!sameBytes(bytesFromBase64(pem.replace(/-----[A-Z ]+-----/g, "").replace(/\s+/g, "")), spki)) continue;
+      if (await crypto.subtle.verify({ name: "Ed25519" }, publicKey, bytesFromBase64(signed.signature), dssePae(payload))) return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/** "valid" when the build's log entry names this manifest, signature and key and is in Rekor's log; "invalid" otherwise (also when there is none). */
+async function verifyBuildLog(log, build, crypto, rekorKey = REKOR_PUBLIC_KEY) {
+  if (!log) return "invalid";
+  let entry;
+  try {
+    entry = JSON.parse(log);
+  } catch {
+    return "invalid";
+  }
+  if (!entry || typeof entry !== "object") return "invalid";
+  if (!(await rekorEntryIsFor(entry, build, crypto))) return "invalid";
+  return (await verifyRekorInclusion(entry, crypto, rekorKey)).ok ? "valid" : "invalid";
+}
+
 const PAGE_HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
   "Cache-Control": "no-store",
@@ -85,6 +275,8 @@ function page(title, body, status) {
  */
 function createBuildGuard(env) {
   const { caches, fetch: network, crypto, origin } = env;
+  // Rekor's key; a test of the worker passes its own log's key
+  const rekorKey = env.rekorKey || REKOR_PUBLIC_KEY;
   let current = "unverified";
   let checking = null;
 
@@ -100,18 +292,22 @@ function createBuildGuard(env) {
       if (!hit) return null;
       out[part] = await hit.text();
     }
+    for (const part of OPTIONAL_PARTS) {
+      const hit = await cache.match(pinUrl(slot, part));
+      out[part] = hit ? await hit.text() : "";
+    }
     const manifest = parseManifest(out.manifest);
     return manifest ? { ...out, parsed: manifest } : null;
   }
 
   async function writeSlot(slot, record) {
     const cache = await cacheOf(PIN_CACHE);
-    for (const part of PARTS) await cache.put(pinUrl(slot, part), new Response(record[part], { headers: { "Content-Type": "text/plain" } }));
+    for (const part of [...PARTS, ...OPTIONAL_PARTS]) await cache.put(pinUrl(slot, part), new Response(record[part] ?? "", { headers: { "Content-Type": "text/plain" } }));
   }
 
   async function clearSlot(slot) {
     const cache = await cacheOf(PIN_CACHE);
-    for (const part of PARTS) await cache.delete(pinUrl(slot, part));
+    for (const part of [...PARTS, ...OPTIONAL_PARTS]) await cache.delete(pinUrl(slot, part));
   }
 
   async function fetchText(path) {
@@ -129,7 +325,13 @@ function createBuildGuard(env) {
     if (manifest === null) return null;
     const signature = await fetchText(SIGNATURE_PATH);
     const key = await fetchText(KEY_PATH);
-    return { manifest, signature, key, parsed: parseManifest(manifest) };
+    const log = await fetchText(LOG_PATH);
+    return { manifest, signature, key, log, parsed: parseManifest(manifest) };
+  }
+
+  /** "valid" when the published log entry is for this build (signed by `key`) and Rekor's log holds it. */
+  function logged(published, key) {
+    return verifyBuildLog(published.log, { manifest: published.manifest, key }, crypto, rekorKey);
   }
 
   /** "valid", "invalid" (a bad or missing signature, key or manifest) or "unsupported" (this browser has no Ed25519). */
@@ -160,12 +362,17 @@ function createBuildGuard(env) {
     return "sha384-" + base64FromBytes(await crypto.subtle.digest("SHA-384", buffer));
   }
 
-  /** Pins the published manifest when nothing is pinned yet and its signature verifies. Answers the state. */
+  /**
+   * Pins the published manifest when nothing is pinned yet, its signature verifies and Rekor's log holds it. Answers the state:
+   * "unverified" when there is no signature that verifies (nothing is pinned, as before), "refused" when it is signed and not
+   * in the public log (nothing is pinned and nothing of it is loaded).
+   */
   async function pinFirst() {
     const published = await fetchPublished();
     if (!published || !published.parsed) return "unverified";
     if ((await verify(published.manifest, published.signature, published.key)) !== "valid") return "unverified";
-    await writeSlot("pin", { manifest: published.manifest, signature: published.signature, key: published.key });
+    if ((await logged(published, published.key)) !== "valid") return "refused";
+    await writeSlot("pin", { manifest: published.manifest, signature: published.signature, key: published.key, log: published.log });
     return "pinned";
   }
 
@@ -212,8 +419,9 @@ function createBuildGuard(env) {
           let candidate = null;
           if (published.manifest !== pin.manifest || published.signature !== pin.signature) {
             const verdict = published.parsed && published.key === pin.key ? await verify(published.manifest, published.signature, pin.key) : "invalid";
-            if (verdict === "valid" && published.parsed.sequence > pin.parsed.sequence) {
-              candidate = { manifest: published.manifest, signature: published.signature, key: pin.key };
+            // A signed build is a new build only when it is also in the public log
+            if (verdict === "valid" && published.parsed.sequence > pin.parsed.sequence && (await logged(published, pin.key)) === "valid") {
+              candidate = { manifest: published.manifest, signature: published.signature, key: pin.key, log: published.log };
               state = "update";
             } else {
               state = "refused";
@@ -243,6 +451,7 @@ function createBuildGuard(env) {
     const candidate = await readSlot("candidate");
     if (!pin || !candidate) return false;
     if (candidate.key !== pin.key || (await verify(candidate.manifest, candidate.signature, pin.key)) !== "valid") return false;
+    if ((await logged(candidate, pin.key)) !== "valid") return false;
     if (candidate.parsed.sequence <= pin.parsed.sequence) return false;
     await writeSlot("pin", candidate);
     await clearSlot("candidate");
@@ -261,7 +470,8 @@ function createBuildGuard(env) {
   /** A script, style or wasm file of the build: answered only if its hash is in the pinned manifest. */
   async function guardedFile(request, path) {
     const pin = await readSlot("pin");
-    if (!pin) return null;
+    // Nothing is pinned. An unsigned build runs as it would without the worker, but a signed build that is not in the public log is loaded in no part
+    if (!pin) return current === "refused" ? blocked("the build is not in the public log") : null;
     const expected = pin.parsed.files[path.slice(1)];
     if (!expected) {
       void evaluate();
@@ -290,8 +500,8 @@ function createBuildGuard(env) {
     return page(
       "TheCord update / uppdatering",
       `<h1>A new version of TheCord is ready</h1>` +
-        `<p>The chat has changed since you last opened it. The change is signed by TheCord's owner key${commit ? ` (build <code>${escapeHtml(commit)}</code>)` : ""}, and none of it has been loaded.</p>` +
-        `<h1>En ny version av TheCord är redo</h1><p>Chatten har ändrats sedan du senast öppnade den. Ändringen är signerad med TheCords ägarnyckel och inget av den har laddats.</p>` +
+        `<p>The chat has changed since you last opened it. The change is signed by TheCord's owner key and recorded in the public log${commit ? ` (build <code>${escapeHtml(commit)}</code>)` : ""}, and none of it has been loaded.</p>` +
+        `<h1>En ny version av TheCord är redo</h1><p>Chatten har ändrats sedan du senast öppnade den. Ändringen är signerad med TheCords ägarnyckel och finns i den öppna loggen, och inget av den har laddats.</p>` +
         `<form method="post" action="${ACCEPT_PATH}"><input type="hidden" name="next" value="${next}"><button type="submit">Update / Uppdatera</button></form>`,
       200,
     );
@@ -300,8 +510,8 @@ function createBuildGuard(env) {
   function refusedPage() {
     return page(
       "TheCord refused / nekades",
-      `<h1>This version of TheCord was refused</h1><p>The files the server sent are not the ones you installed, and the change is not signed by TheCord's owner key. Nothing of it was loaded. Do not enter anything here.</p>` +
-        `<h1>Den här versionen av TheCord nekades</h1><p>Filerna servern skickade är inte de du installerade, och ändringen är inte signerad med TheCords ägarnyckel. Inget av dem laddades. Skriv inte in något här.</p>`,
+      `<h1>This version of TheCord was refused</h1><p>The files the server sent are not the ones you installed, or the change is not signed by TheCord's owner key, or it is not in the public log of builds. Nothing of it was loaded. Do not enter anything here.</p>` +
+        `<h1>Den här versionen av TheCord nekades</h1><p>Filerna servern skickade är inte de du installerade, eller ändringen är inte signerad med TheCords ägarnyckel, eller finns den inte i den öppna loggen över versioner. Inget av dem laddades. Skriv inte in något här.</p>`,
       503,
     );
   }
@@ -435,4 +645,4 @@ if (typeof self !== "undefined" && typeof self.registration !== "undefined") {
   });
 }
 
-if (typeof module !== "undefined") module.exports = { createBuildGuard, MANIFEST_PATH, SIGNATURE_PATH, KEY_PATH, ACCEPT_PATH };
+if (typeof module !== "undefined") module.exports = { createBuildGuard, verifyRekorInclusion, rekorEntryIsFor, verifyBuildLog, dssePae, DSSE_PAYLOAD_TYPE, REKOR_PUBLIC_KEY, MANIFEST_PATH, SIGNATURE_PATH, KEY_PATH, LOG_PATH, ACCEPT_PATH };

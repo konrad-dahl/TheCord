@@ -5,10 +5,14 @@
 import { createRequire } from "node:module";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+// @ts-expect-error a plain ES module with no types
+import { TestRekorLog } from "../../scripts/lib/rekor-test-log.mjs";
 
 const require = createRequire(import.meta.url);
-const { createBuildGuard, MANIFEST_PATH, SIGNATURE_PATH, KEY_PATH, ACCEPT_PATH } = require("../../public/chat-sw.js") as {
+const { createBuildGuard, MANIFEST_PATH, SIGNATURE_PATH, KEY_PATH, LOG_PATH, ACCEPT_PATH } = require("../../public/chat-sw.js") as {
   createBuildGuard: (env: unknown) => {
     evaluate: () => Promise<string>;
     handles: (request: Request) => boolean;
@@ -18,6 +22,7 @@ const { createBuildGuard, MANIFEST_PATH, SIGNATURE_PATH, KEY_PATH, ACCEPT_PATH }
   MANIFEST_PATH: string;
   SIGNATURE_PATH: string;
   KEY_PATH: string;
+  LOG_PATH: string;
   ACCEPT_PATH: string;
 };
 
@@ -29,12 +34,17 @@ function keyPair() {
   return { privateKey, publicKey: publicKey.export({ type: "spki", format: "der" }).toString("base64") };
 }
 
+// The public log the fake server's builds are recorded in: one in memory with a key of its own, which the worker is given in place of Rekor's
+const LOG = new TestRekorLog();
+
 /** What the server publishes and serves, which a test changes to play a deploy, an operator or an attacker. */
 class FakeServer {
   files = new Map<string, string>();
   manifest = "";
   signature: string | null = null;
   key: string | null = null;
+  // The log entry published with the manifest (build-log.json), or null for a build that was never put in the log
+  log: string | null = null;
   offline = false;
   requests: string[] = [];
   // What each fetch of a page was asked for (its cache mode), and what the server does with the addresses of pages
@@ -47,13 +57,15 @@ class FakeServer {
   // Answers a page with a body that was already read, as a response whose stream was used up
   usedUp = false;
 
-  publish({ sequence, files, signer, key = signer.publicKey, worker = this.files.get("/chat-sw.js") ?? "worker" }: { sequence: number; files: Record<string, string>; signer: ReturnType<typeof keyPair>; key?: string; worker?: string }) {
+  publish({ sequence, files, signer, key = signer.publicKey, worker = this.files.get("/chat-sw.js") ?? "worker", logged = true }: { sequence: number; files: Record<string, string>; signer: ReturnType<typeof keyPair>; key?: string; worker?: string; logged?: boolean }) {
     this.files = new Map(Object.entries(files).map(([path, body]) => [path, body]));
     this.files.set("/chat-sw.js", worker);
     const listed = Object.fromEntries([...this.files].map(([path, body]) => [path.slice(1), sha(body)]));
     this.manifest = JSON.stringify({ app: "thecord", commit: "abc1234def", files: listed, sequence, version: 1 }, null, 2) + "\n";
     this.signature = sign(null, Buffer.from(this.manifest), signer.privateKey).toString("base64");
     this.key = key;
+    // A build the owner signed is in the public log unless a test says it was kept out of it
+    this.log = logged ? JSON.stringify(LOG.recordManifest(this.manifest, signer.privateKey, signer.publicKey)) : null;
   }
 
   fetch = async (input: Request | string): Promise<Response> => {
@@ -64,6 +76,7 @@ class FakeServer {
     if (path === MANIFEST_PATH) return new Response(this.manifest);
     if (path === SIGNATURE_PATH) return this.signature === null ? new Response("", { status: 404 }) : new Response(this.signature);
     if (path === KEY_PATH) return this.key === null ? new Response("", { status: 404 }) : new Response(this.key);
+    if (path === LOG_PATH) return this.log === null ? new Response("", { status: 404 }) : new Response(this.log);
     const target = this.redirects.get(path);
     if (target) return new Response(null, { status: 302, headers: { location: target } });
     const data = this.json.get(path);
@@ -107,6 +120,7 @@ function setup() {
     crypto: globalThis.crypto,
     origin: ORIGIN,
     clients,
+    rekorKey: LOG.publicKeyBase64,
   });
   return { server, guard, told, stores };
 }
@@ -417,5 +431,176 @@ describe("the chat client's bundle", () => {
     const swapped = await installed();
     swapped.server.files.set("/chat-app/app.js", "steal()");
     expect((await swapped.guard.onFetch(get("/chat-app/app.js")))?.status).toBe(503);
+  });
+});
+
+describe("the public log", () => {
+  const manifestOf = (server: FakeServer) => server.manifest;
+
+  it("pins a build that is signed and in the log, and keeps the entry with the pin", async () => {
+    const { stores, server } = await installed();
+    const entry = await stores.get("thecord-build-pin")!.match("/__thecord/pin/log");
+    expect(await entry?.text()).toBe(server.log);
+  });
+
+  it("refuses a build that is signed and not in the log: nothing is pinned, the page is the refusal and no file of it is answered", async () => {
+    const env = setup();
+    env.server.publish({ sequence: 10, files: V1, signer: OWNER, logged: false });
+    expect(env.server.signature).not.toBeNull();
+    expect(await env.guard.evaluate()).toBe("refused");
+    expect(env.told.at(-1)).toEqual({ type: "thecord-build", state: "refused", sequence: null, hash: null, key: null });
+    const page = await env.guard.onFetch(navigate("/servers/1"));
+    expect(page?.status).toBe(503);
+    const html = await page!.text();
+    expect(html).toContain("This version of TheCord was refused");
+    expect(html).toContain("public log");
+    expect(html).not.toContain("<script");
+    expect((await env.guard.onFetch(get("/_next/static/chunks/app.js")))?.status).toBe(503);
+    expect((await env.guard.onFetch(get("/chat-app/app.js")))?.status).toBe(503);
+    // the entry arrives later (the owner's run finished): the next visit pins it
+    env.server.log = JSON.stringify(LOG.recordManifest(env.server.manifest, OWNER.privateKey, OWNER.publicKey));
+    expect(await env.guard.evaluate()).toBe("pinned");
+    expect((await env.guard.onFetch(get("/_next/static/chunks/app.js")))?.status).toBe(200);
+  });
+
+  it("refuses an entry that is not for this build, whatever else it is", async () => {
+    const other = new TestRekorLog();
+    const forged = [
+      // an entry the log holds for another manifest signed by the same key
+      (s: FakeServer) => (s.log = JSON.stringify(LOG.recordManifest(s.manifest + " ", OWNER.privateKey, OWNER.publicKey))),
+      // an entry for this manifest signed by another key, and one saying it is the owner's
+      (s: FakeServer) => (s.log = JSON.stringify(LOG.recordManifest(manifestOf(s), keyPair().privateKey, OWNER.publicKey))),
+      // an entry of a log that is not Rekor (another key signs its checkpoint)
+      (s: FakeServer) => (s.log = JSON.stringify(other.recordManifest(manifestOf(s), OWNER.privateKey, OWNER.publicKey))),
+      // an entry with a proof that does not reach the root
+      (s: FakeServer) => {
+        const entry = JSON.parse(s.log!);
+        entry.verification.inclusionProof.hashes[0] = "00".repeat(32);
+        s.log = JSON.stringify(entry);
+      },
+      // an entry whose body was changed after it was logged
+      (s: FakeServer) => {
+        const entry = JSON.parse(s.log!);
+        const body = JSON.parse(Buffer.from(entry.body, "base64").toString());
+        body.spec.signatures.push({ signature: "AA==", verifier: "AA==" });
+        entry.body = Buffer.from(JSON.stringify(body)).toString("base64");
+        s.log = JSON.stringify(entry);
+      },
+      // a checkpoint that is for a bigger tree than the proof
+      (s: FakeServer) => {
+        const entry = JSON.parse(s.log!);
+        entry.verification.inclusionProof.treeSize += 1;
+        s.log = JSON.stringify(entry);
+      },
+      // not JSON, empty, and a log of another shape
+      (s: FakeServer) => (s.log = "not json"),
+      (s: FakeServer) => (s.log = "{}"),
+      (s: FakeServer) => (s.log = "null"),
+    ];
+    for (const change of forged) {
+      const env = setup();
+      env.server.publish({ sequence: 10, files: V1, signer: OWNER });
+      change(env.server);
+      expect(await env.guard.evaluate()).toBe("refused");
+      expect((await env.guard.onFetch(navigate("/servers/1")))?.status).toBe(503);
+    }
+  });
+
+  it("does not take a log of another key for Rekor's: the worker's own key is the one it checks the checkpoint against", async () => {
+    const env = setup();
+    env.server.publish({ sequence: 10, files: V1, signer: OWNER });
+    const real = createBuildGuard({ caches: { open: async () => new FakeCache() }, fetch: env.server.fetch, crypto: globalThis.crypto, origin: ORIGIN });
+    expect(await real.evaluate()).toBe("refused");
+  });
+
+  it("does not offer a newer signed build that is not in the log: it is refused, the pin stays, and the button moves nothing", async () => {
+    const { guard, server, told } = await installed();
+    server.publish({ sequence: 11, files: V2, signer: OWNER, logged: false });
+    expect(await guard.evaluate()).toBe("refused");
+    expect(told.at(-1)?.state).toBe("refused");
+    const refused = await guard.onFetch(navigate("/servers/1"));
+    expect(refused?.status).toBe(503);
+    expect(await refused!.text()).not.toContain(ACCEPT_PATH);
+    const form = new FormData();
+    form.set("next", "/");
+    await guard.onFetch(new Request(`${ORIGIN}${ACCEPT_PATH}`, { method: "POST", body: form }));
+    await guard.onMessage({ type: "thecord-build-accept" }, () => undefined);
+    // back on the pinned build, the files of the build that is pinned are still the ones answered
+    server.publish({ sequence: 10, files: V1, signer: OWNER });
+    expect(await guard.evaluate()).toBe("pinned");
+    expect(await (await guard.onFetch(get("/_next/static/chunks/app.js")))?.text()).toBe("console.log('v1')");
+  });
+
+  it("offers a newer build that is signed and in the log, and moves the pin with its entry", async () => {
+    const { guard, server, stores } = await installed();
+    server.publish({ sequence: 11, files: V2, signer: OWNER });
+    expect(await guard.evaluate()).toBe("update");
+    await guard.onMessage({ type: "thecord-build-accept" }, () => undefined);
+    expect(await guard.evaluate()).toBe("pinned");
+    expect(await (await stores.get("thecord-build-pin")!.match("/__thecord/pin/log"))?.text()).toBe(server.log);
+    expect(await (await stores.get("thecord-build-pin")!.match("/__thecord/pin/manifest"))?.text()).toBe(server.manifest);
+  });
+
+  it("checks the entry again at the button: a candidate whose entry no longer verifies does not move the pin", async () => {
+    const { guard, server, stores } = await installed();
+    const pinned = server.manifest;
+    server.publish({ sequence: 11, files: V2, signer: OWNER });
+    expect(await guard.evaluate()).toBe("update");
+    // the stored candidate's entry is damaged (a cache that was written to)
+    const cache = stores.get("thecord-build-pin")!;
+    await cache.put("/__thecord/candidate/log", new Response("{}"));
+    await guard.onMessage({ type: "thecord-build-accept" }, () => undefined);
+    expect(await (await cache.match("/__thecord/pin/manifest"))?.text()).toBe(pinned);
+  });
+
+  it("keeps a pin that was made before the log was required, which has no entry", async () => {
+    const { guard, stores, server } = await installed();
+    await stores.get("thecord-build-pin")!.delete("/__thecord/pin/log");
+    expect(await guard.evaluate()).toBe("pinned");
+    expect((await guard.onFetch(navigate("/servers/1")))?.status).toBe(200);
+    // and its next build still has to be in the log
+    server.publish({ sequence: 11, files: V2, signer: OWNER, logged: false });
+    expect(await guard.evaluate()).toBe("refused");
+  });
+});
+
+describe("a proof of inclusion", () => {
+  const crypto = globalThis.crypto;
+  const verify = (entry: unknown, log: { publicKeyBase64: string }) => (require("../../public/chat-sw.js") as { verifyRekorInclusion: (e: unknown, c: Crypto, k: string) => Promise<{ ok: boolean; reason?: string }> }).verifyRekorInclusion(entry, crypto, log.publicKeyBase64);
+
+  it("holds for every place in every tree up to 40 leaves, and for no other place", async () => {
+    for (let size = 1; size <= 40; size++) {
+      const log = new TestRekorLog({ filler: size });
+      for (let index = 0; index < size; index++) {
+        const entry = log.entryAt(index, Buffer.from(`an earlier entry ${index}`));
+        expect((await verify(entry, log)).ok, `${index} of ${size}`).toBe(true);
+        if (size > 1) {
+          const moved = structuredClone(entry);
+          moved.verification.inclusionProof.logIndex = (index + 1) % size;
+          expect((await verify(moved, log)).ok, `${index} of ${size} as ${(index + 1) % size}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it("holds for an entry that Sigstore's Rekor really holds, against the key in the worker, and for nothing altered", async () => {
+    const { verifyRekorInclusion } = require("../../public/chat-sw.js") as { verifyRekorInclusion: (e: unknown, c: Crypto) => Promise<{ ok: boolean; reason?: string }> };
+    const real = JSON.parse(readFileSync(path.join(__dirname, "fixtures/rekor-entry.json"), "utf8"));
+    expect(await verifyRekorInclusion(real, crypto)).toMatchObject({ ok: true });
+    const altered: Array<(entry: typeof real) => void> = [
+      (e) => (e.body = Buffer.from(Buffer.from(e.body, "base64").toString().replace("sha256", "sha257")).toString("base64")),
+      (e) => (e.verification.inclusionProof.hashes[3] = "ab".repeat(32)),
+      (e) => (e.verification.inclusionProof.hashes.pop()),
+      (e) => (e.verification.inclusionProof.rootHash = "ab".repeat(32)),
+      (e) => (e.verification.inclusionProof.treeSize += 1),
+      (e) => (e.verification.inclusionProof.checkpoint = e.verification.inclusionProof.checkpoint.replace("rekor.sigstore.dev - ", "rekor.sigstore.dev - 1")),
+      (e) => (e.verification.inclusionProof.checkpoint = e.verification.inclusionProof.checkpoint.split("\n\n")[0] + "\n"),
+      (e) => delete e.verification,
+    ];
+    for (const change of altered) {
+      const copy = structuredClone(real);
+      change(copy);
+      expect((await verifyRekorInclusion(copy, crypto)).ok).toBe(false);
+    }
   });
 });

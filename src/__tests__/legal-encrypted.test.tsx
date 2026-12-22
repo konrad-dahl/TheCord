@@ -112,8 +112,8 @@ describe("the encrypted texts", () => {
 
   it("carry none of the claims that stop being true once the service is encrypted", () => {
     const gone = [
-      /not end-to-end encrypted/i,
-      /inte end-to-end-krypterade/i,
+      /(messages|files|text) (are|is) not end-to-end encrypted/i,
+      /(meddelanden|filer|text) (är|var) inte end-to-end-krypterade/i,
       /stored like other messages/i,
       /sparas som andra meddelanden/i,
       /We remove it at once/i,
@@ -128,6 +128,25 @@ describe("the encrypted texts", () => {
       /We look at a direct message in the conversation/i,
     ];
     for (const lang of langs) for (const pattern of gone) expect(everything(lang), `${lang} ${pattern}`).not.toMatch(pattern);
+  });
+
+  it("claim no protection for voice that does not exist, and say that calls are not end-to-end encrypted yet", () => {
+    // Voice carries no end-to-end encryption until card #1083 ships; the text must change in the same release
+    const claims = [
+      /voice with keys derived from the same group/i,
+      /files and voice are encrypted on your device/i,
+      /listen to a call from the server/i,
+      /audio that is encrypted on your device/i,
+      /Messages, files and calls are end-to-end encrypted/i,
+      /röst med nycklar som härleds ur samma grupp/i,
+      /filer och röst krypteras på din enhet/i,
+      /lyssna på ett samtal från servern/i,
+      /ljud som är krypterat på din enhet/i,
+      /Meddelanden, filer och samtal är end-to-end-krypterade/i,
+    ];
+    for (const lang of langs) for (const pattern of claims) expect(everything(lang), `${lang} ${pattern}`).not.toMatch(pattern);
+    expect(everything("en")).toMatch(/Calls are not end-to-end encrypted yet/);
+    expect(everything("sv")).toMatch(/Samtal är inte end-to-end-krypterade än/);
   });
 
   it("keep no copy of an encrypted message's text on the server, and say so", () => {

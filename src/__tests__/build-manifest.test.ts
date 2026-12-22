@@ -87,7 +87,7 @@ describe("the signature", () => {
     build();
     script("sign-manifest.mjs", "--manifest", manifestPath(), "--key", keyFile);
     expect(readFileSync(path.join(tmp, "out/build-key"), "utf8").trim()).toBe(publicKey);
-    const verified = script("verify-manifest.mjs", "--manifest", manifestPath(), "--sig", path.join(tmp, "out/build-manifest.sig"), "--key", publicKey, "--dist", path.join(tmp, "dist"), "--public", path.join(tmp, "public"));
+    const verified = script("verify-manifest.mjs", "--manifest", manifestPath(), "--sig", path.join(tmp, "out/build-manifest.sig"), "--key", publicKey, "--dist", path.join(tmp, "dist"), "--public", path.join(tmp, "public"), "--skip-log");
     expect(verified).toContain("signature verifies");
     expect(verified).toContain("the build folder matches");
   });
@@ -105,7 +105,7 @@ describe("the signature", () => {
     build();
     const text = readFileSync(manifestPath(), "utf8");
     writeFileSync(path.join(tmp, "m.sig"), lib.signManifest(text, impostor.privateKeyPem));
-    expect(() => script("verify-manifest.mjs", "--manifest", manifestPath(), "--sig", path.join(tmp, "m.sig"), "--key", owner.publicKeyBase64)).toThrow(/DOES NOT VERIFY/);
+    expect(() => script("verify-manifest.mjs", "--manifest", manifestPath(), "--sig", path.join(tmp, "m.sig"), "--key", owner.publicKeyBase64, "--skip-log")).toThrow(/DOES NOT VERIFY/);
   });
 });
 

@@ -4,15 +4,17 @@ import { NextResponse } from "next/server";
 import { e2eeEnabled } from "./e2ee-server/flag";
 
 /**
- * Where the build manifest, its signature and the public key are published from: the folder BUILD_MANIFEST_DIR names, or
+ * Where the build manifest, its signature, the public key and the proof that the build is in Rekor's public log are published from: the folder BUILD_MANIFEST_DIR names, or
  * `build-manifest` next to the server (the image build writes the manifest there; the signature is made off the server, by the
- * owner's key, and put beside it. See docs/build-verification.md). The server only relays the three files: it cannot make a
- * signature, and the service worker checks it against the key it pinned.
+ * owner's key, and put beside it. See docs/build-verification.md). The server only relays the four files: it cannot make a
+ * signature or a log entry, and the service worker checks the signature against the key it pinned and the entry against Rekor's.
  */
 const FILES = {
   "build-manifest.json": { type: "application/json; charset=utf-8" },
   "build-manifest.sig": { type: "text/plain; charset=utf-8" },
   "build-key": { type: "text/plain; charset=utf-8" },
+  // The entry Rekor holds for the signed manifest, with its inclusion proof: the worker checks it against Rekor's key
+  "build-log.json": { type: "application/json; charset=utf-8" },
 } as const;
 
 export type PublishedFile = keyof typeof FILES;

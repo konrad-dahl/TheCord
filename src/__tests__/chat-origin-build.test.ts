@@ -177,7 +177,7 @@ describe("the chat origin in a production build", () => {
     const { stdout } = await run(process.execPath, [path.join(root, "scripts/manifest-keygen.mjs"), keyFile]);
     const publicKey = /public key: (\S+)/.exec(stdout)![1];
     await run(process.execPath, [path.join(root, "scripts/sign-manifest.mjs"), "--manifest", path.join(out, "build-manifest.json"), "--key", keyFile]);
-    const verified = await run(process.execPath, [path.join(root, "scripts/verify-manifest.mjs"), "--origin", `http://127.0.0.1:${PORT}`, "--key", publicKey, "--dist", dist, "--public", path.join(root, "public")]);
+    const verified = await run(process.execPath, [path.join(root, "scripts/verify-manifest.mjs"), "--origin", `http://127.0.0.1:${PORT}`, "--key", publicKey, "--dist", dist, "--public", path.join(root, "public"), "--skip-log"]);
     expect(verified.stdout).toContain("signature verifies");
     expect(verified.stdout).toContain("the build folder matches");
     expect(verified.stdout).toContain("the origin serves the manifest's files");

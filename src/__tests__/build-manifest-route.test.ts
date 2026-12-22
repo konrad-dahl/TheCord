@@ -1,6 +1,6 @@
 // @vitest-environment node
-// What the server publishes of the build: the manifest, its signature and the public key, from the folder the deploy puts
-// them in, and only while the switch is on. The server relays three files; it cannot make a signature.
+// What the server publishes of the build: the manifest, its signature, the public key and its entry in the public log, from the folder the deploy puts
+// them in, and only while the switch is on. The server relays four files; it cannot make a signature or a log entry.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -25,6 +25,16 @@ describe("the published build", () => {
     expect(manifest.headers.get("cache-control")).toBe("no-store");
     expect(manifest.headers.get("content-security-policy")).toContain("default-src 'none'");
     expect(await (await publishedFile("build-manifest.sig", on())).text()).toBe("c2ln\n");
+  });
+
+  it("answers the build's log entry as it is, as JSON, and 404 for a build that was not put in the log", async () => {
+    expect((await publishedFile("build-log.json", on())).status).toBe(404);
+    writeFileSync(path.join(dir, "build-log.json"), '{"logIndex":1}\n');
+    const entry = await publishedFile("build-log.json", on());
+    expect(entry.status).toBe(200);
+    expect(entry.headers.get("content-type")).toBe("application/json; charset=utf-8");
+    expect(entry.headers.get("cache-control")).toBe("no-store");
+    expect(await entry.text()).toBe('{"logIndex":1}\n');
   });
 
   it("answers 404 for a file that is not there, such as the signature of a build nobody has signed yet, and with the switch off", async () => {

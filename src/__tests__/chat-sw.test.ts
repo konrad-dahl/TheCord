@@ -448,7 +448,7 @@ describe("the public log", () => {
     env.server.publish({ sequence: 10, files: V1, signer: OWNER, logged: false });
     expect(env.server.signature).not.toBeNull();
     expect(await env.guard.evaluate()).toBe("refused");
-    expect(env.told.at(-1)).toEqual({ type: "thecord-build", state: "refused", sequence: null, hash: null, key: null });
+    expect(env.told.at(-1)).toEqual({ type: "thecord-build", state: "refused", sequence: null, hash: null, key: null, commit: null, publicKey: null });
     const page = await env.guard.onFetch(navigate("/servers/1"));
     expect(page?.status).toBe(503);
     const html = await page!.text();

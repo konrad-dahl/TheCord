@@ -62,15 +62,27 @@ export async function explainBuildLog(logText, build, rekorKey = REKOR_PUBLIC_KE
 
 /**
  * Puts the envelope in the log (or finds it, when this exact entry is there already: Rekor answers 409 with its address) and returns
- * the entry as Rekor holds it, with its inclusion proof, as the text to publish. One request, and one more to read an existing entry.
+ * the entry as Rekor holds it, with its inclusion proof, as the text to publish. One request (tried again up to three times on a server error or a dropped connection), and one more to read an existing entry.
  */
-export async function recordInRekor({ envelope, publicKeyBase64 }, { rekorUrl = REKOR_URL, fetchImpl = fetch } = {}) {
+export async function recordInRekor({ envelope, publicKeyBase64 }, { rekorUrl = REKOR_URL, fetchImpl = fetch, attempts = 3, pauseMs = 2000 } = {}) {
   const base = rekorUrl.replace(/\/+$/, "");
-  const response = await fetchImpl(`${base}/api/v1/log/entries`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify(dsseEntry({ envelope, publicKeyBase64 })),
-  });
+  const post = () =>
+    fetchImpl(`${base}/api/v1/log/entries`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(dsseEntry({ envelope, publicKeyBase64 })),
+    });
+  // A server error or a dropped connection is tried again; an answer below 500 is final.
+  let response;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      response = await post();
+      if (response.status < 500 || attempt >= attempts) break;
+    } catch (error) {
+      if (attempt >= attempts) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, pauseMs * attempt));
+  }
   let body;
   if (response.status === 201) body = await response.json();
   else if (response.status === 409) {

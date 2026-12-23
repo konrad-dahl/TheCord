@@ -17,6 +17,9 @@ import * as rekor from "../../scripts/lib/rekor.mjs";
 import { TestRekorLog } from "../../scripts/lib/rekor-test-log.mjs";
 
 const root = path.resolve(__dirname, "../..");
+// the script tries a dropped connection again after a pause; the tests need no pause
+process.env.REKOR_RETRY_PAUSE_MS = "1";
+
 const run = (script: string, ...args: string[]) =>
   new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
     execFile(process.execPath, [path.join(root, "scripts", script), ...args], { encoding: "utf8" }, (error, stdout, stderr) => {
@@ -146,6 +149,22 @@ describe("recording in the log", () => {
     } finally {
       await fake.stop();
     }
+  });
+
+  it("tries again after a server error and a dropped connection, and gives up after three tries", async () => {
+    const answers = [new Error("socket hang up"), new Response("busy", { status: 503 }), new Response(JSON.stringify({ abc: { logIndex: 1 } }), { status: 201 })];
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      calls.push(String(url));
+      const next = answers.shift();
+      if (next instanceof Error) throw next;
+      return next as Response;
+    }) as unknown as typeof fetch;
+    const text = await rekor.recordInRekor({ envelope: "{}", publicKeyBase64: keys.publicKeyBase64 }, { rekorUrl: "http://rekor.test", fetchImpl, pauseMs: 1 });
+    expect(JSON.parse(text)).toMatchObject({ uuid: "abc", logIndex: 1 });
+    expect(calls).toHaveLength(3);
+    const dead = (async () => new Response("down", { status: 503 })) as unknown as typeof fetch;
+    await expect(rekor.recordInRekor({ envelope: "{}", publicKeyBase64: keys.publicKeyBase64 }, { rekorUrl: "http://rekor.test", fetchImpl: dead, pauseMs: 1 })).rejects.toThrow(/refused .*503/);
   });
 
   it("answers what Rekor says when it refuses", async () => {

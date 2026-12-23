@@ -24,7 +24,7 @@ const rekorUrl = option("rekor", REKOR_URL);
 // The envelope must carry this very manifest: the log entry is for the bytes the key signed
 if (Buffer.from(JSON.parse(envelope).payload, "base64").toString("utf8") !== manifest) throw new Error("The envelope is not for this manifest");
 const rekorKey = option("rekor-key", REKOR_PUBLIC_KEY);
-const text = await recordInRekor({ envelope, publicKeyBase64: key }, { rekorUrl });
+const text = await recordInRekor({ envelope, publicKeyBase64: key }, { rekorUrl, pauseMs: Number(process.env.REKOR_RETRY_PAUSE_MS ?? 2000) });
 const build = { manifest, key };
 if ((await verifyBuildLog(text, build, rekorKey)) !== "valid") throw new Error(`The log's answer does not verify: ${await explainBuildLog(text, build, rekorKey)}`);
 writeFileSync(path.join(dir, LOG_FILE), text);

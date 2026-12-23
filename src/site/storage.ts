@@ -82,25 +82,25 @@ export const storageAllowlist: StorageEntry[] = [
     key: "thecord-e2ee",
     where: "indexedDB",
     purpose:
-      "The end-to-end encryption package's database (src/lib/e2ee): the device's keys and groups, sealed with a key the browser holds and cannot show, so a conversation can be read again after a reload. Created only when the package is switched on (E2EE_ENABLED); with the switch off nothing opens it. Essential when on: the person asks for private conversations by using them. Switching it on needs a line in the privacy policy's Cookies section and this entry set to inProduction.",
+      "The end-to-end encryption package's database (src/lib/e2ee): the device's keys and groups, sealed with a key the browser holds and cannot show, so a conversation can be read again after a reload. Created on the chat origin once the person opens the chat (E2EE_ENABLED is on in production); an instance with the switch off never opens it. Essential: the person asks for private conversations by using them. The privacy policy's Cookies section names it.",
     essential: true,
-    inProduction: false,
+    inProduction: true,
   },
   {
     key: "thecord-build-pin",
     where: "cacheStorage",
     purpose:
-      "The chat origin's build pin (public/chat-sw.js, the Cache API): the signed list of the hash of every file of the build the person was first given, its signature and the key that checks it, and a newer signed list while it waits for the person to accept it, so a changed file is noticed before it runs. Created only by the service worker the chat origin registers, which exists only when the encryption switch and the chat origin are on (E2EE_ENABLED, CHAT_ORIGIN); with them off nothing opens it. Stays in the browser and is sent nowhere. Essential when on: it is the check that protects the person's keys. Switching it on needs a line in the privacy policy's Cookies section and this entry set to inProduction.",
+      "The chat origin's build pin (public/chat-sw.js, the Cache API): the signed list of the hash of every file of the build the person was first given, its signature and the key that checks it, and a newer signed list while it waits for the person to accept it, so a changed file is noticed before it runs. Created only by the service worker the chat origin registers, which exists when the encryption switch and the chat origin are on (E2EE_ENABLED, CHAT_ORIGIN; both are on in production); an instance with them off never opens it. Stays in the browser and is sent nowhere. Essential: it is the check that protects the person's keys. The privacy policy's Cookies section names it.",
     essential: true,
-    inProduction: false,
+    inProduction: true,
   },
   {
     key: "thecord-build-files",
     where: "cacheStorage",
     purpose:
-      "The chat origin's build files (public/chat-sw.js, the Cache API): the files of the build that passed the check against the pinned list. Created only by the same service worker, and only when the encryption switch and the chat origin are on; with them off nothing opens it. Stays in the browser and is sent nowhere. Essential when on: the person asks for private conversations by using them. Switching it on needs a line in the privacy policy's Cookies section and this entry set to inProduction.",
+      "The chat origin's build files (public/chat-sw.js, the Cache API): the files of the build that passed the check against the pinned list. Created only by the same service worker, which runs in production because the encryption switch and the chat origin are on; an instance with them off never opens it. Stays in the browser and is sent nowhere. Essential: the person asks for private conversations by using them. The privacy policy's Cookies section names it.",
     essential: true,
-    inProduction: false,
+    inProduction: true,
   },
   {
     key: "demo_user",

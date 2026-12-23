@@ -2,11 +2,11 @@
 
 Anyone can check that the code the chat origin serves is the code in this repository, and that the owner signed it. This page is the short path; the full operating procedure (how the owner signs a build, the key, what the service worker does) is in [docs/build-verification.md](../build-verification.md), and the reasons and limits in [the chat origin decision](../decisions/chat-origin.md) and [the web client's limit](web-client-limit.md).
 
-You need Node.js 22, pnpm 10 and a clone of this repository. The published files appear on the chat origin only after the cut-over (they answer 404 while `E2EE_ENABLED` is off).
+You need Node.js 22, pnpm 10 and a clone of this repository. The published files appear on the chat origin only while `E2EE_ENABLED` is on (they answer 404 while it is off); in production it is on.
 
 ## 1. Get the public key from the repository, not from the server
 
-The owner publishes the public key in this repository (the README, and on every `build-<sequence>` tag), not only on the server. A server that served a forged key would otherwise sign its own lies, so copy the key from the repository. No build is signed yet and no key is published yet; both come with the cut-over.
+The owner publishes the public key in this repository (the README, and on every `build-<sequence>` tag), not only on the server. A server that served a forged key would otherwise sign its own lies, so copy the key from the repository. The README prints the key and its fingerprint, and the workflow `.github/workflows/manifest.yml` signs every deploy and records the signed manifest in Sigstore's public Rekor log ([docs/build-verification.md](../build-verification.md)).
 
 ## 2. Check what the origin serves
 
@@ -33,7 +33,7 @@ The service worker pins the manifest and key it first saw. Open the chat origin'
 
 ## 5. Check the headers
 
-Open a chat page on the chat origin while signed in and read the response headers of the page in the browser's network panel. (A signed-out visit is sent to the main origin to sign in, so a plain `curl` of a chat address shows a redirect, not the page.) With the cut-over on, the `content-security-policy` must have `default-src 'self'`, a `script-src` of `'self'` and `'wasm-unsafe-eval'` with no host and no nonce, `connect-src` of `'self'` and the voice server only, `frame-src 'none'`, `frame-ancestors 'none'`, and `cross-origin-opener-policy: same-origin`. No Clerk host appears in it. (Today, with the switch off, the chat host answers with the main origin's policy, which does include Clerk's hosts; that is expected until the cut-over.)
+Open a chat page on the chat origin while signed in and read the response headers of the page in the browser's network panel. (A signed-out visit is sent to the main origin to sign in, so a plain `curl` of a chat address shows a redirect, not the page.) The `content-security-policy` must have `default-src 'self'`, a `script-src` of `'self'` and `'wasm-unsafe-eval'` with no host and no nonce, `connect-src` of `'self'` and the voice server only, `frame-src 'none'`, `frame-ancestors 'none'`, and `cross-origin-opener-policy: same-origin`. No Clerk host appears in it. (An instance with the switch off answers on the chat host with the main origin's policy, which does include Clerk's hosts.)
 
 ## What this proves, and what it does not
 

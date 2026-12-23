@@ -811,7 +811,7 @@ model UserBlock {
 }
 
 // A report of a message or of a person. serverId is the server whose owner and moderators read it; null means it concerns
-// a direct message or a person outside any server, and then only the site's owner reads it (SITE_OWNER_EMAILS). The
+// a direct message or a person outside any server, and then only the site's owner reads it (SITE_OWNER_CLERK_IDS). The
 // reported person never reads a report: the queue leaves out every report about its reader (src/lib/reports.ts).
 // A report of a message holds the id of the message (a channel message or a direct message, never both), the author of it as
 // targetUserId and the text as it stood when the report was made, so the queue still reads when the message is edited or

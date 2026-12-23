@@ -1,6 +1,6 @@
 # The end-to-end encryption library in the browser
 
-Status: built, dark behind `E2EE_ENABLED`. Card #1122 (the browser half of #1070, which the server half of the same work, the `/api/e2ee` routes, preceded).
+Status: built and live in production, where `E2EE_ENABLED=true`; with the switch unset the package stays shut. Card #1122 (the browser half of #1070, which the server half of the same work, the `/api/e2ee` routes, preceded).
 
 ## Decision
 
@@ -56,7 +56,7 @@ Every operation runs inside `navigator.locks.request("thecord-e2ee:<profile>")`,
 | `E2eeEngine.create({ enabled })` (the engine's constructor is private) | throws before it touches the store, vault, locks or api |
 | the routes (already) | 404 |
 
-`src/__tests__/e2ee-flag.test.ts` covers both states of each, and reads the sources to check that nothing builds an engine, a worker or a database except through them. Nothing a person can see changes: no page imports the package.
+`src/__tests__/e2ee-flag.test.ts` covers both states of each, and reads the sources to check that nothing builds an engine, a worker or a database except through them. In production the switch is on and the chat client uses the package; on an instance with the switch unset nothing a person can see changes.
 
 ## Tests and checks
 
@@ -78,13 +78,13 @@ Measured by `e2e/e2ee-browsers.mjs` on a Vite production build (minified) of the
 
 (The page's `index.html` of the check is not counted.) The wasm module is fetched by the worker, not by the page, when a person first has a reason to use encryption, and can be cached for good: it changes only when `wasm/build.sh` is run again. `wasm-opt -Oz` was tried and gave 8 % raw and no gain after compression (472 KB gzip), so the build does not need `binaryen`. The module needs WebAssembly bulk memory, sign extension and non-trapping float-to-int conversion (checked with `wasm-opt --mvp-features`); no SIMD and no threads. That is Firefox 79, Safari 15 and Chrome 75 and later.
 
-## To do when it is switched on
+## What switching it on needed
 
-These are changes the flag-off build must not make, so they are named here, not made:
+These are changes the flag-off build must not make; they were made when the switch was turned on in production:
 
 - `script-src` in `src/lib/csp.ts` needs `'wasm-unsafe-eval'` (a worker's own policy is the one served with its script), or the browser refuses to compile the module. `worker-src 'self'` already covers the worker; `connect-src 'self'` covers the routes.
 - Next has to be told to emit the worker and the wasm file (`new Worker(new URL("./worker.ts", import.meta.url))` and the glue's `new URL("mls_bg.wasm", import.meta.url)` are the forms Next and Vite both bundle); the check above proves them with Vite, and a build of the app with a page that imports the package is the first thing the card that wires it in does.
-- The database `thecord-e2ee` is listed in `src/site/storage.ts` as not set in production (the storage test requires every browser storage use to be listed). Switching the package on needs that entry set to `inProduction` and a line for it in the privacy policy's Cookies section, in both languages; the policy is not changed now because nothing is stored while the switch is off.
+- The database `thecord-e2ee` is listed in `src/site/storage.ts` as set in production (the storage test requires every browser storage use to be listed) and has a line in the privacy policy's Cookies section, in both languages. With the switch unset nothing is stored.
 - A page must give `enabled` (the server's `e2eeEnabled()`), and a user stream event should call `receive`; a key that needs a person goes behind `KeyStore`.
 
 ## Rebuilding the module

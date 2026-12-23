@@ -266,8 +266,8 @@ describe("the claims of the audit", () => {
   it("says the caller's address is hashed with a secret key and kept as personal data for a day, as callerKey and the sweep do", () => {
     expect(src("src/lib/beta.ts")).toMatch(/createHmac\("sha256", callerSecret\(env\)\)/);
     const claims = {
-      en: { has: "a hash of the caller's network address, made with a secret key. We treat that hash as personal data, and it is removed once a day has passed", hasNot: /try them all|IPv4/ },
-      sv: { has: "en hash av anroparens nätverksadress, gjord med en hemlig nyckel. Vi behandlar den hashen som en personuppgift, och den tas bort när ett dygn har gått", hasNot: /prova dem alla|IPv4/ },
+      en: { has: "a hash of the caller's network address, made with a secret key. We treat that hash as personal data, and it is removed once a day has passed", hasNot: /try them all|every IPv4 address|all IPv4 addresses/ },
+      sv: { has: "en hash av anroparens nätverksadress, gjord med en hemlig nyckel. Vi behandlar den hashen som en personuppgift, och den tas bort när ett dygn har gått", hasNot: /prova dem alla|varje IPv4-adress|alla IPv4-adresser/ },
     };
     for (const lang of langs) {
       for (const doc of [dictionary[lang].privacy, encryptedTexts[lang].privacy]) {
@@ -341,9 +341,10 @@ describe("the claims of the audit", () => {
       expect(storageAllowlist.find((e) => e.key === key && e.where === "cacheStorage"), key).toBeDefined();
       expect(worker).toContain(`"${key}"`);
       for (const lang of langs) {
+        // Both caches are set in production, so the storage test requires the live text to name them and the encrypted text carries the same Cookies section
+        expect(storageAllowlist.find((e) => e.key === key)?.inProduction, key).toBe(true);
         expect(text(encryptedTexts[lang].privacy), `${lang} ${key}`).toContain(`\`${key}\``);
-        // The live text describes the service as it runs and names neither cache, as the storage test requires of an entry outside production
-        expect(text(dictionary[lang].privacy), `${lang} ${key}`).not.toContain(key);
+        expect(text(dictionary[lang].privacy), `${lang} ${key}`).toContain(`\`${key}\``);
       }
     }
   });

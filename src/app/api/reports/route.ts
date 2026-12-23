@@ -10,7 +10,7 @@ import { guardMutation } from "@/lib/same-origin";
  * GET /api/reports?serverId=<id>&show=handled
  * A queue of reports: a server's (`serverId`) or, with none, the site's own, which holds the reports of direct messages and of
  * people met outside a server. Open reports first by default, oldest first; `show=handled` lists the handled ones, newest first.
- * A server's queue is read by its owner and its moderators, the site's own by the site's owner (SITE_OWNER_EMAILS), and nobody
+ * A server's queue is read by its owner and its moderators, the site's own by the site's owner (SITE_OWNER_CLERK_IDS), and nobody
  * else: anyone else gets 404, the same answer as for a server that does not exist, and no report is loaded for them. A report
  * about the reader is left out whatever their role, so the reported person never reads one. Each report is the reporter's
  * name, the reported person in the public shape, the reason, the line, the text kept with it and the times; no email address.

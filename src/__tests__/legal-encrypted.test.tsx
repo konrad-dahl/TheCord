@@ -149,6 +149,14 @@ describe("the encrypted texts", () => {
     expect(everything("sv")).toMatch(/Samtal är inte end-to-end-krypterade än/);
   });
 
+  it("do not say the old readable messages are deleted until a server's purge has run, and say that they stay readable until then", () => {
+    // Card #1348: no purge has run in production; the owner's switch and purge are per server (docs/security/legacy-purge.md)
+    const claims = [/The old messages are gone/i, /deleted in the same release/i, /De gamla meddelandena är borta/i, /raderades varje meddelande och fil/i];
+    for (const lang of langs) for (const pattern of claims) expect(everything(lang), `${lang} ${pattern}`).not.toMatch(pattern);
+    expect(everything("en")).toMatch(/stay readable to us until they are purged/);
+    expect(everything("sv")).toMatch(/finns kvar läsbara för oss tills de rensas/);
+  });
+
   it("keep no copy of an encrypted message's text on the server, and say so", () => {
     expect(text(encryptedTexts.en.privacy)).toContain("We keep no other copy of the text of an encrypted message.");
     expect(text(encryptedTexts.sv.privacy)).toContain("Någon annan kopia av texten i ett krypterat meddelande sparar vi inte.");

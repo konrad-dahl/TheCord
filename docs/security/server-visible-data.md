@@ -25,7 +25,7 @@ The text of messages, file contents and file names, the type of a message, repli
 | **The key log and device lists** | Each person's signed list of devices and identity public key, in `E2eeKeyLogEntry` and `E2eeDevice`. Public by design: readers need them to check each other | Signed and chained, so a change cannot be hidden from the reader's own device |
 | **The recovery blob and its use** | The sealed blob, a hash of a value derived from the recovery key, when it was acknowledged and the count of wrong tries. It cannot be opened without the recovery key, which the server never sees | Fresh second-step proof, rate limit, lock |
 | **Invite links** | An invite's secret travels in the fragment of the address (`/invite#<token>`), which a browser never sends to a server, and in the body of a POST. No access log holds it | By design |
-| **Voice** | The room, who joins, when, and the size and timing of packets. Not the audio. Arrives with the cut-over | Voice keys come from the MLS group; the media server relays packets it cannot decode |
+| **Voice** | The room, who joins, when, and the size and timing of packets. Today also the audio, because calls are not end-to-end encrypted yet | Planned (card #1083, parked): voice keys from the MLS group, so the media server relays packets it cannot decode |
 
 ## What it means
 

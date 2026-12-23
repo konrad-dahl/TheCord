@@ -48,7 +48,7 @@ A file is encrypted on the sender's device and uploaded in pieces of at most 960
 
 ## Voice
 
-Voice is protected on the same terms as text: the media keys for a voice room come from the room's MLS group (the MLS exporter), so a person who is not in the group has no key and the media server relays packets it cannot decode. **This arrives with the cut-over and is not in the code today**: nothing in the repository starts a voice call yet, and the voice server's address appears only in the chat origin's policy (`chatCsp`). The media server will still see the room, identities, timing and packet sizes ([the list](server-visible-data.md)).
+Voice is protected on the same terms as text: the media keys for a voice room come from the room's MLS group (the MLS exporter), so a person who is not in the group has no key and the media server relays packets it cannot decode. **This is not built (card #1083, parked)**: voice calls run, but only the transport to our voice server is encrypted, so that server can hear a call (`src/lib/voice/livekit-transport.ts` creates the room with no media encryption). The privacy policy says calls are not end-to-end encrypted yet. Once the keys come from the group, the media server will still see the room, identities, timing and packet sizes ([the list](server-visible-data.md)).
 
 ## Moderation without reading
 

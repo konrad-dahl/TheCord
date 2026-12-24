@@ -129,7 +129,7 @@ const privacyEn: LegalDoc = {
           "**Newsletter sign-up:** until the announcement that TheCord has opened has been sent plus 12 months, or until you ask us to delete it at [contact@konradsystems.se](mail).",
           "**Security log:** 12 months, then each event is deleted; all of it goes with the account.",
           "**Server log:** at most 24 hours.",
-          "**Database log:** kept until we have set up its deletion; we then delete it one month after each entry was written.",
+          "**Database log:** log files older than 31 days are deleted every day.",
           "**Backups:** at most 7 days. What you delete disappears from the copies within 7 days.",
         ],
       ],
@@ -204,7 +204,7 @@ const privacyEn: LegalDoc = {
       blocks: [
         "We run TheCord on a server in Germany (Nuremberg) at Hetzner Online GmbH, which is a processor under a data processing agreement. Konrad Dahl administers the server. Servers, memberships and messages sit in the database there and are not sent to any other service.",
         "As web services usually do, our web server logs every request except those to an invite link: time, the IP address with its last part cut off (an IPv4 address keeps its first three numbers, an IPv6 address its first three groups), the host name asked for, method, the address of the page without its query string, status code, size and response time. No headers, cookies or content are logged. The log is used to detect and investigate abuse and attacks, and it is deleted after at most 24 hours.",
-        "The domain's name records, which tell a device which address the service has, are held by Cloudflare, Inc. (USA), which is our processor for that under its data processing agreement. Requests from your device do not pass through Cloudflare: they go straight to our server in Germany, so no traffic to the service and no message passes through it. Its name servers see the name that was asked for and the address of the resolver that asked, and a resolver may pass on a shortened form of your own address. According to Cloudflare, the transfer to the USA rests on the EU-US Data Privacy Framework, to which it is certified, and on the EU standard contractual clauses. You can get a copy of the clauses by writing to [contact@konradsystems.se](mail).",
+        "The domain's name records, which tell a device which address the service has, are held by Cloudflare, Inc. (USA), which is our processor for that under its data processing agreement. Requests from your device to TheCord itself do not pass through Cloudflare: they go straight to our server in Germany, so no message passes through it. The one exception is signing in: the sign-in address that your device contacts (clerk.konradsystems.se) is run by Clerk behind Cloudflare's network, so Cloudflare carries that traffic as a part of Clerk's service. Its name servers see the name that was asked for and the address of the resolver that asked, and a resolver may pass on a shortened form of your own address. According to Cloudflare, the transfer to the USA rests on the EU-US Data Privacy Framework, to which it is certified, and on the EU standard contractual clauses. You can get a copy of the clauses by writing to [contact@konradsystems.se](mail).",
         "The server is backed up in two ways. Every night the database and the uploaded files are copied, and the copy is encrypted before it is stored. The key that opens it is kept only on the operator's own computer, and the server never holds it. Every day Hetzner also copies the whole server. That copy is a picture of the server's disk, and TheCord does not encrypt it. How long the log and the copies are kept is stated under How long we keep the data.",
       ],
     },
@@ -678,7 +678,7 @@ const privacySv: LegalDoc = {
           "**Anmälan till nyhetsbrevet:** tills meddelandet om att TheCord har öppnat har skickats plus 12 månader, eller tills du ber oss radera den på [contact@konradsystems.se](mail).",
           "**Säkerhetslogg:** 12 månader, sedan raderas varje händelse; allt tas bort med kontot.",
           "**Serverlogg:** högst 24 timmar.",
-          "**Databasloggen:** sparas tills vi har ordnat raderingen; vi raderar den sedan en månad efter att varje post skrevs.",
+          "**Databasloggen:** loggfiler som är äldre än 31 dagar raderas varje dag.",
           "**Säkerhetskopior:** högst 7 dagar. Det du raderar försvinner ur kopiorna inom 7 dagar.",
         ],
       ],
@@ -753,7 +753,7 @@ const privacySv: LegalDoc = {
       blocks: [
         "Vi kör TheCord på en server i Tyskland (Nürnberg) hos Hetzner Online GmbH, som är personuppgiftsbiträde enligt ett personuppgiftsbiträdesavtal. Konrad Dahl administrerar servern. Servrar, medlemskap och meddelanden ligger i databasen där och skickas inte till någon annan tjänst.",
         "Som webbtjänster brukar göra loggar vår webbserver varje anrop utom anrop till en inbjudningslänk: tid, IP-adressen med sista delen borttagen (en IPv4-adress behåller sina tre första tal, en IPv6-adress sina tre första grupper), vilket värdnamn som efterfrågades, metod, sidans adress utan frågedel, svarskod, storlek och svarstid. Inga rubriker, cookies eller innehåll loggas. Loggen används för att upptäcka och utreda missbruk och attacker, och den raderas efter högst 24 timmar.",
-        "Domänens namnposter, som talar om för en enhet vilken adress tjänsten har, finns hos Cloudflare, Inc. (USA), som är vårt personuppgiftsbiträde för det enligt ett personuppgiftsbiträdesavtal. Anrop från din enhet går inte via Cloudflare: de går direkt till vår server i Tyskland, så ingen trafik till tjänsten och inga meddelanden passerar den. Cloudflares namnservrar ser namnet som efterfrågades och adressen till den DNS-resolver som frågade, och en resolver kan skicka vidare en förkortad form av din egen adress. Enligt Cloudflare bygger överföringen till USA på EU–USA-ramverket för dataskydd (Data Privacy Framework), som Cloudflare är certifierat enligt, och på EU:s standardavtalsklausuler. Du kan få en kopia av klausulerna genom att skriva till [contact@konradsystems.se](mail).",
+        "Domänens namnposter, som talar om för en enhet vilken adress tjänsten har, finns hos Cloudflare, Inc. (USA), som är vårt personuppgiftsbiträde för det enligt ett personuppgiftsbiträdesavtal. Anrop från din enhet till TheCord själv går inte via Cloudflare: de går direkt till vår server i Tyskland, så inga meddelanden passerar den. Undantaget är inloggningen: den inloggningsadress som din enhet kontaktar (clerk.konradsystems.se) drivs av Clerk bakom Cloudflares nätverk, så Cloudflare för den trafiken vidare som en del av Clerks tjänst. Cloudflares namnservrar ser namnet som efterfrågades och adressen till den DNS-resolver som frågade, och en resolver kan skicka vidare en förkortad form av din egen adress. Enligt Cloudflare bygger överföringen till USA på EU–USA-ramverket för dataskydd (Data Privacy Framework), som Cloudflare är certifierat enligt, och på EU:s standardavtalsklausuler. Du kan få en kopia av klausulerna genom att skriva till [contact@konradsystems.se](mail).",
         "Servern säkerhetskopieras på två sätt. Varje natt kopieras databasen och de uppladdade filerna, och kopian krypteras innan den sparas. Nyckeln som öppnar den finns bara på den driftansvariges egen dator, och servern har den aldrig. Varje dag kopierar också Hetzner hela servern. Den kopian är en bild av serverns disk, och TheCord krypterar den inte. Hur länge loggen och kopiorna sparas står under Hur länge vi sparar uppgifterna.",
       ],
     },
@@ -1212,7 +1212,7 @@ const en = {
     ],
     whereTitle: "Where we run it",
     where:
-      "TheCord runs on one server in Germany, in one container, with its own database (PostgreSQL). Three outside services touch it: Clerk handles signing in, Brevo sends security emails and Cloudflare holds the domain's name records. The [privacy policy](privacy) says what each of them receives."
+      "TheCord runs on one server in Germany (hosted by Hetzner), with its own database (PostgreSQL). Three outside services touch it: Clerk handles signing in, Brevo sends security emails and Cloudflare holds the domain's name records. The [privacy policy](privacy) says what each of them receives."
   },
   servers: {
     title: "Servers",
@@ -2269,7 +2269,7 @@ const sv: Dict = {
     ],
     whereTitle: "Var vi kör tjänsten",
     where:
-      "TheCord körs på en egen server i Tyskland, i en container, med en egen databas (PostgreSQL). Tre externa tjänster är med: Clerk sköter inloggningen, Brevo skickar säkerhetsmejl och Cloudflare håller domänens namnposter. [Integritetspolicyn](privacy) säger vad var och en får."
+      "TheCord körs på en egen server i Tyskland (hos Hetzner), med en egen databas (PostgreSQL). Tre externa tjänster är med: Clerk sköter inloggningen, Brevo skickar säkerhetsmejl och Cloudflare håller domänens namnposter. [Integritetspolicyn](privacy) säger vad var och en får."
   },
   servers: {
     title: "Servrar",

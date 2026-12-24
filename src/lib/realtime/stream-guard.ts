@@ -6,14 +6,15 @@ import { clerkApi, isClerkUserId, type ClerkUserState } from "@/lib/clerk-api";
  * authorised once, when it opened, and without this it would run on after the session ended, after the account was deleted at
  * Clerk, after the person was banned there, and after they were removed from the server.
  *
- * Two things close a stream, each for every kind of stream held in the list in lib/limits.ts (a server's, the person's own
- * and, later, a voice connection, which registers through `registerGuardedStream` as they do):
+ * Two things close a stream, each for every kind of stream held in the list in lib/limits.ts (a server's and the person's
+ * own, each registered through `registerGuardedStream`). A ban, a removal and a time-out also take the person out of a voice
+ * room (`dropVoice` in lib/voice-db.ts):
  *
  *  - **The person's standing changes in this process.** A ban, a kick, leaving a server and deleting the account call
  *    `endStreams` in the same request, so the person's streams to that server (or all of them) are closed before the answer
  *    is sent.
  *  - **Clerk says so.** Clerk's webhooks would say it at once, but a webhook endpoint is a setting on the Clerk instance all
- *    the projects share and none is changed for this (D-0417), and nothing else tells the app that a session ended in another
+ *    the projects share and none is changed for this, and nothing else tells the app that a session ended in another
  *    browser. So the app asks. Every `RECHECK_MS` it asks Clerk's Backend API about each Clerk session that holds a stream
  *    (one question about the session and one about the user, however many streams the session holds): a session that is no
  *    longer active closes that session's streams, a user who is gone or banned closes all of theirs, and a stream that Clerk

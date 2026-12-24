@@ -80,7 +80,7 @@ describe("the encrypted texts", () => {
     expect(text(encryptedTexts.sv.report)).toMatch(/åtagande/i);
   });
 
-  it("name the processors: Clerk, Brevo, Hetzner and LiveKit, and Cloudflare, which relays the traffic", () => {
+  it("name the processors: Clerk, Brevo, Hetzner and LiveKit, and Cloudflare, which holds the name records", () => {
     for (const lang of langs) {
       const privacy = text(encryptedTexts[lang].privacy);
       for (const name of ["Clerk", "Brevo", "Hetzner", "LiveKit", "Cloudflare"]) expect(privacy, `${lang} ${name}`).toContain(name);
@@ -251,12 +251,14 @@ describe("the claims of the audit", () => {
     expect(text(dictionary.en.privacy)).not.toContain("no earlier version is kept");
   });
 
-  it("says who else sees an IP address: the web server's log, Cloudflare, and the voice server once there is voice", () => {
+  it("says who else sees an IP address: the web server's log and the voice server once there is voice", () => {
     for (const lang of langs) {
       expect(text(dictionary[lang].privacy)).toContain("Cloudflare");
+      expect(text(dictionary[lang].privacy)).not.toMatch(/relays each request|skickar varje anrop vidare/);
       const encrypted = text(encryptedTexts[lang].privacy);
       expect(encrypted).toContain("LiveKit");
       expect(encrypted).toContain("Cloudflare");
+      expect(text(encryptedTexts[lang].privacy)).not.toMatch(/relays each request|skickar varje anrop vidare/);
     }
     // The newsletter form's fingerprint is a keyed hash of the address (src/lib/beta.ts callerKey), so the text says "readable"
     expect(text(dictionary.en.privacy)).toContain("hold no location data and no readable IP addresses");

@@ -26,7 +26,7 @@ const privacyEn: LegalDoc = {
           "TheCord stores what the service needs to work: your account, your messages, your servers and your settings. We do not sell it and do not use it for advertising.",
           "Konrad Dahl runs TheCord and can read everything that is stored, messages included, until messages are end-to-end encrypted. A look through the database is written to a log; a look around the database is not.",
           "You can download your data and delete your account under Settings.",
-          "Your sign-in goes through Clerk (USA) and the traffic through Cloudflare (USA). Security emails are sent by Brevo (France). The server is in Germany.",
+          "Your sign-in goes through Clerk (USA), and the domain's name records are held by Cloudflare (USA). Security emails are sent by Brevo (France). The server is in Germany.",
           "You can complain to the Swedish Authority for Privacy Protection (IMY) at [imy.se](imy).",
         ],
         "**Your right to object.** Where we process your data because it is in our legitimate interest, you can object at any time. We then stop, unless we can show a compelling reason that weighs more than your interest (article 21 of the GDPR). Write to [contact@konradsystems.se](mail). The details are under Why we process the data and Your rights.",
@@ -195,7 +195,7 @@ const privacyEn: LegalDoc = {
     {
       title: "Security email and Brevo",
       blocks: [
-        "When a new device signs in to your account, or a second step, a passkey or your backup codes are added, removed or made, we send you an email about it. Brevo (Sendinblue SAS, France) sends it for us as a processor, under a data processing agreement. Brevo receives your email address and the text of the email, which holds the kind of change, the name of the browser (such as Firefox on Linux), the country and city of the request as Cloudflare reports them, and a link to your security log. The IP address itself is not sent to Brevo, and the place is not stored by us; it is only in the email.",
+        "When a new device signs in to your account, or a second step, a passkey or your backup codes are added, removed or made, we send you an email about it. Brevo (Sendinblue SAS, France) sends it for us as a processor, under a data processing agreement. Brevo receives your email address and the text of the email, which holds the kind of change, the name of the browser (such as Firefox on Linux) and a link to your security log. Your IP address is not sent to Brevo.",
         "The email is sent when the change is seen, and if the first try fails we try once more. The change is in your security log whether or not the email arrives. We use Brevo for this email only, never for news or advertising. The legal basis is our legitimate interest in keeping your account safe, article 6.1(f); you can object, see Your rights.",
       ],
     },
@@ -204,7 +204,7 @@ const privacyEn: LegalDoc = {
       blocks: [
         "We run TheCord on a server in Germany (Nuremberg) at Hetzner Online GmbH, which is a processor under a data processing agreement. Konrad Dahl administers the server. Servers, memberships and messages sit in the database there and are not sent to any other service.",
         "As web services usually do, our web server logs every request except those to an invite link: time, the IP address with its last part cut off (an IPv4 address keeps its first three numbers, an IPv6 address its first three groups), the host name asked for, method, the address of the page without its query string, status code, size and response time. No headers, cookies or content are logged. The log is used to detect and investigate abuse and attacks, and it is deleted after at most 24 hours.",
-        "The address of the service runs through Cloudflare, Inc. (USA), which is our processor under its data processing agreement. Cloudflare relays each request to our server and so sees the IP address of everyone who visits, and the traffic itself, which until messages are end-to-end encrypted includes the messages. Cloudflare also tells the server the country and city of a request, which we use only in the security email described above. According to Cloudflare, the transfer to the USA rests on the EU-US Data Privacy Framework, to which it is certified, and on the EU standard contractual clauses. You can get a copy of the clauses by writing to [contact@konradsystems.se](mail).",
+        "The domain's name records, which tell a device which address the service has, are held by Cloudflare, Inc. (USA), which is our processor for that under its data processing agreement. Requests from your device do not pass through Cloudflare: they go straight to our server in Germany, so no traffic to the service and no message passes through it. Its name servers see the name that was asked for and the address of the resolver that asked, and a resolver may pass on a shortened form of your own address. According to Cloudflare, the transfer to the USA rests on the EU-US Data Privacy Framework, to which it is certified, and on the EU standard contractual clauses. You can get a copy of the clauses by writing to [contact@konradsystems.se](mail).",
         "The server is backed up in two ways. Every night the database and the uploaded files are copied, and the copy is encrypted before it is stored. The key that opens it is kept only on the operator's own computer, and the server never holds it. Every day Hetzner also copies the whole server. That copy is a picture of the server's disk, and TheCord does not encrypt it. How long the log and the copies are kept is stated under How long we keep the data.",
       ],
     },
@@ -575,7 +575,7 @@ const privacySv: LegalDoc = {
           "TheCord sparar det tjänsten behöver för att fungera: ditt konto, dina meddelanden, dina servrar och dina inställningar. Vi säljer inget och använder inget till reklam.",
           "Konrad Dahl driver TheCord och kan läsa allt som sparas, meddelanden inräknade, tills meddelandena är end-to-end-krypterade. Varje läsning genom databasen skrivs i en logg; en läsning vid sidan av databasen gör det inte.",
           "Du kan ladda ned dina uppgifter och radera ditt konto under Inställningar.",
-          "Inloggningen går via Clerk (USA) och trafiken via Cloudflare (USA). Säkerhetsmejl skickas av Brevo (Frankrike). Servern står i Tyskland.",
+          "Inloggningen går via Clerk (USA), och domänens namnposter finns hos Cloudflare (USA). Säkerhetsmejl skickas av Brevo (Frankrike). Servern står i Tyskland.",
           "Du kan klaga hos Integritetsskyddsmyndigheten (IMY) på [imy.se](imy).",
         ],
         "**Din rätt att invända.** När vi behandlar dina uppgifter för att det ligger i vårt berättigade intresse kan du när som helst invända. Vi slutar då, om vi inte kan visa tvingande skäl som väger tyngre än ditt intresse (artikel 21 i dataskyddsförordningen). Skriv till [contact@konradsystems.se](mail). Detaljerna finns under Varför vi behandlar uppgifterna och Dina rättigheter.",
@@ -744,7 +744,7 @@ const privacySv: LegalDoc = {
     {
       title: "Säkerhetsmejl och Brevo",
       blocks: [
-        "När en ny enhet loggar in på ditt konto, eller ett andra steg, en passkey eller dina reservkoder läggs till, tas bort eller skapas, skickar vi ett mejl om det. Brevo (Sendinblue SAS, Frankrike) skickar det åt oss som personuppgiftsbiträde, med ett personuppgiftsbiträdesavtal. Brevo får din e-postadress och mejlets text, som innehåller vilken sorts ändring det var, webbläsarens namn (till exempel Firefox on Linux), anropets land och stad så som Cloudflare anger dem och en länk till din säkerhetslogg. IP-adressen skickas inte till Brevo, och platsen sparas inte hos oss; den finns bara i mejlet.",
+        "När en ny enhet loggar in på ditt konto, eller ett andra steg, en passkey eller dina reservkoder läggs till, tas bort eller skapas, skickar vi ett mejl om det. Brevo (Sendinblue SAS, Frankrike) skickar det åt oss som personuppgiftsbiträde, med ett personuppgiftsbiträdesavtal. Brevo får din e-postadress och mejlets text, som innehåller vilken sorts ändring det var, webbläsarens namn (till exempel Firefox on Linux) och en länk till din säkerhetslogg. Din IP-adress skickas inte till Brevo.",
         "Mejlet skickas när ändringen upptäcks, och misslyckas första försöket provar vi en gång till. Ändringen står i din säkerhetslogg oavsett om mejlet kommer fram. Vi använder Brevo bara för det här mejlet, aldrig för nyheter eller reklam. Den rättsliga grunden är vårt berättigade intresse av att hålla ditt konto säkert, artikel 6.1 f; du kan invända, se Dina rättigheter.",
       ],
     },
@@ -753,7 +753,7 @@ const privacySv: LegalDoc = {
       blocks: [
         "Vi kör TheCord på en server i Tyskland (Nürnberg) hos Hetzner Online GmbH, som är personuppgiftsbiträde enligt ett personuppgiftsbiträdesavtal. Konrad Dahl administrerar servern. Servrar, medlemskap och meddelanden ligger i databasen där och skickas inte till någon annan tjänst.",
         "Som webbtjänster brukar göra loggar vår webbserver varje anrop utom anrop till en inbjudningslänk: tid, IP-adressen med sista delen borttagen (en IPv4-adress behåller sina tre första tal, en IPv6-adress sina tre första grupper), vilket värdnamn som efterfrågades, metod, sidans adress utan frågedel, svarskod, storlek och svarstid. Inga rubriker, cookies eller innehåll loggas. Loggen används för att upptäcka och utreda missbruk och attacker, och den raderas efter högst 24 timmar.",
-        "Tjänstens adress går via Cloudflare, Inc. (USA), som är vårt personuppgiftsbiträde enligt ett personuppgiftsbiträdesavtal. Cloudflare skickar varje anrop vidare till vår server och därför ser IP-adressen för alla som besöker den, och själva trafiken, som tills meddelandena är end-to-end-krypterade innehåller meddelandena. Cloudflare talar också om för servern vilket land och vilken stad ett anrop kommer från, vilket vi bara använder i säkerhetsmejlet som beskrivs ovan. Enligt Cloudflare bygger överföringen till USA på EU–USA-ramverket för dataskydd (Data Privacy Framework), som Cloudflare är certifierat enligt, och på EU:s standardavtalsklausuler. Du kan få en kopia av klausulerna genom att skriva till [contact@konradsystems.se](mail).",
+        "Domänens namnposter, som talar om för en enhet vilken adress tjänsten har, finns hos Cloudflare, Inc. (USA), som är vårt personuppgiftsbiträde för det enligt ett personuppgiftsbiträdesavtal. Anrop från din enhet går inte via Cloudflare: de går direkt till vår server i Tyskland, så ingen trafik till tjänsten och inga meddelanden passerar den. Cloudflares namnservrar ser namnet som efterfrågades och adressen till den DNS-resolver som frågade, och en resolver kan skicka vidare en förkortad form av din egen adress. Enligt Cloudflare bygger överföringen till USA på EU–USA-ramverket för dataskydd (Data Privacy Framework), som Cloudflare är certifierat enligt, och på EU:s standardavtalsklausuler. Du kan få en kopia av klausulerna genom att skriva till [contact@konradsystems.se](mail).",
         "Servern säkerhetskopieras på två sätt. Varje natt kopieras databasen och de uppladdade filerna, och kopian krypteras innan den sparas. Nyckeln som öppnar den finns bara på den driftansvariges egen dator, och servern har den aldrig. Varje dag kopierar också Hetzner hela servern. Den kopian är en bild av serverns disk, och TheCord krypterar den inte. Hur länge loggen och kopiorna sparas står under Hur länge vi sparar uppgifterna.",
       ],
     },
@@ -1212,7 +1212,7 @@ const en = {
     ],
     whereTitle: "Where we run it",
     where:
-      "TheCord runs on one server in Germany, in one container, with its own database (PostgreSQL). Three outside services touch it: Clerk handles signing in, Brevo sends security emails and Cloudflare carries the traffic. The [privacy policy](privacy) says what each of them receives."
+      "TheCord runs on one server in Germany, in one container, with its own database (PostgreSQL). Three outside services touch it: Clerk handles signing in, Brevo sends security emails and Cloudflare holds the domain's name records. The [privacy policy](privacy) says what each of them receives."
   },
   servers: {
     title: "Servers",
@@ -2269,7 +2269,7 @@ const sv: Dict = {
     ],
     whereTitle: "Var vi kör tjänsten",
     where:
-      "TheCord körs på en egen server i Tyskland, i en container, med en egen databas (PostgreSQL). Tre externa tjänster är med: Clerk sköter inloggningen, Brevo skickar säkerhetsmejl och Cloudflare förmedlar trafiken. [Integritetspolicyn](privacy) säger vad var och en får."
+      "TheCord körs på en egen server i Tyskland, i en container, med en egen databas (PostgreSQL). Tre externa tjänster är med: Clerk sköter inloggningen, Brevo skickar säkerhetsmejl och Cloudflare håller domänens namnposter. [Integritetspolicyn](privacy) säger vad var och en får."
   },
   servers: {
     title: "Servrar",

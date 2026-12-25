@@ -21,7 +21,9 @@ export default function SecurityLog({ events }: { events: SecurityLogEntry[] }) 
       ) : (
         <ul className="blocked-list" aria-label={t.settings.securityListLabel}>
           {events.map((event, index) => {
-            const detail = event.kind === "STEP_UP_USED" && event.detail ? (t.settings.securityPurposes[event.detail] ?? event.detail) : event.detail;
+            // A passkey's line is the name the person gave it; every other line is a short phrase that may have a translation
+            const named = event.kind === "PASSKEY_ADDED" || event.kind === "PASSKEY_REMOVED";
+            const detail = event.detail && !named ? (t.settings.securityPurposes[event.detail] ?? event.detail) : event.detail;
             return (
               <li key={`${event.at}-${index}`} className="blocked-item">
                 <div className="blocked-text">

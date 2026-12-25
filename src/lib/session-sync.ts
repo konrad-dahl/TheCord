@@ -1,8 +1,8 @@
-import { Prisma, type User } from "@prisma/client";
+import { Prisma, type SecurityEventKind, type User } from "@prisma/client";
 import { prisma } from "./prisma";
 import { clerkApi, isClerkUserId, type ClerkUserState } from "./clerk-api";
 import { hashBrowserId } from "./browser-id";
-import { browserLabel, recordSecurityEvent } from "./security-events";
+import { AT_CLERK, browserLabel, recordSecurityEvent } from "./security-events";
 import type { RequestOrigin } from "./security-mail";
 
 /**
@@ -15,8 +15,10 @@ import type { RequestOrigin } from "./security-mail";
  *  2. User.email and User.name are copied from Clerk when they changed there.
  *  3. A sign-in from a browser the account has not been seen in is logged (the browser is the cookie the proxy sets, kept as
  *     a hash).
- *  4. A second factor, a passkey or the backup codes that differ from what the last sign-in saw are logged
- *     (`recordSecurityChanges`), and what is seen now is kept for the next time.
+ *  4. A second factor, a passkey or the backup codes that Clerk holds and that differ from what the last sign-in saw are logged
+ *     (`recordSecurityChanges`), and what is seen now is kept for the next time. They are Clerk's own and are marked so in the
+ *     log (AT_CLERK): TheCord's own second step lives in its own tables, its routes write their events themselves
+ *     (lib/second-factor/events.ts), and Clerk's lists do not move when it changes, so no change is reported by both.
  *
  * Clerk being unreachable never blocks anyone and never writes: the answer is simply tried again after 30 seconds.
  */
@@ -68,8 +70,8 @@ function readState(value: Prisma.JsonValue | null | undefined): SecurityState | 
 }
 
 /**
- * Compares what Clerk says of the person's sign-in methods with what was seen last, logs each difference and keeps what is
- * seen now. The first look (nothing kept yet) only keeps. A passkey list Clerk does not give is neither compared nor kept
+ * Compares what Clerk says of the person's sign-in methods (its own, not TheCord's second step) with what was seen last, logs
+ * each difference and keeps what is seen now. The first look (nothing kept yet) only keeps. A passkey list Clerk does not give is neither compared nor kept
  * over one that was. Returns the events it wrote, in the order it wrote them, for the tests.
  */
 export async function recordSecurityChanges(
@@ -84,9 +86,9 @@ export async function recordSecurityChanges(
     passkeys: clerk.passkeys ?? before?.passkeys ?? null,
   };
   const written: string[] = [];
-  const write = async (kind: Parameters<typeof recordSecurityEvent>[1]) => {
+  const write = async (kind: SecurityEventKind) => {
     written.push(kind);
-    await recordSecurityEvent(user.id, kind, origin);
+    await recordSecurityEvent(user.id, kind, { ...origin, detail: AT_CLERK, atClerk: true });
   };
   if (before) {
     if (!before.secondFactor && now.secondFactor) await write("SECOND_FACTOR_ADDED");

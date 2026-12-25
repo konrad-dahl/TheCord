@@ -151,7 +151,7 @@ const privacyEn: LegalDoc = {
       title: "Export and deletion",
       blocks: [
         "Under Settings you download your data as a JSON file: your profile (with the version of the terms you accepted and when), your memberships, your read markers (the channel and the time), your reactions (the emoji, the message and the time), the messages that mention you (where and when), the servers you own, your notification settings (per server and channel), every message you have written (with the message each one answers), also those in servers you have left or been removed or banned from, since they are found by you as their author and not through your membership, the files you have uploaded (the name, type, size and time of each, where it went, and a path to download it while you are signed in; the contents of the files are not in the JSON file), your profile picture (its type, size and a path to download it) and the description and icon of each server you own, and the moderation that concerns you (the bans and time-outs you are under, and the moderation actions you took or that were taken on you, each with the server, the action, the reason and the time; the other person is not named), the people you have blocked (their display names and when) and the reports you made (the reason, your line, the server and the time, and whether it is handled; the person or message you reported is not named). A report about you is not in the file as a matter of course, and nor are the earlier texts a moderator can read of a message of yours that was reported, because they hold other people's data and a report can be part of an open matter. You can ask us for them under article 15 by writing to [contact@konradsystems.se](mail). We then send you what they hold about you, with the name of whoever reported and anything else that would show who it was removed, and where we leave something out we tell you what and why. You can download the file five times in an hour. The file also holds the direct messages you have written, each with its conversation id and the display name of the other person; it holds nothing the other person wrote.",
-        "The file also holds your security log: what happened to your account in the last 12 months (a sign-in from a new browser, a second step or a passkey added or removed, backup codes made, a session that ended), each with the kind, a short line such as the name of the browser, and the time. You read the same list under Settings. Nobody else reads it.",
+        "The file also holds your security log: what happened to your account in the last 12 months (a sign-in from a new browser, a second step or a passkey added or removed, backup codes made, a backup code used, the second step locked after wrong codes, a session that ended), each with the kind, a short line such as the name of the browser or of a passkey, and the time. You read the same list under Settings. Nobody else reads it.",
         "You can also delete your account there. This happens in this order:",
         [
           "We delete you at Clerk. If that fails the deletion stops and nothing has been removed here, so you can try again.",
@@ -195,8 +195,8 @@ const privacyEn: LegalDoc = {
     {
       title: "Security email and Brevo",
       blocks: [
-        "When a new device signs in to your account, or a second step, a passkey or your backup codes are added, removed or made, we send you an email about it. Brevo (Sendinblue SAS, France) sends it for us as a processor, under a data processing agreement. Brevo receives your email address and the text of the email, which holds the kind of change, the name of the browser (such as Firefox on Linux) and a link to your security log. Your IP address is not sent to Brevo.",
-        "The email is sent when the change is seen, and if the first try fails we try once more. The change is in your security log whether or not the email arrives. We use Brevo for this email only, never for news or advertising. The legal basis is our legitimate interest in keeping your account safe, article 6.1(f); you can object, see Your rights.",
+        "When a new device signs in to your account, or a second step, a passkey or your backup codes are added, removed or made, or a backup code is used, or the second step is locked after wrong codes, we send you an email about it; what you set up in one go is told in one email. Brevo (Sendinblue SAS, France) sends it for us as a processor, under a data processing agreement. Brevo receives your email address and the text of the email, which holds the kind of change, the name of the browser (such as Firefox on Linux) and a link to your security log. Your IP address is not sent to Brevo.",
+        "The email is sent when the change is made (when you set up your second step it is sent a minute later, so that what you added in that minute is in one email), and if the first try fails we try once more. The change is in your security log whether or not the email arrives. We use Brevo for this email only, never for news or advertising. The legal basis is our legitimate interest in keeping your account safe, article 6.1(f); you can object, see Your rights.",
       ],
     },
     {
@@ -700,7 +700,7 @@ const privacySv: LegalDoc = {
       title: "Exportera och radera",
       blocks: [
         "Under Inställningar laddar du ned dina uppgifter som en JSON-fil: din profil (med versionen av villkoren du godkände och när), dina medlemskap, dina läsmarkörer (kanalen och tidpunkten), dina reaktioner (emojin, meddelandet och tidpunkten), de meddelanden som nämner dig (var och när), servrarna du äger, dina aviseringsinställningar (per server och kanal), varje meddelande du har skrivit (med meddelandet var och ett svarar på), också de i servrar du har lämnat eller blivit borttagen eller bannlyst från, eftersom de hittas genom dig som författare och inte genom ditt medlemskap, filerna du har laddat upp (namn, typ, storlek och tid för var och en, vart den hamnade och en sökväg för att ladda ned den medan du är inloggad; filernas innehåll finns inte i JSON-filen), din profilbild (typ, storlek och en sökväg för att ladda ned den) och beskrivningen och ikonen för varje server du äger, och moderationen som rör dig (de bannlysningar och tystningar du står under, och de moderationsåtgärder du utförde eller som utfördes mot dig, var och en med server, åtgärd, orsak och tidpunkt; den andra personen namnges inte), de personer du har blockerat (visningsnamn och när) och de rapporter du har gjort (orsak, din rad, server och tidpunkt, och om den är hanterad; personen eller meddelandet du rapporterade namnges inte). En rapport om dig finns som en självklarhet inte i filen, och inte heller de tidigare texter en moderator kan läsa i ett rapporterat meddelande av dig, eftersom de innehåller andra människors uppgifter och en rapport kan vara en del av ett pågående ärende. Du kan begära dem enligt artikel 15 genom att skriva till [contact@konradsystems.se](mail). Vi skickar då det de innehåller om dig, med namnet på den som rapporterade och sådant annat som skulle visa vem det var struket, och där vi utelämnar något säger vi vad och varför. Du kan ladda ned filen fem gånger per timme. Filen har också de direktmeddelanden du har skrivit, vart och ett med konversationens id och den andra personens visningsnamn; den innehåller inget som den andra personen har skrivit.",
-        "Filen innehåller också din säkerhetslogg: vad som hänt med ditt konto de senaste 12 månaderna (en inloggning från en ny webbläsare, ett andra steg eller en passkey som lagts till eller tagits bort, reservkoder som skapats, en session som tagit slut), var och en med slag, en kort rad som webbläsarens namn och tidpunkt. Samma lista läser du under Inställningar. Ingen annan läser den.",
+        "Filen innehåller också din säkerhetslogg: vad som hänt med ditt konto de senaste 12 månaderna (en inloggning från en ny webbläsare, ett andra steg eller en passkey som lagts till eller tagits bort, reservkoder som skapats, en reservkod som använts, andra steget som låsts efter felaktiga koder, en session som tagit slut), var och en med slag, en kort rad som webbläsarens eller en passkeys namn och tidpunkt. Samma lista läser du under Inställningar. Ingen annan läser den.",
         "Där raderar du också kontot. Det sker i den här ordningen:",
         [
           "Vi raderar dig hos Clerk. Misslyckas det stoppas raderingen och inget har tagits bort hos oss, så du kan försöka igen.",
@@ -744,8 +744,8 @@ const privacySv: LegalDoc = {
     {
       title: "Säkerhetsmejl och Brevo",
       blocks: [
-        "När en ny enhet loggar in på ditt konto, eller ett andra steg, en passkey eller dina reservkoder läggs till, tas bort eller skapas, skickar vi ett mejl om det. Brevo (Sendinblue SAS, Frankrike) skickar det åt oss som personuppgiftsbiträde, med ett personuppgiftsbiträdesavtal. Brevo får din e-postadress och mejlets text, som innehåller vilken sorts ändring det var, webbläsarens namn (till exempel Firefox on Linux) och en länk till din säkerhetslogg. Din IP-adress skickas inte till Brevo.",
-        "Mejlet skickas när ändringen upptäcks, och misslyckas första försöket provar vi en gång till. Ändringen står i din säkerhetslogg oavsett om mejlet kommer fram. Vi använder Brevo bara för det här mejlet, aldrig för nyheter eller reklam. Den rättsliga grunden är vårt berättigade intresse av att hålla ditt konto säkert, artikel 6.1 f; du kan invända, se Dina rättigheter.",
+        "När en ny enhet loggar in på ditt konto, eller ett andra steg, en passkey eller dina reservkoder läggs till, tas bort eller skapas, eller en reservkod används, eller andra steget låses efter felaktiga koder, skickar vi ett mejl om det; det du ställer in i ett svep berättas i ett mejl. Brevo (Sendinblue SAS, Frankrike) skickar det åt oss som personuppgiftsbiträde, med ett personuppgiftsbiträdesavtal. Brevo får din e-postadress och mejlets text, som innehåller vilken sorts ändring det var, webbläsarens namn (till exempel Firefox on Linux) och en länk till din säkerhetslogg. Din IP-adress skickas inte till Brevo.",
+        "Mejlet skickas när ändringen görs (när du ställer in ditt andra steg skickas det en minut senare, så att det du lade till under den minuten står i ett mejl), och misslyckas första försöket provar vi en gång till. Ändringen står i din säkerhetslogg oavsett om mejlet kommer fram. Vi använder Brevo bara för det här mejlet, aldrig för nyheter eller reklam. Den rättsliga grunden är vårt berättigade intresse av att hålla ditt konto säkert, artikel 6.1 f; du kan invända, se Dina rättigheter.",
       ],
     },
     {
@@ -1281,7 +1281,7 @@ const en = {
     profileLead: "Your picture shows next to your messages, in member lists and in direct messages, for people who share a server or a conversation with you. Without one, the first letter of your name is shown.",
     serverCount: (joined: number, owned: number) => `${joined} ${joined === 1 ? "server" : "servers"}, ${owned} owned`,
     securityTitle: "Security log",
-    securityLead: "What happened to your account in the last 12 months: a sign-in from a new browser, a second step or a passkey added or removed, backup codes made, a sign-in that ended. Only you read it, and it is in your data download. If something here is not you, change your password with Clerk (the service that signs you in) and remove any second step you did not add.",
+    securityLead: "What happened to your account in the last 12 months: a sign-in from a new browser, a second step or a passkey added or removed, backup codes made or used, the second step locked after wrong codes, a sign-in that ended. Only you read it, and it is in your data download. If something here is not you, change the password of the Google account you sign in with and remove any second step you did not add.",
     securityEmpty: "Nothing has been recorded yet.",
     securityListLabel: "Security events, newest first",
     securityKinds: {
@@ -1291,10 +1291,12 @@ const en = {
       PASSKEY_ADDED: "Passkey added",
       PASSKEY_REMOVED: "Passkey removed",
       BACKUP_CODES_REGENERATED: "Backup codes made",
+      BACKUP_CODE_USED: "Backup code used",
+      SECOND_FACTOR_LOCKED: "Second step locked after wrong codes",
       SESSION_ENDED: "Sign-in ended",
       STEP_UP_USED: "Extra check used",
     } as Record<string, string>,
-    securityPurposes: { export: "data download" } as Record<string, string>,
+    securityPurposes: { export: "data download", "at-clerk": "at Clerk" } as Record<string, string>,
     yourData: "Your data",
     exportText: "Download your profile, memberships, owned servers and every message you have written, also in servers you have left, as one JSON file.",
     exporting: "Exporting...",
@@ -2341,7 +2343,7 @@ const sv: Dict = {
     profileLead: "Din bild visas bredvid dina meddelanden, i medlemslistor och i direktmeddelanden för dem som delar en server eller en konversation med dig. Utan bild visas första bokstaven i ditt namn.",
     serverCount: (joined, owned) => `${joined} ${joined === 1 ? "server" : "servrar"}, ${owned} ${owned === 1 ? "ägd" : "ägda"}`,
     securityTitle: "Säkerhetslogg",
-    securityLead: "Vad som hänt med ditt konto de senaste 12 månaderna: en inloggning från en ny webbläsare, ett andra steg eller en passkey som lagts till eller tagits bort, reservkoder som skapats, en inloggning som avslutats. Bara du läser den, och den finns med när du laddar ned dina uppgifter. Är något här inte du, byt lösenord hos Clerk (tjänsten du loggar in med) och ta bort de andra steg du inte lagt till.",
+    securityLead: "Vad som hänt med ditt konto de senaste 12 månaderna: en inloggning från en ny webbläsare, ett andra steg eller en passkey som lagts till eller tagits bort, reservkoder som skapats eller använts, andra steget som låsts efter felaktiga koder, en inloggning som avslutats. Bara du läser den, och den finns med när du laddar ned dina uppgifter. Är något här inte du, byt lösenord på Google-kontot du loggar in med och ta bort de andra steg du inte lagt till.",
     securityEmpty: "Inget har registrerats ännu.",
     securityListLabel: "Säkerhetshändelser, nyaste först",
     securityKinds: {
@@ -2351,10 +2353,12 @@ const sv: Dict = {
       PASSKEY_ADDED: "Passkey tillagd",
       PASSKEY_REMOVED: "Passkey borttagen",
       BACKUP_CODES_REGENERATED: "Reservkoder skapade",
+      BACKUP_CODE_USED: "Reservkod använd",
+      SECOND_FACTOR_LOCKED: "Andra steget låst efter felaktiga koder",
       SESSION_ENDED: "Inloggning avslutad",
       STEP_UP_USED: "Extra kontroll använd",
     } as Record<string, string>,
-    securityPurposes: { export: "nedladdning av uppgifter" } as Record<string, string>,
+    securityPurposes: { export: "nedladdning av uppgifter", "at-clerk": "hos Clerk" } as Record<string, string>,
     yourData: "Dina uppgifter",
     exportText: "Ladda ned din profil, dina medlemskap, dina egna servrar och varje meddelande du har skrivit, också i servrar du har lämnat, som en JSON-fil.",
     exporting: "Exporterar...",

@@ -10,9 +10,12 @@ export { hashBrowserId };
  * it happen (the sign-in sync, the stream guard, the sensitive account routes), through `recordSecurityEvent`; the person
  * reads their own in Settings and in the data export, and no route reads another person's.
  *
- * Clerk does the signing in and the managing of the account, in its own windows, and tells the app nothing (no webhook: that
- * is a setting on the Clerk instance all projects share). The app therefore sees a second factor or a passkey change by
- * comparing what Clerk says now with what it saw at the last sign-in (User.securityState), see lib/session-sync.ts.
+ * TheCord's own second step (authenticator app, passkeys, backup codes) is changed by its own routes under
+ * /api/user/second-factor, and each of them writes its event when the change has been made (lib/second-factor/events.ts). Clerk
+ * does the signing in, in its own windows, and tells the app nothing (no webhook: that is a setting on the Clerk instance all
+ * projects share), so what Clerk itself holds of a person's sign-in (its factors, its passkeys, its backup codes) is seen by
+ * comparing what Clerk says now with what it saw at the last sign-in (User.securityState), see lib/session-sync.ts. The two
+ * sources hold different things, so no change is written by both.
  */
 
 /** How long an event is kept: 12 months. An older one is deleted (purgeSecurityEvents) and is never read in the meantime. */
@@ -26,6 +29,8 @@ export const SECURITY_EVENT_KINDS = [
   "PASSKEY_ADDED",
   "PASSKEY_REMOVED",
   "BACKUP_CODES_REGENERATED",
+  "BACKUP_CODE_USED",
+  "SECOND_FACTOR_LOCKED",
   "SESSION_ENDED",
   "STEP_UP_USED",
 ] as const satisfies readonly SecurityEventKind[];
@@ -39,34 +44,56 @@ export function retentionCutoff(now: Date = new Date()): Date {
 
 const MAX_DETAIL = 120;
 
+/** The detail of an event that was seen at Clerk (the comparison in lib/session-sync.ts) and not made in TheCord; the log shows it as a short phrase. */
+export const AT_CLERK = "at-clerk";
+
+export interface RecordOptions {
+  detail?: string | null;
+  browserHash?: string | null;
+  device?: string | null;
+  place?: string | null;
+  /** False writes the row and sends nothing (the first browser of an account that has just been made). */
+  mail?: boolean;
+  /** The change is part of the person's first set-up: its mail waits for the set-up window and says everything that was added (lib/security-mail.ts). */
+  setup?: boolean;
+  /** The change was seen at Clerk, not made in TheCord: the mail says so. */
+  atClerk?: boolean;
+}
+
 /**
- * Writes one event for an account. `detail` is a short plain line (never an address, token or code). A failure to write is
- * logged and swallowed: the log must never be the reason a sign-in or a request fails.
+ * Writes the events of one change to an account: one row for each kind given, in the order given. `detail` is a short plain
+ * line (never an address, token or code). A failure to write is logged and swallowed: the log must never be the reason a
+ * sign-in or a request fails. A kind whose row could not be written is not mailed.
  *
- * An event of an alert kind (SECURITY_ALERT_KINDS in lib/security-mail.ts) is also mailed to the person, with the `device` and
- * `place` of the request that saw it (neither is stored): the mail is queued after the row is written and is never waited for.
- * `mail: false` writes the row and sends nothing (the first browser of an account that has just been made).
+ * Events of an alert kind (SECURITY_ALERT_KINDS in lib/security-mail.ts) are also mailed to the person, all of one call as one
+ * mail, with the `device` and `place` of the request that saw them (neither is stored): the mail is queued after the rows are
+ * written and is never waited for. Call it after the change has been made, so a change that failed writes nothing.
  */
 export async function recordSecurityEvent(
   userId: string,
-  kind: SecurityEventKind,
-  options: { detail?: string | null; browserHash?: string | null; device?: string | null; place?: string | null; mail?: boolean } = {},
+  kind: SecurityEventKind | readonly SecurityEventKind[],
+  options: RecordOptions = {},
   db: Pick<Prisma.TransactionClient, "securityEvent"> = prisma,
 ): Promise<void> {
-  try {
-    await db.securityEvent.create({
-      data: {
-        userId,
-        kind,
-        detail: options.detail ? options.detail.replace(/\s+/g, " ").trim().slice(0, MAX_DETAIL) : null,
-        browserHash: options.browserHash ?? null,
-      },
-    });
-  } catch (error) {
-    console.error("security event not written:", kind, error);
-    return;
+  const written: SecurityEventKind[] = [];
+  for (const one of ([] as readonly SecurityEventKind[]).concat(kind)) {
+    try {
+      await db.securityEvent.create({
+        data: {
+          userId,
+          kind: one,
+          detail: options.detail ? options.detail.replace(/\s+/g, " ").trim().slice(0, MAX_DETAIL) : null,
+          browserHash: options.browserHash ?? null,
+        },
+      });
+      written.push(one);
+    } catch (error) {
+      console.error("security event not written:", one, error);
+    }
   }
-  if (options.mail !== false) queueSecurityAlert(userId, kind, { device: options.device ?? null, place: options.place ?? null });
+  if (written.length && options.mail !== false) {
+    queueSecurityAlert(userId, written, { device: options.device ?? null, place: options.place ?? null }, { setup: options.setup, atClerk: options.atClerk });
+  }
 }
 
 /** What a browser calls itself, as a short label for the log: "Firefox on Linux". Nothing else of the header is kept. */

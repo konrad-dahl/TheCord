@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getFactorUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { MAX_PASSKEYS, PASSKEY_NAME_MAX, relyingParty } from "@/lib/second-factor/config";
+import { recordFactorChange, requestOrigin } from "@/lib/second-factor/events";
 import { grantProof } from "@/lib/second-factor/gate";
 import { consumeChallenge } from "@/lib/second-factor/store";
 import { WebAuthnError, verifyRegistration } from "@/lib/second-factor/webauthn";
@@ -27,7 +28,8 @@ const bodySchema = z.object({
  * counter, transports, the two backup flags, and whether the PRF extension was offered. Up to ten per person. For a
  * person with no factor yet the session gets its proof now: a passkey is made with user verification, which is a factor shown.
  * 400 for a challenge that is gone or expired, 403 for a response that does not check out, 409 for a passkey that is
- * already registered or the tenth+1.
+ * already registered or the tenth+1. Writes PASSKEY_ADDED (with the passkey's name) once it is stored; the first factor of a
+ * person is collected with what follows it into one mail.
  */
 export const POST = guardMutation(withKeyCheck(async function POST(request: NextRequest) {
   const { user, session, hasFactor, refusal } = await getFactorUser(request.headers);
@@ -69,6 +71,7 @@ export const POST = guardMutation(withKeyCheck(async function POST(request: Next
     },
     select: { id: true, name: true, createdAt: true, lastUsedAt: true, transports: true, backedUp: true, prfEnabled: true },
   });
+  await recordFactorChange(user.id, "PASSKEY_ADDED", { origin: requestOrigin(request.headers), detail: created.name, setup: !hasFactor });
   if (!hasFactor) await grantProof(user, session, now.getTime());
   return NextResponse.json({ passkey: created }, { status: 201 });
 }));

@@ -171,9 +171,11 @@ describe("the log", () => {
     expect([...SECURITY_EVENT_KINDS].sort()).toEqual(
       [
         "BACKUP_CODES_REGENERATED",
+        "BACKUP_CODE_USED",
         "PASSKEY_ADDED",
         "PASSKEY_REMOVED",
         "SECOND_FACTOR_ADDED",
+        "SECOND_FACTOR_LOCKED",
         "SECOND_FACTOR_REMOVED",
         "SESSION_ENDED",
         "SIGN_IN_NEW_BROWSER",
@@ -181,7 +183,10 @@ describe("the log", () => {
       ].sort(),
     );
     const schema = readFileSync(join(__dirname, "../../prisma/schema.prisma"), "utf8");
-    const migration = readFileSync(join(__dirname, "../../prisma/migrations/20261216140000_security_events/migration.sql"), "utf8");
+    // The first migration made the enum, the second added the kinds of TheCord's own second step
+    const migration = ["20261216140000_security_events", "20261225090000_security_events_second_step"]
+      .map((name) => readFileSync(join(__dirname, `../../prisma/migrations/${name}/migration.sql`), "utf8"))
+      .join("\n");
     const enumBody = /enum SecurityEventKind \{([^}]*)\}/.exec(schema)![1].split(/\s+/).filter(Boolean);
     expect(enumBody.sort()).toEqual([...SECURITY_EVENT_KINDS].sort());
     for (const kind of SECURITY_EVENT_KINDS) {

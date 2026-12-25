@@ -4,6 +4,7 @@ import { getFactorUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { grantProof } from "@/lib/second-factor/gate";
 import { relyingParty } from "@/lib/second-factor/config";
+import { requestOrigin } from "@/lib/second-factor/events";
 import { checkCode, consumeChallenge } from "@/lib/second-factor/store";
 import { WebAuthnError, verifyAssertion } from "@/lib/second-factor/webauthn";
 import { b64urlField, codeFailure, codeSchema, readBody, unauthorized, withKeyCheck } from "@/lib/second-factor/route-helpers";
@@ -30,7 +31,8 @@ const bodySchema = z.discriminatedUnion("method", [
  * the proof cookie (signed, HTTP-only, bound to the Clerk session id) and the session may use the app; it is also how a
  * stale proof is refreshed before a destructive action is retried.
  * 429 when the factor is locked (five wrong codes, fifteen minutes), 403 for a wrong code or a refused passkey,
- * 409 when the person has no factor of that kind. Open to a session with no proof yet: it is what gives one.
+ * 409 when the person has no factor of that kind. Open to a session with no proof yet: it is what gives one. A backup code
+ * that gets a person in, and the lock after the fifth wrong code, are written to the security log and mailed (in the store).
  */
 export const POST = guardMutation(withKeyCheck(async function POST(request: NextRequest) {
   const { user, session, hasFactor, refusal } = await getFactorUser(request.headers, { unproven: true });
@@ -43,7 +45,7 @@ export const POST = guardMutation(withKeyCheck(async function POST(request: Next
   const now = new Date();
 
   if (body.data.method === "code") {
-    const result = await checkCode(user.id, body.data.code, now);
+    const result = await checkCode(user.id, body.data.code, now, { origin: requestOrigin(request.headers) });
     if (!result.ok) return codeFailure(result, now);
   } else {
     const { credential } = body.data;

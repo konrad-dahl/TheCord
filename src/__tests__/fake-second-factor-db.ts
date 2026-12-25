@@ -1,4 +1,4 @@
-// An in-memory stand-in for the four tables of the second factor, with the few Prisma operations the code uses.
+// An in-memory stand-in for the four tables of the second factor (and the security log and the users beside them), with the few Prisma operations the code uses.
 type Row = Record<string, unknown>;
 
 const matches = (row: Row, where: Row): boolean =>
@@ -73,6 +73,13 @@ export function fakeSecondFactorDb() {
     twoFactorBackupCode: new Table(["userId", "hash"], () => ({ usedAt: null })),
     passkey: new Table(["credentialId"], () => ({ counter: 0n, lastUsedAt: null, createdAt: new Date() })),
     webauthnChallenge: new Table(["userId", "purpose"]),
-    $transaction: async (operations: Promise<unknown>[]) => Promise.all(operations),
+    // The log the routes write to, and the person the mail is addressed to (a test that reads them seeds `user`)
+    securityEvent: new Table(["id"]),
+    user: new Table(["id"]),
+    // Both forms of Prisma's transaction: a list of operations, and a callback that gets the client (no rollback here: a test
+    // that needs one makes an operation throw before it changes anything)
+    $transaction: async function (this: Record<string, unknown>, work: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)) {
+      return Array.isArray(work) ? Promise.all(work) : work(this);
+    },
   };
 }

@@ -8714,6 +8714,37 @@ input.sf-backup-input {
   justify-content: space-between;
   gap: var(--space-sm) var(--space-lg);
   padding: 2px 0 var(--space-xs);
+
+  // Everything stays on the row: the commit gives way first (its start is enough to tell a build, and a copy takes all of it), and
+  // the fingerprint is always whole, because it is there to be compared
+  @media (min-width: 1100px) {
+    flex-wrap: nowrap;
+
+    dl {
+      flex: 0 1 auto;
+      flex-wrap: nowrap;
+    }
+
+    dl > div {
+      flex-shrink: 0;
+    }
+
+    dl > div:nth-child(2) {
+      flex-shrink: 1;
+      min-width: 9ch;
+    }
+
+    dd {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .build-info-actions {
+      flex-shrink: 0;
+      flex-wrap: nowrap;
+    }
+  }
 }
 
 .build-info-actions {

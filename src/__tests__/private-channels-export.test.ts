@@ -23,17 +23,17 @@ const { db, session, extra } = await vi.hoisted(async () => {
       ...m,
       messages: db.messages
         .filter((x) => x.memberId === m.id)
-        .map((x) => ({ ...x, channel: { name: channelOf(x.channelId).name } })),
+        .map((x) => ({ ...x, channel: { name: channelOf(x.channelId).name, nameSealed: channelOf(x.channelId).nameSealed } })),
       reads: extra.reads
         .filter((r) => r.memberId === m.id)
-        .map((r) => ({ ...r, channel: { name: channelOf(r.channelId).name } })),
+        .map((r) => ({ ...r, channel: { name: channelOf(r.channelId).name, nameSealed: channelOf(r.channelId).nameSealed } })),
     }));
     const mentions = extra.mentions
       .filter((x) => x.userId === args.where.id)
       .map((x) => {
         const message = db.messages.find((m) => m.id === x.messageId)!;
         const server = db.servers.find((s) => s.id === message.serverId)!;
-        return { message: { sentAt: message.sentAt, channelId: message.channelId, channel: { name: channelOf(message.channelId).name }, server: { id: server.id, name: server.name } } };
+        return { message: { sentAt: message.sentAt, channelId: message.channelId, channel: { name: channelOf(message.channelId).name, nameSealed: channelOf(message.channelId).nameSealed }, server: { id: server.id, name: server.name, nameSealed: server.nameSealed } } };
       });
     return { ...found, memberships, mentions };
   });
@@ -138,5 +138,26 @@ describe("the export of a person who came off the list", () => {
     const { body } = await exportOf(cast.moderator);
     expect(body.readMarkers).toEqual([]);
     expect(body.mentions).toEqual([]);
+  });
+});
+
+describe("the export of a person in a server on end-to-end encryption", () => {
+  it("names the server and its channels with a placeholder everywhere, and never with the row's id that stands in the name column", async () => {
+    // What the switch leaves: each row's own id as its name and the real name sealed
+    const sealed = new Uint8Array(40).fill(7);
+    const server = db.servers.find((s) => s.id === SERVER)!;
+    Object.assign(server, { name: SERVER, nameSealed: sealed });
+    for (const c of db.channels) Object.assign(c, { name: c.id, nameSealed: sealed });
+    fillChannel(PUBLIC, cast.member);
+    const { status, body } = await exportOf(cast.member);
+    expect(status).toBe(200);
+    expect(body.memberships.map((m: { serverName: string }) => m.serverName)).toEqual(["Encrypted server"]);
+    expect(body.readMarkers.map((r: { serverName: string; channelName: string }) => [r.serverName, r.channelName])).toEqual([["Encrypted server", "Encrypted channel"]]);
+    expect(body.mentions.map((m: { serverName: string; channelName: string }) => [m.serverName, m.channelName])).toEqual([["Encrypted server", "Encrypted channel"]]);
+    expect(body.attachments.map((f: { serverName: string; channelName: string }) => [f.serverName, f.channelName])).toEqual([["Encrypted server", "Encrypted channel"]]);
+    expect(body.messages[0].channelName).toBe("Encrypted channel");
+    // The ids still stand where an id belongs (serverId, the address of a file), and nowhere as a name
+    const names = JSON.stringify(body, (key, value) => (/name$/i.test(key) && typeof value === "string" ? value : /name$/i.test(key) ? undefined : typeof value === "object" ? value : undefined));
+    for (const id of [SERVER, PUBLIC, PRIVATE]) expect(names).not.toContain(id);
   });
 });

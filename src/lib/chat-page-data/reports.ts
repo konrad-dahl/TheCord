@@ -4,6 +4,7 @@ import { getServerMember } from "@/lib/rbac";
 import { loadQueue } from "@/lib/reports";
 import { mayReadReport } from "@/lib/moderation";
 import { isSiteOwner } from "@/lib/site-owner";
+import { sealedOnWire, shownName } from "@/lib/sealed-names";
 import { bannedOutcome } from "./out";
 import type { ReportsPage } from "./types";
 
@@ -33,7 +34,7 @@ export async function loadReportsPage(user: User, params: ReportsPageParams): Pr
     return { kind: "noAccess" };
   }
 
-  const serverName = serverId ? ((await prisma.server.findUnique({ where: { id: serverId }, select: { name: true } }))?.name ?? "") : "";
+  const server = serverId ? await prisma.server.findUnique({ where: { id: serverId }, select: { name: true, nameSealed: true } }) : null;
   const reports = await loadQueue({ serverId }, user.id, showHandled);
-  return { kind: "ok", serverId, serverName, showHandled, reports };
+  return { kind: "ok", serverId, viewerId: user.id, serverName: server ? shownName(server) : "", nameSealed: sealedOnWire(server?.nameSealed), showHandled, reports };
 }

@@ -129,18 +129,18 @@ describe("the channel page and the encryption switch", () => {
       expect(found.find((e) => e.type === EncryptedServerWorkspace)!.props.serverNameSealed).toBe(Buffer.from(sealedBytes).toString("base64url"));
       expect(strings(found)).not.toContain(ROW_ID);
       const rail = found.find((e) => Array.isArray(e.props.servers))!;
-      expect(rail.props.servers).toEqual([expect.objectContaining({ id: "s1", name: "", nameSealed: true })]);
+      expect(rail.props.servers).toEqual([expect.objectContaining({ id: "s1", name: "", nameSealed: Buffer.from(sealedBytes).toString("base64url") })]);
     });
 
-    it("is the row's own name while the switch is off, as before", async () => {
+    it("is never the row's id, with the switch off either: the server stays sealed and the header holds the placeholder", async () => {
       vi.stubEnv("E2EE_ENABLED", "false");
       row.name = ROW_ID;
       row.nameSealed = sealedBytes;
       const found = drawn(await render());
       const types = found.map((e) => e.type);
-      expect(types).not.toContain(ServerNameText);
-      expect(types).not.toContain(ServerIcon);
-      expect(found.find((e) => e.type === "h1")!.props.children).toBe(ROW_ID);
+      expect(types).toContain(ServerNameText);
+      expect(found.find((e) => e.type === ServerNameText)!.props).toMatchObject({ plain: "", sealed: true });
+      expect(strings(found)).not.toContain(ROW_ID);
       expect(found.find((e) => e.type === ServerWorkspace)!.props).not.toHaveProperty("serverNameSealed");
     });
 

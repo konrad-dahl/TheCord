@@ -10,6 +10,7 @@ import Avatar from "@/components/Avatar";
 import JoinInvite from "@/components/JoinInvite";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useMentionTitle } from "@/components/useMentionTitle";
+import { useSealedServerNames } from "@/components/chat/SealedNames";
 import { pathTo } from "@/site/routes";
 import type { ServerSummary } from "@/lib/chat-page-data/types";
 
@@ -28,6 +29,8 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
   const router = useRouter();
   const { lang, t, err } = useI18n();
   const [servers, setServers] = useState<ServerSummary[]>(initialServers);
+  // A server on end-to-end encryption has no plain name: the name its device opens, or the placeholder and a lock until it does
+  const nameOf = useSealedServerNames(servers);
   const [dialog, setDialog] = useState<"create" | "join" | null>(null);
   const [createName, setCreateName] = useState("");
   const [createRestricted, setCreateRestricted] = useState(false);
@@ -176,17 +179,19 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
             {servers.map((server) => {
               const isOwner = server.role === "OWNER";
               const manages = isOwner || server.inviteCode !== undefined;
+              const shown = nameOf(server);
               return (
                 <li key={server.id} className="server-row">
                   <Avatar
                     className={`server-mark server-mark-${server.role.toLowerCase()}`}
-                    name={server.name}
+                    name={shown.locked ? "" : shown.name}
+                    locked={shown.locked}
                     pictureId={server.iconId ?? null}
                   />
                   <div className="server-row-text">
                     <h2 className="server-row-name">
-                      <Link href={pathTo(lang, "server", { id: server.id })} className="server-row-link">
-                        {server.name}
+                      <Link href={pathTo(lang, "server", { id: server.id })} className="server-row-link" data-name-locked={shown.locked ? "" : undefined}>
+                        {shown.name}
                       </Link>
                       {(server.unread || server.mentions > 0) && (
                         <>
@@ -240,7 +245,7 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                             type="button"
                             role="switch"
                             aria-checked={server.isRestricted}
-                            aria-label={t.servers.guestsReadOnlyIn(server.name)}
+                            aria-label={t.servers.guestsReadOnlyIn(shown.name)}
                             className={`switch ${server.isRestricted ? "active" : ""}`}
                             onClick={() => handleToggleRestriction(server.id, server.isRestricted)}
                             disabled={busy}

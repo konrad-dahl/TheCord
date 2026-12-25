@@ -1,3 +1,4 @@
+import { sealedOnWire, shownName } from "@/lib/sealed-names";
 import type { User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
@@ -33,11 +34,11 @@ export async function loadMessagesPage(user: User, conversationId?: string | nul
     .findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "asc" }, // the order the person joined in, as on a server's page
-      select: { ...membershipForUnread(user.id), server: { select: { name: true, iconId: true, channels: channelsForUnread(user.id) } } },
+      select: { ...membershipForUnread(user.id), server: { select: { name: true, nameSealed: true, iconId: true, channels: channelsForUnread(user.id) } } },
     })
     .then(async (memberships) => {
       const unreadMap = await unreadByChannel(memberships);
-      return memberships.map((m) => ({ id: m.serverId, name: m.server.name, iconId: m.server.iconId, ...serverUnread(m.server.channels, unreadMap) }));
+      return memberships.map((m) => ({ id: m.serverId, name: shownName(m.server), ...(m.server.nameSealed && { nameSealed: sealedOnWire(m.server.nameSealed)! }), iconId: m.server.iconId, ...serverUnread(m.server.channels, unreadMap) }));
     })
     .catch((error) => {
       console.error("The servers of the rail:", error);

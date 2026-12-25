@@ -1,3 +1,4 @@
+import { shownName } from "@/lib/sealed-names";
 import { headers } from "next/headers";
 import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
 import { redirect } from "next/navigation";
@@ -63,7 +64,7 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
   const owned = userData.servers.length;
   const joined = userData.memberships.length;
   const servers = userData.memberships
-    .map((m) => ({ id: m.server.id, name: m.server.name, level: m.notifications[0]?.level ?? null }))
+    .map((m) => ({ id: m.server.id, name: shownName(m.server), level: m.notifications[0]?.level ?? null }))
     .sort((a, b) => a.name.localeCompare(b.name, t.dateLocale));
 
   return (

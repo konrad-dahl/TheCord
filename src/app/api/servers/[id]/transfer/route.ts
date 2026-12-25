@@ -1,3 +1,4 @@
+import { shownName } from "@/lib/sealed-names";
 import { NextRequest, NextResponse } from "next/server";
 import { MemberRole } from "@prisma/client";
 import { withStorableParams } from "@/lib/path-params";
@@ -96,8 +97,8 @@ export const POST = guardMutation(withStorableParams(async function POST(
       }
     }
     // Every open client asks the page again, so the roles in the member list, the header and the settings follow
-    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { name: true } });
-    if (server) publish(serverId, { type: "server.updated", name: server.name });
+    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { name: true, nameSealed: true } });
+    if (server) publish(serverId, { type: "server.updated", name: shownName(server) });
 
     return NextResponse.json({ success: true, ownerId: userId });
   } catch (error) {

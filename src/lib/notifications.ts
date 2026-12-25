@@ -78,7 +78,8 @@ export function directNotification(message: DirectMessageWire, t: Dict, lang: La
 export function mentionNotification(mention: MentionWire, t: Dict, lang: Lang): NotificationContent {
   const title = { mention: t.notifications.mentionTitle, reply: t.notifications.replyTitle, message: t.notifications.messageTitle }[mention.reason];
   return {
-    title: title(mention.author.name, mention.channelName, mention.serverName),
+    // A server or channel on end-to-end encryption is sent with an empty name: the placeholder stands where no device has opened it
+    title: title(mention.author.name, mention.channelName || t.sealedChannels.channelNameLocked, mention.serverName || t.sealedChannels.serverNameLocked),
     body: mention.text,
     tag: `mention:${mention.messageId}`,
     path: pathTo(lang, "channel", { id: mention.serverId, channelId: mention.channelId }),

@@ -131,8 +131,8 @@ export function Answered({ screen, answer, place, assign, openDevice }: { screen
       break;
   }
   if (screen.key === "serverSettings") return <ServerSettingsScreen data={answer as Extract<ServerSettingsPage, { kind: "ok" }>} openDevice={openDevice} />;
-  if (screen.key === "serverReports") return <ReportsScreen data={answer as Extract<ReportsPage, { kind: "ok" }>} />;
-  if (screen.key === "servers") return <ServersScreen data={answer as ServersPage} />;
+  if (screen.key === "serverReports") return <ReportsScreen data={answer as Extract<ReportsPage, { kind: "ok" }>} openDevice={openDevice} />;
+  if (screen.key === "servers") return <ServersScreen data={answer as ServersPage} openDevice={openDevice} />;
   if (screen.key === "messages" || screen.key === "conversation") return <MessagesScreen data={answer as Extract<MessagesPage, { kind: "ok" }>} openDevice={openDevice} />;
   return <ServerScreen data={answer as Extract<ServerPage, { kind: "ok" }>} serverId={screen.params.id} openDevice={openDevice} />;
 }

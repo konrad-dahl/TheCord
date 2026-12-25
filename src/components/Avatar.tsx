@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type CSSProperties } from "react";
+import Icon from "@/components/Icon";
 import { firstGrapheme } from "@/lib/graphemes";
 import { pictureUrl } from "@/lib/pictures";
 
@@ -11,6 +12,8 @@ interface AvatarProps {
   pictureId?: string | null;
   /** The person's role colour, as the border of the circle. */
   style?: CSSProperties;
+  /** The name is sealed and this device has not opened it: a lock stands where the first letter would be. */
+  locked?: boolean;
   /** The classes the circle already carries where it is used (size, background, the place's own class). */
   className?: string;
 }
@@ -22,7 +25,7 @@ interface AvatarProps {
  * it. The image is decorative, since the name is always written beside it, so it has no alt text. It is only ever put in
  * as the source of an img element, never as markup.
  */
-export default function Avatar({ name, pictureId = null, style, className = "avatar avatar-sm bg-tertiary" }: AvatarProps) {
+export default function Avatar({ name, pictureId = null, style, locked = false, className = "avatar avatar-sm bg-tertiary" }: AvatarProps) {
   // The picture that failed to load, so a new one is tried again and the letter shows meanwhile
   const [failedId, setFailedId] = useState<string | null>(null);
   const showPicture = Boolean(pictureId) && failedId !== pictureId;
@@ -42,6 +45,8 @@ export default function Avatar({ name, pictureId = null, style, className = "ava
           draggable={false}
           onError={() => setFailedId(pictureId)}
         />
+      ) : locked ? (
+        <Icon name="lock" size={14} />
       ) : (
         letter
       )}

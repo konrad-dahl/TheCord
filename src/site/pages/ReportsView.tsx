@@ -1,3 +1,4 @@
+import { ServerNameText } from "@/components/chat/SealedNames";
 import Link from "next/link";
 import Icon from "@/components/Icon";
 import LocalTime from "@/components/LocalTime";
@@ -88,7 +89,7 @@ export default function ReportsView({ lang, data }: { lang: Lang; data: ReportsO
   return (
     <div className="page server-settings report-queue">
       <header className="page-header">
-        <p className="eyebrow">{serverId ? serverName : s.siteReportsLink}</p>
+        <p className="eyebrow">{serverId ? data.nameSealed ? <ServerNameText plain="" sealed /> : serverName : s.siteReportsLink}</p>
         <h1 className="page-title">{serverId ? s.reportsTitle : s.siteReportsTitle}</h1>
         <Link
           href={serverId ? pathTo(lang, "server", { id: serverId }) : pathTo(lang, "settings")}

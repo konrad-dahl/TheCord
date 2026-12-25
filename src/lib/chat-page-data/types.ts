@@ -47,7 +47,8 @@ export interface WireMember {
 export interface RailEntry {
   id: string;
   name: string;
-  nameSealed?: true;
+  /** The sealed name (base64url) a device that holds the key opens; `name` is empty then. */
+  nameSealed?: string;
   iconId: string | null;
   unread: boolean;
   mentions: number;
@@ -105,7 +106,9 @@ export type ServerPage =
 
 export interface ServerSummary {
   id: string;
+  /** Empty for a server on end-to-end encryption: its row holds its own id as a name, which is never sent. `nameSealed` is the sealed name. */
   name: string;
+  nameSealed?: string;
   inviteCode?: string | null;
   inviteExpiresAt?: string | null;
   inviteMaxUses?: number | null;
@@ -122,6 +125,8 @@ export interface ServerSummary {
 
 export interface ServersPage {
   kind: "ok";
+  /** The signed-in person's id: names their device in the browser, which opens the sealed names on the chat origin. */
+  viewerId: string;
   firstName: string;
   servers: ServerSummary[];
 }
@@ -197,7 +202,11 @@ export interface ReportsOk {
   kind: "ok";
   /** The server whose queue it is; null for the site's own queue (the main origin's page, not a chat address). */
   serverId: string | null;
+  /** The signed-in person's id (the device's profile on the chat origin). */
+  viewerId: string;
+  /** Empty for a server on end-to-end encryption (see `nameSealed`). */
   serverName: string;
+  nameSealed: string | null;
   showHandled: boolean;
   reports: ReportRow[];
 }

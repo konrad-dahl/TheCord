@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
-import { SealedServerName } from "@/components/chat/SealedNames";
+import { rememberServerName, SealedServerName } from "@/components/chat/SealedNames";
 import E2eeProvider, { useE2ee } from "@/components/e2ee/E2eeProvider";
 
 /** Opens the person's device for the profile (the user id); the chat client gives the loader of its lazy chunk. */
@@ -33,6 +33,7 @@ function Opened({ serverId, nameSealed, children }: { serverId: string; nameSeal
     // The name is opened by the device, an external system: a state set after the await
     client.names.serverName(serverId, nameSealed).then(
       (opened) => {
+        if (opened) rememberServerName(serverId, nameSealed, opened);
         if (current) setName(opened);
       },
       () => undefined,

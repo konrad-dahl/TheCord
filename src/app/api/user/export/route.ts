@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getVerifiedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { SEALED_CHANNEL_TEXT, SEALED_SERVER_TEXT } from "@/lib/sealed-names";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { attachmentUrl, cleanFileName } from "@/lib/attachments";
 import { pictureUrl } from "@/lib/pictures";
@@ -38,6 +39,13 @@ import { encryptedConversationsExport } from "@/lib/e2ee-server/export";
  * event of the last 12 months: a sign-in from a new browser, a second factor or a passkey added or removed, backup codes made, a
  * session ended, a step-up used; no id of a browser and no address), and stays open to a person who has not accepted the current terms: it reads the user with getVerifiedUser (the second factor still applies).
  */
+/**
+ * A server's or a channel's name in the file. One on end-to-end encryption holds its row's own id in the `name` column and its real name
+ * sealed under a key only the members' devices have, so the file carries a placeholder and never the id.
+ */
+const serverText = (server: { name: string; nameSealed?: Uint8Array | null }) => (server.nameSealed ? SEALED_SERVER_TEXT : server.name);
+const channelText = (channel: { name: string; nameSealed?: Uint8Array | null }) => (channel.nameSealed ? SEALED_CHANNEL_TEXT : channel.name);
+
 export async function GET(request: NextRequest) {
   const { user, refusal } = await getVerifiedUser(request.headers);
   if (refusal) return refusal;
@@ -64,14 +72,15 @@ export async function GET(request: NextRequest) {
               select: {
                 id: true,
                 name: true,
+                nameSealed: true,
                 createdAt: true,
               },
             },
             notifications: {
-              select: { level: true, channelId: true, channel: { select: { name: true } } },
+              select: { level: true, channelId: true, channel: { select: { name: true, nameSealed: true } } },
             },
             reads: {
-              select: { lastReadAt: true, channelId: true, channel: { select: { name: true } } },
+              select: { lastReadAt: true, channelId: true, channel: { select: { name: true, nameSealed: true } } },
               orderBy: { lastReadAt: "asc" },
             },
           },
@@ -82,7 +91,7 @@ export async function GET(request: NextRequest) {
         },
         mentions: {
           select: {
-            message: { select: { sentAt: true, channelId: true, channel: { select: { name: true } }, server: { select: { id: true, name: true } } } },
+            message: { select: { sentAt: true, channelId: true, channel: { select: { name: true, nameSealed: true } }, server: { select: { id: true, name: true, nameSealed: true } } } },
           },
         },
         servers: {
@@ -136,8 +145,8 @@ export async function GET(request: NextRequest) {
         editedAt: true,
         channelId: true,
         serverId: true,
-        server: { select: { name: true } },
-        channel: { select: { name: true, isPrivate: true } },
+        server: { select: { name: true, nameSealed: true } },
+        channel: { select: { name: true, nameSealed: true, isPrivate: true } },
       },
     });
 
@@ -157,7 +166,7 @@ export async function GET(request: NextRequest) {
         directMessageId: true,
         conversationId: true,
         channelId: true,
-        channel: { select: { name: true, server: { select: { id: true, name: true } } } },
+        channel: { select: { name: true, nameSealed: true, server: { select: { id: true, name: true, nameSealed: true } } } },
         conversation: {
           select: { userOneId: true, userOne: { select: PUBLIC_USER_SELECT }, userTwo: { select: PUBLIC_USER_SELECT } },
         },
@@ -175,7 +184,7 @@ export async function GET(request: NextRequest) {
     // A message in a server the person has left keeps its channel's name when the channel is a public one, which they knew
     // while they were in it; a private channel they do not read stays unnamed, as everywhere else in the file.
     const channelNameOfMessage = (message: (typeof authored)[number]) =>
-      readable.has(message.channelId) || !message.channel.isPrivate ? message.channel.name : null;
+      readable.has(message.channelId) || !message.channel.isPrivate ? channelText(message.channel) : null;
 
     // The moderation that concerns the person: what was done to them and what they did. The other person in an entry is not
     // named: the person reads what was said to them and by which action, not who the moderator was.
@@ -183,12 +192,12 @@ export async function GET(request: NextRequest) {
       prisma.ban.findMany({
         where: { userId: user.id },
         orderBy: { createdAt: "asc" },
-        select: { role: true, reason: true, createdAt: true, server: { select: { id: true, name: true } } },
+        select: { role: true, reason: true, createdAt: true, server: { select: { id: true, name: true, nameSealed: true } } },
       }),
       prisma.timeout.findMany({
         where: { userId: user.id },
         orderBy: { createdAt: "asc" },
-        select: { until: true, reason: true, createdAt: true, server: { select: { id: true, name: true } } },
+        select: { until: true, reason: true, createdAt: true, server: { select: { id: true, name: true, nameSealed: true } } },
       }),
       prisma.auditEntry.findMany({
         where: { OR: [{ actorId: user.id }, { targetId: user.id }] },
@@ -201,7 +210,7 @@ export async function GET(request: NextRequest) {
           createdAt: true,
           actorId: true,
           targetId: true,
-          server: { select: { id: true, name: true } },
+          server: { select: { id: true, name: true, nameSealed: true } },
         },
       }),
     ]);
@@ -225,7 +234,7 @@ export async function GET(request: NextRequest) {
           targetMessageId: true,
           targetDirectMessageId: true,
           targetText: true,
-          server: { select: { id: true, name: true } },
+          server: { select: { id: true, name: true, nameSealed: true } },
         },
       }),
     ]);
@@ -252,14 +261,14 @@ export async function GET(request: NextRequest) {
       },
       memberships: userData.memberships.map((m) => ({
         serverId: m.server.id,
-        serverName: m.server.name,
+        serverName: serverText(m.server),
         role: m.role,
         joinedAt: m.createdAt,
         messageCount: authored.filter((message) => message.serverId === m.server.id).length,
       })),
       ownedServers: userData.servers.map((s) => ({
         id: s.id,
-        name: s.name,
+        name: serverText(s),
         isRestricted: s.isRestricted,
         description: s.description,
         icon:
@@ -274,8 +283,8 @@ export async function GET(request: NextRequest) {
       readMarkers: userData.memberships.flatMap((m) =>
         m.reads.filter((read) => readable.has(read.channelId)).map((read) => ({
           serverId: m.server.id,
-          serverName: m.server.name,
-          channelName: read.channel.name,
+          serverName: serverText(m.server),
+          channelName: channelText(read.channel),
           lastReadAt: read.lastReadAt,
         }))
       ),
@@ -285,8 +294,8 @@ export async function GET(request: NextRequest) {
           .filter((setting) => setting.channelId === null || readable.has(setting.channelId))
           .map((setting) => ({
             serverId: m.server.id,
-            serverName: m.server.name,
-            channelName: setting.channel?.name ?? null,
+            serverName: serverText(m.server),
+            channelName: setting.channel ? channelText(setting.channel) : null,
             level: setting.level,
           }))
       ),
@@ -295,8 +304,8 @@ export async function GET(request: NextRequest) {
         .filter((mention) => readable.has(mention.message.channelId))
         .map((mention) => ({
           serverId: mention.message.server.id,
-          serverName: mention.message.server.name,
-          channelName: mention.message.channel.name,
+          serverName: serverText(mention.message.server),
+          channelName: channelText(mention.message.channel),
           sentAt: mention.message.sentAt,
         }))
         .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime()),
@@ -330,8 +339,8 @@ export async function GET(request: NextRequest) {
           // The message it is on, or null while it is still waiting to be sent
           messageId: file.messageId ?? file.directMessageId ?? null,
           serverId: file.channel?.server.id ?? null,
-          serverName: file.channel?.server.name ?? null,
-          channelName: channelNameIfReadable(file.channelId, file.channel?.name),
+          serverName: file.channel ? serverText(file.channel.server) : null,
+          channelName: channelNameIfReadable(file.channelId, file.channel ? channelText(file.channel) : undefined),
           conversationId: file.conversationId ?? null,
           withName: file.conversation ? (other ? toPublicUser(other).name : null) : null,
           downloadPath: attachmentUrl(file.id, true),
@@ -340,14 +349,14 @@ export async function GET(request: NextRequest) {
       moderation: {
         bans: bans.map((ban) => ({
           serverId: ban.server.id,
-          serverName: ban.server.name,
+          serverName: serverText(ban.server),
           role: ban.role,
           reason: ban.reason,
           bannedAt: ban.createdAt,
         })),
         timeouts: timeouts.map((timeout) => ({
           serverId: timeout.server.id,
-          serverName: timeout.server.name,
+          serverName: serverText(timeout.server),
           reason: timeout.reason,
           issuedAt: timeout.createdAt,
           until: timeout.until,
@@ -355,7 +364,7 @@ export async function GET(request: NextRequest) {
         // An entry the person took part in, as the actor, as the target or both
         actions: moderationActions.map((entry) => ({
           serverId: entry.server.id,
-          serverName: entry.server.name,
+          serverName: serverText(entry.server),
           action: entry.action,
           asActor: entry.actorId === user.id,
           asTarget: entry.targetId === user.id,
@@ -375,14 +384,14 @@ export async function GET(request: NextRequest) {
         reason: report.reason,
         note: report.note,
         serverId: report.server?.id ?? null,
-        serverName: report.server?.name ?? null,
+        serverName: report.server ? serverText(report.server) : null,
         reportedAt: report.createdAt,
         handled: report.handledAt !== null,
       })),
       messages: authored.map((msg) => ({
         id: msg.id,
         serverId: msg.serverId,
-        serverName: msg.server.name,
+        serverName: serverText(msg.server),
         channelName: channelNameOfMessage(msg),
         content: msg.content,
         sentAt: msg.sentAt,

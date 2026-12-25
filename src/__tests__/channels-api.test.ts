@@ -355,7 +355,7 @@ describe("GET /api/user/export", () => {
     // The channel's name is read with each message, and the messages are the ones the person is the author of
     expect(vi.mocked(prisma.message.findMany).mock.calls[0][0]).toMatchObject({
       where: { authorUserId: "u-me" },
-      select: expect.objectContaining({ channel: { select: { name: true, isPrivate: true } } }),
+      select: expect.objectContaining({ channel: { select: { name: true, nameSealed: true, isPrivate: true } } }),
     });
   });
 });

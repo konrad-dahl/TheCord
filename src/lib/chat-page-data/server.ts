@@ -4,7 +4,7 @@ import { canGenerateInvite, getServerMember } from "@/lib/rbac";
 import { getActiveTimeout, getBan, toTimeoutWire } from "@/lib/moderation-db";
 import { roleCanModerate } from "@/lib/moderation";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
-import { sealedOnWire } from "@/lib/sealed-names";
+import { sealedOnWire, shownName } from "@/lib/sealed-names";
 import { blockedIdsOf } from "@/lib/blocks";
 import { openReportCount } from "@/lib/reports";
 import { liveInvitesInclude, pickLiveInvite } from "@/lib/invites";
@@ -90,7 +90,7 @@ export async function loadServerPage(user: User, params: ServerPageParams): Prom
   const encrypted = e2eeEnabled();
   // A server the owner switched keeps its name sealed on the members' devices and its row's id as the plain `name`: what the page draws
   // for it is the name the device opened (or a placeholder), never the row's value, so the plain text is not handed to the header at all
-  const nameSealed = encrypted && server.nameSealed ? sealedOnWire(server.nameSealed) : null;
+  const nameSealed = server.nameSealed ? sealedOnWire(server.nameSealed) : null;
   const unreadMap = encrypted ? new Map<string, { unread: boolean; mentions: number }>() : await unreadByChannel(memberships);
   const unread = Object.fromEntries(channels.map((c) => [c.id, unreadMap.get(c.id) ?? { unread: false, mentions: 0 }]));
   // The person's own notification settings for this server, for the menus; a channel they cannot read has no entry
@@ -103,8 +103,7 @@ export async function loadServerPage(user: User, params: ServerPageParams): Prom
 
   // The person's servers for the phone's rail, each with what is unread in it
   const rail: RailEntry[] = memberships.map((m) => {
-    const sealed = encrypted && !!m.server.nameSealed;
-    return { id: m.serverId, name: sealed ? "" : m.server.name, ...(sealed && { nameSealed: true as const }), iconId: m.server.iconId, ...serverUnread(m.server.channels, unreadMap) };
+    return { id: m.serverId, name: shownName(m.server), ...(m.server.nameSealed && { nameSealed: sealedOnWire(m.server.nameSealed)! }), iconId: m.server.iconId, ...serverUnread(m.server.channels, unreadMap) };
   });
 
   // Only an owner or a moderator sees the invite link, the moderation log and who is timed out

@@ -123,8 +123,8 @@ export default function GdprActions() {
               <ul className="owned-servers">
                 {blocking.map((server) => (
                   <li key={server.id}>
-                    <Link href={pathTo(lang, "serverSettings", { id: server.id })} aria-label={t.settings.deleteBlockedOpen(server.name)}>
-                      {server.name}
+                    <Link href={pathTo(lang, "serverSettings", { id: server.id })} aria-label={t.settings.deleteBlockedOpen(server.name || t.sealedChannels.serverNameLocked)}>
+                      {server.name || t.sealedChannels.serverNameLocked}
                     </Link>{" "}
                     <span className="owned-servers-meta">{t.settings.deleteBlockedMembers(server.otherMembers)}</span>
                   </li>

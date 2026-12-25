@@ -43,8 +43,10 @@ export interface MentionWire {
   reason: "mention" | "reply" | "message";
   messageId: string;
   serverId: string;
+  /** Empty for a server on end-to-end encryption: the notification says "Encrypted server" there. */
   serverName: string;
   channelId: string;
+  /** Empty for a channel of such a server. */
   channelName: string;
   author: { id: string; name: string };
   text: string;

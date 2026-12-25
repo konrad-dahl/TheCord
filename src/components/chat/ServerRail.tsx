@@ -6,7 +6,7 @@ import Icon from "@/components/Icon";
 import Avatar from "@/components/Avatar";
 import { useDirect } from "@/components/direct/DirectProvider";
 import { usePanels } from "@/components/chat/Panels";
-import { useServerName } from "@/components/chat/SealedNames";
+import { useServerName, useSealedServerNames } from "@/components/chat/SealedNames";
 import { useI18n } from "@/i18n/I18nProvider";
 import { requestDrawerOnArrival } from "@/lib/panels";
 import { pathTo } from "@/site/routes";
@@ -15,8 +15,8 @@ import { pathTo } from "@/site/routes";
 export interface RailServer {
   id: string;
   name: string;
-  /** The name is sealed (a server on end-to-end encryption) and `name` is empty: the open server shows the name its device opened, any other a placeholder. */
-  nameSealed?: boolean;
+  /** The sealed name (base64url) of a server on end-to-end encryption, whose `name` is empty: the name the device opens, or a placeholder and a lock. */
+  nameSealed?: string | null;
   /** The server's icon, or null/absent for the first letter of its name. */
   iconId?: string | null;
   unread: boolean;
@@ -48,6 +48,7 @@ export default function ServerRail({
   const unreadMessages = enabled ? unreadTotal : 0;
   const { show } = usePanels();
   const openName = useServerName("", true);
+  const nameOf = useSealedServerNames(servers);
 
   // A plain tap on a tile: another page opens on its drawer; the page that is open just shows its drawer. A tap with a
   // modifier key opens a new tab, which starts on its own.
@@ -92,8 +93,11 @@ export default function ServerRail({
       <ul className="rail-list">
         {servers.map((listed) => {
           const active = listed.id === activeId;
-          // Another server's name is not read here: this page holds the key of the open one only
-          const server = listed.nameSealed ? { ...listed, name: active ? openName.name : t.sealedChannels.serverNameLocked } : listed;
+          // The name of a server on end-to-end encryption is the one the device opened, here or on another page of this session; the
+          // open server's own page has it first. Until then the placeholder and a lock.
+          const own = nameOf(listed);
+          const shown = listed.nameSealed && active && !openName.locked ? { name: openName.name, locked: false } : own;
+          const server = { ...listed, name: shown.name };
           return (
             <li key={server.id} className={`rail-item${active ? " is-active" : ""}${!active && server.unread ? " is-unread" : ""}`}>
               <Link
@@ -104,7 +108,7 @@ export default function ServerRail({
                 onClick={(event) => onTap(event, active)}
                 title={server.name}
               >
-                <Avatar className="rail-icon" name={listed.nameSealed && (!active || openName.locked) ? "" : server.name} pictureId={server.iconId ?? null} />
+                <Avatar className="rail-icon" name={shown.locked ? "" : server.name} locked={shown.locked} pictureId={server.iconId ?? null} />
                 <span className="sr-only">
                   {server.name}
                   {!active && server.unread ? `. ${t.unread.server}` : ""}

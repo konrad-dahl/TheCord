@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ServerWorkspace, { type ServerWorkspaceProps } from "./ServerWorkspace";
 import BuildWarnings, { type NamedBuildWarning } from "./BuildWarnings";
-import { SealedServerName } from "./SealedNames";
+import { rememberServerName, SealedServerName } from "./SealedNames";
 import type { ClientMessage } from "./ChatContainer";
 import type { SearchHit, SearchState } from "./MessageSearch";
 import type { SealedChannels, SealedListed, SealedServer } from "./sealed";
@@ -183,6 +183,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       await client.names.receiveKeys(groupId.current, serverId);
       if (!serverNameSealed) return;
       const opened = await client.names.serverName(serverId, serverNameSealed);
+      if (opened) rememberServerName(serverId, serverNameSealed, opened);
       setServerName((prev) => (prev === opened ? prev : opened));
     } catch (error) {
       if ((error as Error)?.message !== "closed") console.error("Failed to read the server's name key:", error);

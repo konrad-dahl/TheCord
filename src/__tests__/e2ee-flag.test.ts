@@ -207,6 +207,9 @@ describe("nothing visible changes", () => {
     expect(mounts.map((file) => path.relative(src, file)).sort()).toEqual([
       path.join("chat-client", "screens.tsx"),
       path.join("components", "chat", "EncryptedServerWorkspace.tsx"),
+      // The names of the servers in a list: the read-only hook of the open device, and the one conditional provider of the server list
+      path.join("components", "chat", "SealedNames.tsx"),
+      path.join("components", "chat", "SealedNamesDevice.tsx"),
       path.join("components", "direct", "EncryptedDirectWorkspace.tsx"),
       path.join("components", "settings", "DeviceEncryptionPanel.tsx"),
       path.join("components", "settings", "SealedSettingsName.tsx"),
@@ -249,6 +252,12 @@ describe("nothing visible changes", () => {
     expect(readFileSync(path.join(src, "components", "settings", "SealedSettingsName.tsx"), "utf8").match(/<E2eeProvider/g)).toHaveLength(1);
     expect(view.match(/<SealedSettingsName/g)).toHaveLength(1);
     expect(view.indexOf("<SealedSettingsName")).toBeGreaterThan(view.indexOf("openDevice && server.nameSealed"));
+    // The server list: its one provider starts a device only for a list that holds a sealed server, and only where a loader was given
+    const listDevice = readFileSync(path.join(src, "components", "chat", "SealedNamesDevice.tsx"), "utf8");
+    expect(listDevice.match(/<E2eeProvider/g)).toHaveLength(1);
+    expect(listDevice.indexOf("<E2eeProvider")).toBeGreaterThan(listDevice.indexOf("if (!needed || !openDevice)"));
+    expect(client).toContain("needed={data.servers.some((s) => s.nameSealed)}");
+    expect(readFileSync(path.join(src, "components", "chat", "SealedNames.tsx"), "utf8")).not.toMatch(/<E2eeProvider|E2eeClient\.open|import\("@\/lib\/e2ee/);
     expect(readFileSync(path.join(src, "site", "pages", "ServerSettingsPage.tsx"), "utf8")).not.toContain("openDevice");
     expect(client).toContain("<ServerSettingsView lang={useI18n().lang} data={data} openDevice={openDevice} />");
   });

@@ -299,7 +299,22 @@ describe("GET /api/chat/servers", () => {
   });
 
   it("is an empty list for a person with no servers", async () => {
-    expect(await (await SERVERS(get("/api/chat/servers"))).json()).toEqual({ kind: "ok", firstName: "Me", servers: [] });
+    expect(await (await SERVERS(get("/api/chat/servers"))).json()).toEqual({ kind: "ok", viewerId: "u-me", firstName: "Me", servers: [] });
+  });
+
+  it("a server on end-to-end encryption is listed with an empty name and its sealed name: the row's id is never sent as a name", async () => {
+    const sealed = Uint8Array.from({ length: 40 }, (_, i) => i + 3);
+    vi.mocked(prisma.member.findMany).mockResolvedValue([
+      membership("s1", { server: { ...membership("s1").server, name: "row-id-of-server", nameSealed: sealed } }),
+      membership("s2"),
+    ] as never);
+    const body = await (await SERVERS(get("/api/chat/servers"))).json();
+    const byId = Object.fromEntries(body.servers.map((s: { id: string }) => [s.id, s]));
+    expect(byId.s1.name).toBe("");
+    expect(byId.s1.nameSealed).toBe(Buffer.from(sealed).toString("base64url"));
+    expect(byId.s2.name).toBe("Server s2");
+    expect(byId.s2).not.toHaveProperty("nameSealed");
+    expect(JSON.stringify(body)).not.toContain("row-id-of-server");
   });
 
   it("words the newest message in the language asked for", async () => {
@@ -435,7 +450,7 @@ describe("GET /api/chat/servers/[id] and its channel", () => {
     expect(body.server.name).toBe("");
     expect(body.channels[0].nameSealed).toBe(Buffer.from(other).toString("base64url"));
     expect(body.rail).toEqual([
-      { id: "s1", name: "", nameSealed: true, iconId: null, unread: false, mentions: 0 },
+      { id: "s1", name: "", nameSealed: Buffer.from(sealed).toString("base64url"), iconId: null, unread: false, mentions: 0 },
       { id: "s2", name: "Server s2", iconId: null, unread: false, mentions: 0 },
     ]);
     expect(body.otherMentions).toBe(0);
@@ -542,8 +557,18 @@ describe("GET /api/chat/servers/[id]/reports", () => {
     vi.mocked(prisma.server.findUnique).mockResolvedValue({ name: "Guild" } as never);
     vi.mocked(loadQueue).mockResolvedValue([row] as never);
     const body = await (await reports()).json();
-    expect(body).toEqual({ kind: "ok", serverId: "s1", serverName: "Guild", showHandled: false, reports: [row] });
+    expect(body).toEqual({ kind: "ok", serverId: "s1", viewerId: "u-me", serverName: "Guild", nameSealed: null, showHandled: false, reports: [row] });
     expect(loadQueue).toHaveBeenCalledWith({ serverId: "s1" }, "u-me", false);
+  });
+
+  it("a server on end-to-end encryption is sent with an empty name and its sealed name, never the row's id", async () => {
+    as(MemberRole.OWNER);
+    const sealed = Uint8Array.from({ length: 40 }, (_, i) => i + 5);
+    vi.mocked(prisma.server.findUnique).mockResolvedValue({ name: "row-id-of-server", nameSealed: sealed } as never);
+    vi.mocked(loadQueue).mockResolvedValue([] as never);
+    const body = await (await reports()).json();
+    expect(body).toMatchObject({ serverName: "", nameSealed: Buffer.from(sealed).toString("base64url"), viewerId: "u-me" });
+    expect(JSON.stringify(body)).not.toContain("row-id-of-server");
   });
 
   it("show=handled is the handled queue, and any other value is the open one", async () => {
@@ -589,6 +614,15 @@ describe("GET /api/chat/conversations and one conversation", () => {
       rail: [{ id: "s1", name: "Server s1", iconId: null, unread: false, mentions: 0 }],
     });
     expect(typeof body.now).toBe("string");
+  });
+
+  it("the rail of the messages page sends a sealed server's name as empty with the sealed bytes, whether or not the switch is on", async () => {
+    const sealed = Uint8Array.from({ length: 40 }, (_, i) => i + 9);
+    vi.mocked(listConversations).mockResolvedValue([] as never);
+    vi.mocked(prisma.member.findMany).mockResolvedValue([membership("s1", { server: { ...membership("s1").server, name: "row-id-of-server", nameSealed: sealed } })] as never);
+    const body = await (await CONVERSATIONS(get("/api/chat/conversations"))).json();
+    expect(body.rail).toEqual([{ id: "s1", name: "", nameSealed: Buffer.from(sealed).toString("base64url"), iconId: null, unread: false, mentions: 0 }]);
+    expect(JSON.stringify(body)).not.toContain("row-id-of-server");
   });
 
   it("a conversation of the person's is open, with the other person in the public shape and whether they may send", async () => {

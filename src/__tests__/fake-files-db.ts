@@ -168,7 +168,7 @@ export function createFakeFilesDb() {
         if (where.members) {
           return servers
             .filter((s) => s.ownerId === where.ownerId)
-            .map((s) => ({ id: s.id, name: s.name, _count: { members: members.filter((m) => m.serverId === s.id && m.userId !== where.ownerId).length } }))
+            .map((s) => ({ id: s.id, name: s.name, nameSealed: s.nameSealed ?? null, _count: { members: members.filter((m) => m.serverId === s.id && m.userId !== where.ownerId).length } }))
             .filter((s) => s._count.members > 0);
         }
         return servers.filter((s) => s.ownerId === where.ownerId && (s as { iconId?: string | null }).iconId).map((s) => ({ iconId: (s as { iconId?: string | null }).iconId }));
@@ -275,7 +275,7 @@ export function createFakeFilesDb() {
           const conversation = conversations.find((c) => c.id === a.conversationId);
           return {
             ...a,
-            channel: channel ? { name: channel.name, server: servers.find((s) => s.id === channel.serverId) } : null,
+            channel: channel ? { name: channel.name, nameSealed: channel.nameSealed ?? null, server: servers.find((s) => s.id === channel.serverId) } : null,
             conversation: conversation ? { ...conversation, userOne: userOf(conversation.userOneId), userTwo: userOf(conversation.userTwoId) } : null,
           };
         });

@@ -71,6 +71,12 @@ describe("DELETE /api/user/delete for an owner", () => {
     expect(deleteClerkUser).not.toHaveBeenCalled();
   });
 
+  it("lists a server on end-to-end encryption by an empty name, never by the row's id that stands in its name", async () => {
+    Object.assign(db.servers.find((x) => x.id === "s1")!, { name: "s1", nameSealed: new Uint8Array(40).fill(3) });
+    const res = await deleteAccount();
+    expect(res.body.servers[0]).toEqual({ id: "s1", name: "", otherMembers: 1 });
+  });
+
   it("stays refused for the servers still left, and goes through once none has anyone else in it", async () => {
     // s1 is handed over (bob owns it, alice stays as a moderator): alice is no longer its owner
     db.servers.find((s) => s.id === "s1")!.ownerId = "bob";

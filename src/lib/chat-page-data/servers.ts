@@ -1,3 +1,4 @@
+import { shownName, sealedOnWire } from "@/lib/sealed-names";
 import type { User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { roleCanShareInvite } from "@/lib/rbac";
@@ -86,7 +87,8 @@ export async function loadServersPage(user: User, lang: Lang): Promise<ServersPa
         at: (last?.sentAt ?? m.createdAt).getTime(),
         summary: {
           id: m.server.id,
-          name: m.server.name,
+          name: shownName(m.server),
+          ...(m.server.nameSealed && { nameSealed: sealedOnWire(m.server.nameSealed)! }),
           ...(roleCanShareInvite(m.role) && inviteSummary(m.server.invites)),
           isRestricted: m.server.isRestricted,
           description: m.server.description,
@@ -107,5 +109,5 @@ export async function loadServersPage(user: User, lang: Lang): Promise<ServersPa
     .sort((a, b) => b.at - a.at)
     .map((entry) => entry.summary);
 
-  return { kind: "ok", firstName: displayName(user).split(/\s+/)[0], servers };
+  return { kind: "ok", viewerId: user.id, firstName: displayName(user).split(/\s+/)[0], servers };
 }

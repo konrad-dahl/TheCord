@@ -1,3 +1,4 @@
+import { shownName } from "@/lib/sealed-names";
 import { prisma } from "@/lib/prisma";
 import { acceptMentions, tokenIds } from "@/lib/mentions";
 import { notificationText } from "@/lib/notifications";
@@ -86,7 +87,7 @@ export async function announceMentions(input: {
     const [channel, people] = await Promise.all([
       prisma.channel.findFirst({
         where: { id: input.channelId, serverId: input.serverId },
-        select: { name: true, server: { select: { name: true } } },
+        select: { name: true, nameSealed: true, server: { select: { name: true, nameSealed: true } } },
       }),
       prisma.user.findMany({ where: { id: { in: tokenIds(input.content) } }, select: PUBLIC_USER_SELECT }),
     ]);
@@ -103,9 +104,9 @@ export async function announceMentions(input: {
           reason,
           messageId: input.messageId,
           serverId: input.serverId,
-          serverName: channel.server.name,
+          serverName: shownName(channel.server),
           channelId: input.channelId,
-          channelName: channel.name,
+          channelName: shownName(channel),
           author: input.author,
           text,
         },

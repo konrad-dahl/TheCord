@@ -10,6 +10,7 @@ import Icon from "@/components/Icon";
 import InviteControls from "@/components/InviteControls";
 import LeaveServerButton from "@/components/LeaveServerButton";
 import ServersList from "@/components/ServersList";
+import SealedNamesDevice from "@/components/chat/SealedNamesDevice";
 import EncryptedServerWorkspace from "@/components/chat/EncryptedServerWorkspace";
 import MembersList from "@/components/chat/MembersList";
 import { Panel, PanelTrack } from "@/components/chat/Panels";
@@ -21,6 +22,7 @@ import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import DirectWorkspace from "@/components/direct/DirectWorkspace";
 import EncryptedDirectWorkspace from "@/components/direct/EncryptedDirectWorkspace";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
+import SealedSettingsName from "@/components/settings/SealedSettingsName";
 import ServerNotificationButton from "@/components/notifications/ServerNotificationButton";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -32,11 +34,13 @@ import { pathTo } from "@/site/routes";
 /** Opens the person's device for the groups under it; the chat client gives the loader of its lazy chunk (e2ee-loader.ts). */
 export type OpenDevice = (profile: string) => ReturnType<NonNullable<ComponentProps<typeof E2eeProvider>["open"]>>;
 
-export function ServersScreen({ data }: { data: ServersPage }) {
+export function ServersScreen({ data, openDevice }: { data: ServersPage; openDevice: OpenDevice }) {
   return (
-    <div className="page">
-      <ServersList initialServers={data.servers} firstName={data.firstName} />
-    </div>
+    <SealedNamesDevice needed={data.servers.some((s) => s.nameSealed)} profile={data.viewerId} openDevice={openDevice}>
+      <div className="page">
+        <ServersList initialServers={data.servers} firstName={data.firstName} />
+      </div>
+    </SealedNamesDevice>
   );
 }
 
@@ -69,8 +73,16 @@ export function ServerSettingsScreen({ data, openDevice }: { data: ServerSetting
 }
 
 /** A server's queue of reports: the body ReportsPage draws, from the answer of /api/chat/servers/[id]/reports. */
-export function ReportsScreen({ data }: { data: ReportsOk }) {
-  return <ReportsView lang={useI18n().lang} data={data} />;
+export function ReportsScreen({ data, openDevice }: { data: ReportsOk; openDevice: OpenDevice }) {
+  const view = <ReportsView lang={useI18n().lang} data={data} />;
+  // A server on end-to-end encryption: the device opens its name for the page's heading
+  return data.serverId && data.nameSealed ? (
+    <SealedSettingsName serverId={data.serverId} nameSealed={data.nameSealed} profile={data.viewerId} openDevice={openDevice}>
+      {view}
+    </SealedSettingsName>
+  ) : (
+    view
+  );
 }
 
 export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageOk; serverId: string; openDevice: OpenDevice }) {

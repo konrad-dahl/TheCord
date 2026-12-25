@@ -1,3 +1,4 @@
+import { shownName } from "@/lib/sealed-names";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withStorableParams } from "@/lib/path-params";
@@ -42,8 +43,8 @@ export const POST = guardMutation(withStorableParams(async function POST(request
       if (result.reason === "not_owner") return NextResponse.json({ error: "Forbidden: Only the server owner can delete the earlier messages" }, { status: 403 });
       return NextResponse.json({ error: result.reason }, { status: 409 });
     }
-    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { name: true, e2eeEnabledAt: true, legacyPurgedAt: true } });
-    if (server) publish(serverId, { type: "server.updated", name: server.name });
+    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { name: true, nameSealed: true, e2eeEnabledAt: true, legacyPurgedAt: true } });
+    if (server) publish(serverId, { type: "server.updated", name: shownName(server) });
     return NextResponse.json({
       deleted: result.deleted,
       vacuumed: result.vacuumed,

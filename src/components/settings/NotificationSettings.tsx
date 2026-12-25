@@ -94,10 +94,10 @@ export default function NotificationSettings({ servers, closedPush = false }: { 
           <ul className="notification-servers">
             {servers.map((server) => (
               <li key={server.id}>
-                <p className="notification-server-name">{server.name}</p>
+                <p className="notification-server-name">{server.name || t.sealedChannels.serverNameLocked}</p>
                 <NotificationChoices
                   role="radio"
-                  label={t.notifications.serverGroup(server.name)}
+                  label={t.notifications.serverGroup(server.name || t.sealedChannels.serverNameLocked)}
                   value={levels[server.id] ?? null}
                   busy={saving === server.id}
                   onPick={(level) => void choose(server.id, level)}

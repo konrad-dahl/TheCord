@@ -28,6 +28,17 @@ export type SwitchNames = z.infer<typeof switchNamesSchema>;
 /** The same names as they travel in the request: base64url text, which is what a device sends and what `SwitchNames` is parsed from. */
 export type SwitchNamesOnWire = z.input<typeof switchNamesSchema>;
 
+/**
+ * What a page, an API answer or an event may carry as a server's name. A server on end-to-end encryption holds its own id in the
+ * `name` column (the real name is sealed), so the id is never sent in the name's place: the name is empty, `nameSealed` says so, and a
+ * device that holds the key opens the sealed bytes. A reader that has no device (the main origin, an export, a push) shows a placeholder.
+ */
+export const shownName = (row: { name: string; nameSealed?: Uint8Array | null }): string => (row.nameSealed ? "" : row.name);
+
+/** The words an export or a server-written text uses for a name that only a member's device can open (the pages use the dictionary's). */
+export const SEALED_SERVER_TEXT = "Encrypted server";
+export const SEALED_CHANNEL_TEXT = "Encrypted channel";
+
 /** A new row's id and the placeholder its `name` holds: the same text, so it is unique wherever a name has to be. */
 export function opaqueId(): { id: string; name: string } {
   const id = globalThis.crypto.randomUUID();

@@ -1,3 +1,4 @@
+import { shownName } from "@/lib/sealed-names";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { withStorableParams } from "@/lib/path-params";
@@ -50,8 +51,8 @@ export const POST = guardMutation(withStorableParams(async function POST(request
         ? NextResponse.json({ error: result.reason }, { status: 409 })
         : NextResponse.json({ error: "Forbidden: Only the server owner can switch it to end-to-end encryption" }, { status: 403 });
     }
-    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { name: true, e2eeEnabledAt: true, legacyPurgedAt: true } });
-    if (server) publish(serverId, { type: "server.updated", name: server.name });
+    const server = await prisma.server.findUnique({ where: { id: serverId }, select: { name: true, nameSealed: true, e2eeEnabledAt: true, legacyPurgedAt: true } });
+    if (server) publish(serverId, { type: "server.updated", name: shownName(server) });
     return NextResponse.json({ status: server ? toCutoverStatus(server) : null });
   } catch (error) {
     console.error("POST /api/servers/[id]/e2ee/switch error:", error);

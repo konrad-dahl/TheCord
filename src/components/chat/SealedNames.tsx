@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import Avatar from "@/components/Avatar";
+import { useE2ee } from "@/components/e2ee/E2eeProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 
 /**
@@ -11,6 +12,62 @@ import { useI18n } from "@/i18n/I18nProvider";
  * name key, or a neutral placeholder while this device holds no key yet.
  */
 const Opened = createContext<{ name: string | null } | null>(null);
+
+/**
+ * The names this page session has opened, by server and sealed bytes: a list, the rail and a server's own page draw a name at once when
+ * any of them opened it before. It lives in the page's memory only (a reload opens the names again on the device) and is keyed by the
+ * sealed bytes, so a renamed server is opened afresh.
+ */
+const openedNames = new Map<string, string>();
+const keyOf = (id: string, sealed: string) => `${id}\u0000${sealed}`;
+/** A name this device opened, kept for the other places that draw it. */
+export function rememberServerName(id: string, sealed: string, name: string): void {
+  openedNames.set(keyOf(id, sealed), name);
+}
+
+/**
+ * The names of a list of servers (the server list, the rail), each as an object: the name, or the placeholder while it is `locked`.
+ * The names of servers on end-to-end encryption are opened on the person's device, one device for the page (the provider above this
+ * component opens it, and only where a server of the list is sealed); where there is no device (the main origin) they stay locked.
+ * A plain name is returned as it is.
+ */
+export function useSealedServerNames(servers: { id: string; name: string; nameSealed?: string | null }[]): (server: { id: string; name: string; nameSealed?: string | null }) => { name: string; locked: boolean } {
+  const { t } = useI18n();
+  const phase = useE2ee();
+  const client = phase?.kind === "open" ? phase.client : null;
+  const [, opened] = useState(0);
+
+  useEffect(() => {
+    if (!client) return;
+    const todo = servers.filter((s) => s.nameSealed && !openedNames.has(keyOf(s.id, s.nameSealed)));
+    if (todo.length === 0) return;
+    let live = true;
+    void (async () => {
+      let found = false;
+      for (const s of todo) {
+        try {
+          const name = await client.names.serverName(s.id, s.nameSealed);
+          if (name) {
+            openedNames.set(keyOf(s.id, s.nameSealed!), name);
+            found = true;
+          }
+        } catch {
+          // A closed device or a name that does not open stays locked
+        }
+      }
+      if (live && found) opened((n) => n + 1);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [client, servers]);
+
+  return (s) => {
+    if (!s.nameSealed) return { name: s.name, locked: false };
+    const name = openedNames.get(keyOf(s.id, s.nameSealed));
+    return name ? { name, locked: false } : { name: t.sealedChannels.serverNameLocked, locked: true };
+  };
+}
 
 /** Held by EncryptedServerWorkspace: `name` is the opened name, or null while the device cannot open it. */
 export function SealedServerName({ name, children }: { name: string | null; children: ReactNode }) {
@@ -43,5 +100,5 @@ export function ServerNameText({ plain, sealed }: { plain: string; sealed: boole
 /** The server's icon: the picture when there is one, else the first letter of the opened name (a question mark while there is none). */
 export function ServerIcon({ plain, sealed, pictureId, className }: { plain: string; sealed: boolean; pictureId: string | null; className: string }) {
   const { name, locked } = useServerName(plain, sealed);
-  return <Avatar className={className} name={locked ? "" : name} pictureId={pictureId} />;
+  return <Avatar className={className} name={locked ? "" : name} locked={locked} pictureId={pictureId} />;
 }

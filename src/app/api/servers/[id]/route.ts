@@ -15,7 +15,7 @@ import { attachmentIdsWhere } from "@/lib/attachments-db";
 import { removeStoredFiles } from "@/lib/uploads";
 import { guardMutation } from "@/lib/same-origin";
 import { closeRooms, voiceChannelIdsOf } from "@/lib/voice-db";
-import { sealedOnWire } from "@/lib/sealed-names";
+import { sealedOnWire, shownName } from "@/lib/sealed-names";
 
 /**
  * GET /api/servers/[id]
@@ -65,7 +65,7 @@ export const GET = withStorableParams(async function GET(
 
   return NextResponse.json({
     id: server.id,
-    name: server.name,
+    name: shownName(server),
     ...(server.nameSealed && { nameSealed: sealedOnWire(server.nameSealed) }),
     ...(showInvite && inviteSummary(server.invites)),
     ...(showInvite && { requireApproval: server.requireApproval }),
@@ -158,13 +158,13 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
   });
 
   // The write has committed: a new name reaches every open client of the server
-  if (validatedData.name !== undefined || sealedName !== undefined) publish(serverId, { type: "server.updated", name: server.name });
+  if (validatedData.name !== undefined || sealedName !== undefined) publish(serverId, { type: "server.updated", name: shownName(server) });
 
   // Step 5: Return updated server, with the invite code for whoever may share it
   const showInvite = await canGenerateInvite(user.id, serverId);
   return NextResponse.json({
     id: server.id,
-    name: server.name,
+    name: shownName(server),
     ...(server.nameSealed && { nameSealed: sealedOnWire(server.nameSealed) }),
     ...(showInvite && inviteSummary(server.invites)),
     ...(showInvite && { requireApproval: server.requireApproval }),

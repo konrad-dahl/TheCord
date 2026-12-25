@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getVerifiedUser } from "@/lib/auth";
 import { requireFreshProof } from "@/lib/second-factor/gate";
 import { prisma } from "@/lib/prisma";
+import { shownName } from "@/lib/sealed-names";
 import { deleteClerkUser } from "@konrad-dahl/clerk-kit/next";
 import { endStreams } from "@/lib/realtime/stream-guard";
 import { publish } from "@/lib/realtime/bus";
@@ -61,7 +62,7 @@ export const DELETE = guardMutation(async function DELETE(request: NextRequest) 
     // 0. A server with other people in it has to be handed over or deleted first
     const blocking = await prisma.server.findMany({
       where: { ownerId: user.id, members: { some: { userId: { not: user.id } } } },
-      select: { id: true, name: true, _count: { select: { members: { where: { userId: { not: user.id } } } } } },
+      select: { id: true, name: true, nameSealed: true, _count: { select: { members: { where: { userId: { not: user.id } } } } } },
       orderBy: { createdAt: "asc" },
     });
     if (blocking.length > 0) {
@@ -69,7 +70,7 @@ export const DELETE = guardMutation(async function DELETE(request: NextRequest) 
         {
           error: "owner_has_members",
           message: "Hand over or delete the servers you own that have other members first",
-          servers: blocking.map((server) => ({ id: server.id, name: server.name, otherMembers: server._count.members })),
+          servers: blocking.map((server) => ({ id: server.id, name: shownName(server), otherMembers: server._count.members })),
         },
         { status: 409 },
       );

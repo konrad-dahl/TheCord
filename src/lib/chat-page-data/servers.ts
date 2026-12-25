@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { roleCanShareInvite } from "@/lib/rbac";
 import { inviteSummary, liveInvitesInclude } from "@/lib/invites";
 import { displayName } from "@/lib/display-name";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { ago } from "@/lib/relative-time";
 import { mentionsAsText, tokenIds } from "@/lib/mentions";
@@ -103,6 +104,7 @@ export async function loadServersPage(user: User, lang: Lang): Promise<ServersPa
                 ago: ago(last.sentAt, now, t.dateLocale),
               }
             : null,
+          encrypted: e2eeEnabled(),
         },
       };
     })

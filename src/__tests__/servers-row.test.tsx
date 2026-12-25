@@ -21,6 +21,7 @@ const row = (role: string, over: Partial<ServerSummary> = {}): ServerSummary => 
   unread: false,
   mentions: 0,
   last: { author: "Bob", text: "see you at the station", ago: "5 min ago" },
+  encrypted: false,
   ...over,
 });
 
@@ -92,6 +93,20 @@ describe("an owner's row", () => {
     expect(last.textContent).toContain("Bob: see you at the station");
     expect(last.parentElement?.classList.contains("server-row-text")).toBe(true);
     expect(last.previousElementSibling?.classList.contains("server-row-meta")).toBe(true);
+  });
+});
+
+describe("a server with no message to show", () => {
+  it("says there are none only when this server could see them", () => {
+    show("en", [row("GUEST", { last: null })]);
+    expect(rowFor("Server GUEST").textContent).toContain("No messages yet");
+  });
+
+  it("says that the messages are encrypted when it cannot", () => {
+    show("sv", [row("OWNER", { last: null, encrypted: true })]);
+    const text = rowFor("Server OWNER").textContent!;
+    expect(text).toContain("Meddelandena är end-to-end-krypterade");
+    expect(text).not.toContain("Inga meddelanden");
   });
 });
 

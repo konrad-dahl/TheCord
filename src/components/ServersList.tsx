@@ -228,7 +228,7 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                         <span className="server-row-last-time">{server.last.ago}</span>
                       </p>
                     ) : (
-                      <p className="server-row-last server-row-last-empty">{t.servers.noMessages}</p>
+                      <p className="server-row-last server-row-last-empty">{server.encrypted ? t.servers.encryptedMessages : t.servers.noMessages}</p>
                     )}
                   </div>
                   <Link href={pathTo(lang, "server", { id: server.id })} className="btn btn-sm server-row-open">

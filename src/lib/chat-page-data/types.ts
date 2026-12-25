@@ -120,7 +120,10 @@ export interface ServerSummary {
   role: string;
   unread: boolean;
   mentions: number;
+  /** The newest message this server can read, or null. */
   last: { author: string; text: string; ago: string } | null;
+  /** The encryption is on, so a null `last` says nothing about whether there are messages: the server cannot see them. */
+  encrypted: boolean;
 }
 
 export interface ServersPage {

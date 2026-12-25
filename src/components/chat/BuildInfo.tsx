@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
 import { BUILD_VERIFICATION_URL, README_BUILD_KEY, README_BUILD_KEY_URL } from "@/lib/build-key";
 import { useBuildPin } from "@/lib/build-pin";
@@ -21,36 +22,54 @@ export default function BuildInfo() {
   return (
     <details className="build-info" data-build-info>
       <summary>
-        {copy.summary(pin.sequence, commit ? commit.slice(0, 7) : null)}
+        <Icon name="check" size={13} />
+        <span className="build-info-name">{copy.summary}</span>
+        {commit && <code>{commit.slice(0, 7)}</code>}
+        <span className="build-info-toggle">
+          {copy.details} <Icon name="chevron-down" size={13} />
+        </span>
       </summary>
-      <dl>
-        <dt>{copy.sequence}</dt>
-        <dd data-build-info-sequence>{pin.sequence}</dd>
-        <dt>{copy.commit}</dt>
-        <dd data-build-info-commit>{commit ? <code>{commit}</code> : copy.noCommit}</dd>
-        <dt>{copy.fingerprint}</dt>
-        <dd data-build-info-fingerprint>
-          <code>{pin.key}</code>
-        </dd>
-      </dl>
-      <p>{copy.how}</p>
-      <p className="build-info-links">
-        <a href={README_BUILD_KEY_URL} target="_blank" rel="noopener noreferrer">
-          {copy.readmeLink}
-        </a>{" "}
-        <a href={BUILD_VERIFICATION_URL} target="_blank" rel="noopener noreferrer">
-          {copy.docsLink}
-        </a>{" "}
-        {copy.opensInNewTab}
-      </p>
-      {pin.publicKey !== undefined && (
-        <button type="button" className="btn" onClick={() => setChecked(pin.publicKey === README_BUILD_KEY ? "match" : "mismatch")}>
-          {copy.check}
-        </button>
-      )}
+      {/* One row on a wide screen: what was pinned, then what to do with it */}
+      <div className="build-info-row">
+        <dl>
+          <div>
+            <dt>{copy.sequence}</dt>
+            <dd data-build-info-sequence>
+              <code>{pin.sequence}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>{copy.commit}</dt>
+            <dd data-build-info-commit>{commit ? <code>{commit}</code> : copy.noCommit}</dd>
+          </div>
+          <div>
+            <dt>{copy.fingerprint}</dt>
+            <dd data-build-info-fingerprint>
+              <code>{pin.key}</code>
+            </dd>
+          </div>
+        </dl>
+        <div className="build-info-actions">
+          {pin.publicKey !== undefined && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setChecked(pin.publicKey === README_BUILD_KEY ? "match" : "mismatch")}>
+              {copy.check}
+            </button>
+          )}
+          <a href={README_BUILD_KEY_URL} target="_blank" rel="noopener noreferrer">
+            {copy.readmeLink}
+            <span className="sr-only"> {copy.opensInNewTab}</span>
+          </a>
+          <a href={BUILD_VERIFICATION_URL} target="_blank" rel="noopener noreferrer">
+            {copy.docsLink}
+            <span className="sr-only"> {copy.opensInNewTab}</span>
+          </a>
+        </div>
+      </div>
+      {/* The answer to the comparison takes the explanation's place, so the row above it stays where it is */}
+      {checked === null && <p>{copy.how}</p>}
       {checked === "match" && (
-        <p role="status" data-build-info-result="match">
-          {copy.match}
+        <p role="status" className="build-info-match" data-build-info-result="match">
+          <Icon name="check" size={13} /> {copy.match}
         </p>
       )}
       {checked === "mismatch" && (

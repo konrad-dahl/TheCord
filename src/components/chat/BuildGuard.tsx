@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
 import { setBuildPinFrom } from "@/lib/build-pin";
 
@@ -55,13 +56,15 @@ export default function BuildGuard() {
   if (state === "update") {
     return (
       <div className="build-guard" role="alertdialog" aria-labelledby="build-guard-title" aria-describedby="build-guard-body">
-        <strong id="build-guard-title">{t.buildGuard.updateTitle}</strong>
-        <p id="build-guard-body">
-          {t.buildGuard.updateBody} {t.buildGuard.webLimit}
-        </p>
+        <div className="build-guard-text">
+          <strong id="build-guard-title">{t.buildGuard.updateTitle}</strong>
+          <p id="build-guard-body">
+            {t.buildGuard.updateBody} <span className="build-guard-limit">{t.buildGuard.webLimit}</span>
+          </p>
+        </div>
         <button
           type="button"
-          className="btn"
+          className="btn btn-sm"
           disabled={accepting}
           onClick={() => {
             acceptingRef.current = true;
@@ -77,15 +80,18 @@ export default function BuildGuard() {
   if (state === "refused") {
     return (
       <div className="build-guard build-guard-refused" role="alert">
-        <strong>{t.buildGuard.refusedTitle}</strong>
-        <p>{t.buildGuard.refusedBody}</p>
+        <Icon name="warning" size={18} />
+        <div className="build-guard-text">
+          <strong>{t.buildGuard.refusedTitle}</strong>
+          <p>{t.buildGuard.refusedBody}</p>
+        </div>
       </div>
     );
   }
   if (state === "unverified") {
     return (
       <p className="build-guard-note" role="status">
-        {t.buildGuard.unverifiedNotice}
+        <Icon name="warning" size={13} /> {t.buildGuard.unverifiedNotice}
       </p>
     );
   }

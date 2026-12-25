@@ -59,7 +59,7 @@ describe("BuildInfo", () => {
     expect(container.querySelector("[data-build-info-sequence]")?.textContent).toBe("1700000000");
     expect(container.querySelector("[data-build-info-commit]")?.textContent).toBe(COMMIT);
     expect(container.querySelector("[data-build-info-fingerprint]")?.textContent).toBe(fingerprint(README_BUILD_KEY));
-    expect(container.querySelector("summary")?.textContent).toContain("commit 0123456");
+    expect(container.querySelector("summary")?.textContent).toContain("0123456");
     const hrefs = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toContain(BUILD_VERIFICATION_URL);
     expect(hrefs.some((h) => h?.startsWith("https://github.com/konrad-dahl/TheCord#"))).toBe(true);
@@ -92,7 +92,7 @@ describe("BuildInfo", () => {
   it("speaks Swedish", async () => {
     await show("sv");
     await pin("MCowBQYDK2VwAyEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
-    expect(container.querySelector("summary")?.textContent).toContain("Signerad version 1700000000");
+    expect(container.querySelector("summary")?.textContent).toContain("Signerad version");
     await act(async () => container.querySelector("button")!.click());
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Den fästa nyckeln är inte nyckeln i README.");
   });

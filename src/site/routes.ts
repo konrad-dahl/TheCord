@@ -48,6 +48,7 @@ const en = {
   report: "/en/report",
   accessibility: "/en/accessibility",
   notice: "/en/notice",
+  codeCheck: "/en/code-check",
 } as const;
 
 export type RouteKey = keyof typeof en;
@@ -75,6 +76,7 @@ const sv: Record<RouteKey, string> = {
   report: "/rapportera",
   accessibility: "/tillganglighet",
   notice: "/anmalan",
+  codeCheck: "/kodkontroll",
 };
 
 export const routes = { en, sv };
@@ -93,6 +95,7 @@ export const pages: Pair[] = [
   { en: en.report, sv: sv.report },
   { en: en.accessibility, sv: sv.accessibility },
   { en: en.notice, sv: sv.notice },
+  { en: en.codeCheck, sv: sv.codeCheck },
 ];
 
 type Params = {

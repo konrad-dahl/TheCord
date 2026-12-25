@@ -81,6 +81,8 @@ export interface PageCspOptions {
   voiceUrl?: string;
   /** Development needs eval for React's debugging; a production build never gets it. */
   development?: boolean;
+  /** Further hosts the page may read from (fetch), for the one page that needs them. */
+  connectExtra?: string[];
 }
 
 /**
@@ -91,7 +93,7 @@ export interface PageCspOptions {
  * own under *.client.protect.clerk.com and talks to it there. Styles keep 'unsafe-inline', because React's style
  * attributes and Clerk's widgets set them.
  */
-export function pageCsp({ nonce, publishableKey, voiceUrl, development }: PageCspOptions): string {
+export function pageCsp({ nonce, publishableKey, voiceUrl, development, connectExtra = [] }: PageCspOptions): string {
   const clerk = clerkFrontendOrigin(publishableKey);
   const voice = originOf(voiceUrl);
   // The voice server is reached over a WebSocket and over HTTP, whichever of the two the address is written as.
@@ -114,6 +116,7 @@ export function pageCsp({ nonce, publishableKey, voiceUrl, development }: PageCs
         ? [clerk, ...CLERK_PROTECT, CLERK_PROTECT_PROBE, "https://clerk-telemetry.com", "https://*.clerk-telemetry.com", "https://img.clerk.com"]
         : []),
       ...voiceSources,
+      ...connectExtra,
     ],
     "frame-src": clerk ? ["'self'", "https://challenges.cloudflare.com"] : ["'none'"],
     "worker-src": ["'self'", "blob:"],

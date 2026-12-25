@@ -56,6 +56,8 @@ class FakeServer {
   staleShell: string | null = null;
   // Answers a page with a body that was already read, as a response whose stream was used up
   usedUp = false;
+  // The reason the server gives when it has stopped serving the chat client itself (src/lib/build-stop-page.ts), or null
+  stopped: { reason: string; status?: number } | null = null;
 
   publish({ sequence, files, signer, key = signer.publicKey, worker = this.files.get("/chat-sw.js") ?? "worker", logged = true }: { sequence: number; files: Record<string, string>; signer: ReturnType<typeof keyPair>; key?: string; worker?: string; logged?: boolean }) {
     this.files = new Map(Object.entries(files).map(([path, body]) => [path, body]));
@@ -81,6 +83,9 @@ class FakeServer {
     if (target) return new Response(null, { status: 302, headers: { location: target } });
     const data = this.json.get(path);
     if (data !== undefined) return new Response(data, { headers: { "content-type": "application/json" } });
+    if (this.pages.has(path) && this.stopped) {
+      return new Response("<h1>Text the server wrote</h1>", { status: this.stopped.status ?? 503, headers: { "content-type": "text/html; charset=utf-8", "x-chat-stopped": this.stopped.reason } });
+    }
     if (this.pages.has(path)) {
       this.cacheModes.push(request.cache);
       const shell = this.files.get("/chat-shell.html") ?? "";
@@ -601,6 +606,33 @@ describe("a proof of inclusion", () => {
       const copy = structuredClone(real);
       change(copy);
       expect((await verifyRekorInclusion(copy, crypto)).ok).toBe(false);
+    }
+  });
+});
+
+describe("a server that has stopped its own chat client", () => {
+  it("shows the worker's own page for the reason it names, none of the server's words, and the shell again when the server is back", async () => {
+    const { server, guard } = await installed();
+    server.stopped = { reason: "files_differ" };
+    const page = (await guard.onFetch(navigate("/servers/1")))!;
+    expect(page.status).toBe(503);
+    const html = await page.text();
+    expect(html).toContain("The chat is paused");
+    expect(html).toContain("Chatten är pausad");
+    expect(html).toContain("<code>files_differ</code>");
+    expect(html).not.toContain("Text the server wrote");
+    expect(html).not.toContain("refused");
+    server.stopped = null;
+    expect(await (await guard.onFetch(navigate("/servers/1")))?.text()).toBe(SHELL1);
+  });
+
+  it("takes only a reason of letters and underscores on a 503, and refuses any other page that is not the shell", async () => {
+    const { server, guard } = await installed();
+    for (const stopped of [{ reason: "<script>x</script>" }, { reason: "files_differ", status: 200 }, { reason: "Files-Differ" }]) {
+      server.stopped = stopped;
+      const page = (await guard.onFetch(navigate("/servers/1")))!;
+      expect(page.status, stopped.reason).toBe(503);
+      expect(await page.text(), stopped.reason).toContain("was refused");
     }
   });
 });

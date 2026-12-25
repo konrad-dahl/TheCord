@@ -518,6 +518,22 @@ function createBuildGuard(env) {
 
   const isHtml = (response) => /^\s*text\/html\b/i.test(response.headers.get("content-type") ?? "");
 
+  /** The reason a server gives when it has stopped serving the chat client itself (status 503, `X-Chat-Stopped`, letters and underscores only), or null. */
+  const stoppedReason = (response) => {
+    const reason = response.headers.get("x-chat-stopped") ?? "";
+    return response.status === 503 && /^[a-z_]{1,40}$/.test(reason) ? reason : null;
+  };
+
+  /** The worker's own words for a stopped chat: none of the server's page is shown, so the server cannot put its own text in the worker's place. */
+  function stoppedPage(reason) {
+    return page(
+      "TheCord paused / pausad",
+      `<h1>The chat is paused</h1><p>The server found that the files the chat runs from do not match the version its owner signed, and has stopped handing out the chat. What was already sent is kept. Text you have not sent yet stays in a tab you already have open. It comes back by itself when the files match again: try again in a minute.</p><p>Reason: <code>${escapeHtml(reason)}</code></p>` +
+        `<h1>Chatten är pausad</h1><p>Servern upptäckte att filerna chatten körs från inte stämmer med den version som ägaren har signerat, och har slutat dela ut chatten. Det som redan är skickat finns kvar. Text du inte hunnit skicka ligger kvar i en flik du redan har öppen. Chatten kommer tillbaka av sig själv när filerna stämmer igen: försök igen om en minut.</p><p>Orsak: <code>${escapeHtml(reason)}</code></p>`,
+      503,
+    );
+  }
+
   /** The same navigation again, past the browser's HTTP cache. */
   function fetchFresh(request) {
     return network(new Request(request, { cache: "no-store" }));
@@ -538,6 +554,7 @@ function createBuildGuard(env) {
     }
     // A redirect, JSON, an image: not a page, and passed on as it came
     if (!isHtml(response)) return { response };
+    if (stoppedReason(response)) return { stopped: stoppedReason(response) };
     let fresh = request.cache === "no-store";
     let body = response.bodyUsed ? null : await response.arrayBuffer();
     if (body === null || (!fresh && (!expected || (await sha384(body)) !== expected))) {
@@ -548,6 +565,7 @@ function createBuildGuard(env) {
       }
       fresh = true;
       if (!isHtml(response)) return { response };
+      if (stoppedReason(response)) return { stopped: stoppedReason(response) };
       body = response.bodyUsed ? null : await response.arrayBuffer();
     }
     if (!expected || body === null || (await sha384(body)) !== expected) return { mismatch: true };
@@ -566,6 +584,7 @@ function createBuildGuard(env) {
     if (!pin) return null;
     const answer = await guardedPage(request, pin.parsed.files[SHELL_FILE]);
     if (!answer) return null;
+    if (answer.stopped) return stoppedPage(answer.stopped);
     if (answer.response) return answer.response;
     // Not the pinned shell, or the manifest names none: nothing the server sent is loaded. A newer signed build may be why.
     if ((await evaluate()) === "update") return updatePage(await readSlot("candidate"), url);

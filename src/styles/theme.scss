@@ -9855,3 +9855,56 @@ input.sf-backup-input {
     min-height: 44px;
   }
 }
+
+// The page that says how the chat's code is checked (/en/code-check, /kodkontroll)
+.code-check-facts {
+  display: grid;
+  gap: var(--space-md);
+  margin: 0;
+
+  dt {
+    font-size: var(--font-size-sm);
+    color: var(--color-text-tertiary);
+  }
+
+  dd {
+    margin: var(--space-xs) 0 0;
+    color: var(--color-text-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  code {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-primary);
+    background: none;
+    border: 0;
+    padding: 0;
+  }
+}
+
+.code-check-code {
+  max-width: 40rem;
+  margin: var(--space-sm) 0 0;
+  padding: var(--space-md);
+  overflow-x: auto;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-relaxed);
+  color: var(--color-text-primary);
+
+  code {
+    background: none;
+    border: 0;
+    padding: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+.code-check-outside {
+  display: contents;
+}

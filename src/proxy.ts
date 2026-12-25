@@ -7,6 +7,9 @@ import { BROWSER_COOKIE, BROWSER_COOKIE_MAX_AGE, BROWSER_HEADER, browserIdFor, w
 import { CHAT_HEADERS, DATA_CSP, PAGE_CSP_HEADER, chatCsp, generateNonce, pageCsp } from '@/lib/csp';
 import { readVoiceConfig } from '@/lib/voice/config';
 import { CHAT_HEADER, chatServes, chatSplit, chatTarget, isChatPath, originOfRequest } from '@/lib/chat-origin';
+import { currentBuildStop } from '@/lib/build-stop';
+import { stopFileResponse, stopResponse } from '@/lib/build-stop-page';
+import { langOf, matchRoute } from '@/site/routes';
 
 // Clerk's proxy, or a pass-through in demo mode (the kit decides), which also tells this file whether the request carries a
 // session (src/lib/session-proxy.ts). It needs no store, so this file never imports the database.
@@ -78,6 +81,8 @@ const clerkProxy = createSessionProxy().withMiddleware((request, _event, session
         publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
         voiceUrl,
         development,
+        // The page that says how the chat's code is checked reads the last outside check from GitHub in the visitor's browser
+        connectExtra: matchRoute(langOf(request.nextUrl.pathname), request.nextUrl.pathname)?.key === 'codeCheck' ? ['https://api.github.com'] : [],
       });
   headers.set('content-security-policy', csp);
   let response: NextResponse;
@@ -92,6 +97,24 @@ const clerkProxy = createSessionProxy().withMiddleware((request, _event, session
   return withBrowserCookie(response, browser, session.signedIn);
 });
 
+// The server's own stop (src/lib/build-stop.ts): while the files the chat client is made of do not match the signed build, the chat
+// origin answers its pages with the stop page and its script, style and worker files with a 503. The main origin, the API and the
+// published manifest are untouched. A path that only reaches this proxy for this check (Next's static files and the worker, which the
+// matcher below adds) goes straight on when nothing is stopped.
+function isClientFile(pathname: string): boolean {
+  return pathname.startsWith('/_next/static/') || pathname.startsWith('/chat-app/') || pathname === '/chat-sw.js' || pathname === '/chat-shell.html';
+}
+async function stopGate(request: NextRequest): Promise<NextResponse | null> {
+  const { pathname } = request.nextUrl;
+  const split = chatSplit();
+  const onChat = split !== null && originOfRequest(request.headers, split) === 'chat';
+  if (onChat && (isChatPath(pathname) || isClientFile(pathname))) {
+    const state = await currentBuildStop();
+    if (state.status === 'stopped') return isChatPath(pathname) || pathname === '/chat-shell.html' ? stopResponse(state, split.main) : stopFileResponse(state);
+  }
+  return pathname.startsWith('/_next/') || pathname === '/chat-sw.js' ? NextResponse.next() : null;
+}
+
 // Next copies a request body for this proxy before it runs, up to proxyClientMaxBodySize (1 MB, in next.config.ts), so
 // the copy a visitor who is not signed in can make us hold is 1 MB. A request that says it is bigger is answered here
 // before Clerk is asked anything, and the connection is closed so the rest of the body is not read. A body that does
@@ -103,6 +126,8 @@ export default async function proxy(request: NextRequest, event: NextFetchEvent)
       { status: 413, headers: { Connection: 'close', 'Content-Security-Policy': DATA_CSP, 'Cache-Control': API_NO_STORE } },
     );
   }
+  const gate = await stopGate(request);
+  if (gate) return gate;
   const response = await clerkProxy(request, event);
   // What Clerk answers itself (a redirect to sign in, a handshake) is not a page, so it can load nothing. A page already
   // carries its own policy, in whichever header PAGE_CSP_HEADER names, and never gets this one on top: two policies are
@@ -127,5 +152,8 @@ export const config = {
     // The API paths are in this pattern as well. The chat client's service worker, the push worker and the published build manifest
     // (/.well-known/thecord) are public files that must answer the same to everyone, with no sign-in redirect or handshake.
     '/((?!_next|chat-sw\\.js$|push-sw\\.js$|\\.well-known/thecord/|api/user/avatar/?$|api/servers/[^/]+/icon/?$|api/servers/[^/]+/channels/[^/]+/attachments/?$|api/conversations/[^/]+/attachments/?$).*)',
+    // Only for the server's own stop: the chat client's static files and its worker, which stop for nothing else and never reach Clerk
+    '/_next/static/:path*',
+    '/chat-sw.js',
   ],
 };

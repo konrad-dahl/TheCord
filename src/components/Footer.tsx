@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useI18n } from "@/i18n/I18nProvider";
+import { codeCheckText } from "@/i18n/build-check";
 import { pathTo } from "@/site/routes";
 
 export default function Footer({ signedIn }: { signedIn: boolean }) {
@@ -28,6 +29,9 @@ export default function Footer({ signedIn }: { signedIn: boolean }) {
           </Link>
           <Link className="footer-link" href={pathTo(lang, "accessibility")}>
             {t.footer.accessibility}
+          </Link>
+          <Link className="footer-link" href={pathTo(lang, "codeCheck")}>
+            {codeCheckText[lang].footerLink}
           </Link>
         </div>
         <div className="footer-bottom">

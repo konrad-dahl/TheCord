@@ -1,0 +1,84 @@
+name: Outside check
+
+# Looks at what https://chat.thecord.konradsystems.se really serves, from GitHub's machines and not from the server, every few
+# minutes, and compares it with a build the owner signed (the key is the one in this repository's README, never the one the origin
+# publishes) and that Sigstore's public Rekor log holds. A difference, an old signed build served again, a missing or stale
+# signature, or a build that stays unsigned past the limit in scripts/lib/outside-limits.json fails this run and rings the phone
+# once; the phone is told again when it is over. GitHub, Rekor or the network being down is not a difference: the run ends green
+# with a warning ("could not verify") and rings nothing, and only when twelve in a row could not look does it end red and send one
+# quiet note, so a bad hour at GitHub is not a mail every five minutes. docs/build-verification.md ("The outside check").
+#
+# The phone path is the one in docs/outside-watch.md: a push to a secret topic on ntfy.sh, which does not touch the server. The topic
+# is the repository secret OUTSIDE_NTFY_TOPIC. A watcher that has stopped running cannot say so itself:
+# scripts/outside-check-heartbeat.sh runs on the outside node and does.
+#
+# Nothing here writes to the repository or the server. The only state is a small cache entry (which incident is open, when a new
+# unsigned build was first seen).
+on:
+  schedule:
+    # Every five minutes (GitHub's shortest), offset from the top of the hour where its queue is longest. GitHub runs these when it
+    # can: a run may start several minutes late, and a run may be skipped under load.
+    - cron: "2-57/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      origin:
+        description: The chat origin to check, as an https address (default is the repository variable CHECK_ORIGIN, else https://chat.thecord.konradsystems.se)
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: outside-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: What the chat origin serves, seen from outside
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: The book of open incidents from the last run
+        uses: actions/cache/restore@v6
+        with:
+          path: state
+          key: outside-check-state-none
+          restore-keys: outside-check-state-
+      - name: Read what the origin serves and compare it with what the owner signed
+        id: check
+        continue-on-error: true
+        env:
+          ORIGIN: ${{ inputs.origin || vars.CHECK_ORIGIN || 'https://chat.thecord.konradsystems.se' }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          case "$ORIGIN" in https://*) ;; *) echo "The origin must be an https address"; exit 2 ;; esac
+          mkdir -p state result
+          node scripts/outside-check.mjs --origin "$ORIGIN" --state state/state.json --out result/result.json
+      - name: Tell the phone what changed (once per incident, and when it is over)
+        if: always() && hashFiles('result/result.json') != ''
+        env:
+          OUTSIDE_NTFY_TOPIC: ${{ secrets.OUTSIDE_NTFY_TOPIC }}
+        run: node scripts/outside-notify.mjs result/result.json
+      - name: Keep the book
+        if: always() && hashFiles('result/result.json') != ''
+        id: book
+        run: echo "changed=$(node -p 'JSON.parse(require("fs").readFileSync("result/result.json","utf8")).changed')" >> "$GITHUB_OUTPUT"
+      - name: Save the book
+        if: always() && steps.book.outputs.changed == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: state
+          key: outside-check-state-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: The run is red unless the build checked out
+        if: steps.check.outcome == 'failure'
+        run: |
+          echo "The outside check found a difference, or has not been able to verify for twelve runs in a row: see the step above."
+          exit 1

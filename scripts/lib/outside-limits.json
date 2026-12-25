@@ -1,0 +1,8 @@
+{
+  "unsignedMinutes": 15,
+  "handoverMinutes": 15,
+  "swapMinutes": 10,
+  "checkSeconds": 60,
+  "confirmSeconds": 75,
+  "blindRuns": 12
+}

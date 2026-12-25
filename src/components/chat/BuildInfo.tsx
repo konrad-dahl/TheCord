@@ -3,6 +3,8 @@
 import { useState } from "react";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
+import { codeCheckText } from "@/i18n/build-check";
+import { pathTo } from "@/site/routes";
 import { BUILD_VERIFICATION_URL, README_BUILD_KEY, README_BUILD_KEY_URL } from "@/lib/build-key";
 import { useBuildPin } from "@/lib/build-pin";
 
@@ -13,7 +15,7 @@ import { useBuildPin } from "@/lib/build-pin";
  * nothing runs but on the worker's message and the press.
  */
 export default function BuildInfo() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const pin = useBuildPin();
   const [checked, setChecked] = useState<"match" | "mismatch" | null>(null);
   if (!pin) return null;
@@ -61,6 +63,11 @@ export default function BuildInfo() {
           </a>
           <a href={BUILD_VERIFICATION_URL} target="_blank" rel="noopener noreferrer">
             {copy.docsLink}
+            <span className="sr-only"> {copy.opensInNewTab}</span>
+          </a>
+          {/* The page on the main origin that says who checks the code from outside; the chat origin sends the address there */}
+          <a href={pathTo(lang, "codeCheck")} target="_blank" rel="noopener noreferrer" data-build-info-check>
+            {codeCheckText[lang].stripLink}
             <span className="sr-only"> {copy.opensInNewTab}</span>
           </a>
         </div>

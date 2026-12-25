@@ -130,7 +130,7 @@ export function Answered({ screen, answer, place, assign, openDevice }: { screen
     case "ok":
       break;
   }
-  if (screen.key === "serverSettings") return <ServerSettingsScreen data={answer as Extract<ServerSettingsPage, { kind: "ok" }>} />;
+  if (screen.key === "serverSettings") return <ServerSettingsScreen data={answer as Extract<ServerSettingsPage, { kind: "ok" }>} openDevice={openDevice} />;
   if (screen.key === "serverReports") return <ReportsScreen data={answer as Extract<ReportsPage, { kind: "ok" }>} />;
   if (screen.key === "servers") return <ServersScreen data={answer as ServersPage} />;
   if (screen.key === "messages" || screen.key === "conversation") return <MessagesScreen data={answer as Extract<MessagesPage, { kind: "ok" }>} openDevice={openDevice} />;

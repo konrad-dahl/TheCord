@@ -4,21 +4,25 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import PictureControl from "@/components/settings/PictureControl";
 import { useI18n } from "@/i18n/I18nProvider";
+import { useServerName } from "@/components/chat/SealedNames";
 import { SERVER_DESCRIPTION_MAX } from "@/lib/pictures";
 import { characterCount } from "@/lib/validations/plain-text";
 
 interface ServerIdentityFormProps {
   serverId: string;
   serverName: string;
+  /** The server is on end-to-end encryption: the letter of the icon is the opened name's, or none. */
+  sealed?: boolean;
   iconId: string | null;
   description: string | null;
 }
 
 /** The owner's form for what a server says about itself: its icon (set at once, as a file is chosen) and its description. */
-export default function ServerIdentityForm({ serverId, serverName, iconId, description }: ServerIdentityFormProps) {
+export default function ServerIdentityForm({ serverId, serverName, sealed = false, iconId, description }: ServerIdentityFormProps) {
   const router = useRouter();
   const { t, err } = useI18n();
   const s = t.serverSettings;
+  const shown = useServerName(serverName, sealed);
   const [text, setText] = useState(description ?? "");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
@@ -55,7 +59,7 @@ export default function ServerIdentityForm({ serverId, serverName, iconId, descr
     <div className="server-identity">
       <div className="server-identity-icon">
         <h3 className="settings-subheading">{s.iconLabel}</h3>
-        <PictureControl name={serverName} pictureId={iconId} endpoint={`/api/servers/${serverId}/icon`} field="iconId" />
+        <PictureControl name={shown.locked ? "" : shown.name} pictureId={iconId} endpoint={`/api/servers/${serverId}/icon`} field="iconId" />
       </div>
 
       <form className="server-identity-description" onSubmit={save}>

@@ -1917,6 +1917,9 @@ const en = {
     switching: "Switching...",
     switchFailed: "The server was not switched. Try again.",
     needsEncryptedApp: "The switch seals the names of the server and its channels on your device, so it can be made only from the encrypted app.",
+    needsIdentity: "Your encrypted messages are not set up on this device yet. The switch seals the names of the server and its channels here, and the other members need the key to them from this device, so set them up first.",
+    openServer: "Open the server to set them up",
+    namesChanged: "A channel was added or removed while the names were being sealed. Nothing was switched. Try again.",
     frozenTitle: "The earlier messages are frozen",
     frozenLead: "They are read-only and not encrypted until you delete them.",
     purgeButton: "Delete the earlier messages and files",
@@ -1961,6 +1964,8 @@ const en = {
     deleteTitle: "Delete this server",
     deleteLead: "The server, its channels, messages, files and members are deleted for good, and there is no way to get them back.",
     deleteConfirmLabel: (name: string) => `Type ${name} to confirm`,
+    deleteWord: "delete",
+    renameSealed: "This server's name is sealed on its members' devices, and renaming a sealed server is not built yet, so the name cannot be changed here.",
     deleteServer: "Delete server",
     deleting: "Deleting...",
     deleteFailed: "The server was not deleted. Try again.",
@@ -2972,6 +2977,9 @@ const sv: Dict = {
     switching: "Ställer om...",
     switchFailed: "Servern ställdes inte om. Försök igen.",
     needsEncryptedApp: "Omställningen krypterar namnen på servern och kanalerna på din enhet, så den kan bara göras från den krypterade appen.",
+    needsIdentity: "Dina krypterade meddelanden är inte inställda på den här enheten än. Omställningen krypterar namnen på servern och kanalerna här, och de andra medlemmarna får nyckeln till dem från den här enheten, så ställ in dem först.",
+    openServer: "Öppna servern för att ställa in dem",
+    namesChanged: "En kanal lades till eller togs bort medan namnen krypterades. Ingenting ställdes om. Försök igen.",
     frozenTitle: "De tidigare meddelandena är frysta",
     frozenLead: "De är skrivskyddade och inte krypterade tills du raderar dem.",
     purgeButton: "Radera de tidigare meddelandena och filerna",
@@ -3016,6 +3024,8 @@ const sv: Dict = {
     deleteTitle: "Radera den här servern",
     deleteLead: "Servern, dess kanaler, meddelanden, filer och medlemmar raderas för alltid och går inte att få tillbaka.",
     deleteConfirmLabel: (name) => `Skriv ${name} för att bekräfta`,
+    deleteWord: "radera",
+    renameSealed: "Serverns namn är krypterat på medlemmarnas enheter, och att byta namn på en krypterad server är inte byggt än, så namnet kan inte ändras här.",
     deleteServer: "Radera server",
     deleting: "Raderar...",
     deleteFailed: "Servern raderades inte. Försök igen.",
@@ -3401,10 +3411,20 @@ const svErrors: Record<string, string> = {
   already_switched: "Servern är redan omställd",
   not_switched: "Servern är inte omställd än",
   already_purged: "De tidigare meddelandena är redan raderade",
+  names_mismatch: "En kanal lades till eller togs bort medan namnen krypterades. Ingenting ställdes om. Försök igen.",
+};
+
+/** The cut-over's answers are codes, not sentences: English has them spelled out here, Swedish in `svErrors`. */
+const enErrors: Record<string, string> = {
+  legacy_frozen: "This server is end-to-end encrypted: its earlier messages are read-only.",
+  already_switched: "This server is already switched to end-to-end encryption.",
+  not_switched: "This server has not been switched to end-to-end encryption yet.",
+  already_purged: "The earlier messages are already deleted.",
+  names_mismatch: "A channel was added or removed while the names were being sealed. Nothing was switched. Try again.",
 };
 
 export function translateError(lang: Lang, message: string): string {
-  return lang === "sv" ? (svErrors[message] ?? message) : message;
+  return lang === "sv" ? (svErrors[message] ?? message) : (enErrors[message] ?? message);
 }
 
 /** The text of a page in its language, for a server component: the language comes from the page's address. */

@@ -361,6 +361,28 @@ describe("a server on end-to-end encryption shows its own name and its channels'
     await bob.unmount();
   });
 
+  it("keeps a key that reached the device before the page knew the server was switched: the owner sends it just before the switch", async () => {
+    await provisionBoth();
+    const { alice, groupId } = await switched({ addBob: true, publish: false });
+    const sealedName = SERVER_SEALED;
+
+    // The member's page is open while the server is still unswitched as far as it knows; the key arrives in the group and the page reads the group
+    SERVER_SEALED = "";
+    await alice.names.publishKey(groupId, S);
+    const first = await mount("bob");
+    await settle(() => !!composer(), "the member's device in the group");
+    await settle(() => listedNames().length === 3, "the channel list");
+    await first.unmount();
+
+    // The page then hears of the switch (a new page stands for the refreshed data): the key was read before, so the names open
+    SERVER_SEALED = sealedName;
+    const bob = await mount("bob");
+    await settle(() => serverTitle() === SERVER_NAME && listedNames().join("|") === "general|weekend-plans|åre-trip", "the names from the key that arrived earlier");
+    expect(document.querySelector("[data-name-locked]")).toBeNull();
+    expect(drawsNoId()).toBe(true);
+    await bob.unmount();
+  });
+
   it("holds no readable name in the database, whoever opened the page", async () => {
     await provisionBoth();
     await switched({ addBob: false, publish: false });

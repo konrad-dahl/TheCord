@@ -208,6 +208,8 @@ describe("nothing visible changes", () => {
       path.join("chat-client", "screens.tsx"),
       path.join("components", "chat", "EncryptedServerWorkspace.tsx"),
       path.join("components", "direct", "EncryptedDirectWorkspace.tsx"),
+      path.join("components", "settings", "DeviceEncryptionPanel.tsx"),
+      path.join("components", "settings", "SealedSettingsName.tsx"),
       path.join("site", "pages", "MessagesPage.tsx"),
       path.join("site", "pages", "ServerChatPage.tsx"),
     ]);
@@ -234,5 +236,20 @@ describe("nothing visible changes", () => {
     expect(client.indexOf("<ServerWorkspace")).toBeGreaterThan(client.indexOf("<EncryptedServerWorkspace"));
     expect(client.indexOf("<EncryptedDirectWorkspace")).toBeGreaterThan(client.indexOf("if (data.encrypted)"));
     expect(client.indexOf("<DirectWorkspace")).toBeGreaterThan(client.indexOf("<EncryptedDirectWorkspace"));
+    // A server's settings: the owner's switch opens the device through the one panel that mounts it, and only where the chat client gave
+    // the view a loader (`openDevice`), for a server that is not switched yet, inside the cut-over the server only sends while the switch is on.
+    // The main origin's page gives none, and its settings never start the worker.
+    const panel = readFileSync(path.join(src, "components", "settings", "DeviceEncryptionPanel.tsx"), "utf8");
+    expect(panel.match(/<E2eeProvider/g)).toHaveLength(1);
+    const view = readFileSync(path.join(src, "site", "pages", "ServerSettingsView.tsx"), "utf8");
+    expect(view.match(/<DeviceEncryptionPanel/g)).toHaveLength(1);
+    expect(view.indexOf("<DeviceEncryptionPanel")).toBeGreaterThan(view.indexOf("openDevice && !cutover.status.frozen"));
+    expect(view.indexOf("openDevice && !cutover.status.frozen")).toBeGreaterThan(view.indexOf("{cutover && ("));
+    // And the name of a switched server is opened by the same loader only: one more provider, in the one component that holds it
+    expect(readFileSync(path.join(src, "components", "settings", "SealedSettingsName.tsx"), "utf8").match(/<E2eeProvider/g)).toHaveLength(1);
+    expect(view.match(/<SealedSettingsName/g)).toHaveLength(1);
+    expect(view.indexOf("<SealedSettingsName")).toBeGreaterThan(view.indexOf("openDevice && server.nameSealed"));
+    expect(readFileSync(path.join(src, "site", "pages", "ServerSettingsPage.tsx"), "utf8")).not.toContain("openDevice");
+    expect(client).toContain("<ServerSettingsView lang={useI18n().lang} data={data} openDevice={openDevice} />");
   });
 });

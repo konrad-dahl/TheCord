@@ -476,6 +476,17 @@ describe("the composer of a member who is timed out", () => {
     expect(container.querySelector(".notice")).toBeNull();
   });
 
+  it("keeps the box for an encrypted channel of a switched server and replaces it with the note only for the plaintext list", async () => {
+    await render("en", chat(null, { legacyFrozen: true }));
+    expect(container.querySelector("textarea")).toBeNull();
+    expect(container.querySelector(".notice")!.textContent).toContain(dictionary.en.encryption.frozenNote);
+    // The same switched server, written through the device: the earlier messages are read-only, what is said now is not
+    const sealed = { send: vi.fn(), edit: vi.fn(), remove: vi.fn(), react: vi.fn(), older: vi.fn(), upload: vi.fn(), openFile: vi.fn() } as unknown as React.ComponentProps<typeof ChatContainer>["sealed"];
+    await render("en", chat(null, { legacyFrozen: true, sealed }));
+    expect(container.querySelector("textarea")).not.toBeNull();
+    expect(container.textContent).not.toContain(dictionary.en.encryption.frozenNote);
+  });
+
   it("learns of a time-out it did not know when a post is refused with its end and reason", async () => {
     const onTimedOut = vi.fn();
     fetchMock.mockResolvedValue(refused("timed_out"));

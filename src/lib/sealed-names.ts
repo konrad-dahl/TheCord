@@ -25,6 +25,8 @@ export const switchNamesSchema = z.strictObject({
   channels: z.record(z.string().min(1).max(64), sealedNameSchema),
 });
 export type SwitchNames = z.infer<typeof switchNamesSchema>;
+/** The same names as they travel in the request: base64url text, which is what a device sends and what `SwitchNames` is parsed from. */
+export type SwitchNamesOnWire = z.input<typeof switchNamesSchema>;
 
 /** A new row's id and the placeholder its `name` holds: the same text, so it is unique wherever a name has to be. */
 export function opaqueId(): { id: string; name: string } {

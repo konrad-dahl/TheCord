@@ -162,8 +162,9 @@ export default function ChatContainer({
         timedOut.reason,
       )
     : null;
-  // A server that is switched to end-to-end encryption keeps its plaintext history read-only: the composer is replaced by a note
-  const legacyNote = !direct && legacyFrozen ? t.encryption.frozenNote : null;
+  // A server that is switched to end-to-end encryption keeps its plaintext history read-only: the composer of the plaintext list is
+  // replaced by a note. An encrypted channel (`sealed`) is written through the device, so the switch does not close its composer.
+  const legacyNote = !direct && !sealed && legacyFrozen ? t.encryption.frozenNote : null;
   const canPost = direct
     ? direct.blockedNote === null
     : timeoutNote === null && legacyNote === null && (!isRestricted || currentMember.role !== MemberRole.GUEST);

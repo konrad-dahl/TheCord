@@ -172,13 +172,16 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
 
   /**
    * The name key the group's admins sent (a signed message in the server's group, accepted only from an admin), and the server's name
-   * opened with it. A server that was not switched has no sealed name and nothing to take. A failure here leaves the names as they
-   * were: the placeholder stays, and the next event reads again.
+   * opened with it. The key is taken whether or not this page knows yet that the server is sealed: reading the channels acknowledges
+   * every message of the group, so a key that arrived before the page heard of the switch (the owner sends it just before and just after)
+   * would be dropped and never read again. A server that was not switched has no sealed name to open. A failure here leaves the names
+   * as they were: the placeholder stays, and the next event reads again.
    */
   const takeNames = useCallback(async () => {
-    if (!client || !serverNameSealed || !groupId.current) return;
+    if (!client || !groupId.current) return;
     try {
       await client.names.receiveKeys(groupId.current, serverId);
+      if (!serverNameSealed) return;
       const opened = await client.names.serverName(serverId, serverNameSealed);
       setServerName((prev) => (prev === opened ? prev : opened));
     } catch (error) {
@@ -248,6 +251,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       groupId.current = result.groupId;
       setStanding(!result.groupId ? "waiting" : !result.joined ? "joining" : "ready");
       if (result.joined) {
+        // The name first: a device that holds the key opens it at once, and one that was sent it reads it, before the rest of the opening
+        await serial(takeNames);
         await serial(() => client.dm.syncDevices().catch(() => undefined));
         await serial(publishBuild);
         // The owner's device that switched the server sends the name key once a page of it is open: members added while it was away get it now
@@ -262,7 +267,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       if (!(error as { name?: string })?.name?.includes("SetupRequired")) console.error("Failed to open the server's encrypted channels:", error);
       setStanding("failed");
     }
-  }, [client, serverId, serial, receive, publishNameKey, publishBuild, currentMember.role]);
+  }, [client, serverId, serial, receive, takeNames, publishNameKey, publishBuild, currentMember.role]);
 
   useEffect(() => {
     if (!client || !ready) return;
@@ -276,6 +281,13 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   useEffect(() => {
     standingRef.current = standing;
   });
+
+  // The page hears that the server was switched (its sealed name arrives with the refreshed data): the key may be on the device already
+  useEffect(() => {
+    if (!client || !serverNameSealed || standingRef.current !== "ready") return;
+    void serial(takeNames);
+  }, [client, serverNameSealed, serial, takeNames]);
+
   useEffect(() => {
     if (!client || !ready) return;
     return direct.subscribe((signal: DirectSignal) => {

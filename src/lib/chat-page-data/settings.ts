@@ -5,6 +5,7 @@ import { outranks, roleCanModerate } from "@/lib/moderation";
 import { loadAuditPage } from "@/lib/audit";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
+import { sealedOnWire } from "@/lib/sealed-names";
 import { countLegacy, LEGACY_BACKUP_WINDOW_DAYS, toCutoverStatus } from "@/lib/legacy-cutover";
 import { bannedOutcome } from "./out";
 import type { ServerSettingsPage } from "./types";
@@ -63,8 +64,11 @@ export async function loadServerSettingsPage(user: User, params: ServerSettingsP
   return {
     kind: "ok",
     serverId,
+    viewerId: user.id,
     server: {
-      name: member.server.name,
+      // A switched server's row holds its own id as the name: the page never gets it, only the sealed name the device opens
+      name: member.server.nameSealed ? "" : member.server.name,
+      nameSealed: sealedOnWire(member.server.nameSealed),
       iconId: member.server.iconId,
       description: member.server.description,
       requireApproval: member.server.requireApproval,

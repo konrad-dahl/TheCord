@@ -60,9 +60,12 @@ export function ServerState({ kind }: { kind: "noAccess" | "notFound" }) {
   );
 }
 
-/** A server's settings: the body ServerSettingsPage draws, from the answer of /api/chat/servers/[id]/settings. */
-export function ServerSettingsScreen({ data }: { data: ServerSettingsOk }) {
-  return <ServerSettingsView lang={useI18n().lang} data={data} />;
+/**
+ * A server's settings: the body ServerSettingsPage draws, from the answer of /api/chat/servers/[id]/settings. This client runs the
+ * encryption, so the owner's switch of a server gets the person's device (see DeviceEncryptionPanel) and can seal the names.
+ */
+export function ServerSettingsScreen({ data, openDevice }: { data: ServerSettingsOk; openDevice: OpenDevice }) {
+  return <ServerSettingsView lang={useI18n().lang} data={data} openDevice={openDevice} />;
 }
 
 /** A server's queue of reports: the body ReportsPage draws, from the answer of /api/chat/servers/[id]/reports. */

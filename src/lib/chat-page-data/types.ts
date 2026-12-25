@@ -167,7 +167,10 @@ export interface SettingsBan {
 export interface ServerSettingsOk {
   kind: "ok";
   serverId: string;
-  server: { name: string; iconId: string | null; description: string | null; requireApproval: boolean };
+  /** The signed-in person's id: names their device record in the browser, which the encryption panel opens on the chat origin. */
+  viewerId: string;
+  /** `name` is empty and `nameSealed` set (base64url) for a server on end-to-end encryption: its row holds the row's id as a name, which no page draws. */
+  server: { name: string; nameSealed: string | null; iconId: string | null; description: string | null; requireApproval: boolean };
   /** The viewer's role: an owner or a moderator, nobody else gets this answer. */
   role: MemberRole;
   /** The members the owner may hand the server to; empty for a moderator, who is not offered the form. */

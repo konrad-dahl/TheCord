@@ -113,6 +113,28 @@ describe("what the owner is told before the switch", () => {
     expect(guest.body.status.frozen).toBe(false);
   });
 
+  it("gives the owner of a server not yet switched the names to seal: its own and every channel's, a private channel the owner is not listed on included", async () => {
+    db.state.channels.find((c) => c.id === "s1-second")!.isPrivate = true;
+    const owner = await status("owen");
+    expect(owner.body.names.server).toEqual({ id: "s1", name: "Secret server s1" });
+    expect(owner.body.names.channels).toEqual([
+      { id: "s1-general", name: "general" },
+      { id: "s1-second", name: "plain-s1-second" },
+    ]);
+    // The list is the one the switch checks against: sealing exactly these is accepted
+    const names = { server: sealed(1), channels: Object.fromEntries(owner.body.names.channels.map((c: { id: string }, i: number) => [c.id, sealed(20 + i)])) };
+    expect((await switchIt("owen", { acknowledged: true, names })).status).toBe(200);
+  });
+
+  it("gives no names to a moderator or a guest, and none once the server is switched", async () => {
+    for (const who of ["mona", "gus"]) expect((await status(who)).body.names).toBeUndefined();
+    await switchIt("owen");
+    const after = await status("owen");
+    expect(after.status).toBe(200);
+    expect(after.body.names).toBeUndefined();
+    expect(JSON.stringify(after.body)).not.toContain("Secret server");
+  });
+
   it("is a missing server to a person who is not in it", async () => {
     expect((await status("stranger")).status).toBe(404);
     expect((await status(null)).status).toBe(401);

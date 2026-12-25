@@ -4,10 +4,13 @@ import { useId, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/i18n/I18nProvider";
 import { fetchWithReverification } from "@/lib/reverify-client";
+import { useServerName } from "@/components/chat/SealedNames";
 
 interface ServerTransferFormProps {
   serverId: string;
   serverName: string;
+  /** The server is on end-to-end encryption: the name is the opened one, or the placeholder. */
+  sealed?: boolean;
   /** The other members of the server, by account: the ones the owner may hand it to. */
   candidates: { id: string; name: string }[];
 }
@@ -16,7 +19,7 @@ interface ServerTransferFormProps {
  * The owner's way to hand the server over: pick a member, confirm, and POST /api/servers/[id]/transfer. The member
  * becomes the owner and the person here a moderator, so the page asks again afterwards and reads as a moderator's.
  */
-export default function ServerTransferForm({ serverId, serverName, candidates }: ServerTransferFormProps) {
+export default function ServerTransferForm({ serverId, serverName, sealed = false, candidates }: ServerTransferFormProps) {
   const router = useRouter();
   const { t, err } = useI18n();
   const s = t.serverSettings;
@@ -25,6 +28,7 @@ export default function ServerTransferForm({ serverId, serverName, candidates }:
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const shown = useServerName(serverName, sealed);
   const picked = candidates.find((c) => c.id === userId);
 
   if (candidates.length === 0) return <p className="settings-lead">{s.transferNobody}</p>;
@@ -90,7 +94,7 @@ export default function ServerTransferForm({ serverId, serverName, candidates }:
       )}
       {confirming && picked && (
         <div className="invite-confirm" role="group" aria-label={s.transferTitle}>
-          <p className="invite-confirm-text">{s.transferConfirm(picked.name, serverName)}</p>
+          <p className="invite-confirm-text">{s.transferConfirm(picked.name, shown.name)}</p>
           <div className="invite-confirm-actions">
             <button type="submit" className="btn btn-danger btn-sm" disabled={busy}>
               {busy ? s.transferring : s.transferYes}

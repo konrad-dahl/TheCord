@@ -6,21 +6,29 @@ import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
 import { pathTo } from "@/site/routes";
 import { fetchWithReverification } from "@/lib/reverify-client";
+import { useServerName } from "@/components/chat/SealedNames";
 
 interface ServerDangerZoneProps {
   serverId: string;
   serverName: string;
+  /** The server is on end-to-end encryption: its name is the opened one, or a placeholder nobody can type. */
+  sealed?: boolean;
 }
 
-/** Deleting a server, behind typing its name exactly. The server checks that the caller is the owner, too. */
-export default function ServerDangerZone({ serverId, serverName }: ServerDangerZoneProps) {
+/**
+ * Deleting a server, behind typing its name exactly. The server checks that the caller is the owner, too. A sealed server asks for
+ * its opened name; while this device cannot open it, it asks for one word (`deleteWord`), since the placeholder is no name to type.
+ */
+export default function ServerDangerZone({ serverId, serverName, sealed = false }: ServerDangerZoneProps) {
   const router = useRouter();
   const { lang, t, err } = useI18n();
   const s = t.serverSettings;
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const matches = typed === serverName;
+  const shown = useServerName(serverName, sealed);
+  const target = shown.locked ? s.deleteWord : shown.name;
+  const matches = typed === target;
 
   const remove = async (event: FormEvent) => {
     event.preventDefault();
@@ -50,7 +58,7 @@ export default function ServerDangerZone({ serverId, serverName }: ServerDangerZ
       </p>
       <p className="settings-lead">{s.deleteLead}</p>
       <label className="settings-subheading" htmlFor="server-delete-confirm">
-        {s.deleteConfirmLabel(serverName)}
+        {s.deleteConfirmLabel(target)}
       </label>
       <input
         id="server-delete-confirm"

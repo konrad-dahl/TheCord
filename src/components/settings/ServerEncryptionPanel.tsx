@@ -1,11 +1,19 @@
 "use client";
 
 import { useId, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/i18n/I18nProvider";
+import { pathTo } from "@/site/routes";
 import { fetchWithReverification } from "@/lib/reverify-client";
 import type { CutoverStatus, LegacyCounts } from "@/lib/legacy-cutover";
-import type { SwitchNames } from "@/lib/sealed-names";
+import type { SwitchNamesOnWire } from "@/lib/sealed-names";
+
+/** A refusal of the device's side of the switch whose reason the person reads as it stands: nothing was sent to the server. */
+export class SealRefused extends Error {}
+
+/** Where the person's device stands on a page that runs the encryption, while it cannot seal names yet. */
+export type DeviceStanding = "opening" | "failed" | "setup";
 
 interface ServerEncryptionPanelProps {
   serverId: string;
@@ -18,7 +26,15 @@ interface ServerEncryptionPanelProps {
    * that runs the encryption in the browser has one; a page without it cannot switch the server, because the names would have to be
    * sent in plain text for the server to seal them, which is what the switch is there to end.
    */
-  sealNames?: () => Promise<SwitchNames>;
+  sealNames?: () => Promise<SwitchNamesOnWire>;
+  /**
+   * Runs once the server accepted the switch, still under the "Switching..." button: the page sends the name key into the server's group
+   * again, so the devices that have the server open take it. A failure is logged and leaves the switch as it is; the key was already
+   * sent before the switch (see `sealNames` in DeviceEncryptionPanel) and the owner's device sends it again whenever the server is opened.
+   */
+  afterSwitch?: () => Promise<void>;
+  /** Set on a page that runs the encryption while its device cannot seal names yet: it opens, it did not open, or it has no identity. */
+  device?: DeviceStanding;
 }
 
 /** A size in bytes the way a person reads it. */
@@ -35,9 +51,9 @@ function sizeText(bytes: number): string {
  * button stays off until the owner has ticked that they understood. After the switch it says the earlier messages are frozen and
  * offers the deletion with the same confirmation; after the deletion it says when the backups roll over.
  */
-export default function ServerEncryptionPanel({ serverId, status, legacy, backupWindowDays, sealNames }: ServerEncryptionPanelProps) {
+export default function ServerEncryptionPanel({ serverId, status, legacy, backupWindowDays, sealNames, afterSwitch, device }: ServerEncryptionPanelProps) {
   const router = useRouter();
-  const { t, err } = useI18n();
+  const { lang, t, err } = useI18n();
   const e = t.encryption;
   const checkId = useId();
   const [understood, setUnderstood] = useState(false);
@@ -49,6 +65,7 @@ export default function ServerEncryptionPanel({ serverId, status, legacy, backup
     setBusy(true);
     setError(null);
     try {
+      // Nothing is sent to the server until the names are sealed and their key is where the other members' devices find it
       const names = path === "switch" ? await sealNames?.() : undefined;
       const res = await fetchWithReverification(`/api/servers/${serverId}/e2ee/${path}`, {
         method: "POST",
@@ -58,15 +75,16 @@ export default function ServerEncryptionPanel({ serverId, status, legacy, backup
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setError(typeof data.error === "string" ? err(data.error) : failed);
+        setError(data.error === "names_mismatch" ? e.namesChanged : typeof data.error === "string" ? err(data.error) : failed);
         setBusy(false);
         return;
       }
+      if (path === "switch") await afterSwitch?.().catch((reason) => console.error("Failed to send the server's name key after the switch:", reason));
       setUnderstood(false);
       router.refresh();
       setBusy(false);
-    } catch {
-      setError(failed);
+    } catch (reason) {
+      setError(reason instanceof SealRefused ? reason.message : failed);
       setBusy(false);
     }
   };
@@ -79,6 +97,25 @@ export default function ServerEncryptionPanel({ serverId, status, legacy, backup
     </div>
   );
 
+  // Why the switch button is off on a page that cannot seal the names: the main origin does not run the encryption, the chat origin may still be opening the device
+  const deviceNote =
+    device === "opening" ? (
+      <p className="settings-lead" role="status">
+        {t.sealedChannels.starting}
+      </p>
+    ) : device === "failed" ? (
+      <p className="inline-error" role="alert">
+        {t.sealedChannels.failed}
+      </p>
+    ) : device === "setup" ? (
+      <p className="settings-lead" role="status">
+        {e.needsIdentity}{" "}
+        <Link href={pathTo(lang, "server", { id: serverId })}>{e.openServer}</Link>
+      </p>
+    ) : (
+      <p className="settings-lead">{e.needsEncryptedApp}</p>
+    );
+
   const confirmation = (label: string, doing: string, failed: string, path: "switch" | "purge") => (
     <div className="encryption-confirm">
       <label htmlFor={checkId} className="encryption-understood">
@@ -89,7 +126,7 @@ export default function ServerEncryptionPanel({ serverId, status, legacy, backup
           {busy ? doing : label}
         </button>
       </div>
-      {path === "switch" && !sealNames && <p className="settings-lead">{e.needsEncryptedApp}</p>}
+      {path === "switch" && !sealNames && deviceNote}
       <p className={error ? "inline-error" : undefined} role={error ? "alert" : undefined}>
         {error}
       </p>

@@ -53,6 +53,7 @@ vi.mock("@/components/direct/EncryptedDirectWorkspace", () => ({
   default: (props: { active: { id: string } | null }) => <div data-testid="encrypted-direct-workspace" data-active={props.active?.id ?? ""} />,
 }));
 vi.mock("@/components/e2ee/E2eeProvider", () => ({
+  useE2ee: () => null,
   default: ({ profile, open, children }: { profile: string; open?: () => Promise<unknown>; children: React.ReactNode }) => {
     void open?.();
     return <div data-testid="e2ee-provider" data-profile={profile}>{children}</div>;
@@ -349,7 +350,8 @@ const entry = (id: string, over: Record<string, unknown> = {}) => ({
 const settingsOk = (over: Record<string, unknown> = {}) => ({
   kind: "ok",
   serverId: "s1",
-  server: { name: "Crew", iconId: null, description: null, requireApproval: false },
+  viewerId: viewer.id,
+  server: { name: "Crew", nameSealed: null, iconId: null, description: null, requireApproval: false },
   role: "MODERATOR",
   transferCandidates: [],
   pending: [],
@@ -426,6 +428,22 @@ describe("a server's settings", () => {
     await open("/servers/s1/settings?before=e1");
     expect(fetched).toContain("/api/chat/servers/s1/settings?before=e1");
     expect(text()).toContain(dictionary.sv.serverSettings.empty);
+  });
+
+  it("opens the person's device for the owner's switch of a server that is not switched yet, with the profile of the person, and for nobody else", async () => {
+    const cutover = (frozen: boolean) => ({ status: { enabledAt: null, frozen, purgedAt: null, backupsRollAt: null, backupsRolled: false }, legacy: { messages: 1, files: 0, fileBytes: 0, editTrails: 0, reactions: 0, reportCopies: 0 }, backupWindowDays: 7 });
+    // A moderator has no switch, and a server that is already switched has no use for the device: neither opens it
+    answers["/api/chat/servers/s1/settings"] = { body: settingsOk({ viewerId: viewer.id, role: "MODERATOR", cutover: null }) };
+    await open("/en/servers/s1/settings");
+    expect(openE2ee).not.toHaveBeenCalled();
+    answers["/api/chat/servers/s2/settings"] = { body: settingsOk({ serverId: "s2", viewerId: viewer.id, role: "OWNER", cutover: cutover(true) }) };
+    await open("/en/servers/s2/settings");
+    expect(openE2ee).not.toHaveBeenCalled();
+    // The owner of a server not yet switched: the same lazy loader the server's screen uses opens it
+    answers["/api/chat/servers/s3/settings"] = { body: settingsOk({ serverId: "s3", viewerId: viewer.id, role: "OWNER", cutover: cutover(false) }) };
+    await open("/en/servers/s3/settings");
+    expect(openE2ee).toHaveBeenCalledTimes(1);
+    expect(byId("e2ee-provider")?.dataset.profile).toBe(viewer.id);
   });
 
   it.each(["sv", "en"] as const)("a person who may not open it reads the settings' own no-access page in %s", async (lang) => {

@@ -7,6 +7,9 @@ import ServerIdentityForm from "@/components/settings/ServerIdentityForm";
 import ServerTransferForm from "@/components/settings/ServerTransferForm";
 import ServerRenameForm from "@/components/settings/ServerRenameForm";
 import ServerDangerZone from "@/components/settings/ServerDangerZone";
+import { ServerNameText } from "@/components/chat/SealedNames";
+import SealedSettingsName from "@/components/settings/SealedSettingsName";
+import DeviceEncryptionPanel, { type OpenDevice } from "@/components/settings/DeviceEncryptionPanel";
 import ServerEncryptionPanel from "@/components/settings/ServerEncryptionPanel";
 import { getT, type Lang } from "@/i18n/dictionary";
 import type { ServerSettingsOk } from "@/lib/chat-page-data/types";
@@ -34,19 +37,23 @@ export function ServerSettingsNoAccess({ lang }: { lang: Lang }) {
 
 /**
  * A server's settings, drawn from its data (lib/chat-page-data/settings): the old page and the chat client draw this one body.
- * The moderation log pages by link (`?before=`), so the address of each page is the page's own.
+ * The moderation log pages by link (`?before=`), so the address of each page is the page's own. `openDevice` is given by the chat client
+ * only, the page that runs the encryption: the owner's switch of a server that is not switched yet opens the person's device through it.
+ * The main origin's page gives none, and its switch button stays off.
  */
-export default function ServerSettingsView({ lang, data }: { lang: Lang; data: ServerSettingsOk }) {
+export default function ServerSettingsView({ lang, data, openDevice }: { lang: Lang; data: ServerSettingsOk; openDevice?: OpenDevice }) {
   const { t } = getT(lang);
   const s = t.serverSettings;
   const { serverId, server, role, audit: page, before, bans, cutover } = data;
+  // A server on end-to-end encryption holds its row's id as its name, which this page never gets: the name is the one the device opens
+  const sealed = !!server.nameSealed;
   const nameOf = (person: { name: string } | null) => person?.name ?? s.deletedUser;
   const here = pathTo(lang, "serverSettings", { id: serverId });
 
-  return (
+  const body = (
     <div className="page server-settings">
       <header className="page-header">
-        <p className="eyebrow">{server.name}</p>
+        <p className="eyebrow">{sealed ? <ServerNameText plain="" sealed /> : server.name}</p>
         <h1 className="page-title">{s.title}</h1>
         <Link href={pathTo(lang, "server", { id: serverId })} className="btn btn-secondary btn-sm">
           <Icon name="arrow-left" /> {s.back}
@@ -60,7 +67,7 @@ export default function ServerSettingsView({ lang, data }: { lang: Lang; data: S
           </h2>
           <div className="settings-body">
             <p className="settings-lead">{s.profileLead}</p>
-            <ServerIdentityForm serverId={serverId} serverName={server.name} iconId={server.iconId} description={server.description} />
+            <ServerIdentityForm serverId={serverId} serverName={server.name} sealed={sealed} iconId={server.iconId} description={server.description} />
           </div>
         </section>
       )}
@@ -71,8 +78,14 @@ export default function ServerSettingsView({ lang, data }: { lang: Lang; data: S
             {s.nameTitle}
           </h2>
           <div className="settings-body">
-            <p className="settings-lead">{s.nameLead}</p>
-            <ServerRenameForm serverId={serverId} serverName={server.name} />
+            {sealed ? (
+              <p className="settings-lead">{s.renameSealed}</p>
+            ) : (
+              <>
+                <p className="settings-lead">{s.nameLead}</p>
+                <ServerRenameForm serverId={serverId} serverName={server.name} />
+              </>
+            )}
           </div>
         </section>
       )}
@@ -84,7 +97,7 @@ export default function ServerSettingsView({ lang, data }: { lang: Lang; data: S
           </h2>
           <div className="settings-body">
             <p className="settings-lead">{s.transferLead}</p>
-            <ServerTransferForm serverId={serverId} serverName={server.name} candidates={data.transferCandidates} />
+            <ServerTransferForm serverId={serverId} serverName={server.name} sealed={sealed} candidates={data.transferCandidates} />
           </div>
         </section>
       )}
@@ -95,7 +108,11 @@ export default function ServerSettingsView({ lang, data }: { lang: Lang; data: S
             {t.encryption.title}
           </h2>
           <div className="settings-body">
-            <ServerEncryptionPanel serverId={serverId} status={cutover.status} legacy={cutover.legacy} backupWindowDays={cutover.backupWindowDays} />
+            {openDevice && !cutover.status.frozen ? (
+              <DeviceEncryptionPanel serverId={serverId} status={cutover.status} legacy={cutover.legacy} backupWindowDays={cutover.backupWindowDays} profile={data.viewerId} openDevice={openDevice} />
+            ) : (
+              <ServerEncryptionPanel serverId={serverId} status={cutover.status} legacy={cutover.legacy} backupWindowDays={cutover.backupWindowDays} />
+            )}
           </div>
         </section>
       )}
@@ -205,10 +222,18 @@ export default function ServerSettingsView({ lang, data }: { lang: Lang; data: S
             {s.dangerTitle}
           </h2>
           <div className="settings-body">
-            <ServerDangerZone serverId={serverId} serverName={server.name} />
+            <ServerDangerZone serverId={serverId} serverName={server.name} sealed={sealed} />
           </div>
         </section>
       )}
     </div>
+  );
+  // Where the device can open the sealed name (the chat client gives a loader), the page opens it; elsewhere the placeholder stays
+  return openDevice && server.nameSealed ? (
+    <SealedSettingsName serverId={serverId} nameSealed={server.nameSealed} profile={data.viewerId} openDevice={openDevice}>
+      {body}
+    </SealedSettingsName>
+  ) : (
+    body
   );
 }

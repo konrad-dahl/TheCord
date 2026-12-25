@@ -13,7 +13,7 @@ import { SITE } from "@/site/routes";
  *
  * Each change is one mail, sent through Brevo (lib/mail.ts) to the address on the account, with the device (the browser's name
  * from its User-Agent), the place (the country and the city Cloudflare puts on the request), what to do if it was not the person
- * and a link to the log in Settings. A change that writes more than one line (an authenticator app is set up and its backup
+ * and where the log is in Settings. A change that writes more than one line (an authenticator app is set up and its backup
  * codes are made) is still one mail, and so is a first set-up: the mails of a person's set-up that fall inside one window
  * (SETUP_WINDOW_MS) are collected and sent as one that says everything that was added. Every line stays in the log. A send is
  * never waited for by the action that caused it, a failed one is logged and tried once more, and a second failure is logged and
@@ -135,13 +135,15 @@ function mainOrigin(env: Record<string, string | undefined>): string {
   return SITE;
 }
 
-/** The id of the log's section on the settings page (src/site/pages/SettingsPage.tsx), where the links land. */
-export const SECURITY_LOG_ANCHOR = "settings-security";
-
-/** The log in each language: the settings page of that language, at the log. It is on the main origin, which holds sign-in and settings. */
-export function securityLogLinks(env: Record<string, string | undefined> = process.env): Words {
-  const main = mainOrigin(env);
-  return { en: `${main}/en/settings#${SECURITY_LOG_ANCHOR}`, sv: `${main}/settings#${SECURITY_LOG_ANCHOR}` };
+/**
+ * Where the log is, in each language, written out as a person types it: the settings page of that language, on the main origin, which
+ * holds sign-in and settings. The mail service turns every link of a mail into an address of its own that counts the click, and our
+ * plan there cannot switch that off, so a security mail holds no link at all. It asks the person to open TheCord themselves, which is
+ * also what keeps them safe from a mail that only looks like this one.
+ */
+export function securityLogAddresses(env: Record<string, string | undefined> = process.env): Words {
+  const main = mainOrigin(env).replace(/^https?:\/\//, "");
+  return { en: `${main}/en/settings`, sv: `${main}/settings` };
 }
 
 /** What the mail is about: the kinds that happened (in the order they did), where they were seen and whether it was at Clerk. */
@@ -165,7 +167,7 @@ function headline(change: SecurityChange, lang: Lang): { head: string; lines: st
 }
 
 const UNKNOWN: Words = { en: "Unknown", sv: "Okänd" };
-const LABELS = { en: { device: "Device", place: "Place", open: "Open the security log" }, sv: { device: "Enhet", place: "Plats", open: "Öppna säkerhetsloggen" } } as const;
+const LABELS = { en: { device: "Device", place: "Place", open: "To see your security log, open TheCord yourself and go to Settings:" }, sv: { device: "Enhet", place: "Plats", open: "Vill du se din säkerhetslogg öppnar du TheCord själv och går till Inställningar:" } } as const;
 
 /** The device and the place of the change: what was seen, once each, and "Unknown" when the request said nothing. */
 function whereOf(origins: readonly RequestOrigin[], lang: Lang): { device: string; place: string } {
@@ -183,15 +185,12 @@ body { margin: 0; padding: 0; }
 .tc-text { color: #1b1a19; }
 .tc-muted { color: #5c5448; }
 .tc-rule { border-top: 1px solid #e3ddd0; }
-.tc-link { color: #8a5a00; }
-.tc-button { background-color: #e69f0c; color: #201c16 !important; }
 @media (prefers-color-scheme: dark) {
   .tc-page { background-color: #141312 !important; }
   .tc-card { background-color: #242321 !important; border-color: #3b3935 !important; }
   .tc-text { color: #ede7dc !important; }
   .tc-muted { color: #b3aa9b !important; }
   .tc-rule { border-top-color: #3b3935 !important; }
-  .tc-link { color: #f2b43a !important; }
 }
 @media (max-width: 480px) {
   .tc-pad { padding-left: 20px !important; padding-right: 20px !important; }
@@ -200,8 +199,8 @@ body { margin: 0; padding: 0; }
 
 const FONT = "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
-/** One language's part of the HTML. Everything the person reads is escaped; the link is an address this file built. */
-function htmlSection(change: SecurityChange, lang: Lang, link: string): string {
+/** One language's part of the HTML. Everything the person reads is escaped, and the address is text and not a link (see securityLogAddresses). */
+function htmlSection(change: SecurityChange, lang: Lang, address: string): string {
   const { head, lines } = headline(change, lang);
   const where = whereOf(change.origins, lang);
   const label = LABELS[lang];
@@ -216,16 +215,16 @@ function htmlSection(change: SecurityChange, lang: Lang, link: string): string {
     `<tr><td class="tc-muted" width="72" style="width:72px;padding:0 16px 0 0;color:#5c5448;">${label.place}</td><td class="tc-text" style="padding:0;color:#1b1a19;">${escapeHtml(where.place)}</td></tr>`,
     "</table>",
     `<p class="tc-text" style="margin:0 0 22px;font-size:15px;line-height:1.6;color:#1b1a19;text-wrap:pretty;font-family:${FONT};">${escapeHtml(adviceFor(change.kinds)[lang])}</p>`,
-    `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td class="tc-button" style="border-radius:8px;background-color:#e69f0c;"><a class="tc-button" href="${escapeHtml(link)}" style="display:inline-block;padding:12px 20px;font-size:15px;font-weight:600;line-height:1.2;color:#201c16;text-decoration:none;border-radius:8px;font-family:${FONT};">${label.open}</a></td></tr></table>`,
+    `<p class="tc-text" style="margin:0;font-size:15px;line-height:1.6;color:#1b1a19;font-family:${FONT};">${escapeHtml(label.open)}<br><strong>${escapeHtml(address)}</strong></p>`,
   ].join("\n");
 }
 
 /**
  * The mail for one change: subject, plain text and HTML, in English and in Swedish (the account has no language of its own).
- * Each language has its own link to the log, so a Swedish reader lands on the Swedish page.
+ * Each language names its own address of the log, so a Swedish reader lands on the Swedish page.
  */
 export function securityMail(change: SecurityChange, to: string, env: Record<string, string | undefined> = process.env): MailMessage {
-  const links = securityLogLinks(env);
+  const addresses = securityLogAddresses(env);
   const en = headline(change, "en");
   const sv = headline(change, "sv");
   const textSection = (lang: Lang, parts: { head: string; lines: string[] }) => {
@@ -239,7 +238,7 @@ export function securityMail(change: SecurityChange, to: string, env: Record<str
       "",
       adviceFor(change.kinds)[lang],
       "",
-      `${LABELS[lang].open}: ${links[lang]}`,
+      `${LABELS[lang].open} ${addresses[lang]}`,
     ];
   };
   const text = [...textSection("en", en), "", "-----", "", ...textSection("sv", sv)].join("\n");
@@ -253,9 +252,9 @@ export function securityMail(change: SecurityChange, to: string, env: Record<str
     '<table role="presentation" class="tc-page" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f1ea;"><tr><td align="center" style="padding:28px 12px;">',
     `<table role="presentation" class="tc-card" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background-color:#ffffff;border:1px solid #e3ddd0;border-radius:14px;"><tr><td class="tc-pad" style="padding:28px 32px 30px;font-family:${FONT};">`,
     `<p class="tc-muted" style="margin:0 0 18px;font-size:13px;letter-spacing:0.04em;font-weight:600;color:#5c5448;font-family:${FONT};">TheCord</p>`,
-    htmlSection(change, "en", links.en),
+    htmlSection(change, "en", addresses.en),
     `<div class="tc-rule" style="margin:28px 0;border-top:1px solid #e3ddd0;font-size:0;line-height:0;">&nbsp;</div>`,
-    `<div lang="sv">${htmlSection(change, "sv", links.sv)}</div>`,
+    `<div lang="sv">${htmlSection(change, "sv", addresses.sv)}</div>`,
     "</td></tr></table>",
     "</td></tr></table>",
     "</body></html>",

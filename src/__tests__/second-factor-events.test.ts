@@ -112,7 +112,7 @@ async function addPasskey(name = "Laptop", device = new FakeAuthenticator()) {
 }
 
 describe("turning the authenticator app on", () => {
-  it("writes the app and its codes to the log, in one mail that names the browser and links the log in both languages", async () => {
+  it("writes the app and its codes to the log, in one mail that names the browser and where the log is in both languages", async () => {
     const { confirm } = await enrol();
     expect(confirm.status).toBe(200);
     expect(kinds()).toEqual(["SECOND_FACTOR_ADDED", "BACKUP_CODES_REGENERATED"]);
@@ -123,8 +123,8 @@ describe("turning the authenticator app on", () => {
     expect(sent[0].text).toContain("Backup codes were made for your account");
     expect(sent[0].text).toContain("Device: Firefox on Linux");
     expect(sent[0].text).toContain("Place: Uppsala, SE");
-    expect(sent[0].text).toContain("https://thecord.konradsystems.se/en/settings#settings-security");
-    expect(sent[0].text).toContain("https://thecord.konradsystems.se/settings#settings-security");
+    expect(sent[0].text).toContain("thecord.konradsystems.se/en/settings");
+    expect(sent[0].text).toContain("thecord.konradsystems.se/settings");
     expect(sent[0].text).toContain("If it was not, someone else has your sign-in");
   });
 

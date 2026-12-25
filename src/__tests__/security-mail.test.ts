@@ -25,7 +25,7 @@ import { setClerkApi } from "@/lib/clerk-api";
 import { brevoClient, setMailClient, type MailMessage } from "@/lib/mail";
 import { recordSecurityChanges, resetSessionSync, syncSession } from "@/lib/session-sync";
 import { SECURITY_EVENT_KINDS, recordSecurityEvent } from "@/lib/security-events";
-import { SECURITY_ALERT_KINDS, SETUP_WINDOW_MS, queueSecurityAlert, requestPlace, securityLogLinks, securityMail, setMailRetryDelay, setSetupWindow, settleMail, type SecurityAlertKind } from "@/lib/security-mail";
+import { SECURITY_ALERT_KINDS, SETUP_WINDOW_MS, queueSecurityAlert, requestPlace, securityLogAddresses, securityMail, setMailRetryDelay, setSetupWindow, settleMail, type SecurityAlertKind } from "@/lib/security-mail";
 
 const clerkState = (over: Partial<ClerkUserState> = {}): ClerkUserState => ({
   id: "user_1",
@@ -85,10 +85,12 @@ describe("each alert kind sends one mail", () => {
     expect(sent[0].text).toContain("A new device signed in to your account");
     expect(sent[0].text).toContain("Device: Firefox on Linux");
     expect(sent[0].text).toContain("Place: Uppsala, SE");
-    expect(sent[0].text).toContain("https://thecord.konradsystems.se/en/settings#settings-security");
-    expect(sent[0].text).toContain("https://thecord.konradsystems.se/settings#settings-security");
-    expect(sent[0].html).toContain('href="https://thecord.konradsystems.se/en/settings#settings-security"');
-    expect(sent[0].html).toContain('href="https://thecord.konradsystems.se/settings#settings-security"');
+    for (const part of [sent[0].text, sent[0].html]) {
+      expect(part).toContain("thecord.konradsystems.se/en/settings");
+      expect(part).toContain("thecord.konradsystems.se/settings");
+      // The mail service rewrites every link it finds, so there is none to find
+      expect(part).not.toMatch(/https?:|href/i);
+    }
   });
 
   // What Clerk holds of the sign-in, seen by the comparison at the next sign-in: marked as Clerk's, in the log and in the words
@@ -135,8 +137,8 @@ describe("each alert kind sends one mail", () => {
       expect(sent[0].text).toContain(`${sv}.`);
       expect(sent[0].text).toContain("If it was not");
       expect(sent[0].text).toContain("Var det inte du");
-      expect(sent[0].html).toContain("Open the security log");
-      expect(sent[0].html).toContain("Öppna säkerhetsloggen");
+      expect(sent[0].html).toContain("To see your security log, open TheCord yourself and go to Settings:");
+      expect(sent[0].html).toContain("Vill du se din säkerhetslogg öppnar du TheCord själv och går till Inställningar:");
     });
   }
 
@@ -210,15 +212,15 @@ describe("one mail for what was done together", () => {
   });
 });
 
-describe("the link to the log", () => {
-  it("is the settings page of the reader's language, at the log, on the main origin", () => {
-    expect(securityLogLinks({})).toEqual({ en: "https://thecord.konradsystems.se/en/settings#settings-security", sv: "https://thecord.konradsystems.se/settings#settings-security" });
-    expect(securityLogLinks({ MAIN_ORIGIN: "https://main.example.test/" })).toEqual({
-      en: "https://main.example.test/en/settings#settings-security",
-      sv: "https://main.example.test/settings#settings-security",
+describe("the address of the log", () => {
+  it("is the settings page of the reader's language on the main origin, written as a person types it", () => {
+    expect(securityLogAddresses({})).toEqual({ en: "thecord.konradsystems.se/en/settings", sv: "thecord.konradsystems.se/settings" });
+    expect(securityLogAddresses({ MAIN_ORIGIN: "https://main.example.test/" })).toEqual({
+      en: "main.example.test/en/settings",
+      sv: "main.example.test/settings",
     });
     // a value that is no address is not used, and the chat origin is never the main one by accident
-    expect(securityLogLinks({ MAIN_ORIGIN: "javascript:alert(1)" }).en).toBe("https://thecord.konradsystems.se/en/settings#settings-security");
+    expect(securityLogAddresses({ MAIN_ORIGIN: "javascript:alert(1)" }).en).toBe("thecord.konradsystems.se/en/settings");
   });
 
   it("has the id the settings page gives the log's section", async () => {

@@ -293,6 +293,7 @@ describe("GET /api/chat/servers", () => {
       unread: false,
       mentions: 0,
       last: null,
+      encrypted: false,
     });
     // a guest's row has no invite fields at all
     expect(body.servers[0]).not.toHaveProperty("inviteCode");

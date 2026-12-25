@@ -29,6 +29,7 @@ import VoicePanel from "./VoicePanel";
 import VoiceDock from "./VoiceDock";
 import Link from "next/link";
 import { applyRealtimeEvent, compareMessages, mergeSnapshot } from "@/lib/realtime/merge";
+import { keepChannels, noteSwitch, readKept, type ChannelSnapshot } from "@/lib/kept-channels";
 import { pathTo } from "@/site/routes";
 import { messageAuthor } from "@/lib/message-author";
 import { canPinMessages, withPinChange } from "@/lib/pins";
@@ -114,13 +115,6 @@ function mergeSealed(prev: ClientMessage[], page: ClientMessage[]): ClientMessag
   return [...local, ...ahead, ...page.filter((m) => !localClientIds.has(m.clientId)).map((m) => ({ ...m, status: "SENT" as const }))].sort(compareMessages);
 }
 
-/** What the workspace keeps of a channel it has shown, to show it again at once. */
-interface ChannelSnapshot {
-  messages: ClientMessage[];
-  pins: ClientMessage[];
-  hasMore: boolean;
-}
-
 /** How long the last channel's messages stay in place while the next channel's page is fetched. */
 const STALE_HOLD_MS = 700;
 
@@ -139,9 +133,9 @@ const READ_DEBOUNCE_MS = 400;
 /**
  * The channel column and the chat beside it, on one live connection. The stream is one per server (GET
  * /api/servers/[id]/stream), so every channel's events arrive here: the list of channels takes all of them, and the
- * messages of the channel on show take the message events that carry its channelId. The workspace stays mounted when
- * the viewer opens another channel of the server, so the connection and the focus stay where they are; only the
- * messages start over. A channel that disappears under the viewer moves them to the first one left. Alt + Up and
+ * messages of the channel on show take the message events that carry its channelId. The server page for another
+ * channel's address mounts a new workspace, so the old one hands the channels it kept to the new one (see
+ * `kept-channels.ts`) and the messages never start from nothing. A channel that disappears under the viewer moves them to the first one left. Alt + Up and
  * Alt + Down open the channel above and below.
  *
  * On a phone the channel column (with the rail beside it) is a drawer on the left of the chat; see Panels.tsx. Opening
@@ -205,11 +199,29 @@ export default function ServerWorkspace({
   );
   // The newest list, readable by the stream's handlers and the key handler between two renders.
   const channelsRef = useRef(initialChannels);
-  const [messages, setMessages] = useState<ClientMessage[]>([]);
+  // What the workspace before this one kept (an encrypted server's messages never leave its own component, and a message a link names
+  // opens through its page). A channel seen a moment ago with nothing unread in it starts as it was, one with something unread starts
+  // with its own kept messages held (see `heldOwn`), and any other starts with the messages the last workspace had in view.
+  const [start] = useState(() => {
+    const none = { messages: [] as ClientMessage[], pins: [] as ClientMessage[], hasMore: true, loaded: false, heldOwn: null as string | null, staleFrom: null as string | null, snapshots: {} as Record<string, ChannelSnapshot>, opened: null as { channelId: string; readAt: string } | null };
+    const handed = sealed || initialMessageId ? null : readKept(currentMember.user.id, serverId);
+    if (!handed) return none;
+    const snapshot = addressChannelId ? handed.snapshots[addressChannelId] : undefined;
+    const base = { ...none, snapshots: handed.snapshots };
+    if (snapshot) {
+      // The page of the channel the person tapped had already arrived in the workspace before: its read marker is here too, so it stands
+      const arrived = handed.opened?.channelId === addressChannelId;
+      const clean = arrived || !initialUnread[addressChannelId!]?.unread;
+      return { ...base, messages: snapshot.messages, pins: snapshot.pins, hasMore: snapshot.hasMore, loaded: clean, heldOwn: clean ? null : addressChannelId, opened: arrived ? handed.opened : null };
+    }
+    if (handed.shown && handed.shown.channelId !== addressChannelId) return { ...base, messages: handed.shown.messages, staleFrom: handed.shown.channelId };
+    return base;
+  });
+  const [messages, setMessages] = useState<ClientMessage[]>(start.messages);
   // The open channel's pinned messages, kept by the page fetch and the stream's pin events
-  const [pins, setPins] = useState<ClientMessage[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [hasMoreMessages, setHasMoreMessages] = useState(true);
+  const [pins, setPins] = useState<ClientMessage[]>(start.pins);
+  const [loaded, setLoaded] = useState(start.loaded);
+  const [hasMoreMessages, setHasMoreMessages] = useState(start.hasMore);
   const [members, setMembers] = useState(initialMembers);
   const [roles, setRoles] = useState(initialRoles);
   // A hand-over changes two roles and the page asks again: the roles it sends win over the ones held here. They are
@@ -222,7 +234,7 @@ export default function ServerWorkspace({
   }
   const [unread, setUnread] = useState(initialUnread);
   // How far the person had read the open channel when it was opened, for the New divider
-  const [openedAt, setOpenedAt] = useState<{ channelId: string; readAt: string } | null>(null);
+  const [openedAt, setOpenedAt] = useState<{ channelId: string; readAt: string } | null>(start.opened);
   // Who is in which voice channel and who is speaking; the fetched list replaces it on every (re)connect, the stream's events change it
   const [voice, setVoice] = useState<VoiceState>(emptyVoice);
   // A time-out the person is under: the composer says so while it holds. It ends by itself at its time (one timer set for
@@ -266,11 +278,14 @@ export default function ServerWorkspace({
   // A new epoch starts the chat afresh, so it opens at the message (or at the newest one again)
   const [epoch, setEpoch] = useState(0);
 
-  // Another channel on show. A channel seen a moment ago comes back as it was, and is fetched again behind it; a channel not seen
-  // yet keeps the last one's messages in place (dimmed, see `stale`) until its own first page arrives, so the chat is never blank.
+  // Another channel on show. A channel seen a moment ago comes back as it was, and is fetched again behind it; one with something unread
+  // comes back with its kept messages dimmed (see `stale`) until its page brings the person's read marker; a channel not seen yet keeps
+  // the last one's messages in place, dimmed too, until its own first page arrives, so the chat is never blank.
   const [shownChannelId, setShownChannelId] = useState(channelId);
-  const [snapshots, setSnapshots] = useState<Record<string, ChannelSnapshot>>({});
-  const [staleFrom, setStaleFrom] = useState<string | null>(null);
+  const [snapshots, setSnapshots] = useState<Record<string, ChannelSnapshot>>(start.snapshots);
+  const [staleFrom, setStaleFrom] = useState<string | null>(start.staleFrom);
+  // The channel whose kept messages are on show, dimmed, while its page is on the way
+  const [heldOwn, setHeldOwn] = useState<string | null>(start.heldOwn);
   if (shownChannelId !== channelId) {
     setShownChannelId(channelId);
     let kept = snapshots;
@@ -283,19 +298,30 @@ export default function ServerWorkspace({
       setSnapshots(kept);
     }
     // A channel with something unread opens through its page (the New divider and the landing need the person's read marker), and so does a
-    // search hit or a link: the window around the message is what it opens at
-    const cached = channelId && !unread[channelId]?.unread && anchor?.channelId !== channelId ? kept[channelId] : undefined;
+    // search hit or a link: the window around the message is what it opens at. Its kept messages are shown meanwhile, not counted as
+    // loaded, so nothing is read from them and the list lands where the page says once it is here.
+    const snapshot = channelId && anchor?.channelId !== channelId ? kept[channelId] : undefined;
+    const cached = snapshot && channelId && !unread[channelId]?.unread ? snapshot : undefined;
     if (cached) {
       setMessages(cached.messages);
       setPins(cached.pins);
       setHasMoreMessages(cached.hasMore);
       setLoaded(true);
       setStaleFrom(null);
+      setHeldOwn(null);
+    } else if (snapshot) {
+      setMessages(snapshot.messages);
+      setPins(snapshot.pins);
+      setHasMoreMessages(snapshot.hasMore);
+      setLoaded(false);
+      setStaleFrom(null);
+      setHeldOwn(channelId);
     } else {
       setPins([]);
       setHasMoreMessages(true);
       setLoaded(false);
       setStaleFrom(shownChannelId);
+      setHeldOwn(null);
     }
     setAtBottom(true);
     if (anchor && anchor.channelId !== channelId) {
@@ -305,9 +331,18 @@ export default function ServerWorkspace({
   }
 
   const channelPath = (id: string) => pathTo(lang, "channel", { id: serverId, channelId: id });
-  /** Open another channel: shown now, with the page for its address on the way. */
+  /** Show another channel now, with the page for its address on the way. */
+  const userId = currentMember.user.id;
+  const showNow = useCallback(
+    (id: string) => {
+      noteSwitch(userId, serverId, id);
+      setPending(id);
+    },
+    [userId, serverId],
+  );
+  /** Open another channel: shown now, and its address follows. */
   const goToChannel = (id: string) => {
-    setPending(id);
+    showNow(id);
     router.push(channelPath(id));
   };
 
@@ -679,13 +714,13 @@ export default function ServerWorkspace({
       event.preventDefault();
       const next = list[at + (event.key === "ArrowDown" ? 1 : -1)];
       if (next) {
-        setPending(next.id);
+        showNow(next.id);
         router.push(pathTo(lang, "channel", { id: serverId, channelId: next.id }));
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [channelId, lang, router, serverId]);
+  }, [channelId, lang, router, serverId, showNow]);
 
   // A tab that is not in front reads nothing, and the server is told, since a person with every tab hidden turns idle.
   // The browser says when that changes.
@@ -891,13 +926,31 @@ export default function ServerWorkspace({
   // The voice channel the person is in (or is joining), whatever channel they are looking at
   const voiceRoom = voiceConnection.channelId ? (channels.find((c) => c.id === voiceConnection.channelId) ?? null) : null;
   // Whatever order things arrive in, the chat is handed only the messages that carry its channel's id. A channel that has none yet shows the
-  // previous channel's, held in place until its first page arrives (the list dims them and ignores the pointer).
+  // previous channel's, held in place until its first page arrives, and a channel seen before shows its own kept ones (the list dims them
+  // and ignores the pointer).
   const ownMessages = useMemo(() => messages.filter((m) => m.channelId === channelId), [messages, channelId]);
-  const showingStale = !loaded && ownMessages.length === 0 && staleFrom !== null && staleFrom !== channelId;
+  const showingStale = !loaded && (heldOwn === channelId ? ownMessages.length > 0 : ownMessages.length === 0 && staleFrom !== null && staleFrom !== channelId);
   const shownMessages = useMemo(
-    () => (showingStale ? messages.filter((m) => m.channelId === staleFrom) : ownMessages),
-    [showingStale, messages, staleFrom, ownMessages],
+    () => (showingStale && heldOwn !== channelId ? messages.filter((m) => m.channelId === staleFrom) : ownMessages),
+    [showingStale, heldOwn, channelId, messages, staleFrom, ownMessages],
   );
+  // What this workspace holds is kept outside it after every change: the address of another channel renders a new workspace before this one
+  // is taken down, so the new one reads what was kept by then (the channels shown before, this one once its page has come, and the
+  // messages in view). An encrypted server keeps nothing outside its component.
+  useEffect(() => {
+    if (sealed) return;
+    const sent = (list: ClientMessage[]) => list.filter((m) => m.status === "SENT");
+    const kept = { ...snapshots };
+    if (loaded && channelId && !hasNewer) {
+      delete kept[channelId];
+      kept[channelId] = { messages: sent(ownMessages), pins, hasMore: hasMoreMessages };
+    }
+    const ids = Object.keys(kept);
+    while (ids.length > SNAPSHOT_CHANNELS) delete kept[ids.shift()!];
+    const inView = showingStale && heldOwn !== channelId ? staleFrom : channelId;
+    const shown = inView && shownMessages.length > 0 ? { channelId: inView, messages: sent(shownMessages) } : null;
+    keepChannels(currentMember.user.id, serverId, { snapshots: kept, shown, opened: loaded && openedAt?.channelId === channelId ? openedAt : null });
+  }, [sealed, openedAt, snapshots, loaded, channelId, hasNewer, ownMessages, pins, hasMoreMessages, showingStale, heldOwn, staleFrom, shownMessages, currentMember.user.id, serverId]);
   // A page that is slow to come is no longer a moment: after that the placeholder rows stand in for the old messages
   useEffect(() => {
     if (!showingStale) return;
@@ -931,7 +984,7 @@ export default function ServerWorkspace({
             panels.show("chat");
             // The link handled the tap itself (a plain click; a click for a new tab is left to the browser): the channel shows now and the page follows
             const id = link.dataset.channelId;
-            if (event.defaultPrevented && id && id !== channelId) setPending(id);
+            if (event.defaultPrevented && id && id !== channelId) showNow(id);
           }}
         >
           {header}

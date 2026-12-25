@@ -1,12 +1,13 @@
 // The workspace: one live connection per server that stays open when the viewer opens another channel, a chat that
 // shows only its channel's messages, a list of channels that follows the stream, and Alt + Up and Down between channels.
-import { act, type ReactNode } from "react";
+import { act, Fragment, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { RealtimeChannel, RealtimeMessage, WireEvent } from "@/lib/realtime/bus";
+import type { UnreadMap } from "@/lib/realtime/unread";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -109,6 +110,42 @@ describe("ServerWorkspace", () => {
         </I18nProvider>,
       ),
     );
+
+  // The server page for another channel's address mounts a new workspace (the key stands for that), and the new one renders before the old is taken down
+  const renderAtAddress = (channelId: string, initialUnread: UnreadMap = {}) =>
+    act(async () =>
+      root.render(
+        <I18nProvider lang="en">
+          <DebugProvider>
+            <Fragment key={channelId}>
+              <ServerWorkspace
+                serverId="s1"
+                header={<h1>Crew</h1>}
+                initialChannels={channels}
+                channelId={channelId}
+                currentMember={me}
+                isRestricted={false}
+                initialMembers={[me.user]}
+                initialUnread={initialUnread}
+                otherMentions={0}
+              />
+            </Fragment>
+          </DebugProvider>
+        </I18nProvider>,
+      ),
+    );
+  /** The next fetch of a channel's messages waits until `slow.resolve` is called, and then answers with `reply`. */
+  const slowPage = (channelId: string, reply: RealtimeMessage[]) => {
+    const slow: { resolve?: (value: unknown) => void } = {};
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes(`/channels/${channelId}/messages`)) {
+        await new Promise((resolve) => (slow.resolve = resolve));
+        return { ok: true, status: 200, json: async () => ({ messages: reply }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ channels }) };
+    });
+    return slow;
+  };
 
   const text = () => container.querySelector("[data-testid=chat]")?.textContent ?? "";
   const names = () => [...container.querySelectorAll("a[data-channel-link]")].map((a) => a.textContent);
@@ -239,6 +276,151 @@ describe("ServerWorkspace", () => {
     expect(text()).toBe("");
     expect(container.querySelector("[data-testid=chat]")!.getAttribute("data-stale")).toBe("false");
     expect(container.querySelector("[data-testid=chat]")!.getAttribute("data-loaded")).toBe("true");
+  });
+
+  it("shows a channel seen a moment ago as it was while its page is fetched again, with no blank", async () => {
+    await render("c1");
+    await act(async () => FakeEventSource.latest.open());
+    await render("c2");
+    expect(text()).toBe("hello critique");
+
+    const slow: { resolve?: (value: unknown) => void } = {};
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes("/channels/c1/messages")) {
+        await new Promise((resolve) => (slow.resolve = resolve));
+        return { ok: true, status: 200, json: async () => ({ messages: [...stored.c1, message("m6", "c1", "written meanwhile", 7)] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ channels }) };
+    });
+
+    await render("c1");
+
+    // Back in the channel: its kept messages are drawn at once, as loaded and not dimmed, while the page is still on the way
+    const chat = container.querySelector("[data-testid=chat]")!;
+    expect(chat.getAttribute("data-channel")).toBe("c1");
+    expect(text()).toBe("hello general");
+    expect(chat.getAttribute("data-loaded")).toBe("true");
+    expect(chat.getAttribute("data-stale")).toBe("false");
+
+    await act(async () => slow.resolve!(undefined));
+    expect(text()).toBe("hello generalwritten meanwhile");
+  });
+
+  it("shows a seen channel with something unread as it was, dimmed, until its page brings the read marker", async () => {
+    await render("c1");
+    await act(async () => FakeEventSource.latest.open());
+    await render("c2");
+    // Something is written in the channel left behind
+    await emit({ type: "message.created", message: message("m7", "c1", "new in general", 8) });
+
+    const slow: { resolve?: (value: unknown) => void } = {};
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes("/channels/c1/messages")) {
+        await new Promise((resolve) => (slow.resolve = resolve));
+        return { ok: true, status: 200, json: async () => ({ messages: [...stored.c1, message("m7", "c1", "new in general", 8)] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ channels }) };
+    });
+
+    await render("c1");
+
+    // The channel's own kept messages stand in place (not the channel left, not rows of placeholders) and say they are being refreshed
+    const chat = container.querySelector("[data-testid=chat]")!;
+    expect(text()).toBe("hello general");
+    expect(chat.getAttribute("data-loaded")).toBe("false");
+    expect(chat.getAttribute("data-stale")).toBe("true");
+
+    await act(async () => slow.resolve!(undefined));
+    expect(text()).toBe("hello generalnew in general");
+    expect(chat.getAttribute("data-loaded")).toBe("true");
+    expect(chat.getAttribute("data-stale")).toBe("false");
+  });
+
+  it("hands the channels it kept to the workspace that the next channel's address mounts, so a seen channel opens as it was", async () => {
+    await renderAtAddress("c1");
+    await renderAtAddress("c2");
+    expect(text()).toBe("hello critique");
+
+    const slow = slowPage("c1", [...stored.c1, message("m6", "c1", "written meanwhile", 7)]);
+    await renderAtAddress("c1");
+
+    const chat = container.querySelector("[data-testid=chat]")!;
+    expect(chat.getAttribute("data-channel")).toBe("c1");
+    expect(text()).toBe("hello general");
+    expect(chat.getAttribute("data-loaded")).toBe("true");
+    expect(chat.getAttribute("data-stale")).toBe("false");
+
+    await act(async () => slow.resolve!(undefined));
+    expect(text()).toBe("hello generalwritten meanwhile");
+  });
+
+  it("opens a seen channel with something unread on its own kept messages, dimmed, in the workspace the address mounts", async () => {
+    await renderAtAddress("c1");
+    await renderAtAddress("c2");
+
+    const slow = slowPage("c1", [...stored.c1, message("m7", "c1", "new in general", 8)]);
+    await renderAtAddress("c1", { c1: { unread: true, mentions: 0 } });
+
+    const chat = container.querySelector("[data-testid=chat]")!;
+    expect(text()).toBe("hello general");
+    expect(chat.getAttribute("data-loaded")).toBe("false");
+    expect(chat.getAttribute("data-stale")).toBe("true");
+
+    await act(async () => slow.resolve!(undefined));
+    expect(text()).toBe("hello generalnew in general");
+    expect(chat.getAttribute("data-loaded")).toBe("true");
+    expect(chat.getAttribute("data-stale")).toBe("false");
+  });
+
+  it("opens a channel with something unread as loaded, with its read marker, when its page had arrived before its address mounted the workspace", async () => {
+    await renderAtAddress("c1");
+    await renderAtAddress("c2");
+    // c1 now has news; the tap shows it, and its page (with the read marker) arrives before the address does
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.includes("/channels/c1/messages")) {
+        return { ok: true, status: 200, json: async () => ({ messages: [...stored.c1, message("m8", "c1", "news in general", 9)], readAt: "2026-12-14T10:01:30.000Z" }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ channels }) };
+    });
+    await altKey("ArrowUp");
+    expect(router.push).toHaveBeenCalled();
+    expect(text()).toBe("hello generalnews in general");
+
+    await renderAtAddress("c1", { c1: { unread: true, mentions: 0 } });
+    const chat = container.querySelector("[data-testid=chat]")!;
+    expect(chat.getAttribute("data-loaded")).toBe("true");
+    expect(chat.getAttribute("data-stale")).toBe("false");
+    expect(text()).toBe("hello generalnews in general");
+  });
+
+  it("opens a channel not seen yet on the messages the last workspace had in view, dimmed, and never blank", async () => {
+    await renderAtAddress("c1");
+    const slow = slowPage("c2", stored.c2);
+    await renderAtAddress("c2");
+
+    const chat = container.querySelector("[data-testid=chat]")!;
+    expect(chat.getAttribute("data-channel")).toBe("c2");
+    expect(text()).toBe("hello general");
+    expect(chat.getAttribute("data-stale")).toBe("true");
+
+    await act(async () => slow.resolve!(undefined));
+    expect(text()).toBe("hello critique");
+    expect(chat.getAttribute("data-stale")).toBe("false");
+  });
+
+  it("never shows one channel's messages under another's name when the viewer goes back and forth between three channels", async () => {
+    await renderAtAddress("c1");
+    await renderAtAddress("c2");
+    await renderAtAddress("c3");
+    const order = ["c1", "c3", "c2", "c1", "c2", "c3", "c1"];
+    const content: Record<string, string> = { c1: "hello general", c2: "hello critique", c3: "" };
+    for (const id of order) {
+      await renderAtAddress(id);
+      const chat = container.querySelector("[data-testid=chat]")!;
+      expect(chat.getAttribute("data-channel")).toBe(id);
+      // Loaded means its own messages and nothing else; a channel held in place says so
+      if (chat.getAttribute("data-loaded") === "true") expect(text()).toBe(content[id]);
+    }
   });
 
   it("drops a page that arrives after the viewer moved on to another channel", async () => {

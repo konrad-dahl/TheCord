@@ -634,8 +634,11 @@ export default function MessageList({
   useLayoutEffect(() => {
     // While the list is filled upward to reach the original of a reply, it stays where it is
     if (jumpingRef.current || jumpTarget) return;
-    // Another channel's messages held in its place are no list to land on
-    if (stale) return;
+    // Messages held in place while the channel's page is on the way are no list to land on; they show their newest end
+    if (stale) {
+      scrollToBottom(true);
+      return;
+    }
 
     // The first time the channel has its messages and its read marker: when the unread messages fit in one screen the
     // list opens at the divider, and otherwise at the newest message, with the button to jump

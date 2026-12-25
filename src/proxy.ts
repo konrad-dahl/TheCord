@@ -3,7 +3,7 @@ import { createSessionProxy } from '@/lib/session-proxy';
 import { API_NO_STORE } from '@/lib/api-cache';
 import { declaresTooLargeBody } from '@/lib/body-limit';
 import { withPath } from '@/site/request-path';
-import { BROWSER_COOKIE, BROWSER_COOKIE_MAX_AGE, BROWSER_HEADER, browserIdFor, withBrowserId } from '@/lib/browser-id';
+import { BROWSER_COOKIE, BROWSER_COOKIE_MAX_AGE, BROWSER_HEADER, browserCookieDomain, browserIdFromHeader, withBrowserId } from '@/lib/browser-id';
 import { CHAT_HEADERS, DATA_CSP, PAGE_CSP_HEADER, chatCsp, generateNonce, pageCsp } from '@/lib/csp';
 import { readVoiceConfig } from '@/lib/voice/config';
 import { CHAT_HEADER, chatServes, chatSplit, chatTarget, isChatPath, originOfRequest } from '@/lib/chat-origin';
@@ -20,12 +20,28 @@ import { langOf, matchRoute } from '@/site/routes';
 // The browser's own id rides along too (src/lib/browser-id.ts), for a request that carries a valid session and for no other:
 // a signed-in browser that has none is given a cookie on the answer, and a visitor who only reads the public pages gets no
 // cookie from us at all (src/__tests__/waitlist-proxy.test.ts holds it).
-function withBrowserCookie(response: NextResponse, browser: { id: string; fresh: boolean }, signedIn: boolean): NextResponse {
-  if (signedIn && browser.fresh) {
+function withBrowserCookie(response: NextResponse, browser: { id: string; fresh: boolean }, signedIn: boolean, domain?: string): NextResponse {
+  const secure = process.env.NODE_ENV === 'production';
+  if (signedIn && domain) {
+    // One id for the main host and the chat host: the cookie is set for the main host and everything below it, on every answer
+    // with a session (the request cannot say whether the cookie it carries is the old host-only one or this one). The host-only
+    // cookie of this host from before is removed in the same answer, so what stays is one cookie with one id.
     // The name is written out here (it is BROWSER_COOKIE) because src/site/storage.ts lists every cookie by its literal name
     response.cookies.set("tc_browser", browser.id, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure,
+      sameSite: 'lax',
+      path: "/",
+      domain,
+      maxAge: BROWSER_COOKIE_MAX_AGE,
+    });
+    response.headers.append('set-cookie', `${BROWSER_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`);
+    return response;
+  }
+  if (signedIn && browser.fresh) {
+    response.cookies.set("tc_browser", browser.id, {
+      httpOnly: true,
+      secure,
       sameSite: 'lax',
       path: "/",
       maxAge: BROWSER_COOKIE_MAX_AGE,
@@ -57,7 +73,8 @@ const clerkProxy = createSessionProxy().withMiddleware((request, _event, session
   if (moved) return moved;
   const split = chatSplit();
   const onChat = split !== null && originOfRequest(request.headers, split) === 'chat';
-  const browser = browserIdFor(request.cookies.get(BROWSER_COOKIE)?.value);
+  const browser = browserIdFromHeader(request.headers.get('cookie'));
+  const cookieDomain = browserCookieDomain(request.headers);
   const headers = withPath(request.headers, request.nextUrl.pathname);
   // The id goes to the route and the cookie goes to the browser only with a session: the id is read by the sign-in sync alone.
   // For every other request the header is dropped, so a value a caller sends never gets through.
@@ -68,7 +85,7 @@ const clerkProxy = createSessionProxy().withMiddleware((request, _event, session
   if (onChat) headers.set(CHAT_HEADER, '1');
   // The newsletter sign-up is open to anyone and sets no cookie, the browser's id included
   if (request.nextUrl.pathname === '/api/waitlist') return NextResponse.next({ request: { headers } });
-  if (request.nextUrl.pathname.startsWith('/api/')) return withBrowserCookie(NextResponse.next({ request: { headers } }), browser, session.signedIn);
+  if (request.nextUrl.pathname.startsWith('/api/')) return withBrowserCookie(NextResponse.next({ request: { headers } }), browser, session.signedIn, cookieDomain);
   const development = process.env.NODE_ENV !== 'production';
   // The page may reach the media server the voice routes send it to: the same LIVEKIT_URL, read when the request is made
   // (a NEXT_PUBLIC_ name would be fixed when the image is built, and the build does not know the server's address)
@@ -94,7 +111,7 @@ const clerkProxy = createSessionProxy().withMiddleware((request, _event, session
   }
   response.headers.set(PAGE_CSP_HEADER, csp);
   if (onChat) for (const { key, value } of CHAT_HEADERS) response.headers.set(key, value);
-  return withBrowserCookie(response, browser, session.signedIn);
+  return withBrowserCookie(response, browser, session.signedIn, cookieDomain);
 });
 
 // The server's own stop (src/lib/build-stop.ts): while the files the chat client is made of do not match the signed build, the chat

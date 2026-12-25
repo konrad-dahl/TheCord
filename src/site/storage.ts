@@ -74,7 +74,7 @@ export const storageAllowlist: StorageEntry[] = [
     key: "tc_browser",
     where: "cookie",
     purpose:
-      "A random id the proxy gives a browser the first time it sees it with a signed-in session, and to no other visitor (HttpOnly, SameSite=Lax, 400 days), so the security log can tell a sign-in from a browser the account has been used in from one it has not. Only a hash of it is stored. Essential: it protects the person's own account and carries nothing else.",
+      "A random id the proxy gives a browser the first time it sees it with a signed-in session, and to no other visitor (HttpOnly, SameSite=Lax, 400 days), set for the main host and the chat host together when the chat host is a subdomain of the main host (one id for one browser, so opening the chat from the main site is not read as a new device) and for the one host otherwise, so the security log can tell a sign-in from a browser the account has been used in from one it has not. Only a hash of it is stored. Essential: it protects the person's own account and carries nothing else.",
     essential: true,
     inProduction: true,
   },

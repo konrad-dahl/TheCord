@@ -3,6 +3,7 @@
 // build answers every chat address on the chat host with the bytes of public/chat-shell.html (status 404 for an address that is
 // none of the chat pages), under a policy with no Clerk host and no nonce, and the build manifest written from the build, which
 // lists the shell and the bundle, is signed and checked. The build takes about half a minute and runs in a folder of its own (THECORD_BUILD_TEST_DIR).
+import { createSign, generateKeyPairSync } from "node:crypto";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import http from "node:http";
@@ -11,6 +12,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { promisify } from "node:util";
 import { removeTestBuildGlobs } from "./build-test-tsconfig";
+import { signChatSession } from "@/lib/chat-session";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const root = path.resolve(__dirname, "../..");
@@ -20,6 +22,15 @@ const run = promisify(execFile);
 const shellFile = path.join(root, "public/chat-shell.html");
 const PORT = 3200 + Math.floor(Math.random() * 500);
 const CHAT_HOST = "chat.thecord.konradsystems.se";
+const MAIN_HOST = "thecord.konradsystems.se";
+// A session the built server accepts without the real Clerk: a token signed with a key pair made here, whose public half a small
+// server of this test answers as Clerk's key list (the built server is pointed at it with CLERK_API_URL), for the main host, and the
+// chat origin's own signed cookie for the chat host
+process.env.TWO_FACTOR_KEY = Buffer.alloc(32, 7).toString("base64");
+const jwtKeys = generateKeyPairSync("rsa", { modulusLength: 2048 });
+const JWKS_PORT = PORT + 600;
+const JWKS = JSON.stringify({ keys: [{ ...jwtKeys.publicKey.export({ format: "jwk" }), kid: "ins_test", alg: "RS256", use: "sig" }] });
+let keyServer: http.Server | undefined;
 
 /** What only Clerk's own client code contains; the privacy text mentions Clerk's names, so only code is searched for. */
 const CLERK_CODE = /ClerkNextOptionsCtx|ClerkRuntimeError|@clerk\/(nextjs|shared)|clerkJSUrl/;
@@ -35,6 +46,7 @@ const env = {
   DIRECT_URL: "postgresql://build:build@localhost:5432/build",
   // A production process stops at start without it (src/instrumentation.ts), and the server below is one
   CALLER_HASH_KEY: "chat-build-test-caller-hash-key-0123456789",
+  TWO_FACTOR_KEY: process.env.TWO_FACTOR_KEY,
 };
 delete (env as Record<string, unknown>).AUTH_MODE;
 delete (env as Record<string, unknown>).NEXT_PUBLIC_AUTH_MODE;
@@ -56,10 +68,10 @@ function entries(manifestFile: string): Record<string, string[]> {
 }
 
 /** A GET with the Host header of a chosen origin: fetch will not send one, and the server tells the origins apart by it. */
-function get(pathname: string, host: string): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
+function get(pathname: string, host: string, cookie?: string): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
   return new Promise((resolve, reject) => {
     http
-      .get({ host: "127.0.0.1", port: PORT, path: pathname, headers: { host } }, (response) => {
+      .get({ host: "127.0.0.1", port: PORT, path: pathname, headers: cookie ? { host, cookie } : { host } }, (response) => {
         const chunks: Buffer[] = [];
         response.on("data", (chunk) => chunks.push(chunk));
         response.on("end", () => resolve({ status: response.statusCode ?? 0, headers: response.headers, body: Buffer.concat(chunks).toString("utf8") }));
@@ -79,9 +91,10 @@ describe("the chat origin in a production build", () => {
     await run(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "build"], { cwd: root, timeout: 280_000, maxBuffer: 64 * 1024 * 1024, env });
     // The manifest step the image build runs: the manifest, and the hashes Next puts on its scripts
     await run(process.execPath, [path.join(root, "scripts/build-manifest.mjs"), "--dist", dist, "--out", out, "--commit", "0123456789abcdef", "--sequence", "1700000000"], { cwd: root });
+    keyServer = http.createServer((_request, response) => response.writeHead(200, { "content-type": "application/json" }).end(JWKS)).listen(JWKS_PORT, "127.0.0.1");
     server = spawn(process.execPath, [path.join(root, "node_modules/next/dist/bin/next"), "start", "-p", String(PORT)], {
       cwd: root,
-      env: { ...env, E2EE_ENABLED: "true", CHAT_ORIGIN: `https://${CHAT_HOST}`, AUTH_ALLOWED_ORIGINS: `https://thecord.konradsystems.se,https://${CHAT_HOST}`, BUILD_MANIFEST_DIR: out },
+      env: { ...env, E2EE_ENABLED: "true", CHAT_ORIGIN: `https://${CHAT_HOST}`, AUTH_ALLOWED_ORIGINS: `https://thecord.konradsystems.se,https://${CHAT_HOST}`, BUILD_MANIFEST_DIR: out, CLERK_API_URL: `http://127.0.0.1:${JWKS_PORT}` },
       stdio: "ignore",
     });
     for (let i = 0; i < 100; i++) {
@@ -93,6 +106,7 @@ describe("the chat origin in a production build", () => {
 
   afterAll(() => {
     server?.kill();
+    keyServer?.close();
     rmSync(dist, { recursive: true, force: true });
     rmSync(out, { recursive: true, force: true });
     // The build adds the globs of its folder to tsconfig.json; they are taken out again
@@ -184,5 +198,59 @@ describe("the chat origin in a production build", () => {
     const manifest = JSON.parse(readFileSync(path.join(out, "build-manifest.json"), "utf8"));
     expect(manifest.files["chat-sw.js"]).toMatch(/^sha384-/);
     expect(Object.keys(manifest.files).filter((name) => name.endsWith(".js") && name.startsWith("_next/static/")).length).toBeGreaterThan(10);
+  });
+
+  // The browser's id cookie on the wire: the answer carries two lines for it, the one with the id and the Domain first, the removal of the
+  // host-only copy second. Next's response and Clerk's proxy both parse and rewrite Set-Cookie, so this is read off a real server.
+  describe("the browser id cookie from the built server", () => {
+    const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    function sessionToken(): string {
+      const now = Math.floor(Date.now() / 1000);
+      const head = b64({ alg: "RS256", typ: "JWT", kid: "ins_test" });
+      const claims = b64({ sub: "user_cookie_test", sid: "sess_cookie_test", azp: `https://${MAIN_HOST}`, iat: now - 5, nbf: now - 5, exp: now + 3600, iss: "https://clerk.example.test" });
+      const signature = createSign("RSA-SHA256").update(`${head}.${claims}`).sign(jwtKeys.privateKey).toString("base64url");
+      return `${head}.${claims}.${signature}`;
+    }
+    const signedIn = (host: string) =>
+      host === CHAT_HOST
+        ? `thecord_chat=${signChatSession({ clerkId: "user_cookie_test", sessionId: "sess_cookie_test" })}`
+        : `__session=${sessionToken()}; __client_uat=${Math.floor(Date.now() / 1000) - 60}`;
+    const OLD = "d".repeat(32);
+    const idLines = (headers: http.IncomingHttpHeaders) => (headers["set-cookie"] ?? []).filter((line) => line.startsWith("tc_browser="));
+    // A page, an API route and the chat shell on each host (the shell is a file of both; the main host sends the chat pages away)
+    const targets: Array<[string, string]> = [
+      [MAIN_HOST, "/"],
+      [MAIN_HOST, "/api/health"],
+      [MAIN_HOST, "/chat-shell.html"],
+      [CHAT_HOST, "/api/chat/me"],
+      [CHAT_HOST, "/servers"],
+      [CHAT_HOST, "/chat-shell.html"],
+    ];
+
+    for (const [host, pathname] of targets) {
+      it(`${host}${pathname}: two lines, the id with the Domain first and the removal second, and the old id kept`, async () => {
+        const fresh = idLines((await get(pathname, host, signedIn(host))).headers);
+        expect(fresh).toHaveLength(2);
+        expect(fresh[0]).toMatch(/^tc_browser=[0-9a-f]{32};/);
+        expect(fresh[0]).toMatch(/Domain=thecord\.konradsystems\.se/i);
+        expect(fresh[0]).toMatch(/HttpOnly/i);
+        expect(fresh[0]).toMatch(/Secure/i);
+        expect(fresh[0]).toMatch(/SameSite=lax/i);
+        expect(fresh[0]).toMatch(/Max-Age=34560000/);
+        expect(fresh[1]).toMatch(/^tc_browser=;/);
+        expect(fresh[1]).toMatch(/Max-Age=0/);
+        expect(fresh[1]).not.toMatch(/Domain/i);
+        const kept = idLines((await get(pathname, host, `${signedIn(host)}; tc_browser=${OLD}`)).headers);
+        expect(kept).toHaveLength(2);
+        expect(kept[0]).toMatch(new RegExp(`^tc_browser=${OLD};`));
+        expect(kept[0]).toMatch(/Domain=thecord\.konradsystems\.se/i);
+        expect(kept[1]).toMatch(/^tc_browser=;.*Max-Age=0/);
+      });
+
+      it(`${host}${pathname}: a visitor without a session gets none`, async () => {
+        const answer = await get(pathname, host);
+        expect(idLines(answer.headers)).toEqual([]);
+      });
+    }
   });
 });

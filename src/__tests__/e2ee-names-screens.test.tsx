@@ -66,11 +66,16 @@ class InlineWorker {
   constructor(private handle: (request: Request) => Promise<Reply>) {}
   /** Milliseconds a device call takes to come back, by method: a real worker is never as quick as a function call. */
   static slow: Record<string, number> = {};
+  private terminated = false;
   postMessage(request: Request) {
+    // A terminated worker runs nothing more and answers nothing
+    if (this.terminated) return;
     const lag = InlineWorker.slow[request.method] ?? 0;
-    void (lag ? new Promise((r) => setTimeout(r, lag)).then(() => this.handle(request)) : this.handle(request)).then((reply) => setTimeout(() => this.onmessage?.({ data: reply } as MessageEvent<Reply>), 0));
+    void (lag ? new Promise((r) => setTimeout(r, lag)).then(() => this.handle(request)) : this.handle(request)).then((reply) => setTimeout(() => !this.terminated && this.onmessage?.({ data: reply } as MessageEvent<Reply>), 0));
   }
-  terminate() {}
+  terminate() {
+    this.terminated = true;
+  }
 }
 
 /** The person's stream: the real event bus the routes publish to (the server's own stream carries no message, and only opens). */
@@ -290,6 +295,7 @@ beforeEach(() => {
   window.HTMLElement.prototype.scrollIntoView = vi.fn();
 });
 afterEach(async () => {
+  InlineWorker.slow = {};
   for (const { root, container } of mounted.splice(0)) {
     await act(async () => root.unmount());
     container.remove();
@@ -381,6 +387,24 @@ describe("a server on end-to-end encryption shows its own name and its channels'
     expect(document.querySelector("[data-name-locked]")).toBeNull();
     expect(drawsNoId()).toBe(true);
     await bob.unmount();
+  });
+
+  it("has sent the name key into the group by the time the owner's page draws the names, however slowly the device answers", async () => {
+    await provisionBoth();
+    await switched({ addBob: false, publish: false });
+    // The owner's device is slow to answer, as a real worker is, and the owner leaves the page the moment the names are drawn
+    InlineWorker.slow = { "names.hasKey": 300, "names.publishKey": 300 };
+    const owner = await mount("alice");
+    await settle(() => serverTitle() === SERVER_NAME, "the owner's names");
+    await owner.unmount();
+    InlineWorker.slow = {};
+
+    // A member opening the server afterwards finds the key in the group, with no owner's page open
+    const member = await mount("bob");
+    await settle(() => serverTitle() === SERVER_NAME && listedNames().join("|") === "general|weekend-plans|åre-trip", "the member's names");
+    expect(document.querySelector("[data-name-locked]")).toBeNull();
+    expect(drawsNoId()).toBe(true);
+    await member.unmount();
   });
 
   it("holds no readable name in the database, whoever opened the page", async () => {

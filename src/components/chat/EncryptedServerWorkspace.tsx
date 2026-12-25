@@ -171,24 +171,36 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   }, []);
 
   /**
-   * The name key the group's admins sent (a signed message in the server's group, accepted only from an admin), and the server's name
-   * opened with it. The key is taken whether or not this page knows yet that the server is sealed: reading the channels acknowledges
-   * every message of the group, so a key that arrived before the page heard of the switch (the owner sends it just before and just after)
-   * would be dropped and never read again. A server that was not switched has no sealed name to open. A failure here leaves the names
-   * as they were: the placeholder stays, and the next event reads again.
+   * The name key the group's admins sent (a signed message in the server's group, accepted only from an admin). The key is taken
+   * whether or not this page knows yet that the server is sealed: reading the channels acknowledges every message of the group, so a
+   * key that arrived before the page heard of the switch (the owner sends it just before and just after) would be dropped and never
+   * read again. A failure here leaves the key as it was, and the next event reads again.
    */
-  const takeNames = useCallback(async () => {
+  const takeKey = useCallback(async () => {
     if (!client || !groupId.current) return;
     try {
       await client.names.receiveKeys(groupId.current, serverId);
-      if (!serverNameSealed) return;
+    } catch (error) {
+      if ((error as Error)?.message !== "closed") console.error("Failed to read the server's name key:", error);
+    }
+  }, [client, serverId]);
+
+  /** The server's name opened with the key this device holds, and drawn. A server that was not switched has no sealed name to open. */
+  const showName = useCallback(async () => {
+    if (!client || !serverNameSealed) return;
+    try {
       const opened = await client.names.serverName(serverId, serverNameSealed);
       if (opened) rememberServerName(serverId, serverNameSealed, opened);
       setServerName((prev) => (prev === opened ? prev : opened));
     } catch (error) {
-      if ((error as Error)?.message !== "closed") console.error("Failed to read the server's name key:", error);
+      if ((error as Error)?.message !== "closed") console.error("Failed to open the server's name:", error);
     }
   }, [client, serverId, serverNameSealed]);
+
+  const takeNames = useCallback(async () => {
+    await takeKey();
+    await showName();
+  }, [takeKey, showName]);
 
   /** An owner's or a moderator's device that holds the name key sends it into the group, for the devices in it and for ones added since. */
   const publishNameKey = useCallback(async () => {
@@ -252,15 +264,18 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       groupId.current = result.groupId;
       setStanding(!result.groupId ? "waiting" : !result.joined ? "joining" : "ready");
       if (result.joined) {
-        // The name first: a device that holds the key opens it at once, and one that was sent it reads it, before the rest of the opening
-        await serial(takeNames);
-        await serial(() => client.dm.syncDevices().catch(() => undefined));
-        await serial(publishBuild);
-        // The owner's device that switched the server sends the name key once a page of it is open: members added while it was away get it now
+        // The key first: a device that was sent it reads it before anything is drawn
+        await serial(takeKey);
+        // The owner's device that switched the server sends the name key once a page of it is open: members added while it was away get it
+        // now. It goes before the name is drawn, so an owner who sees the names and leaves at once has already sent it; a page closed
+        // earlier sends nothing, and the next page the owner opens does.
         if (currentMember.role === "OWNER" && !published.current) {
           published.current = true;
           await serial(publishNameKey);
         }
+        await serial(showName);
+        await serial(() => client.dm.syncDevices().catch(() => undefined));
+        await serial(publishBuild);
         await receive();
       }
     } catch (error) {
@@ -268,7 +283,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       if (!(error as { name?: string })?.name?.includes("SetupRequired")) console.error("Failed to open the server's encrypted channels:", error);
       setStanding("failed");
     }
-  }, [client, serverId, serial, receive, takeNames, publishNameKey, publishBuild, currentMember.role]);
+  }, [client, serverId, serial, receive, takeKey, showName, publishNameKey, publishBuild, currentMember.role]);
 
   useEffect(() => {
     if (!client || !ready) return;

@@ -97,7 +97,7 @@ const en: CodeCheckText = {
     {
       title: "Who checks it from outside",
       paragraphs: [
-        "About every five minutes a computer at GitHub, which is not our server, fetches the chat's files from the address above the way a few different browsers would. It compares every file with the signed list.",
+        "On a schedule, a computer at GitHub, which is not our server, fetches the chat's files from the address above the way a few different browsers would. It compares every file with the signed list.",
         "It takes the owner's public key from the project page at GitHub and never from our server, so the server cannot hand it a key of its own.",
         "It also raises the alarm when an old signed version is served again, when the signature is missing or does not fit the version, and when a new version stays unsigned for more than 15 minutes.",
         "If something differs, the owner's phone rings once, and once more when it is over. A separate program on another computer watches the check itself and rings the phone if the check goes quiet.",
@@ -205,7 +205,7 @@ const sv: CodeCheckText = {
     {
       title: "Vem som kontrollerar utifrån",
       paragraphs: [
-        "Ungefär var femte minut hämtar en dator hos GitHub, som inte är vår server, chattens filer från adressen ovan, på det sätt några olika webbläsare gör. Den jämför varje fil med den signerade listan.",
+        "Enligt ett schema hämtar en dator hos GitHub, som inte är vår server, chattens filer från adressen ovan, på det sätt några olika webbläsare gör. Den jämför varje fil med den signerade listan.",
         "Den tar ägarens publika nyckel från projektets sida hos GitHub och aldrig från vår server, så servern kan inte ge den en egen nyckel.",
         "Den slår också larm när en gammal signerad version serveras igen, när signaturen saknas eller inte hör till versionen, och när en ny version förblir osignerad i mer än 15 minuter.",
         "Om något skiljer sig ringer ägarens telefon en gång, och en gång till när det är över. Ett separat program på en annan dator bevakar kontrollen själv och ringer telefonen om kontrollen blir tyst.",

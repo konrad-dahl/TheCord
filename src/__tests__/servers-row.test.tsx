@@ -74,12 +74,15 @@ describe("the read-only label", () => {
 });
 
 describe("an owner's row", () => {
-  it("has one row of actions, with delete, copy, new link and open in it", () => {
+  it("keeps the switch, the invite link and the way into the settings on one line, and deletes nothing from the list", () => {
     show("en", [row("OWNER")]);
     const li = rowFor("Server OWNER");
-    const actions = li.querySelectorAll(".server-row-actions");
-    expect(actions).toHaveLength(1);
-    expect([...actions[0].querySelectorAll("button, a")].map((el) => el.textContent)).toEqual(["Delete", "Copy invite link", "New link", "Open"]);
+    const manage = li.querySelectorAll(".server-row-manage");
+    expect(manage).toHaveLength(1);
+    expect(manage[0].querySelector('[role="switch"]')).not.toBeNull();
+    expect([...manage[0].querySelectorAll(".btn")].map((el) => el.textContent)).toEqual(["Copy invite link", "New link", "Settings"]);
+    expect(manage[0].querySelector("a.server-row-settings")?.getAttribute("href")).toBe("/en/servers/s-OWNER/settings");
+    expect(li.textContent).not.toContain("Delete");
   });
 
   it("keeps the newest message in its own paragraph under the role line", () => {
@@ -92,15 +95,31 @@ describe("an owner's row", () => {
   });
 });
 
+describe("every role's row", () => {
+  it("is the icon, the text and Open, in that order, with the owner's and the moderator's line after them", () => {
+    show("en", [row("OWNER"), row("MODERATOR"), row("GUEST")]);
+    for (const role of ["OWNER", "MODERATOR", "GUEST"]) {
+      const parts = [...rowFor(`Server ${role}`).children];
+      expect(parts[0].classList.contains("server-mark")).toBe(true);
+      expect(parts[1].classList.contains("server-row-text")).toBe(true);
+      expect(parts[2].classList.contains("server-row-open")).toBe(true);
+      expect(parts[2].textContent).toBe("Open");
+      expect(parts).toHaveLength(role === "GUEST" ? 3 : 4);
+    }
+    expect(bodyOf(".server-row", 1440)).toMatch(/grid-template-columns:\s*48px minmax\(0, 1fr\) auto/);
+  });
+});
+
 describe("the row on a phone", () => {
   it("lets the newest message take the whole row, under the icon too", () => {
     expect(bodyOf(".server-row-text")).toMatch(/display:\s*contents/);
     expect(bodyOf(".server-row-text > .server-row-last")).toMatch(/grid-column:\s*1\s*\/\s*-1/);
   });
 
-  it("stacks the switch and the actions, each as wide as the row", () => {
-    expect(bodyOf(".server-row-side")).toMatch(/flex-direction:\s*column/);
-    expect(bodyOf(".server-row-side")).toMatch(/flex:\s*1 1 100%/);
+  it("gives the switch a line of its own, as wide as the row, and keeps Open in its corner", () => {
+    expect(bodyOf(".server-row-manage")).toMatch(/grid-column:\s*1\s*\/\s*-1/);
+    expect(bodyOf(".server-row-manage .switch-field")).toMatch(/flex:\s*1 1 100%/);
+    expect(bodyOf(".server-row > .server-row-open")).toMatch(/grid-column:\s*3/);
   });
 
   it("keeps the desktop row as it was: the text stays one column beside the icon", () => {

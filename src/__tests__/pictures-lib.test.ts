@@ -10,6 +10,7 @@ import { updateServerSchema } from "@/lib/validations/server";
 import { updateChannelSchema } from "@/lib/validations/channel";
 import { sniffType } from "@/lib/file-type";
 import { dictionary, translateError } from "@/i18n/dictionary";
+import { pixels } from "./compiled-css";
 
 describe("the limits", () => {
   it("are 2 MB, 240 characters and 120 characters", () => {
@@ -222,8 +223,12 @@ describe("the stylesheet", () => {
   });
 
   it("keeps the fields of the new forms at 16 px and their buttons at 44 px on a phone", () => {
-    const phone = scss.slice(scss.lastIndexOf("@media (max-width: 768px) {"));
-    expect(phone).toMatch(/\.server-description-input,\s*\.server-name-input \{\s*min-height: 44px;\s*font-size: 16px/);
-    expect(phone).toMatch(/\.picture-control \.btn,\s*\.server-identity \.btn,\s*\.server-rename \.btn,\s*\.server-transfer \.btn,\s*\.server-danger \.btn \{\s*min-height: 44px/);
+    for (const field of [".server-description-input", ".server-name-input"]) {
+      expect(pixels(field, "min-height"), field).toBe(44);
+      expect(pixels(field, "font-size"), field).toBe(16);
+    }
+    for (const form of [".picture-control", ".server-identity", ".server-rename", ".server-transfer", ".server-danger"]) {
+      expect(pixels(`${form} .btn`, "min-height"), form).toBe(44);
+    }
   });
 });

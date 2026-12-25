@@ -4386,30 +4386,11 @@ input[type="search"].search-input {
   &.role-guest { color: var(--color-text-secondary); }
 }
 
-// The servers list: hairline rows, no cards
+// The servers list; the card itself is further down, under "The server list"
 .server-rows {
   margin: 0;
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--color-rule);
-}
-
-.server-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md) var(--space-xl);
-  padding: var(--space-lg) 0;
-  border-bottom: 1px solid var(--color-rule);
-}
-
-.server-row-main {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  min-width: 0;
-  flex: 1 1 18rem;
 }
 
 .server-mark {
@@ -4497,98 +4478,6 @@ input[type="search"].search-input {
   color: var(--color-text-tertiary);
 }
 
-.server-row-side {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-sm) var(--space-lg);
-}
-
-.server-row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.server-row-confirm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-sm) var(--space-lg);
-
-  p {
-    margin: 0;
-    max-width: 22rem;
-    font-size: var(--font-size-sm);
-    color: var(--color-text-primary);
-  }
-}
-
-// A row on a phone: the icon beside the name, the description and the role line; the newest message on a line of its own
-// under them, as wide as the row; then the switch (an owner's), and one row of actions, as wide as the row
-@media (max-width: 768px) {
-  .server-row {
-    gap: var(--space-sm) 0;
-    padding: var(--space-md) 0;
-  }
-
-  .server-row-main {
-    display: grid;
-    grid-template-columns: 52px minmax(0, 1fr);
-    column-gap: var(--space-md);
-    align-items: start;
-    flex: 1 1 100%;
-  }
-
-  .server-row-main > .server-mark {
-    grid-column: 1;
-    grid-row: 1 / span 2;
-    align-self: center;
-  }
-
-  // The text's wrapper adds no box, so the last message can leave the column and take the whole row
-  .server-row-text {
-    display: contents;
-  }
-
-  .server-row-text > * {
-    grid-column: 2;
-    min-width: 0;
-  }
-
-  .server-row-text > .server-row-last {
-    grid-column: 1 / -1;
-    max-width: none;
-    margin-top: var(--space-sm);
-  }
-
-  .server-row-side,
-  .server-row-confirm {
-    flex: 1 1 100%;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: flex-start;
-    gap: var(--space-xs);
-  }
-
-  .server-row-side .switch-field {
-    justify-content: space-between;
-    width: 100%;
-    min-height: 44px;
-  }
-
-  .server-row-actions {
-    justify-content: stretch;
-
-    > .btn {
-      flex: 1 1 auto;
-      min-height: 44px;
-    }
-  }
-}
 
 // A switch with its label to the left
 .switch-field {
@@ -4788,12 +4677,6 @@ input[type="search"].search-input {
 
   .start-card {
     padding: var(--space-lg);
-  }
-
-  .server-row-side,
-  .server-row-confirm {
-    justify-content: flex-start;
-    width: 100%;
   }
 
   .server-row-name {
@@ -9640,10 +9523,14 @@ input.sf-backup-input {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  border-top: 0;
 }
 
+// Three columns that are the same for every role: the icon, the text, and Open at the right edge
 .server-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 14px;
   padding: var(--space-md) var(--space-lg);
   background: var(--color-bg-secondary);
   border: 1px solid var(--color-border);
@@ -9657,8 +9544,36 @@ input.sf-backup-input {
   }
 }
 
-.server-row-main {
-  column-gap: 14px;
+// The owner's and the moderators' line: under the text, from the name's left edge to Open's right edge
+.server-row-manage {
+  grid-column: 2 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-lg);
+  margin-top: var(--space-md);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--color-border);
+}
+
+// The invite's wrapper adds no box, so its parts stand on the same line as the switch and Settings. The form for a new link, and
+// what is said after it, open on lines of their own below that one and move nothing above them.
+.server-row-invite {
+  display: contents;
+
+  .invite-terms {
+    width: auto;
+  }
+
+  .invite-confirm,
+  .invite-done,
+  .invite-confirm-error {
+    order: 1;
+  }
+}
+
+.server-row-settings {
+  margin-left: auto;
 }
 
 .server-mark {
@@ -9687,8 +9602,65 @@ input.sf-backup-input {
   font-size: var(--font-size-sm);
 }
 
-@media screen and (max-width: 768px) {
+// On a phone Open stays in its corner beside the name; the newest message and the owner's line take the whole card
+@media (max-width: 768px) {
   .server-row {
+    align-items: start;
     padding: var(--space-md);
+  }
+
+  .server-row > .server-mark,
+  .server-row > .server-row-open {
+    grid-row: 1 / span 2;
+  }
+
+  .server-row > .server-row-open {
+    grid-column: 3;
+    min-height: 44px;
+  }
+
+  // The text's wrapper adds no box, so the last message can leave the column and take the whole row
+  .server-row-text {
+    display: contents;
+  }
+
+  .server-row-text > * {
+    grid-column: 2;
+    min-width: 0;
+  }
+
+  .server-row-text > .server-row-last {
+    grid-column: 1 / -1;
+    max-width: none;
+    margin-top: var(--space-sm);
+  }
+
+  .server-row-manage {
+    grid-column: 1 / -1;
+    column-gap: var(--space-sm);
+  }
+
+  // The link's terms take a line, and New link shares the next one with Settings
+  .server-row-invite .invite-terms {
+    flex: 1 1 100%;
+  }
+
+  // Two text buttons at the ends of the last line: their words, and not their padding, stand on the card's edges
+  .server-row-manage > .server-row-invite > .btn-ghost {
+    margin-left: -16px;
+  }
+
+  .server-row-manage > .server-row-settings {
+    margin-right: -16px;
+  }
+
+  .server-row-manage .switch-field {
+    flex: 1 1 100%;
+    justify-content: space-between;
+    min-height: 44px;
+  }
+
+  .server-row-manage .btn {
+    min-height: 44px;
   }
 }

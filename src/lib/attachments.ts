@@ -10,12 +10,12 @@ import { isInlineImage } from "./file-type";
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 /**
  * The bytes one person may have stored in all: every file they uploaded, sent or waiting, in channels and in
- * conversations. 250 MB is ten files of the largest size, or about eighty phone photographs; the README says why.
+ * conversations. 250 MB is ten files of the largest size, or about eighty phone photographs; docs/engineering.md says why.
  */
 export const MAX_BYTES_PER_USER = 250 * 1024 * 1024;
 /**
  * The bytes one server may have stored in its channels, whoever uploaded them. For the design scale of 100 members that
- * is 50 MB each on average, which is 5 GB; the README says why. Files in conversations belong to no server and count
+ * is 50 MB each on average, which is 5 GB; docs/engineering.md says why. Files in conversations belong to no server and count
  * only against their uploader.
  */
 export const MAX_BYTES_PER_SERVER = 5 * 1024 * 1024 * 1024;

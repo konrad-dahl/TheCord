@@ -1,6 +1,6 @@
 # Threat model
 
-This page says what TheCord protects, against whom, and what no design can promise. It describes TheCord after the cut-over; see [what is in the code today](README.md#what-is-in-the-code-today-and-what-arrives-with-the-switch) for what exists now.
+This page says what TheCord protects, against whom, and what no design can promise. It describes TheCord after the cut-over; see [what is in the code today](README.md#what-is-in-the-code-today-and-what-is-still-to-come) for what exists now.
 
 ## What is required
 

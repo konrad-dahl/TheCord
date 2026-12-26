@@ -1,6 +1,6 @@
 # Design
 
-This page says how TheCord protects what people say and share. The reasons for the choices are in the decision notes, [the library](../decisions/e2ee-library.md) and [the chat origin](../decisions/chat-origin.md); the server's tables and routes are in [the architecture page](../architecture.md#end-to-end-encryption-store). For what is built now and what arrives with the cut-over, see the [table on the index](README.md#what-is-in-the-code-today-and-what-arrives-with-the-switch).
+This page says how TheCord protects what people say and share. The reasons for the choices are in the decision notes, [the library](../decisions/e2ee-library.md) and [the chat origin](../decisions/chat-origin.md); the server's tables and routes are in [the architecture page](../architecture.md#end-to-end-encryption-store). For what is built now and what arrives with the cut-over, see the [table on the index](README.md#what-is-in-the-code-today-and-what-is-still-to-come).
 
 ## The idea in one paragraph
 

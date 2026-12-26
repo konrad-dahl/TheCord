@@ -1,5 +1,5 @@
 // The files as personal data: both policies say what is stored, who sees it, how long it stays, and what the export and
-// the deletion do with it; the pages carry it; the Swedish and English texts agree; and the README says the same.
+// the deletion do with it; the pages carry it; the Swedish and English texts agree; and docs/privacy-and-data.md says the same.
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -80,8 +80,8 @@ describe("the pages", () => {
   });
 });
 
-describe("the privacy section of the README", () => {
-  const readme = readFileSync("README.md", "utf8");
+describe("the privacy page of the docs", () => {
+  const readme = readFileSync("docs/privacy-and-data.md", "utf8");
   const privacy = readme.slice(readme.indexOf("## Privacy and data"), readme.indexOf("## Guidelines, reporting"));
 
   it("names the files, where they are kept and what removes them", () => {

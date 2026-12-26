@@ -2,7 +2,7 @@
 
 End-to-end encryption hides **content**. It does not hide that people talk. The server has to route ciphertext, enforce who may fetch what and keep the app working, so it sees the items below. This list is meant to be exact: if you find something the server sees that is not here, that is a bug in this page.
 
-The list describes TheCord after the cut-over. Until the switch is on, the server also holds the readable messages and files, which the cut-over deletes (see [what is in the code today](README.md#what-is-in-the-code-today-and-what-arrives-with-the-switch)).
+The list describes TheCord after the cut-over. Until the switch is on, the server also holds the readable messages and files, which the cut-over deletes (see [what is in the code today](README.md#what-is-in-the-code-today-and-what-is-still-to-come)).
 
 ## What is hidden, for contrast
 

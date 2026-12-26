@@ -111,7 +111,7 @@ describe("the picture of who is typing", () => {
   });
 });
 
-describe("the privacy policy and the README", () => {
+describe("the privacy policy and the privacy page of the docs", () => {
   const sentences = (doc: { sections: { blocks: (string | string[])[] }[] }) => doc.sections.flatMap((s) => s.blocks.flat()).join(" ");
 
   it("say in both languages that members see who is online and typing, and that none of it is stored", () => {
@@ -125,8 +125,8 @@ describe("the privacy policy and the README", () => {
     expect(sv).toMatch(/Inget av det sparas/);
   });
 
-  it("say the same in README.md, under Privacy and data", () => {
-    const readme = readFileSync("README.md", "utf8");
+  it("say the same in docs/privacy-and-data.md", () => {
+    const readme = readFileSync("docs/privacy-and-data.md", "utf8");
     const privacy = readme.slice(readme.indexOf("## Privacy and data"), readme.indexOf("## Guidelines, reporting and accessibility"));
     expect(privacy).toContain("**Presence and typing.**");
     expect(privacy).toMatch(/members of your servers see whether you are online and when you are typing/);

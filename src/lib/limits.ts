@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 
 /**
- * How fast and how much one person may send and create. Every number is here, and nowhere else; the README lists them.
+ * How fast and how much one person may send and create. Every number is here, and nowhere else; docs/engineering.md lists them.
  *
- * The app runs as one container (see the README), so the counts of the rules below that are about speed are kept in this
+ * The app runs as one container (see docs/engineering.md), so the counts of the rules below that are about speed are kept in this
  * process, like the bus and the typing limit: nothing is stored, and a restart forgets them. A rule is `max` calls in any
  * `windowMs`. The four rules under "Counted in the database" are the ones a person could use to harm others or the
  * server's disk over hours, so their counts are rows (src/lib/stored-limits.ts) and a restart does not reset them.

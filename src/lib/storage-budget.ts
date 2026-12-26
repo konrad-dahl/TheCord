@@ -44,7 +44,7 @@ export function budgetRefusal(used: Usage, size: number): string | null {
   return null;
 }
 
-// One process serves the app (see the README), so a promise chain per key is enough to make "read the totals, then
+// One process serves the app (see docs/engineering.md), so a promise chain per key is enough to make "read the totals, then
 // write the row" one step for the people and the server it is about. Held on globalThis like the other in-process state.
 const globalForBudget = globalThis as unknown as { thecordBudgetLocks?: Map<string, Promise<unknown>> };
 const tails: Map<string, Promise<unknown>> = (globalForBudget.thecordBudgetLocks ??= new Map());

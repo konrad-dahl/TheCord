@@ -6,7 +6,7 @@ For how the pieces fit together, read [docs/architecture.md](docs/architecture.m
 
 ## Run it locally
 
-Follow the [Quick start](README.md#quick-start) in the README: it installs the dependencies, points the app at a PostgreSQL database, applies the migrations, loads the invented demo data and starts the dev server with the demo login, so you need no Clerk keys. The demo users are defined in `src/lib/auth-mode.ts`. The same section says how to sign in through your own Clerk development keys; sign-in goes through the shared module `@konrad-dahl/clerk-kit`, see `src/lib/auth.ts`.
+Follow the [Quick start](docs/engineering.md#quick-start) in the engineering notes: it installs the dependencies, points the app at a PostgreSQL database, applies the migrations, loads the invented demo data and starts the dev server with the demo login, so you need no Clerk keys. The demo users are defined in `src/lib/auth-mode.ts`. The same section says how to sign in through your own Clerk development keys; sign-in goes through the shared module `@konrad-dahl/clerk-kit`, see `src/lib/auth.ts`.
 
 ## Checks a change must pass
 

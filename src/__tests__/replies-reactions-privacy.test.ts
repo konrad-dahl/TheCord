@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Reactions, replies and edits as personal data and as a live feed: the export names the person's reactions and what
 // each of their messages answers, the schema and the migration remove a person's reactions with them and detach the
-// replies of a deleted original, the policy and the README say so, and the stream carries the events in their public shape.
+// replies of a deleted original, the policy and docs/privacy-and-data.md say so, and the stream carries the events in their public shape.
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -145,7 +145,7 @@ describe("what deletion removes", () => {
   });
 });
 
-describe("the privacy policy and the README", () => {
+describe("the privacy policy and the privacy page of the docs", () => {
   const text = (doc: LegalDoc) => JSON.stringify(doc.sections);
 
   it.each([
@@ -164,8 +164,8 @@ describe("the privacy policy and the README", () => {
     expect(policy).toMatch(lang === "en" ? /link to the message it answers/ : /länk till meddelandet det svarar på/);
   });
 
-  it("says the same in README.md, under Privacy and data", () => {
-    const readme = readFileSync("README.md", "utf8");
+  it("says the same in docs/privacy-and-data.md", () => {
+    const readme = readFileSync("docs/privacy-and-data.md", "utf8");
     const section = readme.slice(readme.indexOf("## Privacy and data"), readme.indexOf("## Guidelines, reporting"));
     expect(section).toContain("Reaction");
     expect(section).toContain("replyToId");

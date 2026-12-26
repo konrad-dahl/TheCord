@@ -2,7 +2,7 @@
 // Moderation as personal data: both policies say what is stored, who sees it, how long it stays and what the export and
 // the deletion do with it; the pages carry it; the Swedish and English texts agree; the guidelines, the terms and the
 // table of who can do what describe the ladder the server enforces; the export holds the person's own bans, time-outs
-// and actions and names nobody else; and the README says the same.
+// and actions and names nobody else; and docs/privacy-and-data.md says the same.
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -217,8 +217,8 @@ describe("the export of a person's moderation", () => {
   });
 });
 
-describe("the README", () => {
-  const readme = readFileSync("README.md", "utf8");
+describe("the privacy page of the docs", () => {
+  const readme = readFileSync("docs/privacy-and-data.md", "utf8");
   const privacy = readme.slice(readme.indexOf("## Privacy and data"), readme.indexOf("## Guidelines, reporting"));
 
   it("names the three tables, the export block and what the deletion leaves", () => {

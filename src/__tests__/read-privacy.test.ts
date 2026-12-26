@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Read markers and mentions as personal data: the export names them, the policy in both languages and the README say
+// Read markers and mentions as personal data: the export names them, the policy in both languages and docs/privacy-and-data.md say
 // what they are for, the schema removes them with the person, and an edit rewrites a message's mentions.
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
@@ -141,7 +141,7 @@ describe("account deletion", () => {
   });
 });
 
-describe("the privacy policy and the README", () => {
+describe("the privacy policy and the privacy page of the docs", () => {
   const text = (doc: LegalDoc) => JSON.stringify(doc.sections);
   const langs: [Lang, RegExp, RegExp][] = [
     ["en", /Read markers/, /to show what is new to you|show what is new/],
@@ -159,8 +159,8 @@ describe("the privacy policy and the README", () => {
     expect(policy.match(lang === "en" ? /read markers/gi : /läsmarkörer/gi)!.length).toBeGreaterThanOrEqual(4);
   });
 
-  it("says the same in README.md, under Privacy and data", () => {
-    const readme = readFileSync("README.md", "utf8");
+  it("says the same in docs/privacy-and-data.md", () => {
+    const readme = readFileSync("docs/privacy-and-data.md", "utf8");
     const section = readme.slice(readme.indexOf("## Privacy and data"), readme.indexOf("## Guidelines, reporting"));
     expect(section).toContain("ChannelRead");
     expect(section).toMatch(/to show what is new/);

@@ -65,7 +65,7 @@ export const PUT = guardMutation(async function PUT(req: NextRequest) {
   }
 });
 
-/** DELETE /api/e2ee/push { endpoint } — forgets this browser's subscription (only the caller's own). */
+/** DELETE /api/e2ee/push { endpoint } — Forgets this browser's subscription (only the caller's own). */
 export const DELETE = guardMutation(async function DELETE(req: NextRequest) {
   try {
     const { user, refusal } = await getAcceptedUser(await headers());

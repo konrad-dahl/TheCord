@@ -12,8 +12,8 @@ interface RouteContext {
 
 /**
  * GET /api/servers/[id]/channels/[channelId]/members
- * Who is listed on the channel: `{ isPrivate, userIds }`, the members of the server who read it besides the owner and
- * the moderators (who read every channel and are never listed). The list is what the owner and the moderators edit with
+ * Who is listed on the channel: `{ isPrivate, userIds }`. Whether the owner and the moderators read it without being listed
+ * is the rule of lib/channel-access.ts. The list is what the owner and the moderators edit with
  * PATCH on the channel; a public channel keeps the list it had, which does nothing until the channel is private again.
  * Authorization: Owner and Moderator. Everyone else gets 403 whatever the channel is, so the answer says nothing of a
  * private channel they cannot see.

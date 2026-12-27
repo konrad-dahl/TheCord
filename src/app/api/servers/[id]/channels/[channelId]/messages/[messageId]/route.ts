@@ -19,7 +19,7 @@ import { guardMutation } from "@/lib/same-origin";
 
 /**
  * PATCH /api/servers/[id]/channels/[channelId]/messages/[messageId]
- * Edit a message; the message gets its editedAt time
+ * Edit a message; the message gets its editedAt time.
  * Authorization: Only message author can edit. An edit puts new text in front of the server, which is posting, so it asks what
  * sending asks: a member who may no longer post (a guest in a server that is read only for guests) gets 403, and one who is
  * timed out gets 403 `timed_out`, with when it ends and why. Someone who may not read the channel (a
@@ -127,7 +127,7 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
 
 /**
  * DELETE /api/servers/[id]/channels/[channelId]/messages/[messageId]
- * Delete a message, with its files
+ * Delete a message, with its files.
  * Authorization: RBAC matrix, the ladder of canKickMember
  * - Anyone can delete their own messages
  * - Owner can delete the messages of moderators and guests

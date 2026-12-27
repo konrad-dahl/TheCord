@@ -53,7 +53,6 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
 
 /**
  * POST /api/e2ee/groups/[groupId]/commits { deviceId, epoch, commit, welcome, adds: [{ deviceId }], removes: [deviceId] }
- * (`welcome` is one message for every device in `adds`, and is sent only when `adds` is not empty; it is stored once per device.)
  * Stores a commit made in `epoch` and moves the group to epoch + 1, only if the group is still in `epoch`: the update is
  * `WHERE epoch = <epoch>`, so of two commits made in one epoch exactly one is stored and the other gets 409 { epoch } and
  * must fetch what happened and make its commit again. In the same transaction the devices in `adds` join the group's list
@@ -67,6 +66,8 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * A commit made in an epoch the group has left is 409 `epoch_stale` with the commits to apply (see stale.ts).
  * Answers 201 { epoch: <the new epoch> }. When devices were added to the group of a whole server, their people are told on their own
  * stream (`e2ee.join.admitted`, the server's id only) once the commit is stored.
+ *
+ * `welcome` is one message for every device in `adds`, and is sent only when `adds` is not empty; it is stored once per device.
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {

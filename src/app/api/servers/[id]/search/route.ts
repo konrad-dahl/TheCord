@@ -28,7 +28,7 @@ interface RouteContext {
 /**
  * GET /api/servers/[id]/search?q=&from=&channel=&before=&after=&cursor=
  * Search the messages of every channel of the server the caller reads (requires membership; a private channel is
- * searched only for the owner, the moderators and the members listed on it, and for anyone else its messages are never
+ * searched only for those who read it, the rule of lib/channel-access.ts, and for anyone else its messages are never
  * hits and its name is never in a result; a `channel` filter naming one finds nothing, as for a channel that does not exist).
  *
  * `q` is matched with Postgres full-text search in the 'simple' configuration: every word must be in the message and

@@ -51,8 +51,8 @@ function newerThan(at: { sentAt: Date; sequence: number; id: string }): Prisma.M
 
 /**
  * GET /api/servers/[id]/channels/[channelId]/messages
- * List the messages of one channel (requires membership and, for a private channel, being on its list or an owner or a
- * moderator: anyone else gets 404, as for a channel that does not exist). The cursor and the page size work inside the channel.
+ * List the messages of one channel (requires membership and the right to read the channel, the rule of lib/channel-access.ts:
+ * anyone else gets 404, as for a channel that does not exist). The cursor and the page size work inside the channel.
  *
  * With `around=<messageId>` the newest page is left out and the answer is the window around that message: up to half of
  * `limit` (default 50) older messages, the message itself and up to half newer ones, oldest first, as

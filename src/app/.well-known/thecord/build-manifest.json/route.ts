@@ -2,5 +2,5 @@ import { publishedFile } from "@/lib/build-manifest";
 
 export const dynamic = "force-dynamic";
 
-// The published build of the chat client (docs/build-verification.md)
+// The manifest of every file of the chat client's build (docs/build-verification.md).
 export const GET = () => publishedFile("build-manifest.json");

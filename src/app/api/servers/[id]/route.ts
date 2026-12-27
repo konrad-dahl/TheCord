@@ -87,7 +87,7 @@ export const GET = withStorableParams(async function GET(
 
 /**
  * PATCH /api/servers/[id]
- * Updates server settings (name, isRestricted, description: plain text of up to 240 characters, "" clears it)
+ * Updates server settings (name, isRestricted, description: plain text of up to 240 characters, "" clears it).
  * Authorization: Owner only
  */
 export const PATCH = guardMutation(withStorableParams(async function PATCH(
@@ -178,7 +178,7 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
 
 /**
  * DELETE /api/servers/[id]
- * Deletes a server and all associated data (members, messages, files, its icon, etc.)
+ * Deletes a server and all associated data (members, messages, files, its icon, etc.).
  * Authorization: Owner only
  */
 export const DELETE = guardMutation(withStorableParams(async function DELETE(

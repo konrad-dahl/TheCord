@@ -34,7 +34,7 @@ export const GET = withStorableParams(async function GET(_req: NextRequest, cont
   }
 });
 
-/** DELETE /api/e2ee/blobs/[id] — the person who stored it deletes it. Anyone else gets 404. */
+/** DELETE /api/e2ee/blobs/[id] — Deletes the blob, for the person who stored it. Anyone else gets 404. */
 export const DELETE = guardMutation(withStorableParams(async function DELETE(_req: NextRequest, context: RouteContext) {
   try {
     const { user, refusal } = await getAcceptedUser(await headers());

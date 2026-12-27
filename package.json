@@ -12,6 +12,8 @@
     "build": "node scripts/build-chat-client.mjs && prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
+    "docs:generate": "node scripts/generate-docs.mjs",
+    "docs:check": "node scripts/generate-docs.mjs --check",
     "test": "vitest run",
     "test:scale": "E2EE_SCALE=1 vitest run src/__tests__/e2ee-scale-200.test.ts",
     "test:watch": "vitest",

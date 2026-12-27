@@ -10,14 +10,17 @@ Follow the [Quick start](docs/engineering.md#quick-start) in the engineering not
 
 ## Checks a change must pass
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request to `main`. It installs with a frozen lockfile, generates the Prisma client, and then runs lint and the tests. Run the same commands before you open a pull request:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request to `main`. It installs with a frozen lockfile, generates the Prisma client, and then runs lint, the check of the generated pages and the tests. Run the same commands before you open a pull request:
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm exec prisma generate
 pnpm lint
+pnpm docs:check
 pnpm test
 ```
+
+[The route table](docs/routes.md) and [the data model](docs/data-model.md) are written from the code. After a change to a route, a page address or the database schema, run `pnpm docs:generate` and commit the result.
 
 Two more checks are worth running yourself. CI does not run them, but production does, because the image build runs `pnpm build`:
 

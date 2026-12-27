@@ -55,8 +55,7 @@ enum ModerationAction {
   LEGACY_PURGE
 }
 
-// What happened to a person's own account that they would want to know about (see SecurityEvent). A new kind is added with
-// ALTER TYPE ... ADD VALUE in its own migration, the end-to-end encryption events among them when they come.
+// What happened to a person's own account that they would want to know about (see SecurityEvent).
 enum SecurityEventKind {
   SIGN_IN_NEW_BROWSER
   SECOND_FACTOR_ADDED
@@ -86,14 +85,15 @@ enum ReportReason {
   OTHER
 }
 
+// A person, one row per Clerk account (src/lib/auth.ts).
 model User {
   id      String  @id @default(uuid())
-  // The Clerk user id. The column keeps its first name, azureId, so a deploy changes no table.
+  // The Clerk user id. The column is called azureId in the database.
   clerkId String  @unique @map("azureId")
   // The address Clerk reports as the person's verified primary one, copied from Clerk at sign-in (src/lib/session-sync.ts).
   // The account belongs to clerkId, not to this address. Two rows can hold one address when a Clerk user is gone and a new
   // Clerk user has the same email, but only one of them is live: the other has orphanedAt set. What keeps a live address to
-  // one row is a partial unique index the migration writes (User_email_live_key), since Prisma cannot write it here.
+  // one row is a partial unique index (User_email_live_key), listed below; Prisma cannot write it here.
   email   String
   name    String?
 
@@ -106,8 +106,8 @@ model User {
   // that read it, which writes it and records nothing.
   securityState Json?
 
-  // The version of the terms the person accepted, and when. Null until they accept (every account from before the
-  // gate included). The server refuses every action while termsVersion differs from TERMS_VERSION (src/lib/terms.ts).
+  // The version of the terms the person accepted, and when. Null until they accept. The server refuses every action while
+  // termsVersion differs from TERMS_VERSION (src/lib/terms.ts).
   termsVersion    String?
   termsAcceptedAt DateTime?
 
@@ -193,7 +193,8 @@ model User {
 // Settings and in the data export, and nobody else reads them. Each is written where it is seen (src/lib/security-events.ts);
 // Clerk does the signing in and the managing, so what is seen there is seen by comparing with what the last sign-in saw
 // (User.securityState). The row goes with the account, and one older than 12 months is deleted (SECURITY_EVENT_RETENTION_DAYS).
-// `detail` is a short plain line (a browser's name, the action a step-up was for), never an address, a token or a code;
+// `detail` is a short plain line of at most 120 characters (a browser's or a passkey's name, the action a step-up was for,
+// `at-clerk` for a change seen at Clerk), never an address, a token or a code;
 // `browserHash` is the SHA-256 of the id in the browser's own cookie, so the id itself is not kept.
 model SecurityEvent {
   id          String            @id @default(uuid())
@@ -215,9 +216,11 @@ model SecurityEvent {
 // which a browser never sends to a server, so no access log holds it, and in the body of a POST. An invite stops working when
 // it expires (`expiresAt`, always set), when it has been used `maxUses` times (null for no limit), or when it is replaced
 // (`revokedAt`). A use is counted when a person lands in the server or in its list of join requests, not when the page is
-// opened. An owner or a moderator makes one (a new link replaces the live ones); it goes with the server.
+// opened, by one conditional UPDATE in the transaction that adds them, so the limit holds when two press at once. An owner
+// or a moderator makes one (a new link replaces the live ones); it goes with the server.
 model Invite {
   id    String @id @default(uuid())
+  // A nanoid(24)
   token String @unique
 
   serverId String
@@ -264,12 +267,12 @@ model JoinRequest {
   @@index([serverId, status])
 }
 
+// A server: a closed group with its channels and members. Deleting its owner deletes it.
 model Server {
   id         String @id @default(uuid())
   name       String
-  // The first kind of invite: one code in the address, for good. It admits nobody now (invites are looked up in Invite) and
-  // is kept for one release only so a deploy changes no column: the migration copied each one into Invite as an invite that
-  // expires, and a new server gets one from the server route and nothing reads it. A later release drops the column.
+  // The first kind of invite: one code in the address, for good. It admits nobody (invites are looked up in Invite) and
+  // nothing reads it, though the server route still gives a new server one.
   inviteCode String @unique
 
   // When true, a person who comes through an invite lands in the server's list of join requests (JoinRequest) and is a member
@@ -321,7 +324,8 @@ model Server {
 // A channel inside a server: a text channel (every message belongs to one) or a voice channel (kind VOICE; it holds no
 // messages, and the media runs on the LiveKit server, in a room named by this row's id). The list is ordered by
 // position, both kinds together; a move numbers the list 0, 1, 2 again, and a delete leaves a gap, which changes
-// nothing in the order.
+// nothing in the order. The name is unique across both kinds. Every server has at least one channel, a new server starts
+// with `general`, and deleting the server deletes its channels.
 model Channel {
   id       String      @id @default(uuid())
   name     String
@@ -331,12 +335,13 @@ model Channel {
   position Int
   kind     ChannelKind @default(TEXT)
 
-  // What the channel is for: plain text of up to 120 characters (src/lib/validations/channel.ts), null for none.
+  // What the channel is for: plain text of up to 120 characters (src/lib/validations/channel.ts), null for none. It travels
+  // with the channel on the wire (channel.updated).
   topic String?
 
-  // A private channel is read only by the server's owner and moderators and by the members listed in `members`; to
-  // everyone else it does not exist. A channel that was made before the flag is public. The one rule is canReadChannel
-  // in src/lib/channel-access.ts, and every reader of a channel goes through it.
+  // A private channel is read only by the members listed in `members` and, while the encryption is off, by the server's
+  // owner and moderators; to everyone else it does not exist. A channel is public unless someone makes it private. The one
+  // rule is canReadChannel in src/lib/channel-access.ts, and every reader of a channel goes through it.
   isPrivate Boolean @default(false)
 
   serverId String
@@ -358,6 +363,7 @@ model Channel {
   @@unique([serverId, position])
 }
 
+// A person's place in a server, with their role. Deleting the person or the server deletes it.
 model Member {
   id   String     @id @default(uuid())
   role MemberRole @default(GUEST)
@@ -385,10 +391,11 @@ model Member {
   @@index([serverId])
 }
 
-// A member of the server who may read a private channel (see Channel.isPrivate). The row belongs to the membership and to
-// the channel: a member who leaves the server, or is kicked or banned, loses it with the membership, and a channel that is
-// deleted takes its list with it. The server's owner and moderators read every channel without a row, and a row on a
-// public channel means nothing (the routes write none).
+// A member of the server who is listed on a private channel (see Channel.isPrivate). The row belongs to the membership and
+// to the channel: a member who leaves the server, or is kicked or banned, loses it with the membership, and a channel that
+// is deleted takes its list with it. While the encryption is off the owner and the moderators read every channel without a
+// row and are never listed (a row would outlast a change of role); with it on a row is what lets them in, like anyone else.
+// A public channel keeps the list it had, which means nothing until it is private again.
 model ChannelMember {
   channelId String
   channel   Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
@@ -407,7 +414,8 @@ model ChannelMember {
 // (POST /api/voice/webhook). A person is in one voice channel at a time, which the unique userId holds: joining another
 // channel moves the row. joinedAt is when the token for this connection was made; the webhook compares it with the
 // connection that ended, so the end of an old connection cannot remove a newer one. Speaking is not stored: it is a
-// signal on the stream, like typing. The row goes with the channel and with the account.
+// signal on the stream, like typing. A moderator's mute is kept on the membership (Member.voiceMuted), not here. The row
+// goes with the channel and with the account.
 model VoiceParticipant {
   id String @id @default(uuid())
 
@@ -429,7 +437,8 @@ model VoiceParticipant {
 // How far a member has read a channel: the server-set createdAt of the newest message they have seen. A message is
 // unread for the member when it is newer than lastReadAt and someone else wrote it. A member with no row for a channel
 // has read nothing older than their own membership (Member.createdAt), so joining never shows the history as unread.
-// The row belongs to the membership: it goes with the member, the channel and (through the member) the account.
+// The marker only moves forward, and one older than the membership counts as the membership's day. The row belongs to the
+// membership: it goes with the member, the channel and (through the member) the account.
 model ChannelRead {
   id String @id @default(uuid())
 
@@ -447,12 +456,13 @@ model ChannelRead {
 }
 
 // What one member wants to hear: ALL messages, only MENTIONS (and replies to them) or nothing (MUTED). A row with a channel
-// is that channel's setting; a row with channelId null is the server's default for the member, which every channel of
-// the server without a row of its own follows. No row at all means ALL, as before the table existed. The row belongs to
-// the membership, so it goes with the member, the channel and the account, and a person who is removed from the server
-// takes it along. A setting only turns things down or up for a channel the person already reads: it never grants
-// access (canReadChannel in src/lib/channel-access.ts is asked first, everywhere). The partial unique index for the
-// server default (one row per member where channelId is null) is in the migration, since Prisma cannot write it here.
+// is that channel's setting; a row with channelId null is the server's default for the member, which every channel of the
+// server without a row of its own follows. No row at all means ALL, as before the table existed. The row belongs to the
+// membership, so it goes with the member, the channel and the account, and a person who is removed from the server takes it
+// along. A setting only turns things down or up for a channel the person already reads: it never grants access
+// (canReadChannel in src/lib/channel-access.ts is asked first, everywhere). The partial unique index for the server default
+// (one row per member where channelId is null) is listed below; Prisma cannot write it here. The unread counts
+// (src/lib/unread.ts) and the notices (announceMentions) apply a setting after the access rule.
 model NotificationSetting {
   id String @id @default(uuid())
 
@@ -470,7 +480,8 @@ model NotificationSetting {
 }
 
 // A message that mentions a member of its server. The text keeps the mention as the token <@userId>; this row is what
-// the unread counts read. It goes with the message and with the account that was mentioned.
+// the unread counts read. An author's own token earns no row. It goes with the message and with the account that was
+// mentioned.
 model Mention {
   messageId String
   message   Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
@@ -482,22 +493,26 @@ model Mention {
   @@index([userId])
 }
 
+// A message in a channel. Messages are ordered by sentAt and sequence, and sequence counts inside a channel. Deleting the channel or the
+// server deletes its messages.
 model Message {
   id       String        @id @default(uuid())
+  // Made by the sender; unique, which makes sending idempotent
   clientId String        @unique
   content  String        @db.Text
 
   status   MessageStatus @default(SENT)
+  // The server's clock at the write; a sentAt in a request is ignored, so a device whose clock is off cannot reorder a channel
   sentAt   DateTime
   sequence Int
 
+  // Which membership wrote it, and so with what role; null once that membership is gone (a kick, a ban, a leave, a deleted account)
   memberId String?
   member   Member? @relation(fields: [memberId], references: [id], onDelete: SetNull)
 
-  // The account that wrote the message. The membership above is removed by a kick or a ban and the message then loses it,
-  // so the author is kept here: a kicked or banned person's messages still carry their name. Only deleting the account
-  // sets it to null (the message then reads "Deleted user"). Set on every new message; a message written before the
-  // column existed was given it from Member.userId by the migration.
+  // The account that wrote the message. The membership above is removed by a kick or a ban and the message then loses it, so
+  // the author is kept here: a kicked or banned person's messages still carry their name. Only deleting the account sets it
+  // to null (the message then reads "Deleted user"). Set on every message.
   authorUserId String?
   author       User?   @relation("MessageAuthor", fields: [authorUserId], references: [id], onDelete: SetNull)
 
@@ -530,8 +545,8 @@ model Message {
   // holds at most 50 pinned messages (src/lib/pins.ts); the pin route counts them under a lock on the channel row.
   pinnedAt DateTime?
 
-  // The words of content for full-text search: a generated column (the migration add_message_search holds its
-  // expression), so the database keeps it current. The search route reads it through raw SQL.
+  // The words of content for full-text search: a generated column (the database computes it), so the database keeps it
+  // current. The search route reads it through raw SQL.
   searchVector Unsupported("tsvector")? @default(dbgenerated("to_tsvector('simple'::regconfig, regexp_replace(content, '<@[A-Za-z0-9_-]{1,64}>'::text, ' '::text, 'g'::text))"))
 
   createdAt DateTime @default(now())
@@ -564,8 +579,9 @@ model MessageEdit {
   @@index([messageId, createdAt])
 }
 
-// One person's reaction to one message: a single Unicode emoji (checked in src/lib/emoji.ts). A person reacts with a
-// given emoji once per message. The row goes with the message and with the account.
+// One person's reaction to one message: a single Unicode emoji (checked in src/lib/emoji.ts), stored with the variation
+// selector a text-default character needs, so one emoji is one reaction. A person reacts with a given emoji once per
+// message, and a message holds at most 20 different emoji. The row goes with the message and with the account.
 model Reaction {
   id String @id @default(uuid())
 
@@ -584,10 +600,10 @@ model Reaction {
   @@index([userId])
 }
 
-// A conversation between exactly two people. The pair is stored in order (userOneId sorts before userTwoId; the
-// migration adds the CHECK, and src/lib/direct.ts orders the pair), so the unique index makes two people share one
-// conversation, whoever opened it. When an account is deleted its side is set to null: the other person keeps the
-// conversation, and the delete route removes it once both sides are null.
+// A conversation between exactly two people. The pair is stored in order (userOneId sorts before userTwoId; a CHECK holds
+// it, and src/lib/direct.ts orders the pair), so the unique index makes two people share one conversation, whoever opened
+// it. When an account is deleted its side is set to null: the other person keeps the conversation, and the delete route
+// removes it once both sides are null.
 model Conversation {
   id String @id @default(uuid())
 
@@ -640,7 +656,7 @@ model DirectMessage {
 
 // How far a participant has read a conversation: the server-set createdAt of the newest message they have seen. A
 // message is unread for a participant when it is newer than lastReadAt and someone else wrote it; a participant with no
-// row has read nothing. The row goes with the conversation and with the account.
+// row has read nothing. It only moves forward. The row goes with the conversation and with the account.
 model ConversationRead {
   id String @id @default(uuid())
 
@@ -712,6 +728,7 @@ model Attachment {
 // A person barred from a server. It is keyed by the account and not by the membership, because a ban removes the
 // membership: the invite page looks the pair up before it adds anyone, and refuses with the reason. role is the role the
 // person had when they were banned, so a moderator who banned a guest can lift it and one who is outranked cannot. The
+// reason is required and is shown to the banned person. A kick leaves no row, so a kicked person can join again. The
 // row goes with the server and with the banned account; the person who issued it is set to null when their account goes.
 model Ban {
   id String @id @default(uuid())
@@ -761,7 +778,8 @@ model Timeout {
 // One moderation action: who did what to whom, why and when. The routes write it in the same transaction as the action
 // itself, so an action leaves exactly one entry and a failed one leaves none. The people are links to their accounts and
 // carry no copy of a name: an entry whose account is gone reads "Deleted user" (the column is set to null). The text of a
-// removed message is never kept here. The entries go with the server; owners and moderators of it read them.
+// removed message is never kept here. Leaving a server writes no entry. The entries go with the server; owners and
+// moderators of it read them.
 model AuditEntry {
   id String @id @default(uuid())
 
@@ -795,8 +813,8 @@ model AuditEntry {
 
 // One person's block of another. It works both ways for direct messages (neither can open a conversation with the other or
 // send in one) and it hides the blocked person's messages from the blocker behind a placeholder the blocker can open. Only
-// the blocker can see that the row exists: nothing the blocked person reads says they are blocked. The row goes with
-// either account. A person cannot block themselves (the migration adds the CHECK, the route refuses first).
+// the blocker can see that the row exists: nothing the blocked person reads says they are blocked. The row goes with either
+// account. A person cannot block themselves (a CHECK holds it, the route refuses first).
 model UserBlock {
   id String @id @default(uuid())
 
@@ -908,7 +926,7 @@ model TwoFactor {
   updatedAt DateTime @updatedAt
 }
 
-// One backup code: a keyed hash of it (never the code), and when it was used. A code works once.
+// One of a person's ten backup codes: a keyed hash of it (never the code), and when it was used. A code works once.
 model TwoFactorBackupCode {
   id     String @id @default(uuid())
   userId String
@@ -924,7 +942,7 @@ model TwoFactorBackupCode {
 }
 
 // A WebAuthn credential of TheCord's own, kept apart from Clerk's. It stores what a later sign-in check and the
-// recovery-key unlock need: the credential id, the public key (SPKI), the signature counter, the transports and the
+// recovery-key unlock need (ten passkeys at most per person): the credential id, the public key (SPKI), the signature counter, the transports and the
 // two backup flags (deviceType says whether the passkey can be synced, backedUp whether it is). prfEnabled records
 // whether the authenticator offered the PRF extension at registration; its output is not used yet.
 model Passkey {
@@ -966,9 +984,9 @@ model WebauthnChallenge {
 
 // End-to-end encryption (MLS, RFC 9420). The server is a mailbox for bytes it cannot read: every Bytes column below is an
 // opaque value made in a browser, and no column holds text, a name or the kind of a message. The routes are under /api/e2ee
-// and docs/architecture.md says what each one does. Additive: no table above this line changed.
+// (docs/routes.md) and what the store is for is in docs/architecture.md.
 
-// One browser's device identity. `id` is a UUID the browser makes and puts inside its certificate (the MLS credential), so a
+// One browser's device identity (at most 10 live for a person). `id` is a UUID the browser makes and puts inside its certificate (the MLS credential), so a
 // certificate names the device it was made for. `certificate` is opaque to the server. A revoked device (`revokedAt`) is refused
 // everywhere and its key packages, welcomes and pending joins are deleted; the row stays so its id is never reused.
 model E2eeDevice {
@@ -989,7 +1007,8 @@ model E2eeDevice {
 
 // A key package a device published for others to add it with. `ref` is its KeyPackageRef (a hash the client computes and the
 // server only compares). A claim sets `claimedAt` and hands the package out once; a `lastResort` package is handed out again
-// and again and never marked, so a device with none left can still be added.
+// and again and never marked, so a device with none left can still be added. A device keeps at most 100 unclaimed, each
+// expiring within 90 days.
 model E2eeKeyPackage {
   id         String     @id @default(uuid())
   deviceId   String
@@ -1063,7 +1082,8 @@ model E2eeCommit {
   @@id([groupId, epoch])
 }
 
-// A welcome for one device, held until the device has taken it (and says so with a DELETE). `epoch` is the epoch it joins at.
+// A welcome for one device, held until the device has taken it (and says so with a DELETE). `epoch` is the epoch it joins
+// at. At most 200 wait for one device.
 model E2eeWelcome {
   id        String     @id @default(uuid())
   groupId   String
@@ -1095,7 +1115,7 @@ model E2eeMessage {
   @@unique([groupId, clientId])
 }
 
-// An encrypted file (or a piece of one), at most 960 KiB, in a group. Only the person who stored it deletes it; the members
+// An encrypted file (or a piece of one), at most 960 KiB, in a group; 256 MiB and 1000 pieces at most per person. Only the person who stored it deletes it; the members
 // of the group read it. The key to open it is inside a message, never here.
 model E2eeBlob {
   id        String    @id @default(uuid())
@@ -1204,8 +1224,8 @@ model WaitlistSignup {
   createdAt      DateTime @default(now())
 }
 
-// RateCounter for a caller who has no account (the newsletter sign-up): the same fixed window, keyed by `caller:<hash>`, a SHA-256
-// of the caller's network address, never the address (src/lib/beta.ts callerKey, src/lib/stored-limits.ts takeCallerRate). There is no
+// RateCounter for a caller who has no account (the newsletter sign-up): the same fixed window, keyed by `caller:<hash>`, an
+// HMAC-SHA-256 of the caller's network address under CALLER_HASH_KEY, never the address (src/lib/beta.ts callerKey, src/lib/stored-limits.ts takeCallerRate). There is no
 // User to point at, so it has no foreign key; a row whose window ended more than a day ago is removed by the next call.
 model CallerRateCounter {
   callerKey   String
@@ -1240,7 +1260,7 @@ model E2eeSelfGroup {
   createdAt DateTime  @default(now())
 }
 
-// A browser's Web Push subscription, kept so a person with TheCord closed is told that a message came in an encrypted group. What
+// A browser's Web Push subscription (ten at most per person), kept so a person with TheCord closed is told that a message came in an encrypted group. What
 // the server sends to `endpoint` is encrypted to `p256dh` and `auth` (RFC 8291) and holds the same two words for everyone: no
 // sender, no text, no channel name. `language` picks which of the two languages those words are in. Deleted with the person, and
 // at once when the push service says the subscription is gone.

@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The shape of the end-to-end routes, read from their source: every one asks who is calling through the gate that includes the second
 // factor, before the flag and before any data; every one that changes something is behind the origin guard; every [param] route
-// checks its ids; and the list of routes is the one in docs/architecture.md, so none is added without being named there.
+// checks its ids; and the list of routes is the one in docs/routes.md, so none is added without being named there.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -86,8 +86,8 @@ describe("the routes under /api/e2ee", () => {
     expect(handlers.map((h) => `${h.method} ${h.path}`).sort()).toEqual([...EXPECTED].sort());
   });
 
-  it("are all named in docs/architecture.md", () => {
-    const doc = readFileSync(join(__dirname, "../../docs/architecture.md"), "utf8");
+  it("are all named in docs/routes.md", () => {
+    const doc = readFileSync(join(__dirname, "../../docs/routes.md"), "utf8");
     for (const name of EXPECTED) expect(doc, name).toContain(name.replace(/^\w+ /, ""));
   });
 

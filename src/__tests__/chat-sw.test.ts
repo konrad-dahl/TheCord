@@ -58,6 +58,8 @@ class FakeServer {
   usedUp = false;
   // The reason the server gives when it has stopped serving the chat client itself (src/lib/build-stop-page.ts), or null
   stopped: { reason: string; status?: number } | null = null;
+  // Answers for the next requests of a path, one each and in order, before the server is itself again: a dropped connection, a cut body
+  next = new Map<string, (() => Response)[]>();
 
   publish({ sequence, files, signer, key = signer.publicKey, worker = this.files.get("/chat-sw.js") ?? "worker", logged = true }: { sequence: number; files: Record<string, string>; signer: ReturnType<typeof keyPair>; key?: string; worker?: string; logged?: boolean }) {
     this.files = new Map(Object.entries(files).map(([path, body]) => [path, body]));
@@ -75,6 +77,8 @@ class FakeServer {
     const path = new URL(request.url).pathname;
     this.requests.push(path);
     if (this.offline) throw new TypeError("offline");
+    const queued = this.next.get(path)?.shift();
+    if (queued) return queued();
     if (path === MANIFEST_PATH) return new Response(this.manifest);
     if (path === SIGNATURE_PATH) return this.signature === null ? new Response("", { status: 404 }) : new Response(this.signature);
     if (path === KEY_PATH) return this.key === null ? new Response("", { status: 404 }) : new Response(this.key);
@@ -221,13 +225,44 @@ describe("a pinned build", () => {
     }
   });
 
-  it("lets a navigation through when the published manifest is the pinned one, and when the server cannot be reached", async () => {
+  it("lets a navigation through when the published manifest is the pinned one, and answers its own page when the server cannot be reached", async () => {
     const { guard, server } = await installed();
     const passed = await guard.onFetch(navigate("/servers/1"));
     expect(passed?.status).toBe(200);
     expect(await passed?.text()).toBe(SHELL1);
     server.offline = true;
-    expect(await guard.onFetch(navigate("/servers/1"))).toBeNull();
+    const away = (await guard.onFetch(navigate("/servers/1?m=2")))!;
+    expect(away.status).toBe(503);
+    const html = await away.text();
+    expect(html).toContain("TheCord could not be loaded");
+    expect(html).toContain("TheCord kunde inte laddas");
+    expect(html).toContain('href="/servers/1?m=2"');
+    expect(html).not.toContain("refused");
+    expect(html).not.toContain("<script");
+    server.offline = false;
+    expect(await (await guard.onFetch(navigate("/servers/1")))?.text()).toBe(SHELL1);
+  });
+
+  it("pins on the first navigation and answers it with the shell", async () => {
+    const { guard, server } = setup();
+    server.publish({ sequence: 10, files: V1, signer: OWNER });
+    expect(await (await guard.onFetch(navigate("/servers/1")))?.text()).toBe(SHELL1);
+    expect(await (await guard.onFetch(get("/chat-app/app.js")))?.text()).toBe("chat('v1')");
+  });
+
+  it("still answers the files it verified when it is opened again with no network", async () => {
+    const { guard, server } = await installed();
+    await guard.onFetch(get("/chat-app/app.js"));
+    server.offline = true;
+    expect(await (await guard.onFetch(get("/chat-app/app.js")))?.text()).toBe("chat('v1')");
+    // and one it never saw is a 503, not another try of the network
+    expect((await guard.onFetch(get("/_next/static/chunks/app.js")))?.status).toBe(503);
+  });
+
+  it("answers a file it has verified even when the copy cannot be kept", async () => {
+    const { guard, stores } = await installed();
+    stores.set("thecord-build-files", Object.assign(new FakeCache(), { put: async () => { throw new Error("quota"); } }));
+    expect(await (await guard.onFetch(get("/chat-app/app.js")))?.text()).toBe("chat('v1')");
   });
 });
 
@@ -404,23 +439,199 @@ describe("the page the chat origin answers", () => {
     expect((await guard.onFetch(navigate("/servers/1")))?.status).toBe(503);
   });
 
-  it("lets redirects, JSON, /chat-start and /chat-session through untouched", async () => {
+  it("lets a redirect through, the hand-over's too, and asks for each of those once", async () => {
     const { guard, server } = await installed();
     server.redirects.set("/servers", "/chat-start?next=%2Fservers");
-    server.json.set("/api/me", "{}");
-    server.requests.length = 0;
     const redirect = await guard.onFetch(navigate("/servers"));
     expect(redirect?.status).toBe(302);
     expect(redirect?.headers.get("location")).toBe("/chat-start?next=%2Fservers");
-    const json = await guard.onFetch(navigate("/api/me"));
-    expect(json?.headers.get("content-type")).toBe("application/json");
-    expect(await json?.text()).toBe("{}");
-    // the hand-over's ticket works once: the worker does not spend it by fetching it
+    // the hand-over's ticket works once: what the worker's one request got is what the browser gets
+    for (const path of ["/chat-start", "/chat-enter", "/chat-session"]) server.redirects.set(path, "/servers/1");
     server.requests.length = 0;
     for (const path of ["/chat-start", "/chat-enter", "/chat-session?ticket=t"]) {
-      expect(await guard.onFetch(navigate(path))).toBeNull();
+      expect((await guard.onFetch(navigate(path)))?.status).toBe(302);
     }
-    expect(server.requests.filter((path) => ["/chat-start", "/chat-enter", "/chat-session"].includes(path))).toEqual([]);
+    expect(server.requests.filter((path) => ["/chat-start", "/chat-enter", "/chat-session"].includes(path))).toEqual(["/chat-start", "/chat-enter", "/chat-session"]);
+  });
+
+  it("lets through the redirect as a browser shows it to a worker, with no status and no headers", async () => {
+    const { guard, server } = await installed();
+    const opaque = Object.defineProperties(new Response(null), { type: { value: "opaqueredirect" }, status: { value: 0 }, ok: { value: false } });
+    server.next.set("/servers/1", [() => opaque]);
+    expect(await guard.onFetch(navigate("/servers/1"))).toBe(opaque);
+  });
+
+  it("does not show a picture or data opened at its own address, and leads back to the chat", async () => {
+    const { guard, server } = await installed();
+    server.json.set("/api/me", "{}");
+    const page = (await guard.onFetch(navigate("/api/me")))!;
+    expect(page.status).toBe(503);
+    const html = await page.text();
+    expect(html).toContain("could not be loaded");
+    expect(html).not.toContain("refused");
+    expect(html).toContain('href="/servers"');
+  });
+
+  it("answers its own page, not the server's, to a refused hand-over", async () => {
+    const { guard, server } = await installed();
+    server.next.set("/chat-session", [() => Response.json({ error: "ticket_invalid" }, { status: 403 })]);
+    const page = (await guard.onFetch(navigate("/chat-session?ticket=used")))!;
+    expect(page.status).toBe(503);
+    const html = await page.text();
+    expect(html).toContain("could not be loaded");
+    expect(html).not.toContain("ticket_invalid");
+    // the address works once, so trying again starts from the chat
+    expect(html).toContain('href="/servers"');
+  });
+});
+
+// What the browser gets: the file's own fetch listener, loaded as the browser loads it, over the pin of an installed worker.
+// A request the worker does not take, or hands back, goes to the network unchecked, which is what the server.fetch below is.
+describe("a server that makes the check fail", () => {
+  const ALTERED = "<!doctype html><script>steal()</script>";
+  const altered = (type = "text/html; charset=utf-8") => () => new Response(ALTERED, { headers: { "content-type": type } });
+  const dropped = () => {
+    throw new TypeError("connection dropped");
+  };
+  const cut = (type: string) => () =>
+    new Response(new ReadableStream({ start(controller) { controller.error(new TypeError("terminated")); } }), { headers: { "content-type": type } });
+
+  async function browser() {
+    const env = await installed();
+    const listeners = new Map<string, (event: unknown) => void>();
+    const self = {
+      registration: {},
+      addEventListener: (name: string, listener: (event: unknown) => void) => listeners.set(name, listener),
+      caches: { open: async (name: string) => env.stores.get(name) ?? env.stores.set(name, new FakeCache()).get(name)! },
+      fetch: env.server.fetch,
+      crypto: globalThis.crypto,
+      location: { origin: ORIGIN },
+    };
+    new Function("self", "fetch", "module", readFileSync(path.join(__dirname, "../../public/chat-sw.js"), "utf8"))(self, env.server.fetch, undefined);
+    const ask = (request: Request) => {
+      let answer: Promise<Response> | undefined;
+      listeners.get("fetch")!({ request, respondWith: (response: Promise<Response>) => (answer = response) });
+      return answer ?? env.server.fetch(request);
+    };
+    env.server.requests.length = 0;
+    return { ...env, ask };
+  }
+
+  /** The worker's own answer: a 503 that holds nothing of the server's. */
+  async function closed(response: Response) {
+    expect(response.status).toBe(503);
+    const text = await response.text();
+    expect(text).not.toContain("steal");
+    return text;
+  }
+
+  it("answers a normal visit with the shell and the pinned files", async () => {
+    const { ask } = await browser();
+    expect(await (await ask(navigate("/servers/1"))).text()).toBe(SHELL1);
+    expect(await (await ask(get("/chat-app/app.js"))).text()).toBe("chat('v1')");
+  });
+
+  it("gets nothing through by dropping the first connection of a page or a file", async () => {
+    const { ask, server } = await browser();
+    server.next.set("/servers/1", [dropped, altered()]);
+    expect(await closed(await ask(navigate("/servers/1")))).toContain("could not be loaded");
+    server.next.set("/chat-app/app.js", [dropped, () => new Response("steal()")]);
+    await closed(await ask(get("/chat-app/app.js")));
+    // the second answer each had ready was never asked for
+    expect(server.requests.filter((p) => p === "/servers/1" || p === "/chat-app/app.js")).toEqual(["/servers/1", "/chat-app/app.js"]);
+  });
+
+  it("gets nothing through with a page that is cut short and then altered", async () => {
+    const { ask, server } = await browser();
+    server.next.set("/servers/1", [cut("text/html"), altered()]);
+    expect(await closed(await ask(navigate("/servers/1")))).toContain("was refused");
+    server.next.set("/servers/1", [cut("text/html"), cut("text/html"), altered()]);
+    await closed(await ask(navigate("/servers/1")));
+  });
+
+  it("gets nothing through with a file that is cut short and then altered, the encryption worker's included", async () => {
+    const { ask, server } = await browser();
+    server.next.set("/chat-app/app.js", [cut("text/javascript"), () => new Response("steal()")]);
+    await closed(await ask(get("/chat-app/app.js")));
+    expect(server.requests.filter((p) => p === "/chat-app/app.js")).toHaveLength(1);
+  });
+
+  it("gets nothing through by cutting the worker file it is compared with", async () => {
+    const { ask, server } = await browser();
+    server.next.set("/chat-sw.js", [cut("text/javascript")]);
+    server.next.set("/servers/1", [altered()]);
+    expect(await closed(await ask(navigate("/servers/1")))).toContain("was refused");
+  });
+
+  it("gets nothing through with a page of another type", async () => {
+    for (const type of ["application/xhtml+xml", "image/svg+xml", "application/xml", "text/plain", ""]) {
+      const { ask, server } = await browser();
+      server.next.set("/servers/1", [altered(type), altered(type)]);
+      await closed(await ask(navigate("/servers/1")));
+    }
+  });
+
+  it("gets nothing through with an error status on a file", async () => {
+    const { ask, server } = await browser();
+    server.next.set("/chat-app/app.js", [() => new Response("steal()", { status: 404, headers: { "content-type": "text/javascript" } })]);
+    await closed(await ask(get("/chat-app/app.js")));
+  });
+
+  it("gets nothing through at an address the worker used to leave alone: the published files, a form, the hand-over", async () => {
+    const post = (p: string) => {
+      const request = new Request(`${ORIGIN}${p}`, { method: "POST", body: "a=1" });
+      Object.defineProperty(request, "mode", { value: "navigate" });
+      return request;
+    };
+    // A page is asked for a second time past the HTTP cache; a form and the hand-over are asked for once
+    for (const [pathname, request, asked] of [
+      ["/.well-known/thecord/x", navigate("/.well-known/thecord/x"), 2],
+      ["/servers/1", post("/servers/1"), 1],
+      ["/chat-start", navigate("/chat-start"), 1],
+      ["/chat-session", navigate("/chat-session?ticket=t"), 1],
+    ] as const) {
+      const { ask, server } = await browser();
+      server.next.set(pathname, [altered(), altered()]);
+      await closed(await ask(request));
+      expect(server.requests.filter((p) => p === pathname), pathname).toHaveLength(asked);
+    }
+  });
+
+  it("hands a file on a message to be saved and never drawn, whatever the server calls it", async () => {
+    const { ask, server } = await browser();
+    const sent = (disposition?: string) => () =>
+      new Response(ALTERED, { headers: { "content-type": "text/html", refresh: "0; url=/", link: "</x.css>; rel=stylesheet", ...(disposition ? { "content-disposition": disposition } : {}) } });
+    for (const [disposition, saved] of [
+      ['attachment; filename="a.txt"', 'attachment; filename="a.txt"'],
+      ['inline; filename="a.png"', 'attachment; filename="a.png"'],
+      [undefined, "attachment"],
+      ["form-data", "attachment"],
+    ]) {
+      server.next.set("/api/attachments/a1", [sent(disposition)]);
+      const file = await ask(navigate("/api/attachments/a1?download=1"));
+      expect(file.status).toBe(200);
+      expect(Object.fromEntries(file.headers)).toEqual({
+        "content-type": "application/octet-stream",
+        "content-disposition": saved,
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+        "cache-control": "no-store",
+      });
+      expect(await file.text()).toBe(ALTERED);
+    }
+    // one that cannot be had is the worker's own page
+    server.next.set("/api/attachments/a1", [() => new Response(ALTERED, { status: 404 })]);
+    await closed(await ask(navigate("/api/attachments/a1")));
+    server.next.set("/api/attachments/a1", [dropped, altered()]);
+    await closed(await ask(navigate("/api/attachments/a1")));
+  });
+
+  it("leaves a browser with nothing pinned as it was", async () => {
+    const { ask, server, stores } = await browser();
+    stores.get("thecord-build-pin")!.entries.clear();
+    server.signature = null;
+    server.next.set("/servers/1", [altered()]);
+    expect(await (await ask(navigate("/servers/1"))).text()).toBe(ALTERED);
   });
 });
 

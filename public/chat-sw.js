@@ -5,10 +5,13 @@
 // manifest and the key. From then on a script, style or wasm file under /_next/static or /chat-app/ is answered only when its sha384 is
 // in the pinned manifest. On a navigation it fetches the published manifest again: a different one that verifies against
 // the pinned key and has a higher sequence is a new build, and the worker answers the navigation with its own page that asks
-// the person to update (a form, no script); one that does not verify is refused. A page the chat origin answers (a navigation
-// whose response is text/html) is hashed as well and must be the pinned chat-shell.html. Only a press of that button, or the same
-// message from the chat page's prompt, moves the pin. Nothing here runs on a timer: every check is a navigation, a request
-// for a file, or a message.
+// the person to update (a form, no script); one that does not verify is refused. What the server answers a navigation must be a
+// redirect or hash to the pinned chat-shell.html, whatever type it calls itself; a file on a message is the one exception, and
+// it is only ever saved. Only a press of that button, or the same message from the chat page's prompt, moves the pin. Nothing
+// here runs on a timer: every check is a navigation, a request for a file, or a message.
+//
+// With a pin in place the worker fails closed: a request that fails, a body that is cut short or an error of its own is answered
+// with the worker's page or a 503, never with a second, unchecked trip to the network.
 //
 // A signature alone does not say that everyone is served the same build: a server could show one person a build the owner
 // signed for no one else. So a build is also required to be in Sigstore's public Rekor log, and the worker checks the proof
@@ -27,8 +30,10 @@ const ACCEPT_PATH = "/.well-known/thecord/accept-update";
 const WORKER_FILE = "chat-sw.js";
 // The one HTML page of the chat client, a build file like any other: a page the chat origin answers must hash to this entry
 const SHELL_FILE = "chat-shell.html";
-// The session's own hand-over, whose ticket works once: the worker never fetches these itself
+// The session's own hand-over, whose ticket works once: the worker never fetches these a second time
 const HANDOVER_PATHS = ["/chat-start", "/chat-enter", "/chat-session"];
+// Where the files on messages are (src/lib/attachments.ts). A browser shows the worker a download link as a navigation.
+const ATTACHMENT_PATH = "/api/attachments/";
 const MESSAGE = "thecord-build";
 const STATUS = "thecord-build-status";
 const ACCEPT = "thecord-build-accept";
@@ -263,7 +268,7 @@ const PAGE_HEADERS = {
 function page(title, body, status) {
   const html =
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-    `<title>${escapeHtml(title)}</title><style>body{font:16px/1.5 system-ui,sans-serif;background:#1b1a19;color:#ede7dc;margin:0;padding:2rem}` +
+    `<title>${escapeHtml(title)}</title><style>a{display:inline-block;padding:.75rem 0;color:#e69f0c}body{font:16px/1.5 system-ui,sans-serif;background:#1b1a19;color:#ede7dc;margin:0;padding:2rem}` +
     `main{max-width:36rem;margin:0 auto}button{font:inherit;padding:.75rem 1.25rem;min-height:44px;border:0;border-radius:6px;background:#e69f0c;color:#201c16;cursor:pointer}` +
     `code{background:#2e2c29;padding:.1rem .3rem;border-radius:4px}</style></head><body><main>${body}</main></body></html>`;
   return new Response(html, { status, headers: PAGE_HEADERS });
@@ -431,7 +436,11 @@ function createBuildGuard(env) {
           if (state !== "refused") {
             const expected = (candidate ? parseManifest(candidate.manifest) : pin.parsed).files[WORKER_FILE];
             const served = await network(new Request(new URL("/" + WORKER_FILE, origin), { cache: "no-store", credentials: "omit" })).catch(() => null);
-            if (served && served.ok && expected && (await sha384(await served.arrayBuffer())) !== expected) state = "refused";
+            if (served && served.ok && expected) {
+              // A body that was cut short is not the pinned worker either
+              const body = await served.arrayBuffer().catch(() => null);
+              if (body === null || (await sha384(body)) !== expected) state = "refused";
+            }
           }
           if (candidate && state === "update") await writeSlot("candidate", candidate);
           else await clearSlot("candidate");
@@ -481,16 +490,18 @@ function createBuildGuard(env) {
     const stored = await files.match(`/__verified/${encodeURIComponent(path)}/${encodeURIComponent(expected)}`);
     if (stored) return stored;
     const response = await network(request);
-    if (!response.ok) return response;
-    const body = await response.arrayBuffer();
-    if ((await sha384(body)) !== expected) {
+    // An error answer has bytes of the server's choosing too, and they are not the file
+    if (!response.ok) return blocked("the server did not give the file");
+    const body = await response.arrayBuffer().catch(() => null);
+    if (body === null || (await sha384(body)) !== expected) {
       void evaluate();
       return blocked("the file differs from the pinned manifest");
     }
     const headers = new Headers(response.headers);
     headers.delete("content-encoding");
     headers.set("content-length", String(body.byteLength));
-    await files.put(`/__verified/${encodeURIComponent(path)}/${encodeURIComponent(expected)}`, new Response(body.slice(0), { status: 200, headers }));
+    // Keeping the copy may fail (a full disk); the bytes are verified all the same
+    await files.put(`/__verified/${encodeURIComponent(path)}/${encodeURIComponent(expected)}`, new Response(body.slice(0), { status: 200, headers })).catch(() => undefined);
     return new Response(body, { status: 200, headers });
   }
 
@@ -516,7 +527,11 @@ function createBuildGuard(env) {
     );
   }
 
-  const isHtml = (response) => /^\s*text\/html\b/i.test(response.headers.get("content-type") ?? "");
+  /** A type the browser draws as a document that can run scripts. */
+  const isDocument = (response) => /^\s*(text\/html|application\/xhtml\+xml|image\/svg\+xml|(text|application)\/xml)\b/i.test(response.headers.get("content-type") ?? "");
+
+  // A navigation does not follow redirects itself, so the browser shows the worker one as "opaqueredirect", with no status
+  const isRedirect = (response) => response.type === "opaqueredirect" || ([301, 302, 303, 307, 308].includes(response.status) && response.headers.has("location"));
 
   /** The reason a server gives when it has stopped serving the chat client itself (status 503, `X-Chat-Stopped`, letters and underscores only), or null. */
   const stoppedReason = (response) => {
@@ -534,61 +549,86 @@ function createBuildGuard(env) {
     );
   }
 
+  /** A file on a message, to be saved and not drawn: the headers are the worker's own, so nothing the server sent can run. */
+  function savedFile(response) {
+    const disposition = (response.headers.get("content-disposition") ?? "").replace(/^inline\b/i, "attachment");
+    return new Response(response.body, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": /^attachment\b/i.test(disposition) ? disposition : "attachment",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  /** The answer to a navigation that brought nothing the worker could let through, and nothing that looks like a changed chat. */
+  function notLoadedPage(url) {
+    // The hand-over's addresses work once, and a file or data asked for on its own would end here again: trying again starts from the chat
+    const fromChat = HANDOVER_PATHS.includes(url.pathname) || url.pathname.startsWith("/api/");
+    const retry = escapeHtml(fromChat ? "/servers" : safeNext(url.pathname + url.search));
+    return page(
+      "TheCord not loaded / inte laddad",
+      `<h1>TheCord could not be loaded</h1><p>The server could not be reached, or what it sent was cut off or was not the chat. None of it was loaded. Check that you are online and try again.</p>` +
+        `<h1>TheCord kunde inte laddas</h1><p>Servern gick inte att nå, eller så blev det den skickade avbrutet eller var inte chatten. Inget av det laddades. Kontrollera att du är uppkopplad och försök igen.</p>` +
+        `<p><a href="${retry}">Try again / Försök igen</a></p>`,
+      503,
+    );
+  }
+
   /** The same navigation again, past the browser's HTTP cache. */
   function fetchFresh(request) {
     return network(new Request(request, { cache: "no-store" }));
   }
 
   /**
-   * Fetches a navigation and answers it only when it is not a page, or is the pinned shell. The bytes that are hashed are the
-   * bytes that are answered: the page is never fetched a second time for the browser. A body that was already consumed, or
-   * that does not hash as pinned and may be a copy from the HTTP cache, is fetched again with cache "no-store" before anything
-   * is decided. Null when the server cannot be reached; { mismatch: true } when the page is not the pinned shell.
+   * Fetches a navigation and answers it only when it is a redirect or the pinned shell, whatever type the server gives it. The
+   * bytes that are hashed are the bytes that are answered: the page is never fetched a second time for the browser. A body that
+   * was already consumed or cut short, or that does not hash as pinned and may be a copy from the HTTP cache, is fetched again
+   * with cache "no-store" before anything is decided, except when the request can be made only `once`. { mismatch: response }
+   * when it is neither; throws when the server cannot be reached.
    */
-  async function guardedPage(request, expected) {
-    let response;
-    try {
-      response = await network(request);
-    } catch {
-      return null;
-    }
-    // A redirect, JSON, an image: not a page, and passed on as it came
-    if (!isHtml(response)) return { response };
-    if (stoppedReason(response)) return { stopped: stoppedReason(response) };
-    let fresh = request.cache === "no-store";
-    let body = response.bodyUsed ? null : await response.arrayBuffer();
-    if (body === null || (!fresh && (!expected || (await sha384(body)) !== expected))) {
-      try {
-        response = await fetchFresh(request);
-      } catch {
-        return null;
-      }
-      fresh = true;
-      if (!isHtml(response)) return { response };
+  async function guardedPage(request, expected, once) {
+    let response = await network(request);
+    let fresh = once || request.cache === "no-store";
+    for (;;) {
+      if (isRedirect(response)) return { response };
       if (stoppedReason(response)) return { stopped: stoppedReason(response) };
-      body = response.bodyUsed ? null : await response.arrayBuffer();
+      const body = response.bodyUsed ? null : await response.arrayBuffer().catch(() => null);
+      if (expected && body !== null && (await sha384(body)) === expected) {
+        const headers = new Headers(response.headers);
+        headers.delete("content-encoding");
+        headers.set("content-length", String(body.byteLength));
+        return { response: new Response(body, { status: response.status, statusText: response.statusText, headers }) };
+      }
+      if (fresh) return { mismatch: response };
+      response = await fetchFresh(request);
+      fresh = true;
     }
-    if (!expected || body === null || (await sha384(body)) !== expected) return { mismatch: true };
-    const headers = new Headers(response.headers);
-    headers.delete("content-encoding");
-    headers.set("content-length", String(body.byteLength));
-    return { response: new Response(body, { status: response.status, statusText: response.statusText, headers }) };
   }
 
   async function navigation(request, url) {
     const state = await evaluate();
     if (state === "update") return updatePage(await readSlot("candidate"), url);
     if (state === "refused") return refusedPage();
-    if (HANDOVER_PATHS.includes(url.pathname)) return null;
     const pin = await readSlot("pin");
     if (!pin) return null;
-    const answer = await guardedPage(request, pin.parsed.files[SHELL_FILE]);
-    if (!answer) return null;
+    if (request.method === "GET" && url.pathname.startsWith(ATTACHMENT_PATH)) {
+      const file = await network(request);
+      if (isRedirect(file)) return file;
+      return file.ok ? savedFile(file) : notLoadedPage(url);
+    }
+    // The hand-over's ticket works once, and a body that was sent cannot be sent again
+    const once = request.method !== "GET" || HANDOVER_PATHS.includes(url.pathname);
+    const answer = await guardedPage(request, pin.parsed.files[SHELL_FILE], once);
     if (answer.stopped) return stoppedPage(answer.stopped);
     if (answer.response) return answer.response;
     // Not the pinned shell, or the manifest names none: nothing the server sent is loaded. A newer signed build may be why.
     if ((await evaluate()) === "update") return updatePage(await readSlot("candidate"), url);
-    return refusedPage();
+    // A document that is not the shell is a changed chat. A picture, a file or data opened at an address of its own is not.
+    return isDocument(answer.mismatch) ? refusedPage() : notLoadedPage(url);
   }
 
   /** The files the pin covers: the Next build, the chat client's bundle (public/chat-app) and wasm. */
@@ -603,14 +643,14 @@ function createBuildGuard(env) {
       return false;
     }
     if (url.origin !== origin) return false;
+    // Every navigation, whatever its address and method: the server can send the browser to any of them with a redirect
+    if (request.mode === "navigate") return true;
     if (request.method === "POST") return url.pathname === ACCEPT_PATH;
     if (request.method !== "GET" || url.pathname.startsWith("/.well-known/thecord/")) return false;
-    return request.mode === "navigate" || isBuildFile(url.pathname);
+    return isBuildFile(url.pathname);
   }
 
-  async function onFetch(request) {
-    const url = new URL(request.url);
-    if (url.origin !== origin) return null;
+  async function respond(request, url) {
     if (request.method === "POST" && url.pathname === ACCEPT_PATH) {
       let next = "/";
       try {
@@ -621,11 +661,24 @@ function createBuildGuard(env) {
       await accept();
       return Response.redirect(new URL(next, origin).href, 303);
     }
-    if (request.method !== "GET") return null;
-    if (url.pathname.startsWith("/.well-known/thecord/")) return null;
     if (request.mode === "navigate") return navigation(request, url);
+    if (request.method !== "GET" || url.pathname.startsWith("/.well-known/thecord/")) return null;
     if (isBuildFile(url.pathname)) return guardedFile(request, url.pathname);
     return null;
+  }
+
+  /** The worker's answer, or null for the browser to ask the network itself, which with a build pinned no failure leads to. */
+  async function onFetch(request) {
+    const url = new URL(request.url);
+    if (url.origin !== origin) return null;
+    try {
+      return await respond(request, url);
+    } catch {
+      // A pin that cannot be read may well be there, so that counts as pinned
+      const unpinned = current !== "refused" && (await readSlot("pin").then((pin) => !pin, () => false));
+      if (unpinned) return null;
+      return request.mode === "navigate" ? notLoadedPage(url) : blocked("the file could not be checked");
+    }
   }
 
   async function onMessage(data, reply) {
@@ -652,12 +705,8 @@ if (typeof self !== "undefined" && typeof self.registration !== "undefined") {
   });
   self.addEventListener("fetch", (event) => {
     if (!guard.handles(event.request)) return;
-    event.respondWith(
-      guard.onFetch(event.request).then(
-        (response) => response ?? fetch(event.request),
-        () => fetch(event.request),
-      ),
-    );
+    // No fallback for a rejection: it ends as a network error in the browser, which loads nothing
+    event.respondWith(guard.onFetch(event.request).then((response) => response ?? fetch(event.request)));
   });
   self.addEventListener("message", (event) => {
     event.waitUntil(guard.onMessage(event.data, (reply) => event.source && event.source.postMessage(reply)).catch(() => undefined));

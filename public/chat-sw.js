@@ -13,6 +13,11 @@
 // With a pin in place the worker fails closed: a request that fails, a body that is cut short or an error of its own is answered
 // with the worker's page or a 503, never with a second, unchecked trip to the network.
 //
+// The pin cannot be kept from the server: on a Clear-Site-Data header the browser empties the caches and removes this worker
+// before the worker is handed the response, and it does so for answers the worker never sees too (docs/security/web-client-limit.md).
+// What the worker can do, while it still runs, is refuse: an answer it fetched that carries the header, and everything once a
+// pin it has read is gone. It does not take what is published then for a first sight.
+//
 // A signature alone does not say that everyone is served the same build: a server could show one person a build the owner
 // signed for no one else. So a build is also required to be in Sigstore's public Rekor log, and the worker checks the proof
 // itself before it pins a build or moves the pin: the log entry holds this manifest, signed by this key, its leaf is
@@ -279,14 +284,32 @@ function page(title, body, status) {
  * the clients. `createBuildGuard` is what the events below call.
  */
 function createBuildGuard(env) {
-  const { caches, fetch: network, crypto, origin } = env;
+  const { caches, crypto, origin } = env;
   // Rekor's key; a test of the worker passes its own log's key
   const rekorKey = env.rekorKey || REKOR_PUBLIC_KEY;
   let current = "unverified";
   let checking = null;
+  // Whether this run of the worker has read a pin. TheCord never deletes one, so one that was read and is gone was cleared
+  let held = false;
+  // Set for the rest of this run once an answer asked the browser to clear the site's data while there was a pin
+  let cleared = false;
 
   async function cacheOf(name) {
     return caches.open(name);
+  }
+
+  /** Every request the worker makes: the answer is looked at for the header whatever it was asked for. */
+  async function network(request) {
+    const response = await env.fetch(request);
+    if (held && response.headers.has("clear-site-data")) cleared = true;
+    return response;
+  }
+
+  /** Whether the server has asked for the pin to be cleared, or a pin this run has read is no longer there. */
+  async function emptied() {
+    if (cleared) return true;
+    if (!held) return false;
+    return !(await (await cacheOf(PIN_CACHE)).match(pinUrl("pin", "manifest")));
   }
 
   async function readSlot(slot) {
@@ -302,12 +325,14 @@ function createBuildGuard(env) {
       out[part] = hit ? await hit.text() : "";
     }
     const manifest = parseManifest(out.manifest);
+    if (manifest && slot === "pin") held = true;
     return manifest ? { ...out, parsed: manifest } : null;
   }
 
   async function writeSlot(slot, record) {
     const cache = await cacheOf(PIN_CACHE);
     for (const part of [...PARTS, ...OPTIONAL_PARTS]) await cache.put(pinUrl(slot, part), new Response(record[part] ?? "", { headers: { "Content-Type": "text/plain" } }));
+    if (slot === "pin") held = true;
   }
 
   async function clearSlot(slot) {
@@ -413,11 +438,16 @@ function createBuildGuard(env) {
         try {
           const pin = await readSlot("pin");
           if (!pin) {
-            const state = await pinFirst();
+            // A pin that was cleared is not a first visit: what the server publishes now is not pinned in its place
+            const state = (await emptied()) ? "refused" : await pinFirst();
             await tell(state);
             return state;
           }
           const published = await fetchPublished();
+          if (await emptied()) {
+            await tell("refused");
+            return "refused";
+          }
           // Offline, or the server answers no manifest: nothing to compare, and the pin still holds every file
           if (!published) return current === "update" || current === "refused" ? current : "pinned";
           let state = "pinned";
@@ -442,6 +472,7 @@ function createBuildGuard(env) {
               if (body === null || (await sha384(body)) !== expected) state = "refused";
             }
           }
+          if (await emptied()) state = "refused";
           if (candidate && state === "update") await writeSlot("candidate", candidate);
           else await clearSlot("candidate");
           await tell(state);
@@ -476,8 +507,17 @@ function createBuildGuard(env) {
     return new Response(`Blocked by the pinned build: ${reason}`, { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   }
 
-  /** A script, style or wasm file of the build: answered only if its hash is in the pinned manifest. */
+  /** A script, style or wasm file of the build. Nothing is answered once the pin was cleared or asked to be, a verified copy included. */
   async function guardedFile(request, path) {
+    const answer = await pinnedFile(request, path);
+    if (!(await emptied())) return answer;
+    // The open page is told, so it says to enter nothing; the file is refused whether or not that reaches it
+    if (current !== "refused") await tell("refused").catch(() => undefined);
+    return blocked("the pinned build was cleared from this browser");
+  }
+
+  /** The file, only if its hash is in the pinned manifest; null when nothing is pinned. */
+  async function pinnedFile(request, path) {
     const pin = await readSlot("pin");
     // Nothing is pinned. An unsigned build runs as it would without the worker, but a signed build that is not in the public log is loaded in no part
     if (!pin) return current === "refused" ? blocked("the build is not in the public log") : null;
@@ -523,6 +563,16 @@ function createBuildGuard(env) {
       "TheCord refused / nekades",
       `<h1>This version of TheCord was refused</h1><p>The files the server sent are not the ones you installed, or the change is not signed by TheCord's owner key, or it is not in the public log of builds. Nothing of it was loaded. Do not enter anything here.</p>` +
         `<h1>Den här versionen av TheCord nekades</h1><p>Filerna servern skickade är inte de du installerade, eller ändringen är inte signerad med TheCords ägarnyckel, eller finns den inte i den öppna loggen över versioner. Inget av dem laddades. Skriv inte in något här.</p>`,
+      503,
+    );
+  }
+
+  /** The page for a pin that was cleared, or that the server asked the browser to clear. */
+  function clearedPage() {
+    return page(
+      "TheCord refused / nekades",
+      `<h1>What TheCord saved in this browser was cleared</h1><p>The server told your browser to delete the site's stored data, or the version you installed is no longer there. TheCord never asks for this, and nothing of the answer was loaded. Unless you cleared it yourself, do not enter anything here or at your next visit: your browser may take that visit for your first one and check nothing.</p>` +
+        `<h1>Det TheCord hade sparat i webbläsaren har raderats</h1><p>Servern sa åt webbläsaren att radera webbplatsens sparade data, eller så finns versionen du installerade inte kvar. TheCord ber aldrig om det, och inget av svaret laddades. Har du inte raderat det själv, skriv inte in något här eller vid nästa besök: webbläsaren kan ta det besöket för ditt första och inte kontrollera något.</p>`,
       503,
     );
   }
@@ -609,7 +659,16 @@ function createBuildGuard(env) {
     }
   }
 
+  /**
+   * What a navigation is answered with. Whether the pin was cleared is asked last, after every request the answer took: a
+   * redirect shows the worker no headers, so a pin that is gone says it.
+   */
   async function navigation(request, url) {
+    const answer = await pinnedNavigation(request, url);
+    return (await emptied()) ? clearedPage() : answer;
+  }
+
+  async function pinnedNavigation(request, url) {
     const state = await evaluate();
     if (state === "update") return updatePage(await readSlot("candidate"), url);
     if (state === "refused") return refusedPage();
@@ -675,7 +734,7 @@ function createBuildGuard(env) {
       return await respond(request, url);
     } catch {
       // A pin that cannot be read may well be there, so that counts as pinned
-      const unpinned = current !== "refused" && (await readSlot("pin").then((pin) => !pin, () => false));
+      const unpinned = current !== "refused" && !held && (await readSlot("pin").then((pin) => !pin, () => false));
       if (unpinned) return null;
       return request.mode === "navigate" ? notLoadedPage(url) : blocked("the file could not be checked");
     }

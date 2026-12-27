@@ -60,6 +60,10 @@ class FakeServer {
   stopped: { reason: string; status?: number } | null = null;
   // Answers for the next requests of a path, one each and in order, before the server is itself again: a dropped connection, a cut body
   next = new Map<string, (() => Response)[]>();
+  // Paths answered with Clear-Site-Data, and what the browser does on reading it: it empties the stores before the worker is
+  // handed the response. setup() fills this in; a test of a browser that has not acted on the header replaces it
+  clearing = new Set<string>();
+  browserClears: () => void = () => undefined;
 
   publish({ sequence, files, signer, key = signer.publicKey, worker = this.files.get("/chat-sw.js") ?? "worker", logged = true }: { sequence: number; files: Record<string, string>; signer: ReturnType<typeof keyPair>; key?: string; worker?: string; logged?: boolean }) {
     this.files = new Map(Object.entries(files).map(([path, body]) => [path, body]));
@@ -73,6 +77,15 @@ class FakeServer {
   }
 
   fetch = async (input: Request | string): Promise<Response> => {
+    const response = await this.answer(input);
+    if (this.clearing.has(new URL(typeof input === "string" ? input : input.url).pathname)) {
+      response.headers.set("clear-site-data", '"storage"');
+      this.browserClears();
+    }
+    return response;
+  };
+
+  private answer = async (input: Request | string): Promise<Response> => {
     const request = typeof input === "string" ? new Request(input) : input;
     const path = new URL(request.url).pathname;
     this.requests.push(path);
@@ -121,6 +134,7 @@ class FakeCache {
 function setup() {
   const server = new FakeServer();
   const stores = new Map<string, FakeCache>();
+  server.browserClears = () => stores.forEach((cache) => cache.entries.clear());
   const told: { state: string; sequence: number | null }[] = [];
   const clients = { matchAll: async () => [{ postMessage: (m: { state: string; sequence: number | null }) => told.push(m) }] };
   const guard = createBuildGuard({
@@ -845,5 +859,138 @@ describe("a server that has stopped its own chat client", () => {
       expect(page.status, stopped.reason).toBe(503);
       expect(await page.text(), stopped.reason).toContain("was refused");
     }
+  });
+});
+
+describe("an answer that clears the site's stored data", () => {
+  const PIN = "thecord-build-pin";
+  const FILES = "thecord-build-files";
+  const held = (stores: Map<string, FakeCache>) => [PIN, FILES].map((name) => [...(stores.get(name)?.entries.keys() ?? [])]);
+
+  /** An installed worker that holds one verified file, with a browser that acts on the header or one that does not. */
+  async function withFile(acts: boolean) {
+    const env = await installed();
+    expect((await env.guard.onFetch(get("/chat-app/app.js")))?.status).toBe(200);
+    if (!acts) env.server.browserClears = () => undefined;
+    return { ...env, before: held(env.stores) };
+  }
+
+  /** The worker's page for a cleared pin: a 503 of its own, with nothing of the server's in it. */
+  async function cleared(response: Response | null) {
+    expect(response?.status).toBe(503);
+    expect(response?.headers.get("content-security-policy")).toContain("default-src 'none'");
+    const html = await response!.text();
+    expect(html).toContain("What TheCord saved in this browser was cleared");
+    expect(html).toContain("Det TheCord hade sparat i webbläsaren har raderats");
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("steal");
+  }
+
+  const browsers = [
+    ["a browser that has emptied the stores", true],
+    ["a browser that has not", false],
+  ] as const;
+
+  it.each(browsers)("on a navigation is refused with the worker's own page, the pinned shell included: %s", async (_name, acts) => {
+    const { guard, server, stores, before, told } = await withFile(acts);
+    server.clearing.add("/servers/1");
+    await cleared(await guard.onFetch(navigate("/servers/1")));
+    expect(held(stores)).toEqual(acts ? [[], []] : before);
+    // and for as long as the worker runs, a verified copy is not answered either
+    server.clearing.clear();
+    expect((await guard.onFetch(get("/chat-app/app.js")))?.status).toBe(503);
+    await cleared(await guard.onFetch(navigate("/servers/1")));
+    expect(told.at(-1)).toMatchObject({ state: "refused" });
+  });
+
+  it.each(browsers)("on a build file is refused, though its bytes are the pinned ones: %s", async (_name, acts) => {
+    const { guard, server, stores, before, told } = await withFile(acts);
+    server.clearing.add("/_next/static/chunks/app.js");
+    const response = (await guard.onFetch(get("/_next/static/chunks/app.js")))!;
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain("console.log");
+    // the open page is told, so it can say to enter nothing
+    expect(told.at(-1)).toMatchObject({ state: "refused" });
+    // a browser that kept the stores keeps the pin and the file it had; the refused one is in the new cache of one that did not
+    if (!acts) expect(held(stores)[0]).toEqual(before[0]);
+    if (!acts) expect(held(stores)[1]).toEqual(expect.arrayContaining(before[1]));
+    if (acts) expect(held(stores)[0]).toEqual([]);
+    server.clearing.clear();
+    await cleared(await guard.onFetch(navigate("/servers/1")));
+  });
+
+  it("is refused on each thing the worker asks for while it checks a navigation, and the server's page is never loaded", async () => {
+    for (const asked of [MANIFEST_PATH, SIGNATURE_PATH, KEY_PATH, LOG_PATH, "/chat-sw.js"]) {
+      const { guard, server, stores } = await installed();
+      server.files.set("/chat-shell.html", "<script>steal()</script>");
+      server.clearing.add(asked);
+      server.requests.length = 0;
+      await cleared(await guard.onFetch(navigate("/servers/1")));
+      expect(held(stores)[0], asked).toEqual([]);
+      // never handed back to the browser to fetch unchecked, and nothing pinned in the old pin's place
+      expect(server.requests, asked).not.toContain("/servers/1");
+    }
+  });
+
+  it("is seen on a redirect that shows the worker no headers, by the pin being gone", async () => {
+    const { guard, server, stores } = await installed();
+    const opaque = Object.defineProperties(new Response(null), { type: { value: "opaqueredirect" }, status: { value: 0 }, ok: { value: false } });
+    server.next.set("/servers/1", [() => (server.browserClears(), opaque)]);
+    await cleared(await guard.onFetch(navigate("/servers/1")));
+    expect(held(stores)[0]).toEqual([]);
+  });
+
+  it("is refused on a file of a message, which is otherwise never hashed", async () => {
+    const { guard, server } = await installed();
+    server.json.set("/api/attachments/a1", "steal()");
+    server.clearing.add("/api/attachments/a1");
+    await cleared(await guard.onFetch(navigate("/api/attachments/a1")));
+  });
+
+  it("on an answer the worker never saw leaves it refusing, and what is published then is not a first visit", async () => {
+    const { guard, server, stores } = await installed();
+    // the API, or a picture another page loads from this origin
+    server.browserClears();
+    server.publish({ sequence: 1, files: V2, signer: keyPair() });
+    expect((await guard.onFetch(get("/chat-app/app.js")))?.status).toBe(503);
+    expect(await guard.evaluate()).toBe("refused");
+    const replies: unknown[] = [];
+    await guard.onMessage({ type: "thecord-build-status" }, (m) => replies.push(m));
+    expect(replies).toMatchObject([{ state: "refused", sequence: null }]);
+    await cleared(await guard.onFetch(navigate("/servers/1")));
+    expect(held(stores)[0]).toEqual([]);
+  });
+
+  it("is refused through the file's own fetch listener too, on a page and on a file", async () => {
+    for (const [pathname, request] of [
+      ["/servers/1", navigate("/servers/1")],
+      ["/chat-app/app.js", get("/chat-app/app.js")],
+    ] as const) {
+      const env = await installed();
+      const listeners = new Map<string, (event: unknown) => void>();
+      const self = {
+        registration: {},
+        addEventListener: (name: string, listener: (event: unknown) => void) => listeners.set(name, listener),
+        caches: { open: async (name: string) => env.stores.get(name) ?? env.stores.set(name, new FakeCache()).get(name)! },
+        fetch: env.server.fetch,
+        crypto: globalThis.crypto,
+        location: { origin: ORIGIN },
+      };
+      new Function("self", "fetch", "module", readFileSync(path.join(__dirname, "../../public/chat-sw.js"), "utf8"))(self, env.server.fetch, undefined);
+      env.server.clearing.add(pathname);
+      let answer: Promise<Response> | undefined;
+      listeners.get("fetch")!({ request, respondWith: (response: Promise<Response>) => (answer = response) });
+      expect((await answer!).status, pathname).toBe(503);
+    }
+  });
+
+  it("leaves a browser with nothing pinned as it was", async () => {
+    const { guard, server } = setup();
+    server.publish({ sequence: 10, files: V1, signer: OWNER });
+    server.signature = null;
+    server.clearing.add("/servers/1");
+    server.clearing.add(MANIFEST_PATH);
+    expect(await guard.onFetch(navigate("/servers/1"))).toBeNull();
+    expect(await guard.onFetch(get("/chat-app/app.js"))).toBeNull();
   });
 });

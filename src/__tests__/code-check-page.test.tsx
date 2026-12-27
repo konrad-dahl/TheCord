@@ -93,6 +93,15 @@ describe("the page", () => {
     expect(sv).toContain("mellan två kontroller");
   });
 
+  it("lists among the limits that the server can have the saved version deleted, in both languages", () => {
+    const en = codeCheckText.en.sections.at(-1)!.paragraphs.join(" ");
+    expect(en).toContain("delete what the chat saved");
+    expect(en).toContain("counts as your first");
+    const sv = codeCheckText.sv.sections.at(-1)!.paragraphs.join(" ");
+    expect(sv).toContain("radera det chatten har sparat");
+    expect(sv).toContain("räknas då som ditt första");
+  });
+
   it("has the same sections in both languages, each with text", () => {
     expect(codeCheckText.en.sections.length).toBe(codeCheckText.sv.sections.length);
     for (const lang of ["en", "sv"] as const) {

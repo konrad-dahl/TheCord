@@ -14,7 +14,7 @@ TheCord is built so that the people in a group are the only ones who can read wh
 
 ## What is in the code today, and what is still to come
 
-TheCord's end-to-end encryption went on as one cut-over. Its switch (`E2EE_ENABLED`, read in `src/lib/e2ee-server/flag.ts`) is on in production: messages and files are sent as ciphertext, and the plaintext routes refuse anything new with a 409. **Two things are not finished.** Calls are not end-to-end encrypted yet, so the voice server can hear them. And the messages and files stored readable before the switch stay on the server until the owner of each server switches it and purges it ([how](legacy-purge.md)); no server has been purged in production yet. The privacy policy says both.
+TheCord's end-to-end encryption went on as one cut-over. Its switch (`E2EE_ENABLED`, read in `src/lib/e2ee-server/flag.ts`) is on in production: messages and files are sent as ciphertext, and the plaintext routes refuse anything new with a 409. Voice keys and the deletion of what was stored readable before the switch are not finished; the table says how far each part has come.
 
 These pages describe the design as it runs where it is built and mark what is not. This table is the short version, and it is kept in step with the code:
 

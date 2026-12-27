@@ -20,7 +20,7 @@ Most group chats ask you to trust the people who run them. TheCord is for groups
 | **The right people in charge** | Owners, moderators and guests each get exactly what their role allows, and the server checks it on every action. A private channel does not exist for those who are not in it. |
 | **Accounts that are hard to steal** | Everyone signs in with a second step, an authenticator app or a passkey. A sign-in from a new browser is written to your security log and mailed to you. |
 | **Order when it is needed** | Remove, time out or ban a member, take away a message, handle a report. Every such action lands in a log the owner and the moderators can read. |
-| **A chat people want to use** | Replies, reactions, mentions, pins, voice channels, files up to 25 MB, and notifications set per channel. Made for the phone as much as for the computer, in English and Swedish. |
+| **A chat people want to use** | Replies, reactions, mentions, pins, voice channels, files, and notifications set per channel. Made for the phone as much as for the computer, in English and Swedish. |
 | **Your data in your hands** | Download everything or delete your account yourself, from Settings. Other members never see your email address. |
 | **A known address** | TheCord runs on one server in Germany with its own database. The [privacy policy](https://thecord.konradsystems.se/en/privacy) names every outside service and what each of them receives. |
 
@@ -32,7 +32,7 @@ A promise about privacy is worth as much as your chance to test it. Four things 
 
 **Every version of the chat is signed**, with [a key you can compare](#the-chat-origin-and-the-signed-build). The signature is recorded in a [public log](https://docs.sigstore.dev/logging/overview/) that nobody can quietly edit. Your browser remembers the version it was given and refuses a file that does not belong to it.
 
-**Somebody outside is watching.** A computer at GitHub regularly fetches what the chat address really serves and compares it with the signed version. If they differ, an alarm goes off. The server runs the same comparison every minute and stops serving the chat while something is wrong.
+**Somebody outside is watching.** A computer at GitHub regularly fetches what the chat address really serves and compares it with the signed version. If they differ, an alarm goes off. The server compares too, and stops serving the chat while something is wrong.
 
 **You can repeat all of it.** [Rebuild a version and compare it](docs/verify-build.md), or read [what each check catches and what it cannot](docs/build-verification.md).
 
@@ -60,11 +60,12 @@ The encryption is MLS ([RFC 9420](https://www.rfc-editor.org/rfc/rfc9420.html)),
 
 | For developers and reviewers | |
 |---|---|
-| [Architecture](docs/architecture.md) | The path of a request, the data model, the roles, the security layers and the release flow |
+| [Architecture](docs/architecture.md) | The path of a request, live updates, the roles, the security layers and the release flow |
+| [Routes](docs/routes.md) and [data model](docs/data-model.md) | Every address, table and column, generated from the code |
 | [Encryption design](docs/security/design.md) | Groups, devices, identity keys, files and recovery |
 | [Checking a build](docs/security/verify-build.md) | Step by step, from the published key to the served file |
-| [Engineering notes](docs/engineering.md) | Every feature and its rules, the tests and the reasons behind the choices |
-| [Privacy and data](docs/privacy-and-data.md) | What is stored, table by table, and what removes it |
+| [Engineering notes](docs/engineering.md) | Features, setup, configuration, limits, tests and the reasons behind the choices |
+| [Privacy and data](docs/privacy-and-data.md) | What is stored, who sees it and what removes it |
 | [Changelog](CHANGELOG.md) | What changed and when |
 
 <a id="the-chat-origin-and-the-signed-build"></a>

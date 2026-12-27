@@ -45,4 +45,4 @@ This page says what TheCord protects, against whom, and what no design can promi
 
 ## Abuse without reading
 
-The server enforces what it can see: who may join, roles, bans, time-outs, rate limits on keys, commits, messages and files, and size limits (`src/lib/e2ee-server/limits.ts`). A person can block another and report a message; at the cut-over a report is signed by the reporter's device and carries what the reporter shows, and goes to contact@konradsystems.se, kept 90 days. No one reads a group they are not in.
+The server enforces what it can see: who may join, roles, bans, time-outs, rate limits on keys, commits, messages and files, and size limits (`src/lib/e2ee-server/limits.ts`). A person can block another and report a message; at the cut-over a report of a direct message carries what the reporter shows, signed by its sender, goes to the person who runs TheCord and keeps its copy of the message for 90 days. No one reads a group they are not in.

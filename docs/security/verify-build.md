@@ -2,11 +2,11 @@
 
 Anyone can check that the code the chat origin serves is the code in this repository, and that the owner signed it. This page is the short path; the full operating procedure (how the owner signs a build, the key, what the service worker does) is in [docs/build-verification.md](../build-verification.md), and the reasons and limits in [the chat origin decision](../decisions/chat-origin.md) and [the web client's limit](web-client-limit.md).
 
-You need Node.js 22, pnpm 10 and a clone of this repository. The published files appear on the chat origin only while `E2EE_ENABLED` is on (they answer 404 while it is off); in production it is on.
+You need Node.js 22 and a clone of this repository. The published files appear on the chat origin only while `E2EE_ENABLED` is on (they answer 404 while it is off); in production it is on.
 
 ## 1. Get the public key from the repository, not from the server
 
-The owner publishes the public key in this repository (the README, and on every `build-<sequence>` tag), not only on the server. A server that served a forged key would otherwise sign its own lies, so copy the key from the repository. The README prints the key and its fingerprint, and the workflow `.github/workflows/manifest.yml` signs every deploy and records the signed manifest in Sigstore's public Rekor log ([docs/build-verification.md](../build-verification.md)).
+The owner publishes the public key in this repository (the README, with its fingerprint, and on every `build-<sequence>` tag), not only on the server. A server that served a forged key would otherwise sign its own lies, so copy the key from the repository.
 
 ## 2. Check what the origin serves
 
@@ -18,14 +18,7 @@ It fetches `/.well-known/thecord/build-manifest.json`, its signature and the key
 
 ## 3. Rebuild the commit and compare
 
-The manifest names the commit it was built from. Build that commit from nothing and compare the hash of your manifest with the signed one (the linked page runs it in the pinned Docker image, the strongest form; this is the short form on your own Node):
-
-```
-git clone https://github.com/konrad-dahl/TheCord.git && cd TheCord
-node scripts/reproduce-build.mjs --commit <commit> --clerk-key <the public Clerk key> --against build/build-manifest.json
-```
-
-The commit's files, its time, the public Clerk key and the Node image (pinned by digest in `Dockerfile.deploy`) are the whole input of a build, so your build gives the same files and the same manifest hash as the owner's. A difference is a reason to ask, and the command names the file that differs. The steps, the inputs and what the check cannot prove are in [rebuilding the published build](../verify-build.md); GitHub also rebuilds every commit twice on separate machines and fails unless the two manifests match (`.github/workflows/reproduce.yml`).
+The manifest names the commit it was built from. Build that commit from nothing and compare the hash of your manifest with the signed one: [rebuilding the published build](../verify-build.md) has the commands, the inputs a rebuild needs and what the comparison proves.
 
 ## 4. Check what your browser pinned
 

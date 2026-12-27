@@ -114,20 +114,12 @@ On a difference it stops serving the chat client on the chat origin (`src/proxy.
 
 ## Checking a build yourself
 
-Take the public key from the repository (not from the origin), and:
-
-```
-node scripts/verify-manifest.mjs --origin https://chat.thecord.konradsystems.se --key <public key>
-```
-
-The signature verifies against your key, the manifest's entry is in Rekor's public log with an inclusion proof that checks against Rekor's key (a build with no entry fails: `NOT IN THE PUBLIC LOG`), and every file the origin serves hashes as the manifest says. Or against a tag you cloned:
+The steps for anyone are in [verifying the build](security/verify-build.md). A tag you cloned can also be checked against your own build of the commit in the manifest (`.next`), without the origin:
 
 ```
 git checkout build-<sequence>
 node scripts/verify-manifest.mjs --manifest build/build-manifest.json --sig build/build-manifest.sig --log build/build-log.json --key <public key> --dist .next --public public
 ```
-
-with `.next` from your own build of the commit in the manifest. Rebuilding the commit from nothing, in the pinned image, and comparing the hash of the manifest with the signed one is its own page: [verify-build.md](verify-build.md). The Node image is pinned by digest in `Dockerfile.deploy` (`NODE_IMAGE`), the build is named after its commit, and two builds of one commit give the same manifest.
 
 ## What the browser does
 

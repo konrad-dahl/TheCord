@@ -9,6 +9,8 @@ import { frozenRefusal } from "@/lib/legacy-cutover";
 import { receiveUpload } from "@/lib/upload-route";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { guardMutation } from "@/lib/same-origin";
+import { privateChannelRefusal, privateChannelsBlocked } from "@/lib/e2ee-server/private-channels";
+import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -23,6 +25,7 @@ interface RouteContext {
  * keeps a fixed name and the type `application/octet-stream`, counts the ciphertext against the person's budget, and never reads a
  * type from it. The name, the type and the key of the file are inside the encrypted message; the uploader says when that message was
  * stored (`POST /api/attachments/[id]/sent`), and from then on the channel's readers can fetch the ciphertext.
+ * For now a private channel takes no file while the encryption is on (409, lib/e2ee-server/private-channels.ts).
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -58,6 +61,8 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     if (!channel) {
       return NextResponse.json({ error: "Channel not found" }, { status: 404 });
     }
+
+    if (channel.isPrivate && privateChannelsBlocked()) return privateChannelRefusal(PRIVATE_CHANNEL_CLOSED);
 
     // With the switch on a file is ciphertext, in every channel: a plaintext file would be the one readable thing left in an encrypted channel
     return await receiveUpload(req, user.id, e2eeEnabled() ? { channelId, e2ee: true } : { channelId });

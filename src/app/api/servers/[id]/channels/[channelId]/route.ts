@@ -24,6 +24,8 @@ import { channelOrder, moveChannel, toRealtimeChannel } from "@/lib/realtime/cha
 import { removeStoredFiles } from "@/lib/uploads";
 import { guardMutation } from "@/lib/same-origin";
 import { closeRooms } from "@/lib/voice-db";
+import { privateChannelRefusal, privateChannelsBlocked } from "@/lib/e2ee-server/private-channels";
+import { PRIVATE_CHANNELS_UNAVAILABLE } from "@/lib/private-channel-block";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -62,6 +64,8 @@ class ChannelGoneError extends Error {
  * moderators read it only when listed (see channel-access.ts). Making it private lists the person who did it, so the group
  * has someone to make it, and making it public closes the group (a later private channel is a new group), so what the channel
  * said while it was private is never readable by the people it is opened to. The answer then carries `rekey`: "create" or "close".
+ * For now a request that would make a public channel private is refused (409) while the encryption is on, with nothing changed
+ * (lib/e2ee-server/private-channels.ts); a channel that is private already keeps its list editable and can be made public.
  */
 export const PATCH = guardMutation(withStorableParams(async function PATCH(request: NextRequest, context: RouteContext) {
   try {
@@ -140,6 +144,10 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
         { error: "Forbidden: Only the server owner can make a private channel public" },
         { status: 403 }
       );
+    }
+
+    if (!channel.isPrivate && validatedData.isPrivate === true && privateChannelsBlocked()) {
+      return privateChannelRefusal(PRIVATE_CHANNELS_UNAVAILABLE);
     }
 
     // Step 5: Work out what changes. A move puts the channel at its place and numbers the list 0, 1, 2, ... again;

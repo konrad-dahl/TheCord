@@ -65,11 +65,21 @@ vi.mock("@/lib/auth", () => ({
   getAcceptedUser: async () => ({ user: db.users.find((u) => u.id === session.userId) ?? null, refusal: null }),
 }));
 
+// The block on private channels while the encryption is on (lib/e2ee-server/private-channels.ts), which a test may lift to reach
+// what private groups will need: who is listed, and the rekey the answer asks for.
+const block = vi.hoisted(() => ({ lifted: false }));
+vi.mock("@/lib/e2ee-server/private-channels", async (original) => {
+  const real = await original<typeof import("@/lib/e2ee-server/private-channels")>();
+  return { ...real, privateChannelsBlocked: () => !block.lifted && real.privateChannelsBlocked() };
+});
+
 import { GET as LIST, POST as CREATE } from "@/app/api/servers/[id]/channels/route";
 import { PATCH, DELETE } from "@/app/api/servers/[id]/channels/[channelId]/route";
 import { GET as LISTED } from "@/app/api/servers/[id]/channels/[channelId]/members/route";
 import { PATCH as CHANGE_ROLE } from "@/app/api/servers/[id]/members/[memberId]/route";
 import { cast, PRIVATE, PUBLIC, SERVER, seatTheCast, type Person } from "./private-channels-cast";
+import { translateError } from "@/i18n/dictionary";
+import { PRIVATE_CHANNELS_UNAVAILABLE } from "@/lib/private-channel-block";
 
 const ctx = (p: Record<string, string>) => ({ params: Promise.resolve(p) });
 const request = (method: string, body?: unknown) =>
@@ -455,10 +465,49 @@ describe("who may make a private channel public, and what a change of access lea
       vi.stubEnv("E2EE_ENABLED", "true");
     });
     afterEach(() => {
+      block.lifted = false;
       vi.unstubAllEnvs();
     });
 
+    it.each(["owner", "moderator"] as const)("refuses the %s who would make a public channel private, and changes nothing", async (person) => {
+      withSecondPublic();
+      as(person);
+      const res = await patch(PUBLIC, { isPrivate: true, userIds: [cast.member] });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: PRIVATE_CHANNELS_UNAVAILABLE });
+      expect(db.channels.find((c) => c.id === PUBLIC)!.isPrivate).toBeFalsy();
+      expect(listedOn(PUBLIC)).toEqual([]);
+      expect(audit()).toEqual([]);
+      expect(heard).toEqual([]);
+    });
+
+    it("refuses the whole request that would also rename the channel", async () => {
+      withSecondPublic();
+      as("owner");
+      const before = db.channels.find((c) => c.id === PUBLIC)!.name;
+      expect((await patch(PUBLIC, { isPrivate: true, name: "renamed" })).status).toBe(409);
+      expect(db.channels.find((c) => c.id === PUBLIC)!.name).toBe(before);
+    });
+
+    it("refuses to create a private channel, and makes none; a public one is made as before", async () => {
+      as("owner");
+      const create = (body: unknown) => CREATE(request("POST", body), ctx({ id: SERVER }));
+      const before = db.channels.length;
+      const res = await create({ name: "backstage", isPrivate: true, userIds: [cast.member] });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: PRIVATE_CHANNELS_UNAVAILABLE });
+      expect(db.channels).toHaveLength(before);
+      expect(heard).toEqual([]);
+      expect((await create({ name: "lobby" })).status).toBe(201);
+    });
+
+    it("says why in Swedish too", () => {
+      expect(translateError("en", PRIVATE_CHANNELS_UNAVAILABLE)).toBe(PRIVATE_CHANNELS_UNAVAILABLE);
+      expect(translateError("sv", PRIVATE_CHANNELS_UNAVAILABLE)).toBe("Privata kanaler finns inte än på en krypterad server");
+    });
+
     it("lists the person who makes a channel private, so its group has someone to make it, and tells the client to make one", async () => {
+      block.lifted = true;
       withSecondPublic();
       as("moderator");
       const res = await patch(PUBLIC, { isPrivate: true, userIds: [cast.member] });
@@ -468,6 +517,7 @@ describe("who may make a private channel public, and what a change of access lea
     });
 
     it("lists the owner too when the owner makes it private, and keeps a list the request did not send", async () => {
+      block.lifted = true;
       withSecondPublic();
       db.listOn(PUBLIC, cast.outsider);
       as("owner");

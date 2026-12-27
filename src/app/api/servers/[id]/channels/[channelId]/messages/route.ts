@@ -21,6 +21,8 @@ import { MESSAGE_RATE, rateRefusal } from "@/lib/limits";
 import { readBaseline } from "@/lib/unread";
 import { markBlockedAuthors } from "@/lib/blocks";
 import { guardMutation } from "@/lib/same-origin";
+import { privateChannelRefusal, privateChannelsBlocked } from "@/lib/e2ee-server/private-channels";
+import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -198,12 +200,18 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * not yet sent), and the text may then be empty. The files are claimed in the same transaction that creates the message.
  * A person may send MESSAGE_RATE messages (lib/limits.ts) in a window, here and in conversations together; the next answers 429 with `Retry-After`.
  * A repeated `clientId` with the same content answers the stored message, to its author only: the same id from anyone else is a 409.
+ * With `E2EE_ENABLED=true` nothing is stored here (409): a reader of a private channel is told that the channel is closed for now.
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
     if (refusal) return refusal;
+    // A private channel takes nothing for now, as ciphertext either: its readers are told that, and not to send it encrypted
+    if (user && privateChannelsBlocked()) {
+      const { id, channelId } = await context.params;
+      if ((await findReadableChannel(user.id, id, channelId))?.isPrivate) return privateChannelRefusal(PRIVATE_CHANNEL_CLOSED);
+    }
     // From the cut-over no plaintext message is stored: the encrypted route takes the message as ciphertext
     const frozen = plaintextRefused();
     if (frozen) return frozen;

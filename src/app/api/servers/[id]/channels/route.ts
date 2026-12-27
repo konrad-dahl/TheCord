@@ -17,6 +17,8 @@ import { MAX_CHANNELS_PER_SERVER, TOO_MANY_CHANNELS } from "@/lib/limits";
 import { guardMutation } from "@/lib/same-origin";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { readVoiceConfig } from "@/lib/voice/config";
+import { privateChannelRefusal, privateChannelsBlocked } from "@/lib/e2ee-server/private-channels";
+import { PRIVATE_CHANNELS_UNAVAILABLE } from "@/lib/private-channel-block";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -69,7 +71,8 @@ const MAX_POSITION_RETRIES = 10;
  * makes a room that cannot be joined. `isPrivate` makes it private, and `userIds` lists the members of the server who
  * read it besides the owner and the moderators (who read every channel); both kinds can be private. A server holds at
  * most MAX_CHANNELS_PER_SERVER (lib/limits.ts); one more answers 409 `{ error }`. The count is read under the same lock
- * on the server's row as the position, so creates at once cannot pass it.
+ * on the server's row as the position, so creates at once cannot pass it. With `E2EE_ENABLED=true` a private channel is
+ * refused (409) for now (lib/e2ee-server/private-channels.ts).
  * Authorization: Owner only
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
@@ -120,6 +123,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     // The people a private channel lists have to be members of this server (a public channel lists nobody); they are
     // looked up inside the same locked section as the write.
     const isPrivate = validatedData.isPrivate === true;
+    if (isPrivate && privateChannelsBlocked()) return privateChannelRefusal(PRIVATE_CHANNELS_UNAVAILABLE);
     if (validatedData.kind === "VOICE" && !readVoiceConfig()) {
       return NextResponse.json({ error: "Voice is not available" }, { status: 503 });
     }

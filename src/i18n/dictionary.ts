@@ -3294,6 +3294,8 @@ const svErrors: Record<string, string> = {
   "Invalid tab": "Ogiltig flik",
   "A channel with that name already exists": "Det finns redan en kanal med det namnet",
   "Voice is not available": "Röst är inte påslaget",
+  "Private channels are not available yet on an encrypted server": "Privata kanaler finns inte än på en krypterad server",
+  "Private channels are closed for new messages on an encrypted server for now. Write in a public channel instead.": "Privata kanaler är tills vidare stängda för nya meddelanden på en krypterad server. Skriv i en offentlig kanal i stället.",
   "This is not a voice channel": "Det här är ingen röstkanal",
   "You are not in this voice channel": "Du är inte i den här röstkanalen",
   "That member is not in a voice channel": "Medlemmen är inte i någon röstkanal",

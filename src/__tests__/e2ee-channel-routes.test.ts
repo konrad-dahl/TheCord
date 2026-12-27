@@ -30,6 +30,8 @@ import { POST as SENT } from "@/app/api/attachments/[id]/sent/route";
 import { encryptedFileSize } from "@/lib/e2ee-server/files";
 import { storageUsed } from "@/lib/storage-budget";
 import { cast, PRIVATE, PUBLIC, SERVER, seatTheCast } from "./private-channels-cast";
+import { translateError } from "@/i18n/dictionary";
+import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 
 const ctx = (p: Record<string, string>) => ({ params: Promise.resolve(p) });
 let dir: string;
@@ -47,6 +49,18 @@ const as = (userId: string) => void (session.userId = userId);
 const upload = (userId: string, channel: string, body: Uint8Array, query = "name=secret-plans.pdf") => {
   as(userId);
   return UPLOAD(new NextRequest(`http://localhost/api/upload?${query}`, { method: "POST", body: body as unknown as BodyInit, headers: { "content-type": "application/octet-stream" } }), ctx({ id: SERVER, channelId: channel }));
+};
+const setPrivate = (channel: string, isPrivate: boolean) => void (db.channels.find((c) => c.id === channel)!.isPrivate = isPrivate);
+/** A file that was in the private channel before it took no more: put there while the channel was open. */
+const uploadedBeforeTheBlock = async (userId: string) => {
+  setPrivate(PRIVATE, false);
+  const { attachment } = await (await upload(userId, PRIVATE, bucket(1))).json();
+  setPrivate(PRIVATE, true);
+  return attachment.id as string;
+};
+const send = (userId: string, channel: string) => {
+  as(userId);
+  return SEND(post("http://localhost/api/m", { clientId: crypto.randomUUID(), content: "hello", sentAt: new Date().toISOString(), sequence: 1 }), ctx({ id: SERVER, channelId: channel }));
 };
 const download = (userId: string, id: string) => {
   as(userId);
@@ -100,6 +114,29 @@ describe("the routes that store readable channel content, with the switch on", (
     expect(res.status).toBe(409);
   });
 
+  it("tell a reader of a private channel that it is closed, and store no message and no file there", async () => {
+    for (const res of [await send(cast.member, PRIVATE), await upload(cast.member, PRIVATE, bucket(1))]) {
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: PRIVATE_CHANNEL_CLOSED });
+    }
+    expect(db.messages).toHaveLength(0);
+    expect(db.attachments).toHaveLength(0);
+    expect(await readdir(dir)).toEqual([]);
+    expect(translateError("sv", PRIVATE_CHANNEL_CLOSED)).toMatch(/^Privata kanaler är tills vidare stängda/);
+  });
+
+  it("tell nobody else that the channel is private: the answer is the one any channel gives", async () => {
+    for (const who of [cast.outsider, cast.stranger, cast.moderator]) {
+      expect(await (await send(who, PRIVATE)).json(), who).toMatchObject({ code: "end_to_end_required" });
+    }
+  });
+
+  it("leave a private channel as it was with the switch off: a message and a file are taken", async () => {
+    delete process.env.E2EE_ENABLED;
+    expect((await send(cast.member, PRIVATE)).status).toBe(201);
+    expect((await upload(cast.member, PRIVATE, PNG, "name=plan.png")).status).toBe(201);
+  });
+
   it("take a reaction as before while the switch is off (it gets as far as the message, which does not exist)", async () => {
     delete process.env.E2EE_ENABLED;
     as(cast.member);
@@ -137,7 +174,7 @@ describe("a file put in a channel, with the switch on", () => {
   });
 
   it("is the uploader's alone until they say its message was stored, then every reader's of the channel, and no one else's", async () => {
-    const id = (await (await upload(cast.member, PRIVATE, bucket(1))).json()).attachment.id;
+    const id = await uploadedBeforeTheBlock(cast.member);
     expect((await download(cast.member, id)).status).toBe(200);
     for (const who of [cast.owner, cast.moderator, cast.outsider, cast.stranger]) expect((await download(who, id)).status, who).toBe(404);
     // Only the uploader says it

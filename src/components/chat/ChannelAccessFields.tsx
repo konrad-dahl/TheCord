@@ -2,6 +2,7 @@
 
 import type { MemberRole } from "@prisma/client";
 import { useI18n } from "@/i18n/I18nProvider";
+import { PRIVATE_CHANNELS_UNAVAILABLE } from "@/lib/private-channel-block";
 import type { PublicUser } from "@/lib/public-user";
 
 interface ChannelAccessFieldsProps {
@@ -19,6 +20,8 @@ interface ChannelAccessFieldsProps {
   roles: Record<string, MemberRole>;
   /** The channel is the last public one of the server: it cannot be made private. A channel that is private already can always be opened up. */
   lockedPublic?: boolean;
+  /** No channel can be made private here (an encrypted server, for now): the switch is off and says why. */
+  unavailable?: boolean;
   disabled?: boolean;
 }
 
@@ -36,15 +39,16 @@ export default function ChannelAccessFields({
   members,
   roles,
   lockedPublic = false,
+  unavailable = false,
   disabled = false,
 }: ChannelAccessFieldsProps) {
-  const { t } = useI18n();
+  const { t, err } = useI18n();
   const guests = members.filter((member) => (roles[member.id] ?? "GUEST") === "GUEST");
   const chosen = new Set(picked);
   // Only a guest on the list counts: a person who became a moderator since is read anyway, and one who left is gone
   const count = guests.filter((guest) => chosen.has(guest.id)).length;
   const hintId = `${idPrefix}-private-hint`;
-  const blocked = lockedPublic && !isPrivate;
+  const blocked = (lockedPublic || unavailable) && !isPrivate;
 
   const toggle = (id: string, on: boolean) => onPickedChange(on ? [...picked, id] : picked.filter((p) => p !== id));
 
@@ -66,7 +70,7 @@ export default function ChannelAccessFields({
         </button>
       </label>
       <p className="channel-hint" id={hintId}>
-        {blocked ? t.channels.lastPublic : t.channels.privateHint}
+        {!blocked ? t.channels.privateHint : unavailable ? err(PRIVATE_CHANNELS_UNAVAILABLE) : t.channels.lastPublic}
       </p>
 
       {isPrivate && (

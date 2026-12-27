@@ -38,6 +38,8 @@ import { MAX_MENTIONS, tokenIds } from "@/lib/mentions";
  *  - A delete is the author's, or an owner's or a moderator's (as the server's list of the group's admins says, read when a
  *    message is received). An edit is the author's only. A reaction is anyone's own.
  *  - A file is encrypted here (files.ts), the ciphertext uploaded to the channel, and the key, name and type travel in the message.
+ *  - For now the pages have no group for a private channel: what writes into one through the server's group is dropped on the way
+ *    in, and search, unread and mentions answer only from the channels the page says it may read.
  *  - A read marker per channel goes to the person's own group through the direct messages' `mark`, so a second device shows what the
  *    first has read.
  */
@@ -95,6 +97,15 @@ const mentionsOf = (value: string) => tokenIds(value).slice(0, MAX_MENTIONS);
 function carriesChannel(body: Body): body is Extract<Body, { k: "msg" | "edit" | "del" | "react" }> {
   return body.k === "msg" || body.k === "edit" || body.k === "del" || body.k === "react";
 }
+
+/** Whether a body puts something into one of these channels. Taking away (a delete, a reaction taken back) does not. */
+function writesInto(body: Body, closed: readonly string[]): boolean {
+  if (!carriesChannel(body) || !body.ch || !closed.includes(body.ch)) return false;
+  return body.k === "msg" || body.k === "edit" || (body.k === "react" && body.on);
+}
+
+/** Whether a message is in one of the channels asked for; every channel when none are named. */
+const within = (message: ChannelMessage, channelIds: readonly string[] | undefined) => !channelIds || channelIds.includes(message.ch);
 
 /**
  * Applies one signed, parsed message of a server's group. `from` is the person whose signature was checked. The rules a hostile member
@@ -347,8 +358,10 @@ export class ChannelMessages {
    * Catches up with the server's group: fetches what it holds, opens it, checks every signature, folds what is valid into the
    * channels (a message, an edit, a delete, a reaction) and drops the rest. Answers the channels that changed. Calling it twice,
    * or from two tabs, folds nothing twice. A file of this person's that someone else deleted is removed from the server.
+   * `closed` names the private channels: the server's group carries the public ones only, so a message, an edit or a new
+   * reaction that names one of these is dropped for good.
    */
-  async receive(serverId: string): Promise<{ channels: string[]; changes: number; rejected: number }> {
+  async receive(serverId: string, options: { closed?: string[] } = {}): Promise<{ channels: string[]; changes: number; rejected: number }> {
     const me = await this.engine.whoami();
     const conv = await this.local(serverId);
     if (!(await this.engine.groups()).some((g) => g.groupId === conv.groupId && !g.removed)) throw new ServerGroupUnavailableError();
@@ -376,7 +389,9 @@ export class ChannelMessages {
     parsed.forEach((p, i) => {
       if (!verdicts[i]) return void rejected++;
       try {
-        valid.push({ seq: p.seq, from: p.from, body: decodeBody(p.content) });
+        const body = decodeBody(p.content);
+        if (writesInto(body, options.closed ?? [])) return void rejected++;
+        valid.push({ seq: p.seq, from: p.from, body });
       } catch (error) {
         if (!(error instanceof ProtocolError)) throw error;
         rejected++;
@@ -560,14 +575,15 @@ export class ChannelMessages {
   /**
    * What is unread, from this device's own opened messages and read markers: per channel the messages of other people after the
    * channel's marker, and how many of them mention this person. `pending` is what the server holds that this device has not opened.
+   * `readable` are the channels the person may read: no other is counted.
    */
-  async unread(serverId: string): Promise<ServerUnread> {
+  async unread(serverId: string, options: { readable?: string[] } = {}): Promise<ServerUnread> {
     const me = await this.engine.whoami();
     const conv = await this.local(serverId);
     const markers = await this.dm.markers();
     const channels: ServerUnread["channels"] = {};
     for (const m of Object.values(conv.messages)) {
-      if (m.from === me.userId || m.seq <= (markers[m.ch] ?? 0)) continue;
+      if (!within(m, options.readable) || m.from === me.userId || m.seq <= (markers[m.ch] ?? 0)) continue;
       const entry = (channels[m.ch] ??= { count: 0, mentions: 0, replies: 0 });
       entry.count++;
       if (m.mentions.includes(me.userId)) entry.mentions++;
@@ -592,12 +608,13 @@ export class ChannelMessages {
 
   /**
    * Finds messages that hold every word of the query (the last as the start of a word) in the server's channels, or in one,
-   * newest first. Nothing is asked of the server. A device finds only what it has received.
+   * newest first. Nothing is asked of the server. A device finds only what it has received. `readable` are the channels the
+   * person may read: a message of any other is not found, though the device holds it.
    */
-  async search(serverId: string, query: string, options: { channelId?: string; limit?: number } = {}): Promise<ChannelSearchHit[]> {
+  async search(serverId: string, query: string, options: { channelId?: string; readable?: string[]; limit?: number } = {}): Promise<ChannelSearchHit[]> {
     const me = await this.engine.whoami();
     const state = await this.local(serverId);
-    const found = SearchIndex.from(state.index).search(query).map((id) => state.messages[id]).filter((m): m is ChannelMessage => !!m && (!options.channelId || m.ch === options.channelId));
+    const found = SearchIndex.from(state.index).search(query).map((id) => state.messages[id]).filter((m): m is ChannelMessage => !!m && (!options.channelId || m.ch === options.channelId) && within(m, options.readable));
     return found
       .sort((a, b) => b.ts - a.ts || b.seq - a.seq)
       .slice(0, options.limit ?? 50)
@@ -605,11 +622,11 @@ export class ChannelMessages {
   }
 
   /** The messages of the server that mention this person, newest first (someone else's, read from the decrypted text). */
-  async mentions(serverId: string, options: { channelId?: string; limit?: number } = {}): Promise<ChannelMessageView[]> {
+  async mentions(serverId: string, options: { channelId?: string; readable?: string[]; limit?: number } = {}): Promise<ChannelMessageView[]> {
     const me = await this.engine.whoami();
     const state = await this.local(serverId);
     return Object.values(state.messages)
-      .filter((m) => m.from !== me.userId && m.mentions.includes(me.userId) && (!options.channelId || m.ch === options.channelId))
+      .filter((m) => m.from !== me.userId && m.mentions.includes(me.userId) && (!options.channelId || m.ch === options.channelId) && within(m, options.readable))
       .sort((a, b) => b.seq - a.seq)
       .slice(0, options.limit ?? 50)
       .map((m) => this.view(m, me.userId));

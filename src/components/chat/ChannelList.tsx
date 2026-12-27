@@ -41,6 +41,8 @@ interface ChannelListProps {
   currentUserId?: string;
   /** Voice is set up on this installation: only then can the owner make a voice channel. */
   voiceAvailable?: boolean;
+  /** No channel can be made private for now (an encrypted server): the private switch is off and says why. */
+  privateUnavailable?: boolean;
 }
 
 /**
@@ -63,6 +65,7 @@ export default function ChannelList({
   voice,
   currentUserId,
   voiceAvailable = false,
+  privateUnavailable = false,
 }: ChannelListProps) {
   const router = useRouter();
   const { lang, t, err } = useI18n();
@@ -452,6 +455,7 @@ export default function ChannelList({
             onPickedChange={setAddPicked}
             members={members}
             roles={roles}
+            unavailable={privateUnavailable}
             disabled={busy}
           />
 
@@ -597,6 +601,7 @@ export default function ChannelList({
                       members={members}
                       roles={roles}
                       lockedPublic={!channel.isPrivate && channels.filter((c) => !c.isPrivate).length === 1}
+                      unavailable={privateUnavailable && !channel.isPrivate}
                       disabled={busy}
                     />
                   )}

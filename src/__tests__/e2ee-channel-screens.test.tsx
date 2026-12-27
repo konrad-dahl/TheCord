@@ -21,7 +21,8 @@ import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
 import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
-import { dictionary, type Lang } from "@/i18n/dictionary";
+import { dictionary, translateError, type Lang } from "@/i18n/dictionary";
+import { PRIVATE_CHANNEL_CLOSED, PRIVATE_CHANNELS_UNAVAILABLE } from "@/lib/private-channel-block";
 import { E2eeApi } from "@/lib/e2ee/api";
 import { E2eeClient } from "@/lib/e2ee/client";
 import { HttpFileTransport } from "@/lib/e2ee/dm-http";
@@ -55,6 +56,9 @@ const publicUser = (p: { id: string; name: string }) => ({ id: p.id, name: p.nam
 const channel = (id: string, name: string, position: number): RealtimeChannel => ({ id, name, position, topic: null, isPrivate: false, kind: "TEXT", serverId: S, createdAt: "2026-12-14T09:00:00.000Z" });
 const CHANNELS = [channel(GENERAL, "general", 0), channel(RANDOM, "random", 1)];
 const NAMES: Record<string, string> = { [GENERAL]: "general", [RANDOM]: "random" };
+const SECRET = "33333333-aaaa-4333-8333-333333333333";
+/** A private channel, which only the lists of its readers hold. */
+const SECRET_CHANNEL: RealtimeChannel = { ...channel(SECRET, "secret", 2), isPrivate: true };
 
 // ---- what stands in for the browser ----
 
@@ -64,9 +68,17 @@ class InlineWorker {
   constructor(private handle: (request: Request) => Promise<Reply>) {}
   /** Milliseconds a device call takes to come back, by method: a real worker is never as quick as a function call. */
   static slow: Record<string, number> = {};
+  /** The device calls on their way, of every page. */
+  static busy = 0;
   postMessage(request: Request) {
     const lag = InlineWorker.slow[request.method] ?? 0;
-    void (lag ? new Promise((r) => setTimeout(r, lag)).then(() => this.handle(request)) : this.handle(request)).then((reply) => setTimeout(() => this.onmessage?.({ data: reply } as MessageEvent<Reply>), 0));
+    InlineWorker.busy++;
+    void (lag ? new Promise((r) => setTimeout(r, lag)).then(() => this.handle(request)) : this.handle(request)).then((reply) =>
+      setTimeout(() => {
+        InlineWorker.busy--;
+        this.onmessage?.({ data: reply } as MessageEvent<Reply>);
+      }, 0),
+    );
   }
   terminate() {}
 }
@@ -106,6 +118,8 @@ const plaintext = {
   requests: [] as string[],
   files: new Map<string, Uint8Array>(),
   sent: [] as string[],
+  /** The channels the server lists, per person: what each of them may read. */
+  lists: {} as Partial<Record<Who, RealtimeChannel[]>>,
 };
 
 let who: Who = "alice";
@@ -121,7 +135,7 @@ function pageFetch(person: Who) {
     plaintext.requests.push(`${method} ${url}`);
     if (url.startsWith("/api/e2ee")) return e2ee(url, init as never);
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-    if (url === `/api/servers/${S}/channels`) return json({ channels: CHANNELS });
+    if (url === `/api/servers/${S}/channels`) return json({ channels: plaintext.lists[person] ?? CHANNELS });
     if (url === `/api/servers/${S}/members`) return json({ members: [{ user: publicUser(A), role: "OWNER" }, { user: publicUser(B), role: "GUEST" }] });
     if (url === `/api/servers/${S}/voice`) return json({ participants: [] });
     if (url.startsWith(`/api/servers/${S}/channels/${GENERAL}/messages`) && method === "GET") {
@@ -164,7 +178,7 @@ interface Screen {
 }
 
 /** The channel page for a person as the server draws it: the workspace under the providers, on that person's browser. */
-async function mount(person: Who, options: { channel?: string; lang?: Lang } = {}): Promise<Screen> {
+async function mount(person: Who, options: { channel?: string; lang?: Lang; list?: RealtimeChannel[] } = {}): Promise<Screen> {
   who = person;
   BusEventSource.user = people[person].id;
   if (!browsers.has(person)) browsers.set(person, newBrowser());
@@ -187,7 +201,7 @@ async function mount(person: Who, options: { channel?: string; lang?: Lang } = {
                       key={options.channel ?? GENERAL}
                       serverId={S}
                       header={<h1>Crew</h1>}
-                      initialChannels={CHANNELS}
+                      initialChannels={options.list ?? plaintext.lists[person] ?? CHANNELS}
                       channelId={options.channel ?? GENERAL}
                       currentMember={{ id: `member-${person}`, role: person === "alice" ? "OWNER" : "GUEST", user: me }}
                       isRestricted={false}
@@ -278,6 +292,7 @@ beforeEach(() => {
   plaintext.requests = [];
   plaintext.files.clear();
   plaintext.sent = [];
+  plaintext.lists = {};
   vi.stubGlobal("EventSource", BusEventSource);
   vi.stubGlobal("alert", vi.fn());
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
@@ -616,5 +631,98 @@ describe(`${NAMES[GENERAL]} is not what the server holds`, () => {
     expect(dump).not.toContain("8b17-needle");
     expect(dump).not.toContain(A.name);
     expect(db.current.tables.e2eeMessage.rows.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a private channel on an encrypted server, while the server's group is the only one", () => {
+  const WITH_SECRET = [...CHANNELS, SECRET_CHANNEL];
+  const hits = () => [...document.querySelectorAll(".search-hit")].map((h) => h.textContent ?? "");
+  /** Until the device has had nothing to do for a while: the stand-in worker goes on after its page is closed, a real one does not. */
+  async function idle() {
+    let still = 0;
+    await settle(() => (still = InlineWorker.busy === 0 ? still + 1 : 0) >= 20, "the device to be idle");
+  }
+
+  /** Alice's screen makes the server's group; then her device, with no screen and so no block, writes what each test needs. */
+  async function aliceWrites(messages: [string, string][]) {
+    await provisionBoth();
+    const alice = await mount("alice");
+    await settle(() => !!composer(), "Alice's composer");
+    await alice.unmount();
+    const device = await engineFor("alice", browsers.get("alice")!);
+    await device.open();
+    for (const [channelId, words] of messages) await device.channels.send(S, channelId, { text: words });
+    return device;
+  }
+
+  it("is never shown by the search of a person who may not read it", async () => {
+    await aliceWrites([
+      [GENERAL, "the quokka is in general"],
+      [SECRET, "the okapi is a secret"],
+    ]);
+    const bob = await mount("bob");
+    await settle(() => /quokka/.test(feed()), "the public message on Bob's screen");
+    const field = document.querySelector<HTMLInputElement>("input.search-input")!;
+    await typeInto(field, "quokka");
+    await settle(() => hits().length === 1, "the public hit");
+    await typeInto(field, "okapi");
+    await settle(() => hits().length === 0 && text().includes(dictionary.en.search.none), "no hit for the private message");
+    expect(text()).not.toContain("is a secret");
+    await bob.unmount();
+  });
+
+  it.each(["en", "sv"] as const)("shows its readers why nothing is written there, in place of the composer (%s)", async (lang) => {
+    await aliceWrites([[SECRET, "written before the block, 8b1e-needle"]]);
+    plaintext.lists.alice = WITH_SECRET;
+    const sentBefore = db.current.tables.e2eeMessage.rows.length;
+    const alice = await mount("alice", { channel: SECRET, lang });
+    await settle(() => /8b1e-needle/.test(feed()), "what the device already holds");
+    expect(composer()).toBeNull();
+    expect(text()).toContain(translateError(lang, PRIVATE_CHANNEL_CLOSED));
+    const own = await focusMessage("8b1e-needle");
+    expect(own.querySelector(`button[aria-label="${dictionary[lang].chat.reply}"]`)).toBeNull();
+    expect(own.querySelector(`button[aria-label="${dictionary[lang].chat.react}"]`)).toBeNull();
+
+    // An edit is a write: it is refused with the same words, and nothing reaches the group
+    await click(action(dictionary[lang].chat.edit));
+    await typeInto(document.querySelector<HTMLTextAreaElement>(".message-edit-textarea")!, "rewritten");
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent === dictionary[lang].chat.save));
+    await settle(() => vi.mocked(alert).mock.calls.length > 0, "the refusal of the edit");
+    expect(alert).toHaveBeenCalledWith(translateError(lang, PRIVATE_CHANNEL_CLOSED));
+    expect(db.current.tables.e2eeMessage.rows.filter((r) => r.clientId)).toHaveLength(sentBefore);
+    await alice.unmount();
+  });
+
+  it("takes nothing that arrives for it, and takes what arrives once it was made public, though the page's list is behind", async () => {
+    const device = await aliceWrites([]);
+    plaintext.lists.bob = WITH_SECRET;
+    const bob = await mount("bob", { channel: SECRET });
+    await settle(() => text().includes(PRIVATE_CHANNEL_CLOSED), "the note on Bob's screen");
+    await device.channels.send(S, SECRET, { text: "sent by a build without the block, 1aa4-needle" });
+    await device.channels.send(S, GENERAL, { text: "a line in the open, 7cc0-needle" });
+    await settle(() => !!channelRow("general")?.querySelector(".unread-dot"), "the public line, taken in");
+    expect(channelRow("secret")!.querySelector(".unread-dot")).toBeNull();
+    expect(feed()).not.toContain("1aa4-needle");
+    await idle();
+    await bob.unmount();
+
+    // The owner opens the channel to everyone while Bob is away; the page he comes back to was drawn from the old list
+    await device.channels.send(S, SECRET, { text: "said after it was opened, 5e2f-needle" });
+    plaintext.lists.bob = [...CHANNELS, { ...SECRET_CHANNEL, isPrivate: false }];
+    const back = await mount("bob", { channel: SECRET, list: WITH_SECRET });
+    await settle(() => /5e2f-needle/.test(feed()), "the message of the channel that is public now");
+    expect(feed()).not.toContain("1aa4-needle");
+    await back.unmount();
+  });
+
+  it("cannot be made on the owner's screen: the switch is off and says why", async () => {
+    await provisionBoth();
+    const alice = await mount("alice");
+    await settle(() => !!composer(), "Alice's composer");
+    await click(document.querySelector(`button[aria-label="${dictionary.en.channels.add}"]`));
+    const toggle = document.querySelector<HTMLButtonElement>('.channel-form button[role="switch"]')!;
+    expect(toggle.disabled).toBe(true);
+    expect(document.getElementById(toggle.getAttribute("aria-describedby")!)!.textContent).toBe(PRIVATE_CHANNELS_UNAVAILABLE);
+    await alice.unmount();
   });
 });

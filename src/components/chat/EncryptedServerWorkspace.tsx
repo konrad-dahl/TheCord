@@ -17,6 +17,7 @@ import { useBuildPin } from "@/lib/build-pin";
 import { isInlineImage, UNKNOWN_TYPE } from "@/lib/file-type";
 import type { ChannelMessageView } from "@/lib/e2ee/channels";
 import type { FileRef } from "@/lib/e2ee/dm-protocol";
+import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
 import { MIN_QUERY_LENGTH, SNIPPET_ELLIPSIS, snippetSource, type SnippetPart } from "@/lib/search";
@@ -77,6 +78,9 @@ function startOfDay(date: string, plusDays = 0): number {
  * Each client also tells the group which build it runs (the pin of the chat origin's service worker) and warns when a member's
  * differs from its own (src/lib/e2ee/builds.ts); that rides the same messages and the same events.
  *
+ * The server's group reaches every member, so for now a private channel takes nothing from here: no message, edit, new reaction
+ * or file is sent in one, what arrives for one is dropped, and search and unread answer from the channels the person may read.
+ *
  * Nothing here polls: the person's stream says that a message was stored in a group (`e2ee.message`, no content), that a device asked
  * into the group (`e2ee.join.requested`, answered by an owner's or a moderator's device), that a member was approved
  * (`e2ee.join.approved`) or that this person's device was added to the group (`e2ee.join.admitted`), and each is answered once.
@@ -110,7 +114,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   const people = useRef({
     members: initialMembers as PublicUser[],
     roles: initialRoles as Record<string, string>,
-    channels: initialChannels.map((c) => ({ id: c.id, name: c.name })),
+    channels: initialChannels.map((c) => ({ id: c.id, name: c.name, isPrivate: c.isPrivate })),
   });
   /** Who wrote each message the device has shown, so a reply's quote can name its original's author. */
   const authors = useRef(new Map<string, string>());
@@ -237,6 +241,19 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     }
   }, [client, serverId, viewerId, userOf]);
 
+  /**
+   * The private channels, for the reader of the group to drop what names them. What is dropped is not read again, and the page's list
+   * can be behind (a channel made public while this device was away, with messages waiting), so a list that holds a private channel
+   * is asked for afresh. One that holds none needs no question: no channel becomes private while this page is the one drawn.
+   */
+  const closedChannels = useCallback(async (): Promise<string[]> => {
+    if (!people.current.channels.some((c) => c.isPrivate)) return [];
+    const res = await fetch(`/api/servers/${serverId}/channels`, { credentials: "include" });
+    if (!res.ok) throw new Error(`The list of channels could not be read: ${res.status}`);
+    const { channels } = (await res.json()) as { channels: { id: string; isPrivate: boolean }[] };
+    return channels.filter((c) => c.isPrivate).map((c) => c.id);
+  }, [serverId]);
+
   /** Takes in what the group holds (and the read markers of the person's other devices) and tells the page. */
   const receive = useCallback(async () => {
     if (!client) return;
@@ -246,7 +263,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         // The name key first: reading the channels acknowledges every message of the group, the key's among them
         await takeNames();
         // The channel reader opens every message of the group, the members' build reports among them
-        await client.channels.receive(serverId);
+        await client.channels.receive(serverId, { closed: await closedChannels() });
         await checkBuilds();
       });
       notify();
@@ -254,7 +271,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       // A page that was left while it read closed the device under it; any other failure is read again with the next event
       if ((error as Error)?.message !== "closed") console.error("Failed to read the server's encrypted channels:", error);
     }
-  }, [client, serverId, serial, notify, takeNames, checkBuilds]);
+  }, [client, serverId, serial, notify, takeNames, checkBuilds, closedChannels]);
 
   /** Makes the server's group or asks into it, adds the members' devices that are missing, and reads. */
   const openGroup = useCallback(async () => {
@@ -364,8 +381,13 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   const channels = useMemo<SealedChannels | null>(() => {
     if (!client) return null;
     const device = client.channels;
+    /** Thrown before anything is sealed: what is sent to the server's group reaches every member. */
+    const refuseClosed = (channelId: string) => {
+      if (people.current.channels.find((c) => c.id === channelId)?.isPrivate) throw new Error(PRIVATE_CHANNEL_CLOSED);
+    };
     return {
       send: async (channelId, input) => {
+        refuseClosed(channelId);
         const files = input.attachments.map((a) => a.sealed?.ref as FileRef).filter(Boolean);
         const sent = await serial(() => device.send(serverId, channelId, { text: input.content, replyTo: input.replyTo?.id, ...(files.length ? { files } : {}) }));
         if (sent.message) return toClient(sent.message);
@@ -375,16 +397,22 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         return { id: crypto.randomUUID(), clientId: crypto.randomUUID(), content: input.content, sentAt: now, sequence: 0, status: "SENT", serverId, channelId, member: { id: me.id, role: currentMember.role, user: me }, author: me, createdAt: now, replyToId: input.replyTo?.id ?? null, replyTo: input.replyTo, replyToDeleted: false, editedAt: null, reactions: [], attachments: input.attachments };
       },
       edit: async (channelId, messageId, content) => {
+        refuseClosed(channelId);
         await serial(() => device.edit(serverId, channelId, messageId, content));
         const held = (await device.messages(serverId, channelId, { limit: 200 })).find((m) => m.id === messageId);
         return { content: held?.text ?? content, editedAt: new Date().toISOString() };
       },
       remove: (channelId, messageId) => serial(() => device.remove(serverId, channelId, messageId)),
-      react: (channelId, messageId, emoji, on) => serial(() => device.react(serverId, channelId, messageId, emoji, on)),
+      react: async (channelId, messageId, emoji, on) => {
+        // Taking a reaction back stays possible, as deleting does
+        if (on) refuseClosed(channelId);
+        await serial(() => device.react(serverId, channelId, messageId, emoji, on));
+      },
       older: async (channelId, beforeId) => (await device.messages(serverId, channelId, { before: beforeId, limit: 50 })).map(toClient),
       upload: (channelId, file, onProgress) => {
         let stopped = false;
         const promise = (async (): Promise<AttachmentWire> => {
+          refuseClosed(channelId);
           const data = new Uint8Array(await file.arrayBuffer());
           if (stopped) throw new UploadAborted();
           onProgress(0.2);
@@ -476,14 +504,15 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         const hasOlder = !around && views.length > PAGE;
         return { messages: (hasOlder ? views.slice(1) : views).map(toClient), hasOlder };
       },
-      unread: async () => (device ? (await device.unread(serverId)).channels : {}),
+      unread: async () => (device ? (await device.unread(serverId, { readable: people.current.channels.map((c) => c.id) })).channels : {}),
       markRead: async (channelId, upTo) => {
         if (device && upTo > 0) await serial(() => device.markRead(serverId, channelId, upTo).then(() => undefined));
       },
       search: async (state: SearchState, cursor) => {
         const query = state.q.trim();
         if (!device || query.length < MIN_QUERY_LENGTH) return { results: [], nextCursor: null };
-        const found = await device.search(serverId, query, { ...(state.channel ? { channelId: state.channel } : {}), limit: 10_000 });
+        const readable = people.current.channels.map((c) => c.id);
+        const found = await device.search(serverId, query, { ...(state.channel ? { channelId: state.channel } : {}), readable, limit: 10_000 });
         const after = state.after ? startOfDay(state.after) : null;
         const before = state.before ? startOfDay(state.before, 1) : null;
         const hits = found.filter(({ message }) => (!state.from || message.from === state.from) && (after === null || message.at >= after) && (before === null || message.at < before));

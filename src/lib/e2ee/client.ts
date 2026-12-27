@@ -165,7 +165,7 @@ export class E2eeClient {
     admit: (serverId: string) => this.callChannels("admit", serverId) as Promise<{ added: string[] }>,
     syncDevices: (serverId: string, members: string[]) => this.callChannels("syncDevices", serverId, members) as Promise<{ skipped: string[] }>,
     /** Fetches and opens what the group holds (on a `e2ee.message` event, or when a channel is opened); answers the channels that changed. */
-    receive: (serverId: string) => this.callChannels("receive", serverId) as Promise<{ channels: string[]; changes: number; rejected: number }>,
+    receive: (serverId: string, options?: { closed?: string[] }) => this.callChannels("receive", serverId, options) as Promise<{ channels: string[]; changes: number; rejected: number }>,
     send: (serverId: string, channelId: string, input: { text: string; replyTo?: string; files?: FileRef[] }) =>
       this.callChannels("send", serverId, channelId, input) as Promise<{ message: ChannelMessageView | null; queued: boolean }>,
     edit: (serverId: string, channelId: string, messageId: string, text: string) => this.callChannels("edit", serverId, channelId, messageId, text) as Promise<void>,
@@ -174,10 +174,10 @@ export class E2eeClient {
     attach: (serverId: string, channelId: string, name: string, type: string, data: Uint8Array) => this.callChannels("attach", serverId, channelId, name, type, data) as Promise<FileRef>,
     download: (serverId: string, messageId: string, index: number) => this.callChannels("download", serverId, messageId, index) as Promise<{ name: string; type: string; data: Uint8Array }>,
     messages: (serverId: string, channelId: string, options?: { before?: string; limit?: number }) => this.callChannels("messages", serverId, channelId, options) as Promise<ChannelMessageView[]>,
-    unread: (serverId: string) => this.callChannels("unread", serverId) as Promise<ServerUnread>,
+    unread: (serverId: string, options?: { readable?: string[] }) => this.callChannels("unread", serverId, options) as Promise<ServerUnread>,
     markRead: (serverId: string, channelId: string, seq?: number) => this.callChannels("markRead", serverId, channelId, seq) as Promise<number>,
-    search: (serverId: string, query: string, options?: { channelId?: string; limit?: number }) => this.callChannels("search", serverId, query, options) as Promise<ChannelSearchHit[]>,
-    mentions: (serverId: string, options?: { channelId?: string; limit?: number }) => this.callChannels("mentions", serverId, options) as Promise<ChannelMessageView[]>,
+    search: (serverId: string, query: string, options?: { channelId?: string; readable?: string[]; limit?: number }) => this.callChannels("search", serverId, query, options) as Promise<ChannelSearchHit[]>,
+    mentions: (serverId: string, options?: { channelId?: string; readable?: string[]; limit?: number }) => this.callChannels("mentions", serverId, options) as Promise<ChannelMessageView[]>,
   };
 
   private callChannels(method: ChannelMethod, ...args: unknown[]): Promise<unknown> {

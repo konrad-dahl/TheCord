@@ -14,6 +14,7 @@ import type { ReplyQuote } from "@/lib/reply";
 import { TYPING_INTERVAL_MS } from "@/lib/realtime/typing";
 import type { DirectMessageWire } from "@/lib/realtime/direct";
 import type { AttachmentWire } from "@/lib/attachments";
+import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 import type { SealedChannels } from "./sealed";
 import { SealedFilesProvider } from "./SealedFiles";
 
@@ -98,6 +99,8 @@ interface ChatContainerProps {
   timedOut?: { until: string; reason: string } | null;
   /** The server is switched to end-to-end encryption: its earlier messages are read-only and the composer says so. */
   legacyFrozen?: boolean;
+  /** A private channel of an encrypted server takes nothing for now: the composer says why, and replying and reacting go. */
+  privateClosed?: boolean;
   /** The server refused a post because of a time-out the page did not know of (403 `timed_out`): it says when it ends and why. */
   onTimedOut?: (timeout: { until: string; reason: string }) => void;
   /**
@@ -144,6 +147,7 @@ export default function ChatContainer({
   readAt = null,
   timedOut = null,
   legacyFrozen = false,
+  privateClosed = false,
   onTimedOut,
   sealed,
   sealedHint,
@@ -165,9 +169,10 @@ export default function ChatContainer({
   // A server that is switched to end-to-end encryption keeps its plaintext history read-only: the composer of the plaintext list is
   // replaced by a note. An encrypted channel (`sealed`) is written through the device, so the switch does not close its composer.
   const legacyNote = !direct && !sealed && legacyFrozen ? t.encryption.frozenNote : null;
+  const closedNote = privateClosed ? err(PRIVATE_CHANNEL_CLOSED) : null;
   const canPost = direct
     ? direct.blockedNote === null
-    : timeoutNote === null && legacyNote === null && (!isRestricted || currentMember.role !== MemberRole.GUEST);
+    : timeoutNote === null && legacyNote === null && closedNote === null && (!isRestricted || currentMember.role !== MemberRole.GUEST);
   const messageSequenceRef = useRef(0);
   const messagesPath = direct?.messagesPath ?? `/api/servers/${serverId}/channels/${channelId}/messages`;
   const attachmentsPath = direct?.attachmentsPath ?? `/api/servers/${serverId}/channels/${channelId}/attachments`;
@@ -414,7 +419,7 @@ export default function ChatContainer({
           onCancelReply={() => setReplyingTo(null)}
           hint={direct?.hint ?? sealedHint}
           draftScope={draftScopeOf(currentMember.user.id, channelId, !!direct)}
-          blockedNote={direct?.blockedNote ?? timeoutNote ?? legacyNote}
+          blockedNote={direct?.blockedNote ?? closedNote ?? timeoutNote ?? legacyNote}
         />
       </div>
 

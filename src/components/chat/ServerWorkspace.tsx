@@ -515,7 +515,7 @@ export default function ServerWorkspace({
 
   // The device shows an author by the name and role the page holds for them
   useEffect(() => {
-    sealedRef.current?.sync({ members, roles, channels: channels.map((c) => ({ id: c.id, name: c.name })) });
+    sealedRef.current?.sync({ members, roles, channels: channels.map((c) => ({ id: c.id, name: c.name, isPrivate: c.isPrivate })) });
   }, [members, roles, channels]);
 
   // The person's own voice connection lives here, above the channel on show, so they can read another channel while they talk
@@ -1011,6 +1011,7 @@ export default function ServerWorkspace({
             voice={voice}
             currentUserId={currentMember.user.id}
             voiceAvailable={voiceAvailable}
+            privateUnavailable={sealed !== undefined}
           />
           {voiceRoom && <VoiceDock serverId={serverId} channel={voiceRoom} self={voice.participants[currentMember.user.id]} connection={voiceConnection} />}
         </div>
@@ -1170,6 +1171,7 @@ export default function ServerWorkspace({
                 readAt={openedAt?.channelId === active.id ? openedAt.readAt : null}
                 sealed={sealed?.channels}
                 sealedHint={sealed ? t.sealedChannels.hint : undefined}
+                privateClosed={!!sealed && active.isPrivate}
               />
               )}
             </>

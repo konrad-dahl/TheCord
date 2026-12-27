@@ -167,6 +167,49 @@ describe("the server's group", () => {
   });
 });
 
+describe("a private channel, while the server's group is the only one", () => {
+  const SECRET = "secret-channel";
+  const READABLE = [GENERAL, RANDOM];
+
+  it("is left out of search, unread and mentions for a person who may not read it, though the device holds the message", async () => {
+    const { a, c } = await world();
+    await a.channels.send(S, GENERAL, { text: `the plan is public <@${C}>` });
+    // What a build without the block sends: a message of a private channel into the group every member is in
+    await a.channels.send(S, SECRET, { text: `the plan is secret <@${C}>` });
+    await c.channels.receive(S);
+
+    expect(texts((await c.channels.search(S, "plan", { readable: READABLE })).map((h) => h.message))).toEqual([`the plan is public <@${C}>`]);
+    expect(await c.channels.search(S, "secret", { readable: READABLE })).toEqual([]);
+    expect(await c.channels.search(S, "secret", { readable: READABLE, channelId: SECRET })).toEqual([]);
+    expect(Object.keys((await c.channels.unread(S, { readable: READABLE })).channels)).toEqual([GENERAL]);
+    expect(texts(await c.channels.mentions(S, { readable: READABLE }))).toEqual([`the plan is public <@${C}>`]);
+    // A person who reads it finds it
+    expect(await c.channels.search(S, "secret", { readable: [...READABLE, SECRET] })).toHaveLength(1);
+  });
+
+  it("takes no message, edit or new reaction from the server's group, and still lets one be deleted", async () => {
+    const { a, b } = await world();
+    const old = (await a.channels.send(S, SECRET, { text: "written before the channel was closed" })).message!;
+    await b.channels.receive(S);
+    const groupId = (await a.groups())[0].groupId;
+
+    await raw(a, groupId, { k: "msg", id: randomUUID(), ts: Date.now(), ch: SECRET, text: "planted" });
+    await raw(a, groupId, { k: "edit", id: old.id, ts: Date.now(), ch: SECRET, text: "rewritten" });
+    await raw(a, groupId, { k: "react", id: old.id, ts: Date.now(), ch: SECRET, emoji: "🎉", on: true });
+    await raw(a, groupId, { k: "msg", id: randomUUID(), ts: Date.now(), ch: GENERAL, text: "in the open" });
+    expect(await b.channels.receive(S, { closed: [SECRET] })).toMatchObject({ channels: [GENERAL], changes: 1, rejected: 3 });
+    const held = await b.channels.messages(S, SECRET);
+    expect(texts(held)).toEqual(["written before the channel was closed"]);
+    expect(held[0].reactions).toEqual([]);
+    // What was dropped is not read again, whatever a later read is told
+    expect((await b.channels.receive(S)).changes).toBe(0);
+
+    await a.channels.remove(S, SECRET, old.id);
+    await b.channels.receive(S, { closed: [SECRET] });
+    expect(await b.channels.messages(S, SECRET)).toEqual([]);
+  });
+});
+
 describe("a channel's messages", () => {
   it("carry a message, a reply, an edit, reactions and a delete, each signed, and every member agrees on what is left", async () => {
     const { a, b, c } = await world();

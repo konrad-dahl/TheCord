@@ -68,8 +68,11 @@ export interface SealedServer {
   markRead(channelId: string, upTo: number): Promise<void>;
   /** Searches the decrypted messages on the device. The cursor is the number of hits already shown. */
   search(state: SearchState, cursor: string | null): Promise<{ results: SearchHit[]; nextCursor: string | null }>;
-  /** The server's members, their roles and its channels as the page holds them now: what an author, a quote, a reaction and a search hit are shown as. */
-  sync(input: { members: PublicUser[]; roles: Record<string, string>; channels: { id: string; name: string }[] }): void;
+  /**
+   * The server's members, their roles and its channels as the page holds them now: what an author, a quote, a reaction and a search
+   * hit are shown as. The channels are the ones the person may read, and the private ones among them take nothing written.
+   */
+  sync(input: { members: PublicUser[]; roles: Record<string, string>; channels: { id: string; name: string; isPrivate: boolean }[] }): void;
   /** Called when the device took in new messages (from the live stream's content-free event). */
   subscribe(listener: () => void): () => void;
 }

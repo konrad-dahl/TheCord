@@ -188,6 +188,11 @@ function remember(sessionId: string, active: boolean, now: number): void {
   known.set(sessionId, { active, at: now });
 }
 
+/** Records that a session has ended when Clerk has said so elsewhere (the stream guard), ahead of a remembered "active". */
+export function markSessionEnded(sessionId: string, now = Date.now()): void {
+  remember(sessionId, false, now);
+}
+
 /**
  * Asks Clerk's Backend API whether the session is still active, and remembers the answer for a minute (an ended session is
  * remembered for good: Clerk does not bring one back). `unavailable` is Clerk not answering, which is not an answer.

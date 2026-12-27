@@ -23,7 +23,7 @@ const state = vi.hoisted(() => ({ sessionId: "sess_1" as string | null }));
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-tc-browser": "a".repeat(32) }) }));
 vi.mock("@/lib/realtime/presence", async () => (await import("./no-presence")).noPresence());
-vi.mock("@/lib/session-id", () => ({ currentSessionId: async () => state.sessionId }));
+vi.mock("@/lib/second-factor/session", () => ({ readSession: async () => ({ sessionId: state.sessionId, impersonated: false }) }));
 vi.mock("@/lib/auth", () => ({
   getAcceptedUser: async () => ({ user: { id: "u1", clerkId: "user_1" }, refusal: null }),
 }));

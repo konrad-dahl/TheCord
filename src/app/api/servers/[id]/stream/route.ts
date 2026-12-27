@@ -7,7 +7,7 @@ import { isFor, subscribe, toWire, type RealtimeEvent } from "@/lib/realtime/bus
 import { memberUserIds, presence } from "@/lib/realtime/presence";
 import { TAB_ID_PATTERN } from "@/lib/realtime/tab";
 import { registerGuardedStream } from "@/lib/realtime/stream-guard";
-import { currentSessionId } from "@/lib/session-id";
+import { readSession } from "@/lib/second-factor/session";
 import { BROWSER_HEADER, hashBrowserId } from "@/lib/browser-id";
 import { browserLabel } from "@/lib/security-events";
 import { requestPlace } from "@/lib/security-mail";
@@ -70,6 +70,12 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
 
     const { id: serverId } = await context.params;
 
+    // The session the guard will ask Clerk about, on either host (on the chat host it is the one the chat cookie names). One
+    // that ended since the check above gets no stream: with no session the guard could not end it.
+    const demo = process.env.NEXT_PUBLIC_AUTH_MODE === "demo";
+    const { sessionId } = await readSession(headersList, { demo, demoUserId: user.clerkId });
+    if (!sessionId && !demo) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
     // Subscribe before the membership check, so a kick that lands between the check and the first byte is not
     // missed: it is held here and the stream ends on it as soon as it starts.
     const held: RealtimeEvent[] = [];
@@ -106,7 +112,6 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
     const snapshot = presence.snapshot(memberIds);
 
     // What the stream guard asks Clerk about: the session this stream was opened under, and the browser it was opened in
-    const sessionId = await currentSessionId();
     const browserId = headersList.get(BROWSER_HEADER);
     const meta = { kind: "server", clerkId: user.clerkId, sessionId, browserHash: browserId ? hashBrowserId(browserId) : null,
       device: browserLabel(headersList.get("user-agent")), place: requestPlace(headersList) };

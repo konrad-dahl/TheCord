@@ -1,5 +1,6 @@
 import { closeStream, closeStreams, listStreams, registerStream, type OpenStream, type StreamMeta } from "@/lib/limits";
 import { clerkApi, isClerkUserId, type ClerkUserState } from "@/lib/clerk-api";
+import { markSessionEnded } from "@/lib/chat-session";
 
 /**
  * The live streams of a person end when the person's right to them does. A stream is one long response, so it was
@@ -19,7 +20,8 @@ import { clerkApi, isClerkUserId, type ClerkUserState } from "@/lib/clerk-api";
  *    (one question about the session and one about the user, however many streams the session holds): a session that is no
  *    longer active closes that session's streams, a user who is gone or banned closes all of theirs, and a stream that Clerk
  *    cannot answer for is left open and asked again, never closed on a doubt. One timer for the whole process does this; it
- *    runs only while a stream is open.
+ *    runs only while a stream is open. A session found over is also marked ended for the chat host's own check
+ *    (lib/chat-session.ts), which would otherwise let the browser's reconnection in on an "active" it remembers.
  *
  * A stream also ends at `MAX_STREAM_AGE_MS`, whatever Clerk says: the browser reconnects at once, and the reconnection goes
  * through the sign-in again, which is the fresh check.
@@ -161,11 +163,13 @@ async function ask(key: string, stream: OpenStream, now: number): Promise<void> 
   if (user.status === "gone" || (user.status === "found" && user.user.banned)) {
     // The person is not allowed here at all: all their streams go, and every session of theirs that held one is over
     const sessions = new Map(mine().map((s) => [s.sessionId ?? "", s]));
+    for (const id of sessions.keys()) if (id) markSessionEnded(id, now);
     for (const s of mine()) closeStream(s);
     for (const ended of sessions.values()) await runHook("sessionEnded", ended);
     return;
   }
   if (session?.status === "ended") {
+    markSessionEnded(stream.sessionId as string, now);
     const affected = mine().filter((s) => s.sessionId === stream.sessionId);
     for (const s of affected) closeStream(s);
     await runHook("sessionEnded", stream);

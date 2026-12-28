@@ -8,6 +8,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 cd "$here"
 target=${CARGO_TARGET_DIR:-"$here/target"}
 
+# No path of the building machine goes into the module, so two machines with the same toolchain write the same bytes.
+# This variable replaces the rustflags of .cargo/config.toml, so the getrandom backend is named here too.
+sep=$(printf '\037')
+CARGO_ENCODED_RUSTFLAGS="--cfg${sep}getrandom_backend=\"wasm_js\"${sep}--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo${sep}--remap-path-prefix=$here=/mls"
+export CARGO_ENCODED_RUSTFLAGS
+
 cargo build --release --locked --target wasm32-unknown-unknown
 rm -rf pkg
 wasm-bindgen --target web --out-dir pkg --out-name mls "$target/wasm32-unknown-unknown/release/thecord_mls.wasm"

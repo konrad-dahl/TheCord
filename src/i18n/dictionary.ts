@@ -44,7 +44,7 @@ const privacyEn: LegalDoc = {
       title: "What we store",
       blocks: [
         [
-          "**Account:** your email address and your name, which we copy from Clerk the first time you sign in (if there is no name we use the part of the address before the @), your Clerk id and the time the account was created.",
+          "**Account:** your email address and your name, which we copy from Clerk when your account is created, at the first thing you save: starting to set up your second step (if there is no name we use the part of the address before the @), your Clerk id and the time the account was created.",
           "**Second step:** if you turn on an authenticator app, its secret (stored encrypted) and your backup codes (stored only as one-way hashes, so we cannot read them). For each passkey you register: the name you gave it, its credential id and public key, a use counter, how it connects, whether it can be backed up and whether it offers the PRF feature, with the times it was added and last used. We keep no phone number: TheCord sends no text messages.",
           "**Acceptance of the terms:** the version of the terms you accepted and the time you accepted it. We keep it as proof that you accepted them, and we ask you to accept again when the terms change.",
           "**Servers and channels:** the server's name, its invite code, whether guests may post and when it was created; for each channel its name, its place in the list, its topic if it has one, whether it is private and, for a private channel, which members may read it; and, for a message an owner or a moderator has pinned, the time it was pinned.",
@@ -152,9 +152,9 @@ const privacyEn: LegalDoc = {
       blocks: [
         "Under Settings you download your data as a JSON file: your profile (with the version of the terms you accepted and when), your memberships, your read markers (the channel and the time), your reactions (the emoji, the message and the time), the messages that mention you (where and when), the servers you own, your notification settings (per server and channel), every message you have written (with the message each one answers), also those in servers you have left or been removed or banned from, since they are found by you as their author and not through your membership, the files you have uploaded (the name, type, size and time of each, where it went, and a path to download it while you are signed in; the contents of the files are not in the JSON file), your profile picture (its type, size and a path to download it) and the description and icon of each server you own, and the moderation that concerns you (the bans and time-outs you are under, and the moderation actions you took or that were taken on you, each with the server, the action, the reason and the time; the other person is not named), the people you have blocked (their display names and when) and the reports you made (the reason, your line, the server and the time, and whether it is handled; the person or message you reported is not named). A report about you is not in the file as a matter of course, and nor are the earlier texts a moderator can read of a message of yours that was reported, because they hold other people's data and a report can be part of an open matter. You can ask us for them under article 15 by writing to [contact@konradsystems.se](mail). We then send you what they hold about you, with the name of whoever reported and anything else that would show who it was removed, and where we leave something out we tell you what and why. You can download the file five times in an hour. The file also holds the direct messages you have written, each with its conversation id and the display name of the other person; it holds nothing the other person wrote.",
         "The file also holds your security log: what happened to your account in the last 12 months (a sign-in from a new browser, a second step or a passkey added or removed, backup codes made, a backup code used, the second step locked after wrong codes, a session that ended), each with the kind, a short line such as the name of the browser or of a passkey, and the time. You read the same list under Settings. Nobody else reads it.",
-        "You can also delete your account there. This happens in this order:",
+        "There you can also delete your data on TheCord and keep the sign-in, or delete the shared sign-in too. This happens in this order:",
         [
-          "We delete you at Clerk. If that fails the deletion stops and nothing has been removed here, so you can try again.",
+          "If you delete the shared sign-in too, we first delete you at Clerk. If that fails the deletion stops and nothing has been removed here, so you can try again.",
           "We delete your account, your memberships, your notification settings, your limit counters, your read markers, your reactions, the bans and time-outs you are under and the links that record who a message mentions, and every file you uploaded, from the database and from the server's disk.",
           "A server you own is deleted with its messages, files and icon when you are the only member in it. While it has other members the deletion stops, with a list of those servers and a link to each one's settings: hand the server over to another member, or delete it there, and then delete the account. Your profile picture is deleted with your account.",
           "Your messages in other servers stay with their text but without any link to you, and show as Deleted user; the files you attached to them are deleted with the account. After that you can no longer delete them yourself. The owner and the moderators of the server still can, one by one. Ask them, or write to us, and we assess each request. They go at the latest when the server is deleted. If you want any of them gone, delete it first.",
@@ -162,7 +162,7 @@ const privacyEn: LegalDoc = {
           "Your blocks go with the account. The reports you made stay in the queue where they were made, with no link to you.",
           "Your direct messages stay in the other person's conversation in the same way, as Deleted user, without the files you attached. Your side of each conversation and your read markers are deleted, and a conversation whose two people are both gone is deleted with its messages. You can ask us to delete a direct message of yours that stays there. We weigh your request against the other person's interest in keeping their conversation and tell you our reason.",
         ],
-        "The same Clerk account serves the other services at konradsystems.se that Konrad Dahl runs, so deleting your account here ends the sign-in there too.",
+        "The same Clerk account serves Volonto, Dial-In and Drone Delights, so deleting the shared sign-in signs you out of all of them. If you delete only your data on TheCord, the sign-in stays and we end the session you are in. Neither choice removes what those services store.",
       ],
     },
     {
@@ -185,8 +185,8 @@ const privacyEn: LegalDoc = {
         "Clerk (USA) handles sign-in for us as a processor, under a data processing agreement. The responsibility is shared:",
         [
           "**Clerk holds the sign-in:** email address, name, Google sign-in and your sessions.",
-          "**We hold the app data:** servers, memberships and messages, and the link to your person at Clerk: Clerk's id, which we store with the email address and name we copied at the first sign-in.",
-          "**When you delete the account** we delete you at Clerk. More about how Clerk handles data is in [Clerk's privacy policy](clerk).",
+          "**We hold the app data:** servers, memberships and messages, and the link to your person at Clerk: Clerk's id, which we store with the email address and name we copied when your account was created.",
+          "**When you delete the shared sign-in too** we delete you at Clerk. If you delete only your data on TheCord, Clerk keeps your sign-in. More about how Clerk handles data is in [Clerk's privacy policy](clerk).",
         ],
         "Clerk loads on the sign-in page, on the invite page and while you are signed in, and not on the pages you only read. Your browser then contacts Clerk's hosts `clerk.konradsystems.se`, `cdn.protect.clerk.com` and `*.client.protect.clerk.com` (sign-in and protection against abuse), and while you are signed in also `img.clerk.com` (your profile picture). Clerk therefore receives your IP address and technical signals from your browser on those pages. The legal basis for the protection against abuse is legitimate interest, article 6.1(f): keeping the sign-in safe from automated attacks. You can object, see Your rights.",
         "Clerk is in the USA. According to Clerk, the transfer rests on the EU-US Data Privacy Framework, to which it is certified, and on the EU standard contractual clauses in its data processing agreement. If the Framework stops being valid, the clauses remain. You can get a copy of the clauses by writing to [contact@konradsystems.se](mail).",
@@ -252,7 +252,7 @@ const termsEn: LegalDoc = {
     {
       title: "Account and sign-in",
       blocks: [
-        "To use TheCord you sign in through Clerk, with Google. The first time you sign in we create an account for you in TheCord. The account is personal, and you are responsible for the details being your own and for your sign-in. You must be at least 13 years old to use TheCord.",
+        "To use TheCord you sign in through Clerk, with Google. Your account in TheCord is created at the first thing you save, when you start setting up your second step. The account is personal, and you are responsible for the details being your own and for your sign-in. You must be at least 13 years old to use TheCord.",
         "After Clerk has signed you in, TheCord asks for its own second step, an authenticator app or a passkey, before the app opens. It protects your account in TheCord alone, and you are responsible for keeping it, and your backup codes, to yourself.",
         "You accept these terms on the screen that comes after your first sign-in: you tick the box for the terms, confirm your age and press Accept and continue. We ask you again when the terms change in a way that matters. How we handle personal data is described in the [privacy policy](privacy).",
       ],
@@ -594,7 +594,7 @@ const privacySv: LegalDoc = {
       blocks: [
         [
           "**Andra steget:** om du slår på en autentiseringsapp, dess hemlighet (lagrad krypterad) och dina reservkoder (lagrade bara som enkelriktade hashvärden, så vi kan inte läsa dem). För varje nyckel (passkey) du registrerar: namnet du gav den, dess nyckel-id och publika nyckel, en räknare, hur den ansluter, om den kan säkerhetskopieras och om den erbjuder PRF-funktionen, med tiderna den lades till och senast användes. Vi sparar inget telefonnummer: TheCord skickar inga sms.",
-          "**Konto:** din e-postadress och ditt namn, som vi kopierar från Clerk när du loggar in första gången (saknas namnet använder vi delen av e-postadressen före @), Clerks id för dig och tidpunkten då kontot skapades.",
+          "**Konto:** din e-postadress och ditt namn, som vi kopierar från Clerk när ditt konto skapas, vid det första du sparar: när du börjar lägga upp ditt andra steg (saknas namnet använder vi delen av e-postadressen före @), Clerks id för dig och tidpunkten då kontot skapades.",
           "**Godkännande av villkoren:** vilken version av användarvillkoren du godkände och när du gjorde det. Vi sparar det som bevis på att du godkände dem, och ber dig godkänna på nytt när villkoren ändras.",
           "**Servrar och kanaler:** serverns namn, dess inbjudningskod, om gäster får skriva och när den skapades; för varje kanal dess namn, plats i listan, ämne om den har ett, om den är privat och, för en privat kanal, vilka medlemmar som får läsa den; och, för ett meddelande som en ägare eller en moderator har fäst, tidpunkten då det fästes.",
           "**Medlemskap:** vilka servrar du är med i, din roll i varje (ägare, moderator eller gäst) och när du gick med.",
@@ -701,9 +701,9 @@ const privacySv: LegalDoc = {
       blocks: [
         "Under Inställningar laddar du ned dina uppgifter som en JSON-fil: din profil (med versionen av villkoren du godkände och när), dina medlemskap, dina läsmarkörer (kanalen och tidpunkten), dina reaktioner (emojin, meddelandet och tidpunkten), de meddelanden som nämner dig (var och när), servrarna du äger, dina aviseringsinställningar (per server och kanal), varje meddelande du har skrivit (med meddelandet var och ett svarar på), också de i servrar du har lämnat eller blivit borttagen eller bannlyst från, eftersom de hittas genom dig som författare och inte genom ditt medlemskap, filerna du har laddat upp (namn, typ, storlek och tid för var och en, vart den hamnade och en sökväg för att ladda ned den medan du är inloggad; filernas innehåll finns inte i JSON-filen), din profilbild (typ, storlek och en sökväg för att ladda ned den) och beskrivningen och ikonen för varje server du äger, och moderationen som rör dig (de bannlysningar och tystningar du står under, och de moderationsåtgärder du utförde eller som utfördes mot dig, var och en med server, åtgärd, orsak och tidpunkt; den andra personen namnges inte), de personer du har blockerat (visningsnamn och när) och de rapporter du har gjort (orsak, din rad, server och tidpunkt, och om den är hanterad; personen eller meddelandet du rapporterade namnges inte). En rapport om dig finns som en självklarhet inte i filen, och inte heller de tidigare texter en moderator kan läsa i ett rapporterat meddelande av dig, eftersom de innehåller andra människors uppgifter och en rapport kan vara en del av ett pågående ärende. Du kan begära dem enligt artikel 15 genom att skriva till [contact@konradsystems.se](mail). Vi skickar då det de innehåller om dig, med namnet på den som rapporterade och sådant annat som skulle visa vem det var struket, och där vi utelämnar något säger vi vad och varför. Du kan ladda ned filen fem gånger per timme. Filen har också de direktmeddelanden du har skrivit, vart och ett med konversationens id och den andra personens visningsnamn; den innehåller inget som den andra personen har skrivit.",
         "Filen innehåller också din säkerhetslogg: vad som hänt med ditt konto de senaste 12 månaderna (en inloggning från en ny webbläsare, ett andra steg eller en passkey som lagts till eller tagits bort, reservkoder som skapats, en reservkod som använts, andra steget som låsts efter felaktiga koder, en session som tagit slut), var och en med slag, en kort rad som webbläsarens eller en passkeys namn och tidpunkt. Samma lista läser du under Inställningar. Ingen annan läser den.",
-        "Där raderar du också kontot. Det sker i den här ordningen:",
+        "Där kan du också radera dina uppgifter på TheCord och behålla inloggningen, eller radera även den gemensamma inloggningen. Det sker i den här ordningen:",
         [
-          "Vi raderar dig hos Clerk. Misslyckas det stoppas raderingen och inget har tagits bort hos oss, så du kan försöka igen.",
+          "Raderar du även den gemensamma inloggningen raderar vi dig först hos Clerk. Misslyckas det stoppas raderingen och inget har tagits bort hos oss, så du kan försöka igen.",
           "Vi raderar ditt konto, dina medlemskap, dina aviseringsinställningar, dina gränsräknare, dina läsmarkörer, dina reaktioner, de bannlysningar och tystningar du står under och kopplingarna som visar vem ett meddelande nämner, och varje fil du har laddat upp, ur databasen och från serverns disk.",
           "En server du äger raderas med sina meddelanden, filer och sin ikon när du är den enda medlemmen i den. Har servern andra medlemmar stoppas raderingen, med en lista över de servrarna och en länk till var och ens inställningar: lämna över servern till en annan medlem, eller radera den där, och radera sedan kontot. Din profilbild raderas med kontot.",
           "Dina meddelanden i andra servrar blir kvar med sin text men utan koppling till dig, och visas som Raderad användare; filerna du bifogade till dem raderas med kontot. Därefter kan du inte längre radera dem själv. Serverns ägare och moderatorer kan det fortfarande, ett och ett. Be dem, eller skriv till oss, så prövar vi varje begäran. De försvinner senast när servern raderas. Vill du bli av med något av dem, radera det först.",
@@ -711,7 +711,7 @@ const privacySv: LegalDoc = {
           "Dina blockeringar försvinner med kontot. De rapporter du har gjort ligger kvar i kön där de gjordes, utan koppling till dig.",
           "Dina direktmeddelanden ligger kvar i den andra personens konversation på samma sätt, som Raderad användare, utan filerna du bifogade. Din sida av varje konversation och dina läsmarkörer raderas, och en konversation där båda personerna är borta raderas med sina meddelanden. Du kan be oss radera ett direktmeddelande av dig som ligger kvar där. Vi väger din begäran mot den andra personens intresse av att behålla sin konversation och berättar varför vi beslutar som vi gör.",
         ],
-        "Samma Clerk-konto används av de andra tjänsterna på konradsystems.se som drivs av Konrad Dahl, så när du raderar kontot här upphör inloggningen också där.",
+        "Samma Clerk-konto används av Volonto, Dial-In och Drone Delights, så raderar du den gemensamma inloggningen loggas du ut från alla. Raderar du bara dina uppgifter på TheCord finns inloggningen kvar och vi avslutar sessionen du är i. Inget av valen tar bort det som de tjänsterna har sparat.",
       ],
     },
     {
@@ -734,8 +734,8 @@ const privacySv: LegalDoc = {
         "Clerk (USA) sköter inloggningen åt oss som personuppgiftsbiträde, med ett personuppgiftsbiträdesavtal. Ansvaret är delat:",
         [
           "**Clerk håller inloggningen:** e-postadress, namn, inloggningen med Google och dina sessioner.",
-          "**Vi håller appens uppgifter:** servrar, medlemskap och meddelanden, och länken till din person hos Clerk: Clerks id, som vi sparar tillsammans med e-postadressen och namnet vi kopierade vid första inloggningen.",
-          "**Raderar du kontot** raderar vi dig hos Clerk. Mer om hur Clerk behandlar uppgifter finns i [Clerks integritetspolicy](clerk).",
+          "**Vi håller appens uppgifter:** servrar, medlemskap och meddelanden, och länken till din person hos Clerk: Clerks id, som vi sparar tillsammans med e-postadressen och namnet vi kopierade när ditt konto skapades.",
+          "**Raderar du även den gemensamma inloggningen** raderar vi dig hos Clerk. Raderar du bara dina uppgifter på TheCord har Clerk kvar din inloggning. Mer om hur Clerk behandlar uppgifter finns i [Clerks integritetspolicy](clerk).",
         ],
         "Clerk laddas på inloggningssidan, på inbjudningssidan och medan du är inloggad, och inte på sidor du bara läser. Din webbläsare kontaktar då Clerks värdar `clerk.konradsystems.se`, `cdn.protect.clerk.com` och `*.client.protect.clerk.com` (inloggning och skydd mot missbruk), och medan du är inloggad också `img.clerk.com` (din profilbild). Clerk får därför din IP-adress och tekniska signaler från din webbläsare på de sidorna. Den rättsliga grunden för skyddet mot missbruk är berättigat intresse, artikel 6.1 f: att hålla inloggningen säker mot automatiska attacker. Du kan invända, se Dina rättigheter.",
         "Clerk finns i USA. Enligt Clerk bygger överföringen på EU–USA-ramverket för dataskydd (Data Privacy Framework), som Clerk är certifierat enligt, och på EU:s standardavtalsklausuler i dess personuppgiftsbiträdesavtal. Om ramverket slutar gälla finns klausulerna kvar. Du kan få en kopia av klausulerna genom att skriva till [contact@konradsystems.se](mail).",
@@ -801,7 +801,7 @@ const termsSv: LegalDoc = {
     {
       title: "Konto och inloggning",
       blocks: [
-        "För att använda TheCord loggar du in via Clerk, med Google. Första gången du loggar in skapar vi ett konto åt dig i TheCord. Kontot är personligt, och du ansvarar för att uppgifterna är dina egna och för din inloggning. Du måste ha fyllt 13 år för att använda TheCord.",
+        "För att använda TheCord loggar du in via Clerk, med Google. Ditt konto i TheCord skapas vid det första du sparar, när du börjar lägga upp ditt andra steg. Kontot är personligt, och du ansvarar för att uppgifterna är dina egna och för din inloggning. Du måste ha fyllt 13 år för att använda TheCord.",
         "När Clerk har loggat in dig ber TheCord om sitt eget andra steg, en autentiseringsapp eller en passkey, innan appen öppnas. Det skyddar ditt konto i TheCord och bara där, och du ansvarar för att hålla det, och dina reservkoder, för dig själv.",
         "Du godkänner de här villkoren på skärmen som kommer efter din första inloggning: du kryssar i rutan för villkoren, bekräftar din ålder och trycker på Godkänn och fortsätt. Vi frågar dig igen när villkoren ändras på ett sätt som spelar roll. Hur vi behandlar personuppgifter beskrivs i [integritetspolicyn](privacy).",
       ],
@@ -1311,9 +1311,20 @@ const en = {
     exportButton: "Download my data",
     exportFailed: "The export failed. Try again.",
     deleteTitle: "Delete account",
+    deleteShared: "Your sign-in is shared by TheCord, Volonto, Dial-In and Drone Delights. Deleting the sign-in signs you out of all of them.",
     deleteText:
-      "We remove your account here and at Clerk, the service that signs you in. A server you own with no one else in it is deleted with it; one with other members has to be handed over or deleted first. Your messages in other servers stay, shown as Deleted user.",
-    deleteButton: "Delete account",
+      "Both choices remove your account on TheCord. A server you own with no one else in it is deleted too; one with other members has to be handed over or deleted first. Your messages in other servers stay, shown as Deleted user.",
+    deleteDataTitle: "Delete my data on TheCord",
+    deleteDataText: "Removes your data here and signs you out. The shared sign-in is kept, so you can sign in again on any of the four sites.",
+    deleteDataButton: "Delete my data",
+    deleteDataWarning: "Your data on TheCord is removed. The shared sign-in stays.",
+    deleteDataConfirm: "Delete my TheCord data",
+    keepData: "Keep my data",
+    deleteDataFailed: "Your data was not deleted. Try again.",
+    deleteSignInTitle: "Delete the shared sign-in too",
+    deleteSignInText: "Removes your data here and the sign-in itself. What Volonto, Dial-In and Drone Delights have stored about you is not removed by this.",
+    deleteButton: "Delete data and sign-in",
+    deleteSignInWarning: "You are signed out of TheCord, Volonto, Dial-In and Drone Delights.",
     irreversible: "This cannot be undone",
     keepAccount: "Keep account",
     deleting: "Deleting...",
@@ -2398,9 +2409,20 @@ const sv: Dict = {
     exportButton: "Ladda ned mina uppgifter",
     exportFailed: "Exporten misslyckades. Försök igen.",
     deleteTitle: "Radera konto",
+    deleteShared: "Du har samma inloggning på TheCord, Volonto, Dial-In och Drone Delights. Raderar du inloggningen loggas du ut från alla fyra.",
     deleteText:
-      "Vi tar bort ditt konto här och hos Clerk, tjänsten du loggar in med. En server du äger där ingen annan är medlem raderas med kontot; en med andra medlemmar måste först lämnas över eller raderas. Dina meddelanden i andra servrar finns kvar och visas som Raderad användare.",
-    deleteButton: "Radera konto",
+      "Båda valen tar bort ditt konto på TheCord. En server du äger där ingen annan är medlem raderas också; en med andra medlemmar måste först lämnas över eller raderas. Dina meddelanden i andra servrar blir kvar och visas som Raderad användare.",
+    deleteDataTitle: "Radera mina uppgifter på TheCord",
+    deleteDataText: "Tar bort dina uppgifter här och loggar ut dig. Den gemensamma inloggningen finns kvar, så du kan logga in igen på alla fyra sajterna.",
+    deleteDataButton: "Radera mina uppgifter",
+    deleteDataWarning: "Dina uppgifter på TheCord tas bort. Den gemensamma inloggningen finns kvar.",
+    deleteDataConfirm: "Radera uppgifterna på TheCord",
+    keepData: "Behåll uppgifterna",
+    deleteDataFailed: "Uppgifterna raderades inte. Försök igen.",
+    deleteSignInTitle: "Radera även den gemensamma inloggningen",
+    deleteSignInText: "Tar bort dina uppgifter här och själva inloggningen. Det som Volonto, Dial-In och Drone Delights har sparat om dig tas inte bort av det här.",
+    deleteButton: "Radera uppgifter och inloggning",
+    deleteSignInWarning: "Du loggas ut från TheCord, Volonto, Dial-In och Drone Delights.",
     irreversible: "Det här går inte att ångra",
     keepAccount: "Behåll kontot",
     deleting: "Raderar...",

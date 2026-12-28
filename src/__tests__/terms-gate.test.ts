@@ -408,6 +408,7 @@ describe("no route can forget the gate", () => {
     "api/user/terms/route.ts": "the way through the gate",
     "api/user/export/route.ts": "the person's data stays theirs to take",
     "api/user/delete/route.ts": "the person's account stays theirs to erase",
+    "api/user/data/route.ts": "the person's data stays theirs to erase, with the sign-in kept",
     // The second factor comes before the terms (D-0417): these set it up and check it, so they cannot wait for an acceptance.
     // Each reads the person through getFactorUser, which holds the session to the second factor itself (second-factor-gate.test.ts).
     "api/user/second-factor/verify/route.ts": "gives the proof of the second factor",

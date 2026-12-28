@@ -167,7 +167,8 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | POST | `/api/servers/join` | Redeems an invite for the signed-in person. |
 | PUT | `/api/user/avatar` | Set the signed-in person's profile picture. |
 | DELETE | `/api/user/avatar` | Take the picture away: the person is shown with the letter again, and the file is removed. |
-| DELETE | `/api/user/delete` | GDPR Compliance: Delete user account and all associated data. |
+| DELETE | `/api/user/data` | Delete all of the person's data on TheCord and sign them out. |
+| DELETE | `/api/user/delete` | GDPR Compliance: Delete the shared sign-in and all of the person's data here. |
 | GET | `/api/user/export` | GDPR Compliance: Export all user data. |
 | POST | `/api/user/second-factor/backup-codes` | Replaces the backup codes with ten new ones, shown once, and the old ones stop working. |
 | DELETE | `/api/user/second-factor/passkeys/[id]` | Removes one of the person's passkeys. |

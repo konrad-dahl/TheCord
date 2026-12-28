@@ -6,12 +6,18 @@ import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
 import { pathTo } from "@/site/routes";
 import { fetchWithReverification } from "@/lib/reverify-client";
+import { SignOutNow } from "@/components/auth/SignOutButton";
+
+/** The two deletions: `data` removes what TheCord holds and keeps the shared sign-in, `signIn` deletes that too. */
+type Choice = "data" | "signIn";
 
 export default function GdprActions() {
   const { lang, t, err } = useI18n();
   const [isExporting, setIsExporting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  // Which deletion is being confirmed, one at a time
+  const [confirming, setConfirming] = useState<Choice | null>(null);
+  const [dataDeleted, setDataDeleted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The servers the account owns that have other members: it is not deleted until each is handed over or deleted
   const [blocking, setBlocking] = useState<{ id: string; name: string; otherMembers: number }[]>([]);
@@ -56,12 +62,12 @@ export default function GdprActions() {
     }
   };
 
-  const handleDeleteAccount = async () => {
+  const handleDelete = async (choice: Choice) => {
     setError(null);
     setBlocking([]);
     setIsDeleting(true);
     try {
-      const response = await fetchWithReverification("/api/user/delete", {
+      const response = await fetchWithReverification(choice === "data" ? "/api/user/data" : "/api/user/delete", {
         method: "DELETE",
       });
 
@@ -69,7 +75,7 @@ export default function GdprActions() {
         const data = await response.json().catch(() => ({}));
         if (data.error === "owner_has_members" && Array.isArray(data.servers)) {
           setBlocking(data.servers);
-          setShowDeleteConfirm(false);
+          setConfirming(null);
           setIsDeleting(false);
           return;
         }
@@ -78,14 +84,37 @@ export default function GdprActions() {
         throw new Error("Deletion failed");
       }
 
+      // With the data gone and the sign-in kept, the browser still has to be signed out
+      if (choice === "data") setDataDeleted(true);
       // The account is gone at Clerk too, so the session ends with it. Back to the landing page.
-      window.location.href = pathTo(lang, "home");
+      else window.location.assign(pathTo(lang, "home"));
     } catch (error) {
-      setError(t.settings.deleteFailed);
+      setError(choice === "data" ? t.settings.deleteDataFailed : t.settings.deleteFailed);
       console.error("Deletion error:", error);
       setIsDeleting(false);
     }
   };
+
+  const choices = [
+    {
+      choice: "data" as const,
+      title: t.settings.deleteDataTitle,
+      text: t.settings.deleteDataText,
+      open: t.settings.deleteDataButton,
+      warning: t.settings.deleteDataWarning,
+      keep: t.settings.keepData,
+      confirm: t.settings.deleteDataConfirm,
+    },
+    {
+      choice: "signIn" as const,
+      title: t.settings.deleteSignInTitle,
+      text: t.settings.deleteSignInText,
+      open: t.settings.deleteButton,
+      warning: t.settings.deleteSignInWarning,
+      keep: t.settings.keepAccount,
+      confirm: t.settings.deleteEverything,
+    },
+  ];
 
   return (
     <>
@@ -111,6 +140,9 @@ export default function GdprActions() {
         <h2 id="settings-delete" className="settings-heading">{t.settings.deleteTitle}</h2>
         <div className="settings-body">
           <p className="gdpr-text">
+            <strong>{t.settings.deleteShared}</strong>
+          </p>
+          <p className="gdpr-text">
             {t.settings.deleteText}
           </p>
 
@@ -133,36 +165,38 @@ export default function GdprActions() {
             </div>
           )}
 
-          {!showDeleteConfirm ? (
-            <button
-              onClick={() => setShowDeleteConfirm(true)}
-              className="btn btn-ghost btn-danger-quiet btn-danger-outline"
-            >
-              {t.settings.deleteButton}
-            </button>
-          ) : (
-            <div className="danger-panel" role="alert">
-              <p className="danger-panel-title">
-                <Icon name="warning" /> {t.settings.irreversible}
-              </p>
-              <div className="gdpr-actions">
+          {choices.map((option) => (
+            <div key={option.choice} className="delete-choice">
+              <h3 className="settings-subheading">{option.title}</h3>
+              <p className="gdpr-text">{option.text}</p>
+              {confirming !== option.choice ? (
                 <button
-                  onClick={() => setShowDeleteConfirm(false)}
+                  type="button"
+                  onClick={() => setConfirming(option.choice)}
                   disabled={isDeleting}
-                  className="btn btn-secondary btn-sm"
+                  className="btn btn-ghost btn-danger-quiet btn-danger-outline"
                 >
-                  {t.settings.keepAccount}
+                  {option.open}
                 </button>
-                <button
-                  onClick={handleDeleteAccount}
-                  disabled={isDeleting}
-                  className="btn btn-danger btn-sm"
-                >
-                  {isDeleting ? t.settings.deleting : t.settings.deleteEverything}
-                </button>
-              </div>
+              ) : (
+                <div className="danger-panel" role="alert">
+                  <p className="danger-panel-title">
+                    <Icon name="warning" /> {t.settings.irreversible}
+                  </p>
+                  <p className="gdpr-text">{option.warning}</p>
+                  <div className="gdpr-actions">
+                    <button type="button" onClick={() => setConfirming(null)} disabled={isDeleting} className="btn btn-secondary btn-sm">
+                      {option.keep}
+                    </button>
+                    <button type="button" onClick={() => handleDelete(option.choice)} disabled={isDeleting} className="btn btn-danger btn-sm">
+                      {isDeleting ? t.settings.deleting : option.confirm}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-          )}
+          ))}
+          {dataDeleted && <SignOutNow />}
         </div>
       </section>
     </>

@@ -360,6 +360,7 @@ describe("the demo login", () => {
 
 const destructive: [string, string][] = [
   ["delete account", "DELETE /api/user/delete"],
+  ["delete my data", "DELETE /api/user/data"],
   ["transfer a server", "POST /api/servers/[id]/transfer"],
   ["delete a server", "DELETE /api/servers/[id]"],
   ["regenerate an invite", "POST /api/servers/[id]/invite/regenerate"],

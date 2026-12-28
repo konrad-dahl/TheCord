@@ -1,6 +1,6 @@
 /**
- * What the app asks Clerk's Backend API, and nothing else: one user and one session, read only. It is the one place the app
- * reaches that API besides the kit (which asks whether a user exists, and deletes one). The calls use the secret key of the
+ * What the app asks Clerk's Backend API, and nothing else: it reads one user and one session, and ends one session when a
+ * person deletes their data here (revokeClerkSession). It is the one place the app reaches that API besides the kit (which asks whether a user exists, and deletes one). The calls use the secret key of the
  * one shared instance; no Clerk setting is read or changed and no webhook is involved.
  *
  * Everything that needs an answer from Clerk goes through `clerkApi()`, so a test swaps in a fake with `setClerkApi` and no
@@ -112,6 +112,26 @@ export function createClerkApi(options: { secretKey?: string; fetch?: typeof fet
       return { status: status === "active" ? "active" : "ended" };
     },
   };
+}
+
+/**
+ * Ends one Clerk session, which signs that browser out. The user stays. False when Clerk did not say it was done, a
+ * missing key included.
+ */
+export async function revokeClerkSession(sessionId: string, options: { secretKey?: string; fetch?: typeof fetch } = {}): Promise<boolean> {
+  const secretKey = options.secretKey ?? process.env.CLERK_SECRET_KEY;
+  if (!secretKey) return false;
+  try {
+    const response = await (options.fetch ?? fetch)(`${BASE}/sessions/${encodeURIComponent(sessionId)}/revoke`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${secretKey}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+      cache: "no-store",
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
 }
 
 let current: ClerkApi | undefined;

@@ -1681,6 +1681,23 @@ input[type="radio"] {
   gap: var(--space-sm);
 }
 
+// One of the two deletions, with its own heading and confirmation
+.delete-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  width: 100%;
+
+  > .gdpr-text {
+    margin: 0;
+  }
+
+  .danger-panel .gdpr-text {
+    margin-bottom: var(--space-md);
+  }
+}
+
 // A heading inside a settings section's body, under the section's own heading
 .settings-subheading {
   margin: var(--space-md) 0 0;

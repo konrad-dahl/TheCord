@@ -83,7 +83,7 @@ let sent: MailMessage[];
 /** The sign-in sync of one request that carried this browser id. */
 async function signIn(browserId: string | null) {
   resetSessionSync();
-  await syncSession(db.users.get("u1") as never, { sessionId: "s1", browserId, userAgent: UA, place: "Uppsala, SE" });
+  await syncSession(db.users.get("u1") as never, { sessionId: "s1", browserId, userAgent: UA });
   await settleMail();
 }
 const newBrowserEvents = () => db.events.filter((e) => e.kind === "SIGN_IN_NEW_BROWSER");

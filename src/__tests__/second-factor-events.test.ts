@@ -43,7 +43,8 @@ import { recordSecurityChanges } from "@/lib/session-sync";
 const db = prisma as any;
 const START = new Date("2026-12-15T10:00:00Z");
 const FIREFOX = "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0";
-const HEADERS = { "user-agent": FIREFOX, "cf-ipcountry": "SE", "cf-ipcity": "Uppsala" };
+// Cloudflare is not in front of the app, so whoever sends a request can put anything in its place headers
+const HEADERS = { "user-agent": FIREFOX, "cf-ipcountry": "Call 0700000000", "cf-ipcity": "Your account is closed" };
 
 const call = async (handler: (request: NextRequest, context: never) => Promise<Response>, body?: unknown, context: unknown = { params: Promise.resolve({}) }) => {
   const cookie = session.jar.thecord_2fa ? { cookie: `thecord_2fa=${session.jar.thecord_2fa}` } : {};
@@ -112,6 +113,15 @@ async function addPasskey(name = "Laptop", device = new FakeAuthenticator()) {
 }
 
 describe("turning the authenticator app on", () => {
+  it("mails nothing of the place headers a caller sends", async () => {
+    await enrol();
+    expect(sent).toHaveLength(1);
+    for (const part of [sent[0].subject, sent[0].text, sent[0].html]) {
+      expect(part).not.toMatch(/your account is closed/i);
+      expect(part).not.toMatch(/call 0700000000/i);
+    }
+  });
+
   it("writes the app and its codes to the log, in one mail that names the browser and where the log is in both languages", async () => {
     const { confirm } = await enrol();
     expect(confirm.status).toBe(200);
@@ -122,7 +132,6 @@ describe("turning the authenticator app on", () => {
     expect(sent[0].text).toContain("An authenticator app was set up for your account");
     expect(sent[0].text).toContain("Backup codes were made for your account");
     expect(sent[0].text).toContain("Device: Firefox on Linux");
-    expect(sent[0].text).toContain("Place: Uppsala, SE");
     expect(sent[0].text).toContain("thecord.konradsystems.se/en/settings");
     expect(sent[0].text).toContain("thecord.konradsystems.se/settings");
     expect(sent[0].text).toContain("If it was not, someone else has your sign-in");
@@ -319,7 +328,6 @@ describe("a backup code spent and the lock", () => {
     expect(kinds()).toEqual(["SECOND_FACTOR_ADDED", "BACKUP_CODES_REGENERATED", "SECOND_FACTOR_LOCKED"]);
     expect(sent).toHaveLength(2);
     expect(sent[1].subject).toContain("The second step of your account was locked after five wrong codes");
-    expect(sent[1].text).toContain("Place: Uppsala, SE");
   });
 
   it("makes one lock and one line of requests that arrive together", async () => {
@@ -356,12 +364,12 @@ describe("together with the comparison against Clerk", () => {
     const own = kinds().length;
     expect(own).toBe(3);
     // The next sign-in looks at Clerk, whose lists did not move: nothing is added to the log or the mail
-    await recordSecurityChanges(row(), clerk(), { device: "Firefox on Linux", place: null });
+    await recordSecurityChanges(row(), clerk(), { device: "Firefox on Linux" });
     await settleMail();
     expect(kinds()).toHaveLength(own);
     const mails = sent.length;
     // A passkey added at Clerk is Clerk's own change: one line, marked, one mail that says so
-    await recordSecurityChanges(row(), clerk({ passkeys: ["pk_clerk"] }), { device: "Chrome on Windows", place: null });
+    await recordSecurityChanges(row(), clerk({ passkeys: ["pk_clerk"] }), { device: "Chrome on Windows" });
     await settleMail();
     expect(db.securityEvent.rows.at(-1)).toMatchObject({ kind: "PASSKEY_ADDED", detail: "at-clerk" });
     expect(sent).toHaveLength(mails + 1);

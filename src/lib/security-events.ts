@@ -51,7 +51,6 @@ export interface RecordOptions {
   detail?: string | null;
   browserHash?: string | null;
   device?: string | null;
-  place?: string | null;
   /** False writes the row and sends nothing (the first browser of an account that has just been made). */
   mail?: boolean;
   /** The change is part of the person's first set-up: its mail waits for the set-up window and says everything that was added (lib/security-mail.ts). */
@@ -66,7 +65,7 @@ export interface RecordOptions {
  * sign-in or a request fails. A kind whose row could not be written is not mailed.
  *
  * Events of an alert kind (SECURITY_ALERT_KINDS in lib/security-mail.ts) are also mailed to the person, all of one call as one
- * mail, with the `device` and `place` of the request that saw them (neither is stored): the mail is queued after the rows are
+ * mail, with the `device` of the request that saw them: the mail is queued after the rows are
  * written and is never waited for. Call it after the change has been made, so a change that failed writes nothing.
  */
 export async function recordSecurityEvent(
@@ -92,7 +91,7 @@ export async function recordSecurityEvent(
     }
   }
   if (written.length && options.mail !== false) {
-    queueSecurityAlert(userId, written, { device: options.device ?? null, place: options.place ?? null }, { setup: options.setup, atClerk: options.atClerk });
+    queueSecurityAlert(userId, written, { device: options.device ?? null }, { setup: options.setup, atClerk: options.atClerk });
   }
 }
 

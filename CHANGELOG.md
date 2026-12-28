@@ -8,6 +8,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- The security email no longer names a place. It was read from request headers that anybody who sends a request can fill in with their own words.
 - Downloading your data asks for the second step again when the last one is older than ten minutes, as deleting does.
 - An encrypted group whose page closed before the device stored it is finished or replaced the next time its maker opens the server, instead of staying closed to everyone.
 

@@ -35,8 +35,6 @@ export interface SessionContext {
   /** The id in the browser's own cookie, as the proxy forwarded it; null when there is none. */
   browserId: string | null;
   userAgent: string | null;
-  /** The country and city Cloudflare put on the request (requestPlace), for the mail about a new device; null when unknown. */
-  place?: string | null;
 }
 
 /** What was found of a session: whether it may have an account, and the row as it is after the copy (for the call that looked). */
@@ -77,7 +75,7 @@ function readState(value: Prisma.JsonValue | null | undefined): SecurityState | 
 export async function recordSecurityChanges(
   user: Pick<User, "id" | "securityState">,
   clerk: ClerkUserState,
-  origin: RequestOrigin = { device: null, place: null },
+  origin: RequestOrigin = { device: null },
 ): Promise<string[]> {
   const before = readState(user.securityState);
   const now: SecurityState = {
@@ -143,7 +141,6 @@ async function noteBrowser(user: User, context: SessionContext): Promise<void> {
     detail: device,
     browserHash,
     device,
-    place: context.place ?? null,
     mail: user.securityState != null,
   });
 }
@@ -162,7 +159,7 @@ async function look(user: User, context: SessionContext): Promise<Verdict> {
   }
   const row = await copyProfile(user, clerk);
   await noteBrowser(row, context);
-  await recordSecurityChanges(row, clerk, { device: browserLabel(context.userAgent), place: context.place ?? null });
+  await recordSecurityChanges(row, clerk, { device: browserLabel(context.userAgent) });
   return { allowed: true, row, until: Date.now() + SEEN_FOR_MS };
 }
 

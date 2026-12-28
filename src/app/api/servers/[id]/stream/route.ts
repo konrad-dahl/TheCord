@@ -10,7 +10,6 @@ import { registerGuardedStream } from "@/lib/realtime/stream-guard";
 import { readSession } from "@/lib/second-factor/session";
 import { BROWSER_HEADER, hashBrowserId } from "@/lib/browser-id";
 import { browserLabel } from "@/lib/security-events";
-import { requestPlace } from "@/lib/security-mail";
 import { STREAM_SUPERSEDED_FRAME } from "@/lib/realtime/superseded";
 
 // A long-lived response held in this process: it needs Node, and it must never be cached or prerendered.
@@ -114,7 +113,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
     // What the stream guard asks Clerk about: the session this stream was opened under, and the browser it was opened in
     const browserId = headersList.get(BROWSER_HEADER);
     const meta = { kind: "server", clerkId: user.clerkId, sessionId, browserHash: browserId ? hashBrowserId(browserId) : null,
-      device: browserLabel(headersList.get("user-agent")), place: requestPlace(headersList) };
+      device: browserLabel(headersList.get("user-agent")) };
 
     const encoder = new TextEncoder();
     let finish = () => {};

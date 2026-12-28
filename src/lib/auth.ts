@@ -17,7 +17,6 @@ import { BROWSER_HEADER } from "./browser-id";
 import { currentSessionId } from "./session-id";
 import { isClerkUserId } from "./clerk-api";
 import { syncSession } from "./session-sync";
-import { requestPlace } from "./security-mail";
 import { Prisma } from "@prisma/client";
 import { onChatOrigin, startUrl } from "./chat-origin";
 import { chatSessionOf } from "./chat-session";
@@ -206,7 +205,7 @@ async function loadChatUser(headers: Headers): Promise<User | null> {
   if (!identity) return null;
   const user = await store.findByClerkId(identity.clerkId);
   if (!user || user.orphanedAt) return null;
-  return syncSession(user, { sessionId: identity.sessionId, browserId: headers.get(BROWSER_HEADER), userAgent: headers.get("user-agent"), place: requestPlace(headers) });
+  return syncSession(user, { sessionId: identity.sessionId, browserId: headers.get(BROWSER_HEADER), userAgent: headers.get("user-agent") });
 }
 
 async function loadUser(headers: Headers, options: SessionOptions): Promise<User | null> {
@@ -222,7 +221,7 @@ async function loadUser(headers: Headers, options: SessionOptions): Promise<User
   // and the name are copied, a new browser and a change of sign-in methods are logged (lib/session-sync.ts)
   const sessionId = await currentSessionId();
   if (!sessionId) return user.orphanedAt ? null : user;
-  return syncSession(user, { sessionId, browserId: headers.get(BROWSER_HEADER), userAgent: headers.get("user-agent"), place: requestPlace(headers) });
+  return syncSession(user, { sessionId, browserId: headers.get(BROWSER_HEADER), userAgent: headers.get("user-agent") });
 }
 
 /** What an API route gets from getAcceptedUser: the user to act for, or the answer to send. */

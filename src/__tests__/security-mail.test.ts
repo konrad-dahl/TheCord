@@ -1,6 +1,6 @@
 // @vitest-environment node
 // The mail about a change to a person's sign-in: one test per alert kind with a fake mail client, what the mail says (device,
-// place, link to the log), the kinds that send nothing, a send that fails (tried once more, never blocking), and the Brevo
+// link to the log), the kinds that send nothing, a send that fails (tried once more, never blocking), and the Brevo
 // client's own request over a fake fetch. The sign-in sync runs for real over a fake Clerk and an in-memory table.
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import type { ClerkUserState } from "@/lib/clerk-api";
@@ -25,7 +25,7 @@ import { setClerkApi } from "@/lib/clerk-api";
 import { brevoClient, setMailClient, type MailMessage } from "@/lib/mail";
 import { recordSecurityChanges, resetSessionSync, syncSession } from "@/lib/session-sync";
 import { SECURITY_EVENT_KINDS, recordSecurityEvent } from "@/lib/security-events";
-import { SECURITY_ALERT_KINDS, SETUP_WINDOW_MS, queueSecurityAlert, requestPlace, securityLogAddresses, securityMail, setMailRetryDelay, setSetupWindow, settleMail, type SecurityAlertKind } from "@/lib/security-mail";
+import { SECURITY_ALERT_KINDS, SETUP_WINDOW_MS, queueSecurityAlert, securityLogAddresses, securityMail, setMailRetryDelay, setSetupWindow, settleMail, type SecurityAlertKind } from "@/lib/security-mail";
 
 const clerkState = (over: Partial<ClerkUserState> = {}): ClerkUserState => ({
   id: "user_1",
@@ -40,7 +40,7 @@ const clerkState = (over: Partial<ClerkUserState> = {}): ClerkUserState => ({
 });
 
 const UA = "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0";
-const origin = { device: "Firefox on Linux", place: "Uppsala, SE" };
+const origin = { device: "Firefox on Linux" };
 const person = () => db.users.get("u1")!;
 let sent: MailMessage[];
 let failures: number;
@@ -78,13 +78,12 @@ describe("each alert kind sends one mail", () => {
   it("SIGN_IN_NEW_BROWSER: a browser the account was not seen in", async () => {
     await known();
     setClerkApi({ getUser: async () => ({ status: "found", user: clerkState() }), getSession: async () => ({ status: "active" }) });
-    await syncSession(person() as never, { sessionId: "s1", browserId: "b".repeat(32), userAgent: UA, place: "Uppsala, SE" });
+    await syncSession(person() as never, { sessionId: "s1", browserId: "b".repeat(32), userAgent: UA });
     await settleMail();
     expect(sent).toHaveLength(1);
     expect(sent[0].to).toBe("a@example.test");
     expect(sent[0].text).toContain("A new device signed in to your account");
     expect(sent[0].text).toContain("Device: Firefox on Linux");
-    expect(sent[0].text).toContain("Place: Uppsala, SE");
     for (const part of [sent[0].text, sent[0].html]) {
       expect(part).toContain("thecord.konradsystems.se/en/settings");
       expect(part).toContain("thecord.konradsystems.se/settings");
@@ -112,7 +111,6 @@ describe("each alert kind sends one mail", () => {
       expect(sent[0].subject).toContain(words);
       expect(sent[0].text).toContain("hos Clerk");
       expect(sent[0].text).toContain("Device: Firefox on Linux");
-      expect(sent[0].text).toContain("Place: Uppsala, SE");
       expect(sent[0].text).toContain("/en/settings");
     });
   }
@@ -148,10 +146,15 @@ describe("each alert kind sends one mail", () => {
     for (const kind of SECURITY_ALERT_KINDS) expect(SECURITY_EVENT_KINDS).toContain(kind);
   });
 
-  it("says unknown when the request has no device or place, and writes nothing of markup into the mail", async () => {
-    await recordSecurityEvent("u1", "PASSKEY_ADDED", { device: "<b>x</b>", place: null });
+  it("says unknown when the request has no device", async () => {
+    await recordSecurityEvent("u1", "PASSKEY_ADDED", { device: null });
     await settleMail();
-    expect(sent[0].text).toContain("Place: Unknown");
+    expect(sent[0].text).toContain("Device: Unknown");
+  });
+
+  it("writes nothing of markup into the mail", async () => {
+    await recordSecurityEvent("u1", "PASSKEY_ADDED", { device: "<b>x</b>" });
+    await settleMail();
     expect(sent[0].html).not.toContain("<b>x</b>");
     expect(sent[0].html).toContain("&lt;b&gt;x&lt;/b&gt;");
   });
@@ -173,12 +176,11 @@ describe("one mail for what was done together", () => {
 
   it("names every device that was seen, once, when the lines came from more than one", () => {
     const mail = securityMail(
-      { kinds: ["SECOND_FACTOR_ADDED", "PASSKEY_ADDED"], origins: [origin, origin, { device: "Chrome on Windows", place: null }] },
+      { kinds: ["SECOND_FACTOR_ADDED", "PASSKEY_ADDED"], origins: [origin, origin, { device: "Chrome on Windows" }] },
       "a@example.test",
       {},
     );
     expect(mail.text).toContain("Device: Firefox on Linux / Chrome on Windows");
-    expect(mail.text).toContain("Place: Uppsala, SE");
   });
 
   it("holds a set-up's first mail for the window and takes what else is mailed in it, and a later change is sent at once", async () => {
@@ -288,17 +290,6 @@ describe("a send that fails", () => {
     release();
     await settleMail();
     expect(sent).toHaveLength(1);
-  });
-});
-
-describe("the place of a request", () => {
-  it("is the city and the country Cloudflare sends, the country alone, or nothing", () => {
-    const headers = (values: Record<string, string>) => new Headers(values);
-    expect(requestPlace(headers({ "cf-ipcountry": "se", "cf-ipcity": "Uppsala" }))).toBe("Uppsala, SE");
-    expect(requestPlace(headers({ "cf-ipcountry": "SE", "cf-ipcity": "Malm%C3%B6" }))).toBe("Malmö, SE");
-    expect(requestPlace(headers({ "cf-ipcountry": "SE" }))).toBe("SE");
-    expect(requestPlace(headers({ "cf-ipcountry": "XX" }))).toBeNull();
-    expect(requestPlace(headers({}))).toBeNull();
   });
 });
 

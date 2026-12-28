@@ -58,7 +58,7 @@ async function defaultUserRead(personId: string, clerk: ClerkUserState, stream?:
   const { prisma } = await import("@/lib/prisma");
   const { recordSecurityChanges } = await import("@/lib/session-sync");
   const row = await prisma.user.findUnique({ where: { id: personId }, select: { id: true, securityState: true } });
-  if (row) await recordSecurityChanges(row, clerk, { device: stream?.device ?? null, place: stream?.place ?? null });
+  if (row) await recordSecurityChanges(row, clerk, { device: stream?.device ?? null });
 }
 
 const globalForGuard = globalThis as unknown as {

@@ -12,8 +12,8 @@ import { SITE } from "@/site/routes";
  * same window.
  *
  * Each change is one mail, sent through Brevo (lib/mail.ts) to the address on the account, with the device (the browser's name
- * from its User-Agent), the place (the country and the city Cloudflare puts on the request), what to do if it was not the person
- * and where the log is in Settings. A change that writes more than one line (an authenticator app is set up and its backup
+ * from its User-Agent), what to do if it was not the person and where the log is in Settings. It names no place: no proxy in front
+ * of the app adds one, so a place read from the request's headers would be whatever the sender of the request wrote there. A change that writes more than one line (an authenticator app is set up and its backup
  * codes are made) is still one mail, and so is a first set-up: the mails of a person's set-up that fall inside one window
  * (SETUP_WINDOW_MS) are collected and sent as one that says everything that was added. Every line stays in the log. A send is
  * never waited for by the action that caused it, a failed one is logged and tried once more, and a second failure is logged and
@@ -34,40 +34,9 @@ export type SecurityAlertKind = (typeof SECURITY_ALERT_KINDS)[number];
 
 export const isAlertKind = (kind: SecurityEventKind): kind is SecurityAlertKind => (SECURITY_ALERT_KINDS as readonly string[]).includes(kind);
 
-/** Where and on what the request that showed the event came from, as short plain text (either may be unknown). */
+/** On what the request that showed the event came from, as short plain text (may be unknown). */
 export interface RequestOrigin {
   device: string | null;
-  place: string | null;
-}
-
-const CITY_HEADER = "cf-ipcity";
-const COUNTRY_HEADER = "cf-ipcountry";
-const MAX_PLACE_PART = 60;
-
-function clean(value: string | null | undefined): string | null {
-  if (!value) return null;
-  let text = value;
-  try {
-    text = decodeURIComponent(value);
-  } catch {
-    // not percent-encoded: used as it came
-  }
-  // Control characters and markup never reach a mail; what is left is cut short
-  text = text.replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_PLACE_PART);
-  return text || null;
-}
-
-/**
- * The place of a request as "City, CC": Cloudflare's `CF-IPCountry` (always set; XX is unknown and T1 is Tor) and `CF-IPCity`
- * (set when the zone's "Add visitor location headers" is on; it is a Cloudflare setting and not a Clerk one). Nothing else of
- * the address is read, and the address itself is never kept. Null when neither says anything.
- */
-export function requestPlace(headers: Pick<Headers, "get">): string | null {
-  const country = clean(headers.get(COUNTRY_HEADER))?.toUpperCase() ?? null;
-  const city = clean(headers.get(CITY_HEADER));
-  const code = country && country !== "XX" && country !== "T1" ? country : null;
-  if (city && code) return `${city}, ${code}`;
-  return city ?? code;
 }
 
 type Lang = "en" | "sv";
@@ -146,7 +115,7 @@ export function securityLogAddresses(env: Record<string, string | undefined> = p
   return { en: `${main}/en/settings`, sv: `${main}/settings` };
 }
 
-/** What the mail is about: the kinds that happened (in the order they did), where they were seen and whether it was at Clerk. */
+/** What the mail is about: the kinds that happened (in the order they did), on what they were seen and whether it was at Clerk. */
 export interface SecurityChange {
   kinds: readonly SecurityAlertKind[];
   origins: readonly RequestOrigin[];
@@ -167,13 +136,12 @@ function headline(change: SecurityChange, lang: Lang): { head: string; lines: st
 }
 
 const UNKNOWN: Words = { en: "Unknown", sv: "Okänd" };
-const LABELS = { en: { device: "Device", place: "Place", open: "To see your security log, open TheCord yourself and go to Settings:" }, sv: { device: "Enhet", place: "Plats", open: "Vill du se din säkerhetslogg öppnar du TheCord själv och går till Inställningar:" } } as const;
+const LABELS = { en: { device: "Device", open: "To see your security log, open TheCord yourself and go to Settings:" }, sv: { device: "Enhet", open: "Vill du se din säkerhetslogg öppnar du TheCord själv och går till Inställningar:" } } as const;
 
-/** The device and the place of the change: what was seen, once each, and "Unknown" when the request said nothing. */
-function whereOf(origins: readonly RequestOrigin[], lang: Lang): { device: string; place: string } {
+/** The device of the change: each one seen, once, and "Unknown" when the request said nothing. */
+function deviceOf(origins: readonly RequestOrigin[], lang: Lang): string {
   const devices = unique(origins.map((origin) => origin.device).filter((value): value is string => Boolean(value)));
-  const places = unique(origins.map((origin) => origin.place).filter((value): value is string => Boolean(value)));
-  return { device: devices.join(" / ") || UNKNOWN[lang], place: places.join(" / ") || UNKNOWN[lang] };
+  return devices.join(" / ") || UNKNOWN[lang];
 }
 
 /** The look of the mail: the app's charcoal and mustard in the dark, a warm paper in the light, with the system's own fonts. */
@@ -202,7 +170,6 @@ const FONT = "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 /** One language's part of the HTML. Everything the person reads is escaped, and the address is text and not a link (see securityLogAddresses). */
 function htmlSection(change: SecurityChange, lang: Lang, address: string): string {
   const { head, lines } = headline(change, lang);
-  const where = whereOf(change.origins, lang);
   const label = LABELS[lang];
   const list = lines.length
     ? `<ul class="tc-text" style="margin:0 0 16px;padding:0 0 0 20px;font-size:15px;line-height:1.55;color:#1b1a19;">${lines.map((line) => `<li style="margin:0 0 4px;">${escapeHtml(line)}</li>`).join("")}</ul>`
@@ -211,8 +178,7 @@ function htmlSection(change: SecurityChange, lang: Lang, address: string): strin
     `<h1 class="tc-text" style="margin:0 0 14px;font-size:20px;line-height:1.3;font-weight:650;color:#1b1a19;font-family:${FONT};">${escapeHtml(head)}</h1>`,
     list,
     `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px;font-size:15px;line-height:1.5;font-family:${FONT};">`,
-    `<tr><td class="tc-muted" width="72" style="width:72px;padding:0 16px 2px 0;color:#5c5448;">${label.device}</td><td class="tc-text" style="padding:0 0 2px;color:#1b1a19;">${escapeHtml(where.device)}</td></tr>`,
-    `<tr><td class="tc-muted" width="72" style="width:72px;padding:0 16px 0 0;color:#5c5448;">${label.place}</td><td class="tc-text" style="padding:0;color:#1b1a19;">${escapeHtml(where.place)}</td></tr>`,
+    `<tr><td class="tc-muted" width="72" style="width:72px;padding:0 16px 0 0;color:#5c5448;">${label.device}</td><td class="tc-text" style="padding:0;color:#1b1a19;">${escapeHtml(deviceOf(change.origins, lang))}</td></tr>`,
     "</table>",
     `<p class="tc-text" style="margin:0 0 22px;font-size:15px;line-height:1.6;color:#1b1a19;text-wrap:pretty;font-family:${FONT};">${escapeHtml(adviceFor(change.kinds)[lang])}</p>`,
     `<p class="tc-text" style="margin:0;font-size:15px;line-height:1.6;color:#1b1a19;font-family:${FONT};">${escapeHtml(label.open)}<br><strong>${escapeHtml(address)}</strong></p>`,
@@ -228,13 +194,11 @@ export function securityMail(change: SecurityChange, to: string, env: Record<str
   const en = headline(change, "en");
   const sv = headline(change, "sv");
   const textSection = (lang: Lang, parts: { head: string; lines: string[] }) => {
-    const where = whereOf(change.origins, lang);
     return [
       `${parts.head}.`,
       ...(parts.lines.length ? ["", ...parts.lines.map((line) => `- ${line}`)] : []),
       "",
-      `${LABELS[lang].device}: ${where.device}`,
-      `${LABELS[lang].place}: ${where.place}`,
+      `${LABELS[lang].device}: ${deviceOf(change.origins, lang)}`,
       "",
       adviceFor(change.kinds)[lang],
       "",

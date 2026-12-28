@@ -439,6 +439,54 @@ describe("the identity screens are reachable from the page", () => {
     await first.unmount();
   });
 
+  it("removes a lost device from the list under Encryption, and the server refuses it from then on", async () => {
+    await setUp("alice");
+    await setUp("bob");
+    // the phone: a second device, certified by the first, and in the conversation
+    const first = await mount("alice");
+    await settle(() => !!composer(), "the composer");
+    const phone = await engineFor("alice", browsers.set("alice-phone", newBrowser()).get("alice-phone")!);
+    await phone.open();
+    const { code } = await phone.requestEnrolment();
+    await typeInto(document.querySelector<HTMLInputElement>(".direct-encryption input[type=text]")!, code);
+    await click(button(dictionary.en.e2ee.approveButton));
+    await settle(() => /The device was added/.test(text()), "the approval");
+    await phone.completeEnrolment();
+    const phoneId = (await phone.open()).deviceId;
+    const groupId = db.current.tables.e2eeDirect.rows[0].groupId;
+    await first.unmount();
+
+    // the page opened again adds the phone to the conversation
+    const again = await mount("alice");
+    await settle(() => db.current.tables.e2eeGroupMember.rows.some((r) => r.groupId === groupId && r.deviceId === phoneId), "the phone in the conversation");
+    await phone.joinWelcomesNow();
+    await settle(() => !!document.querySelector("[data-device-list] li"), "the list of devices");
+    const rows = () => [...document.querySelectorAll("[data-device-list] li")];
+    await settle(() => rows().length === 2, "both devices");
+    // this device has no button: it cannot remove itself
+    const mine = rows().find((li) => li.textContent?.includes(dictionary.en.e2ee.devicesThis))!;
+    expect(mine.querySelector("button")).toBeNull();
+    const other = rows().find((li) => li !== mine)!;
+    expect(other.textContent).toContain(phoneId.slice(0, 8));
+    // one click asks, and nothing is removed until it is confirmed
+    await click(other.querySelector("button"));
+    expect(db.current.tables.e2eeDevice.rows.find((d) => d.id === phoneId).revokedAt).toBeNull();
+    await click(button(dictionary.en.e2ee.devicesConfirm));
+    await settle(() => rows().length === 1, "the phone gone from the list");
+    expect(text()).toContain(dictionary.en.e2ee.devicesRemoved);
+
+    expect(db.current.tables.e2eeDevice.rows.find((d) => d.id === phoneId).revokedAt).toBeInstanceOf(Date);
+    await settle(() => !db.current.tables.e2eeGroupMember.rows.some((r) => r.deviceId === phoneId), "the phone out of every group");
+    const asPhone = await routeFetch("alice")(`/api/e2ee/groups/${groupId}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "http://localhost" },
+      body: JSON.stringify({ deviceId: phoneId, epoch: Number(db.current.tables.e2eeGroup.rows.find((g) => g.id === groupId).epoch), clientId: webcrypto.randomUUID(), ciphertext: "AAAA" }),
+    });
+    expect(asPhone.status).toBe(403);
+    expect((await phone.open()).state).toBe("removed");
+    await again.unmount();
+  });
+
   it("warns, with both safety numbers, when the other person's key has changed, and goes on once it is accepted", async () => {
     await setUp("alice");
     await setUp("bob");

@@ -114,8 +114,8 @@ export class E2eeApi {
     return (await this.account()).devices;
   }
   /** The caller's own id (what their certificates name) and their devices, revoked ones included. */
-  async account(): Promise<{ userId: string; devices: { deviceId: string; certificate: string; revokedAt: string | null }[] }> {
-    return (await this.call<{ userId: string; devices: { deviceId: string; certificate: string; revokedAt: string | null }[] }>("GET", "/devices")).data;
+  async account(): Promise<{ userId: string; devices: { deviceId: string; certificate: string; createdAt: string; revokedAt: string | null }[] }> {
+    return (await this.call<{ userId: string; devices: { deviceId: string; certificate: string; createdAt: string; revokedAt: string | null }[] }>("GET", "/devices")).data;
   }
   async revokeDevice(deviceId: string): Promise<void> {
     await this.call("DELETE", `/devices/${deviceId}`);

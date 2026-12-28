@@ -25,5 +25,8 @@ export type IdentityClient = Pick<
 export type IdentityEvent = { type: string; id?: string };
 export type Subscribe = (handler: (event: IdentityEvent) => void) => () => void;
 
+/** What the list of the person's devices uses. */
+export type DevicesClient = Pick<E2eeClient, "devices" | "revokeDevice">;
+
 /** What the history block uses of the device: the transfer of history between the person's own devices (`dm.requestHistory` and the rest). */
 export type HistoryClient = { dm: Pick<E2eeClient["dm"], "requestHistory" | "historyRequests" | "approveHistory" | "receiveHistory"> };

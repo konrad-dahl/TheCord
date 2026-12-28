@@ -5651,6 +5651,39 @@ input[type="search"].emoji-picker-search {
   font-weight: var(--font-weight-medium);
 }
 
+.device-list {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li + li {
+    margin-top: var(--space-sm);
+  }
+}
+
+.device-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.device-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-sm);
+}
+
+.device-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
+}
+
 .direct-row-text {
   min-width: 0;
   overflow: hidden;

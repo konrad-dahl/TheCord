@@ -7,6 +7,7 @@ import { Panel, usePanels } from "@/components/chat/Panels";
 import Icon from "@/components/Icon";
 import ApproveDevice from "@/components/e2ee/ApproveDevice";
 import DeviceHistory from "@/components/e2ee/DeviceHistory";
+import DeviceList from "@/components/e2ee/DeviceList";
 import ContactKeyWarning from "@/components/e2ee/ContactKeyWarning";
 import { useE2ee } from "@/components/e2ee/E2eeProvider";
 import IdentitySetup from "@/components/e2ee/IdentitySetup";
@@ -109,6 +110,9 @@ export default function EncryptedDirectWorkspace({
   // Counts up each time this device read the group of the person's own devices: the history block looks again then (no timer)
   const [historyRead, setHistoryRead] = useState(0);
   const markHistoryRead = useCallback(() => setHistoryRead((n) => n + 1), []);
+  // Counts up when the list of the person's devices should be read again: the block was opened, or a device was just added
+  const [devicesRead, setDevicesRead] = useState(0);
+  const markDevicesRead = useCallback(() => setDevicesRead((n) => n + 1), []);
 
   const latestList = useRef(0);
   const refreshList = useCallback(async () => {
@@ -239,9 +243,17 @@ export default function EncryptedDirectWorkspace({
           <ConversationList conversations={conversations} activeId={activeId} viewer={{ id: viewer.id, name: viewer.name }} now={now} />
           {/* A device that holds the identity approves a new device of the person's here: the code the new one shows is typed in */}
           {client && ready && (
-            <details className="direct-encryption">
+            <details className="direct-encryption" onToggle={(event) => event.currentTarget.open && markDevicesRead()}>
               <summary className="direct-encryption-summary">{t.direct.encryptionTitle}</summary>
-              <ApproveDevice client={client} subscribe={subscribe} onApproved={() => void client.dm.syncDevices().catch(() => undefined).then(refreshList)} />
+              <ApproveDevice
+                client={client}
+                subscribe={subscribe}
+                onApproved={() => {
+                  markDevicesRead();
+                  void client.dm.syncDevices().catch(() => undefined).then(refreshList);
+                }}
+              />
+              <DeviceList client={client} refresh={devicesRead} />
               <DeviceHistory client={client} refresh={historyRead} onTaken={() => void refreshList()} />
             </details>
           )}

@@ -429,6 +429,75 @@ describe("a new device certified by a device the person has", () => {
   });
 });
 
+describe("a device that is revoked", () => {
+  /** Alice's two certified devices, Bob's one, and the group of the server with all three in it. */
+  async function threeInAGroup() {
+    const a1 = await tab(aliceBrowser, "alice");
+    const first = await provision(a1);
+    const second = newBrowser();
+    const a2 = await tab(second, "alice");
+    await a2.open();
+    await a1.approveEnrolment((await a2.requestEnrolment()).code);
+    await a2.completeEnrolment();
+    const lost = (await a2.open()).deviceId;
+    const b = await tab(bobBrowser, "bob");
+    await provision(b);
+    const { groupId } = await a1.createGroup("s1");
+    await a1.addDevices(groupId, A);
+    await a1.addDevices(groupId, B);
+    await a2.joinWelcomesNow();
+    await b.joinWelcomesNow();
+    return { a1, a2, b, groupId, first: first.deviceId, lost };
+  }
+
+  it("is listed with the others, and after it is removed the server and the group refuse it", async () => {
+    const { a1, a2, b, groupId, first, lost } = await threeInAGroup();
+    expect((await a1.devices()).map((d) => [d.deviceId, d.current])).toEqual([[first, true], [lost, false]]);
+    expect((await a1.devices()).every((d) => typeof d.addedAt === "string")).toBe(true);
+
+    await a1.revokeDevice(lost);
+
+    expect((await a1.devices()).map((d) => d.deviceId)).toEqual([first]);
+    expect((await logOf(A)).devices.map((d) => d.deviceId)).toEqual([first]);
+    // the server refuses it, whatever it asks with
+    const as = (path: string, body?: object) => routeFetch("alice")(`/api/e2ee${path}`, body ? { method: "POST", headers: { "content-type": "application/json", origin: "http://localhost" }, body: JSON.stringify(body) } : undefined).then((r) => r.status);
+    expect(await as(`/groups/${groupId}/messages`, { deviceId: lost, epoch: (await a1.groups())[0].epoch, clientId: crypto.randomUUID(), ciphertext: b64(randomBytes(40)) })).toBe(403);
+    expect(await as(`/welcomes?deviceId=${lost}`)).toBe(404);
+    expect(await as(`/groups?deviceId=${lost}`)).toBe(404);
+    // and it says so itself
+    expect((await a2.open()).state).toBe("removed");
+    await expect(a2.send(groupId, bytes("from the lost phone"))).rejects.toThrow(/evicted|removed/);
+    // the group moved on without it: what is said now is not for its keys
+    expect((await a1.groups())[0].devices).not.toContain(lost);
+    await a1.send(groupId, bytes("after it was removed"));
+    expect((await b.receive(groupId)).map((m) => str(m.plaintext))).toEqual(["after it was removed"]);
+    expect((await a2.receive(groupId)).map((m) => str(m.plaintext))).not.toContain("after it was removed");
+  });
+
+  it("is still listed, and can be removed, when only the signed list or only the server has let it go", async () => {
+    const { a1, first, lost } = await threeInAGroup();
+    // the server hides a device that the signed list still names: it is shown, since other people would still accept it
+    const row = db.current.tables.e2eeDevice.rows.find((r) => r.id === lost);
+    row.revokedAt = new Date();
+    expect((await a1.devices()).map((d) => d.deviceId)).toEqual([first, lost]);
+    // removing it then is not an error, and takes it out of the list
+    await a1.revokeDevice(lost);
+    expect((await logOf(A)).devices.map((d) => d.deviceId)).toEqual([first]);
+    // the list let it go and the server did not: it is shown until it is removed there too
+    row.revokedAt = null;
+    expect((await a1.devices()).map((d) => d.deviceId)).toEqual([first, lost]);
+    await a1.revokeDevice(lost);
+    expect(row.revokedAt).toBeInstanceOf(Date);
+    expect((await a1.devices()).map((d) => d.deviceId)).toEqual([first]);
+  });
+
+  it("is not the device that is doing the removing", async () => {
+    const { a1, first } = await threeInAGroup();
+    await expect(a1.revokeDevice(first)).rejects.toThrow(/own device/);
+    expect((await logOf(A)).devices).toHaveLength(2);
+  });
+});
+
 describe("a server that lies to a client", () => {
   async function pair() {
     const a = await tab(aliceBrowser, "alice");

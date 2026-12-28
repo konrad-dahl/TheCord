@@ -27,6 +27,7 @@ export const METHODS = [
   "cancelEnrolment",
   "waitingEnrolments",
   "approveEnrolment",
+  "devices",
   "revokeDevice",
   "rotateRecoveryKey",
   "addPasskeyUnlock",

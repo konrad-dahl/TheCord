@@ -1,4 +1,4 @@
-import type { ContactStatus, Delivered, DeviceState, GroupSummary, Received } from "./engine";
+import type { ContactStatus, Delivered, DeviceState, GroupSummary, OwnDevice, Received } from "./engine";
 import type { ConversationView, ExportDocument, MessageView, ReportEvidence, SearchHit } from "./dm";
 import type { FileRef } from "./dm-protocol";
 import type { ChannelMessageView, ChannelSearchHit, OpenResult, ServerUnread } from "./channels";
@@ -242,8 +242,13 @@ export class E2eeClient {
   approveEnrolment(code: string) {
     return this.call({ method: "approveEnrolment", args: [code] }) as Promise<{ deviceId: string }>;
   }
+  /** The person's devices, this one first. */
+  devices() {
+    return this.call({ method: "devices", args: [] }) as Promise<OwnDevice[]>;
+  }
+  /** Removes one of the person's other devices; `pending` counts the groups that still hold its key. */
   revokeDevice(deviceId: string) {
-    return this.call({ method: "revokeDevice", args: [deviceId] }) as Promise<void>;
+    return this.call({ method: "revokeDevice", args: [deviceId] }) as Promise<{ pending: number }>;
   }
 
   // ---- contacts ----

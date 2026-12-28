@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ApproveDevice from "@/components/e2ee/ApproveDevice";
 import ContactKeyWarning from "@/components/e2ee/ContactKeyWarning";
+import DeviceList from "@/components/e2ee/DeviceList";
 import IdentitySetup from "@/components/e2ee/IdentitySetup";
 import NewDevice from "@/components/e2ee/NewDevice";
 import RecoveryKeySetup from "@/components/e2ee/RecoveryKeySetup";
@@ -223,6 +224,48 @@ describe("the device that approves", () => {
     await type(document.querySelector<HTMLInputElement>("input")!, "AAAA-AAAA-AAAA-AAAA");
     await click(button("Add the device"));
     expect(document.querySelector("[role=alert]")?.textContent).toBe(dictionary.en.e2ee.approveNoMatch);
+  });
+});
+
+describe("the list of the person's devices", () => {
+  const two = [
+    { deviceId: "aaaaaaaa-1111", addedAt: "2026-12-01T10:00:00.000Z", current: true },
+    { deviceId: "bbbbbbbb-2222", addedAt: null, current: false },
+  ];
+
+  it("asks before it removes, keeps the device when told to, and says what could not be done", async () => {
+    const revokeDevice = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ pending: 1 });
+    const devices = vi.fn().mockResolvedValueOnce(two).mockResolvedValueOnce(two).mockResolvedValue(two.slice(0, 1));
+    show(<DeviceList client={{ devices, revokeDevice }} refresh={0} />);
+    await flush();
+    await click(button(dictionary.en.e2ee.devicesRemove));
+    expect(document.activeElement).toBe(button(dictionary.en.e2ee.devicesConfirm));
+    await click(button(dictionary.en.e2ee.devicesKeep));
+    expect(document.activeElement).toBe(button(dictionary.en.e2ee.devicesRemove));
+    expect(revokeDevice).not.toHaveBeenCalled();
+    expect(button(dictionary.en.e2ee.devicesConfirm)).toBeUndefined();
+
+    await click(button(dictionary.en.e2ee.devicesRemove));
+    await click(button(dictionary.en.e2ee.devicesConfirm));
+    expect(revokeDevice).toHaveBeenCalledExactlyOnceWith("bbbbbbbb-2222");
+    expect(document.querySelector("[role=alert]")?.textContent).toBe(dictionary.en.e2ee.devicesRemoveFailed);
+    expect(document.querySelectorAll("li")).toHaveLength(2);
+
+    await click(button(dictionary.en.e2ee.devicesConfirm));
+    await flush();
+    expect(document.querySelectorAll("li")).toHaveLength(1);
+    expect(document.querySelector("[role=status]")?.textContent).toBe(`${dictionary.en.e2ee.devicesRemoved} ${dictionary.en.e2ee.devicesPending(1)}`);
+  });
+
+  it("says the list could not be read, in Swedish too, and reads it again when asked", async () => {
+    const devices = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(two);
+    show(<DeviceList client={{ devices, revokeDevice: vi.fn() }} refresh={0} />, "sv");
+    await flush();
+    expect(document.querySelector("[role=alert]")?.textContent).toBe(dictionary.sv.e2ee.devicesReadFailed);
+    await click(button(dictionary.sv.e2ee.devicesTryAgain));
+    await flush();
+    expect(document.querySelector("[role=alert]")).toBeNull();
+    expect(document.querySelectorAll("li")).toHaveLength(2);
   });
 });
 

@@ -221,6 +221,15 @@ export interface ContactStatus {
   devices: string[];
 }
 
+/** One of the person's devices, as their own screen lists it. */
+export interface OwnDevice {
+  deviceId: string;
+  /** When the server registered it; null for one the server does not know (yet). */
+  addedAt: string | null;
+  /** The device that is asking. */
+  current: boolean;
+}
+
 const emptyMeta = (): Meta => ({ v: 1, deviceId: "", pins: {}, logs: {}, verified: {}, registered: false, groups: {}, inbox: [], outbox: [], sent: {} });
 
 /** A state written before identities existed has none of the newer fields. */
@@ -819,14 +828,49 @@ export class E2eeEngine {
     });
   }
 
-  /** Takes one of the person's devices out of their signed list and revokes it at the server. */
-  revokeDevice(deviceId: string): Promise<void> {
+  /**
+   * The person's devices that anyone would still take: those the signed list names (other people's devices accept them) and those
+   * the server still holds as live (it takes their requests). One that is in only the one of the two is half removed, and is
+   * answered so that it can be removed. This device comes first.
+   */
+  devices(): Promise<OwnDevice[]> {
     return this.txn("exclusive", async (s) => {
+      await this.identity(s);
+      const listed = (await this.ownKeys(s)).devices.map((d) => d.deviceId);
+      const rows = (await this.deps.api.account()).devices;
+      const added = new Map(rows.map((d) => [d.deviceId, d.createdAt]));
+      const ids = new Set([...listed, ...rows.filter((d) => !d.revokedAt).map((d) => d.deviceId)]);
+      return [...ids]
+        .map((deviceId) => ({ deviceId, addedAt: added.get(deviceId) ?? null, current: deviceId === s.meta.deviceId }))
+        .sort((a, b) => Number(b.current) - Number(a.current) || (a.addedAt ?? "").localeCompare(b.addedAt ?? ""));
+    });
+  }
+
+  /**
+   * Takes one of the person's other devices out of their signed list, revokes it at the server and takes its key out of the groups
+   * this device is in, so what is sent there from now on is not for it. `pending` counts the groups where that last step failed:
+   * they keep the key until a member's device commits the removal (the server tells the admins of a server's groups).
+   */
+  async revokeDevice(deviceId: string): Promise<{ pending: number }> {
+    await this.txn("exclusive", async (s) => {
+      if (deviceId === s.meta.deviceId) throw new Error("A device cannot revoke itself: it is the caller's own device");
       const identity = await this.identity(s);
       await this.ownKeys(s);
       await this.publishList(s, identity, (current) => current.filter((d) => d.deviceId !== deviceId));
-      await this.deps.api.revokeDevice(deviceId);
+      try {
+        await this.deps.api.revokeDevice(deviceId);
+      } catch (error) {
+        // The server had revoked it already
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+      }
     });
+    let pending = 0;
+    for (const group of await this.groups()) {
+      if (group.removed) continue;
+      // Every group is asked, not only those whose tree shows the device here: this device's tree may be behind
+      await this.removeDevices(group.groupId, [deviceId]).catch(() => (pending += 1));
+    }
+    return { pending };
   }
 
   // ---- recovery: a new key, a passkey ----
@@ -1109,8 +1153,10 @@ export class E2eeEngine {
         const inGroup = new Set(readFrames(s.mls.members(utf8(groupId))).map(text));
         const going = deviceIds.filter((id) => inGroup.has(id));
         if (going.length === 0) return null;
+        // A revoked device has no row at the server any more: it leaves the tree by the commit and is in no list to leave
+        const roster = new Set((await this.deps.api.group(groupId)).devices.map((d) => d.deviceId));
         const [commit] = readFrames(s.mls.remove_members(utf8(groupId), putFrames(going.map(utf8))));
-        return { commit, adds: [], removes: going };
+        return { commit, adds: [], removes: going.filter((id) => roster.has(id)) };
       });
       return { epoch };
     });

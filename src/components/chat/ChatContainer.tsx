@@ -18,7 +18,8 @@ import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 import type { SealedChannels } from "./sealed";
 import { SealedFilesProvider } from "./SealedFiles";
 
-export type MessageStatus = "PENDING" | "SENT" | "FAILED";
+/** `WAITING`: an encrypted channel's message the device holds and has not been able to send yet (see sealed.ts). */
+export type MessageStatus = "PENDING" | "SENT" | "FAILED" | "WAITING";
 
 /**
  * What an end-to-end encrypted conversation does in place of the routes: the text is sealed and opened on the device, so the
@@ -228,7 +229,8 @@ export default function ChatContainer({
       try {
         if (sealed) {
           const stored = await sealed.send(channelId, { content, replyTo: reply, attachments });
-          setMessages((prev) => prev.map((m) => (m.clientId === clientId ? { ...stored, status: "SENT" as const } : m)));
+          // The device says whether it went out or waits
+          setMessages((prev) => prev.map((m) => (m.clientId === clientId ? stored : m)));
           return;
         }
         if (direct?.sealed) {
@@ -317,7 +319,7 @@ export default function ChatContainer({
       try {
         if (sealed) {
           const stored = await sealed.send(channelId, { content: message.content, replyTo: message.replyTo ?? null, attachments: message.attachments ?? [] });
-          setMessages((prev) => prev.map((m) => (m.clientId === message.clientId ? { ...stored, status: "SENT" as const } : m)));
+          setMessages((prev) => prev.map((m) => (m.clientId === message.clientId ? stored : m)));
           return;
         }
         if (direct?.sealed) {

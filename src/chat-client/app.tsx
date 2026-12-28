@@ -101,7 +101,7 @@ function Screens({ openE2ee, assign }: Required<ChatClientProps>) {
   else body = <Answered screen={screen} answer={screenRead.reading.data} place={place} assign={assign} openDevice={openDevice} />;
 
   return (
-    <ChatFrame lang={lang} me={me}>
+    <ChatFrame lang={lang} me={me} openDevice={openDevice}>
       {body}
     </ChatFrame>
   );

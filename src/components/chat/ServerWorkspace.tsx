@@ -105,14 +105,17 @@ function unreadFromDevice(raw: Record<string, SealedUnread>, settings: ServerSet
   return Object.fromEntries(Object.entries(raw).map(([id, counts]) => [id, applyLevel(resolveLevel(settings, id).level, { unread: counts.count, mentions: counts.mentions, replies: counts.replies })]));
 }
 
-/** What the device read replaces what the list held, but a message still being sent, failed, or newer than anything the read saw (its own send landing meanwhile) stays. */
+/**
+ * What the device read replaces what the list held, but a message still being sent, failed, or newer than anything the read saw
+ * (its own send landing meanwhile) stays. So does a waiting one of this channel that the read began too early to hold.
+ */
 function mergeSealed(prev: ClientMessage[], page: ClientMessage[]): ClientMessage[] {
   const newest = Math.max(0, ...page.map((m) => m.sequence));
   const ids = new Set(page.map((m) => m.id));
-  const local = prev.filter((m) => m.status === "PENDING" || m.status === "FAILED");
+  const local = prev.filter((m) => m.status === "PENDING" || m.status === "FAILED" || (m.status === "WAITING" && !ids.has(m.id) && page.every((p) => p.channelId === m.channelId)));
   const ahead = prev.filter((m) => m.status === "SENT" && m.sequence > newest && !ids.has(m.id));
   const localClientIds = new Set(local.map((m) => m.clientId));
-  return [...local, ...ahead, ...page.filter((m) => !localClientIds.has(m.clientId)).map((m) => ({ ...m, status: "SENT" as const }))].sort(compareMessages);
+  return [...local, ...ahead, ...page.filter((m) => !localClientIds.has(m.clientId)).map((m) => (m.status === "WAITING" ? m : { ...m, status: "SENT" as const }))].sort(compareMessages);
 }
 
 /** How long the last channel's messages stay in place while the next channel's page is fetched. */

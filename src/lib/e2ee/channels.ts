@@ -22,6 +22,8 @@ import { decryptFile, encryptFile } from "./files";
 import { DeviceNotCertifiedError, IdentityReplacedError, KeyChangedError, SetupRequiredError } from "./errors";
 import { IdentityError } from "./identity";
 import { MAX_MENTIONS, tokenIds } from "@/lib/mentions";
+import { outranks } from "@/lib/moderation";
+import type { MemberRole } from "@prisma/client";
 
 /**
  * The messages of a server's channels, end to end (audit 2.2.12, D-0417, D-0423). A server has one group, made of the devices of all
@@ -35,8 +37,10 @@ import { MAX_MENTIONS, tokenIds } from "@/lib/mentions";
  *  - A person who joins a server reads nothing from before: the keys of earlier epochs are never given to a joiner.
  *  - Messages are kept on this device only, sealed, one record per server with its search index. Search and mentions are computed
  *    from the decrypted text here; the server never sees a word of either.
- *  - A delete is the author's, or an owner's or a moderator's (as the server's list of the group's admins says, read when a
- *    delete is received). An edit is the author's only. A reaction is anyone's own.
+ *  - A delete is the author's, or follows the moderation ladder (moderation.ts): an owner takes away a moderator's or a guest's,
+ *    a moderator a guest's. Who may at all is the server's list of the group's admins, read when a delete is received; which of
+ *    them is the owner is the page's member list. An edit is the author's only. A reaction is anyone's own.
+ *  - A message that had to wait (engine.ts, `queued`) is listed as waiting, on this device only, until the group takes it.
  *  - A file is encrypted here (files.ts), the ciphertext uploaded to the channel, and the key, name and type travel in the message.
  *  - For now the pages have no group for a private channel: what writes into one through the server's group is dropped on the way
  *    in, and search, unread and mentions answer only from the channels the page says it may read.
@@ -79,6 +83,8 @@ export interface ServerState {
   groupId: string;
   /** The owners and moderators in the group, as the server last said: who may delete another person's message. */
   admins: string[];
+  /** The members' roles by user id, as the page last gave them: whose message an admin may delete. */
+  roles?: Record<string, string>;
   /** The group's messages up to this number have been taken in (or were not for this device). */
   applied: number;
   lastSeq: number;
@@ -108,9 +114,22 @@ function writesInto(body: Body, closed: readonly string[]): boolean {
 const within = (message: ChannelMessage, channelIds: readonly string[] | undefined) => !channelIds || channelIds.includes(message.ch);
 
 /**
+ * The ladder for a delete. Being an admin at all is the server's word; a role the page has not given counts as the lowest the
+ * server's list allows (a moderator for someone on it, a guest for anyone else), so a list that is behind lets nobody take away
+ * more.
+ */
+function mayDelete(state: ServerState, actor: string, author: string): boolean {
+  if (actor === author) return true;
+  if (!state.admins.includes(actor)) return false;
+  const actorRole = state.roles?.[actor] === "OWNER" ? "OWNER" : "MODERATOR";
+  const authorRole = state.roles?.[author] ?? (state.admins.includes(author) ? "MODERATOR" : "GUEST");
+  return outranks(actorRole, authorRole as MemberRole);
+}
+
+/**
  * Applies one signed, parsed message of a server's group. `from` is the person whose signature was checked. The rules a hostile member
  * meets: a message names its channel; an edit, a delete and a reaction act only on a message of the channel they name; an edit is
- * its author's; a delete is its author's or an admin's; a message the device has seen, or has seen deleted, is not made again.
+ * its author's; a delete is its author's or an admin's who is above the author; a message the device has seen, or has seen deleted, is not made again.
  */
 export function applyChannel(state: ServerState, from: string, seq: number, body: Body, index: SearchIndex): ChannelEffect {
   if (!carriesChannel(body)) return "ignored";
@@ -147,7 +166,7 @@ export function applyChannel(state: ServerState, from: string, seq: number, body
     case "del": {
       const target = state.messages[body.id];
       if (!target || target.ch !== ch) return "ignored";
-      if (target.from !== from && !state.admins.includes(from)) return "ignored";
+      if (!mayDelete(state, from, target.from)) return "ignored";
       index.remove(target.id, target.text);
       delete state.messages[body.id];
       state.deleted.push(body.id);
@@ -181,6 +200,8 @@ export interface ChannelMessageView {
   reactions: { emoji: string; count: number; mine: boolean; people: string[] }[];
   /** The text mentions this person (someone else's message). */
   mentionsMe: boolean;
+  /** This person's own message that has not reached the group yet: it is on this device only. */
+  waiting?: true;
 }
 
 export interface ServerUnread {
@@ -366,13 +387,16 @@ export class ChannelMessages {
    * the answer is `behind`, and the caller reads again with a fresh list.
    *
    * With `keep`, nothing is acknowledged: something else that reads the group has not had its turn at these messages yet.
+   *
+   * `roles` are the members' roles as the page has them now, for the ladder a delete follows.
    */
-  async receive(serverId: string, options: { closed?: string[]; held?: boolean; keep?: boolean } = {}): Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean }> {
+  async receive(serverId: string, options: { closed?: string[]; held?: boolean; keep?: boolean; roles?: Record<string, string> } = {}): Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean }> {
     const me = await this.engine.whoami();
     const conv = await this.local(serverId);
     if (!(await this.engine.groups()).some((g) => g.groupId === conv.groupId && !g.removed)) throw new ServerGroupUnavailableError();
     const { held } = options;
     if (!held) await this.engine.receive(conv.groupId);
+    const late = await this.takeLate(serverId, conv.groupId, me.userId);
     // How far the device has come is read before the messages it holds: another tab may take one in between, and `applied` must
     // not pass a message that was not read here
     const cursor = (await this.engine.groups()).find((g) => g.groupId === conv.groupId)?.cursor ?? 0;
@@ -411,7 +435,7 @@ export class ChannelMessages {
         rejected++;
       }
     });
-    if (behind) return { channels: [], changes: 0, rejected: 0, behind };
+    if (behind) return { channels: late, changes: late.length, rejected: 0, behind };
     // Who may delete whose message is read from the server's list as it is now. With `held`, a list that cannot be read leaves
     // the messages for the next read: judged by the old list, a delete could be dropped for good
     const ask = !held || valid.some((v) => v.body.k === "del" && conv.messages[v.body.id]?.from !== v.from);
@@ -422,13 +446,13 @@ export class ChannelMessages {
       serverId,
       valid.flatMap((v) => (v.body.k === "build" ? [{ userId: v.from, body: v.body }] : [])),
     );
-    const touched = new Set<string>();
+    const touched = new Set<string>(late);
     const orphans: string[] = [];
     const changes = await this.updateLocal(serverId, (state, index) => {
-      touched.clear();
       orphans.length = 0;
       if (admins) state.admins = admins;
-      let n = 0;
+      if (options.roles) state.roles = options.roles;
+      let n = late.length;
       for (const v of valid) {
         if (v.seq <= state.applied) continue;
         const target = "id" in v.body ? state.messages[v.body.id] : undefined;
@@ -450,6 +474,49 @@ export class ChannelMessages {
   }
 
   // ---- sending ----
+
+  /**
+   * Records what had to wait and has gone out since: a device cannot open its own message from the group, so the engine keeps
+   * the copy for this. Answers the channel of each one recorded.
+   */
+  private async takeLate(serverId: string, groupId: string, me: string): Promise<string[]> {
+    const late = await this.engine.sentLate(groupId);
+    if (late.length === 0) return [];
+    const orphans: string[] = [];
+    const channels = await this.updateLocal(serverId, (state, index) => {
+      orphans.length = 0;
+      const touched: string[] = [];
+      for (const item of late) {
+        const body = decodeBody(openEnvelope(item.plaintext).body);
+        state.own = [...(state.own ?? []), item.seq];
+        if (!carriesChannel(body) || !body.ch) continue;
+        const target = "id" in body ? state.messages[body.id] : undefined;
+        if (applyChannel(state, me, item.seq, body, index) === "ignored") continue;
+        touched.push(body.ch);
+        if (body.k === "del" && target?.from === me) orphans.push(...(target.files ?? []).map((f) => f.id));
+      }
+      return touched;
+    });
+    await this.engine.ackLate(groupId, late.map((l) => l.clientId));
+    for (const id of orphans) await this.files?.remove(id).catch(() => undefined);
+    return channels;
+  }
+
+  /** This person's messages that are still waiting to go, as they will read. */
+  private async waitingMessages(groupId: string, me: string): Promise<ChannelMessage[]> {
+    const out: ChannelMessage[] = [];
+    for (const item of await this.engine.waiting(groupId)) {
+      const body = decodeBody(openEnvelope(item.plaintext).body);
+      if (body.k !== "msg" || !body.ch) continue;
+      out.push({ id: body.id, ch: body.ch, from: me, seq: 0, ts: body.ts, text: body.text, ...(body.reply ? { reply: body.reply } : {}), ...(body.files ? { files: body.files } : {}), mentions: mentionsOf(body.text), reactions: {} });
+    }
+    return out;
+  }
+
+  /** Those of one channel, marked as waiting. */
+  private async waitingIn(groupId: string, channelId: string, me: string): Promise<ChannelMessageView[]> {
+    return (await this.waitingMessages(groupId, me)).filter((m) => m.ch === channelId).map((m) => ({ ...this.view(m, me), waiting: true as const }));
+  }
 
   private view(m: ChannelMessage, me: string): ChannelMessageView {
     return {
@@ -481,6 +548,8 @@ export class ChannelMessages {
   /** Records a body this device sent, when it was stored (a send that waits for an admin is read back from the group instead). */
   private async took(serverId: string, me: string, body: Body, sent: { seq: number; queued: boolean }): Promise<void> {
     if (sent.queued) return;
+    // What had waited went out ahead of this one
+    await this.takeLate(serverId, (await this.local(serverId)).groupId, me);
     await this.updateLocal(serverId, (state, index) => {
       applyChannel(state, me, sent.seq, body, index);
       state.own = [...(state.own ?? []), sent.seq];
@@ -488,8 +557,9 @@ export class ChannelMessages {
   }
 
   /**
-   * Sends a message to a channel; `files` are the references `attach` made. Answers the message as it now reads, or null when it
-   * waits for an owner's or a moderator's device to commit a removal first (it is sent then and read back by `receive`).
+   * Sends a message to a channel; `files` are the references `attach` made. Answers the message as it now reads. `queued` says
+   * it has not gone: a removal is owed that could not be made (engine.ts), so it waits on this device and goes with a later send
+   * or read. Throws `PostRefusedError` when the server's rules refuse this person.
    */
   async send(serverId: string, channelId: string, input: { text: string; replyTo?: string; files?: FileRef[] }): Promise<{ message: ChannelMessageView | null; queued: boolean }> {
     const me = await this.engine.whoami();
@@ -515,27 +585,29 @@ export class ChannelMessages {
     const sent = await this.post(conv.groupId, body, notify);
     for (const f of files) await this.files?.sent(f.id);
     await this.took(serverId, me.userId, body, sent);
-    if (sent.queued) return { message: null, queued: true };
+    if (sent.queued) return { message: (await this.waitingIn(conv.groupId, channelId, me.userId)).find((m) => m.id === id) ?? null, queued: true };
     await this.markRead(serverId, channelId, sent.seq);
     const stored = (await this.local(serverId)).messages[id];
     return { message: stored ? this.view(stored, me.userId) : null, queued: false };
   }
 
-  /** Changes a message of this person's own. */
-  async edit(serverId: string, channelId: string, messageId: string, newText: string): Promise<void> {
+  /** Changes a message of this person's own. `queued`: the change waits, as a message would (`send`). */
+  async edit(serverId: string, channelId: string, messageId: string, newText: string): Promise<{ queued: boolean }> {
     const me = await this.engine.whoami();
     const conv = await this.local(serverId);
     const message = conv.messages[messageId];
     if (message?.ch !== channelId || message.from !== me.userId) throw new ChannelMessageError("Only the sender edits a message");
     const body: Body = { k: "edit", id: messageId, ts: this.now(), ch: channelId, text: cleanText(newText) };
-    await this.took(serverId, me.userId, body, await this.post(conv.groupId, body));
+    const sent = await this.post(conv.groupId, body);
+    await this.took(serverId, me.userId, body, sent);
+    return { queued: sent.queued };
   }
 
   /**
-   * Deletes a message, here and, as a signed message, on every member's device: the sender's own, or any message for an owner or a
-   * moderator. The ciphertext of its files is removed when they are this person's to remove.
+   * Deletes a message, here and, as a signed message, on every member's device: the sender's own, or by the ladder for an owner
+   * or a moderator (`roles` as in `receive`). The ciphertext of its files is removed when they are this person's to remove.
    */
-  async remove(serverId: string, channelId: string, messageId: string): Promise<void> {
+  async remove(serverId: string, channelId: string, messageId: string, roles?: Record<string, string>): Promise<{ queued: boolean }> {
     const me = await this.engine.whoami();
     const conv = await this.local(serverId);
     const message = conv.messages[messageId];
@@ -543,22 +615,31 @@ export class ChannelMessages {
     if (message.from !== me.userId) {
       // The role is asked for now: the list kept here is as old as the last full read of the group
       const admins = (await this.api.group(conv.groupId)).admins ?? [];
-      await this.updateLocal(serverId, (state) => void (state.admins = admins));
-      if (!admins.includes(me.userId)) throw new ChannelMessageError("Only the sender, an owner or a moderator deletes a message");
+      const allowed = await this.updateLocal(serverId, (state) => {
+        state.admins = admins;
+        if (roles) state.roles = roles;
+        return mayDelete(state, me.userId, message.from);
+      });
+      if (!allowed) throw new ChannelMessageError("Only the sender, or an owner or a moderator above the sender, deletes a message");
     }
     const body: Body = { k: "del", id: messageId, ts: this.now(), ch: channelId };
-    await this.took(serverId, me.userId, body, await this.post(conv.groupId, body));
-    if (message.from === me.userId) for (const f of message.files ?? []) await this.files?.remove(f.id).catch(() => undefined);
+    const sent = await this.post(conv.groupId, body);
+    await this.took(serverId, me.userId, body, sent);
+    // While the delete waits the others still read the message, so its files stay until it goes (`takeLate`)
+    if (!sent.queued && message.from === me.userId) for (const f of message.files ?? []) await this.files?.remove(f.id).catch(() => undefined);
+    return { queued: sent.queued };
   }
 
   /** Puts a reaction on a message, or takes this person's off. */
-  async react(serverId: string, channelId: string, messageId: string, emoji: string, on = true): Promise<void> {
+  async react(serverId: string, channelId: string, messageId: string, emoji: string, on = true): Promise<{ queued: boolean }> {
     const me = await this.engine.whoami();
     const conv = await this.local(serverId);
     const message = conv.messages[messageId];
     if (message?.ch !== channelId) throw new ChannelMessageError("That message is not in this channel");
     const body: Body = { k: "react", id: messageId, ts: this.now(), ch: channelId, emoji, on };
-    await this.took(serverId, me.userId, body, await this.post(conv.groupId, body));
+    const sent = await this.post(conv.groupId, body);
+    await this.took(serverId, me.userId, body, sent);
+    return { queued: sent.queued };
   }
 
   // ---- files ----
@@ -575,7 +656,10 @@ export class ChannelMessages {
   /** Fetches and opens a file of a message. Throws `FileIntegrityError` when the stored bytes are not the ones that were sent. */
   async download(serverId: string, messageId: string, index: number): Promise<{ name: string; type: string; data: Uint8Array }> {
     if (!this.files) throw new ChannelMessageError("This device has no way to download a file");
-    const file = (await this.local(serverId)).messages[messageId]?.files?.[index];
+    const state = await this.local(serverId);
+    // A message that waits to be sent is on this device only, and its files open from there too
+    const message = state.messages[messageId] ?? (await this.waitingMessages(state.groupId, (await this.engine.whoami()).userId)).find((m) => m.id === messageId);
+    const file = message?.files?.[index];
     if (!file) throw new ChannelMessageError("That file is not on this message");
     const data = await decryptFile(await this.files.download(file.id), fromB64u(file.key), file.size);
     return { name: file.name, type: file.type, data };
@@ -583,7 +667,10 @@ export class ChannelMessages {
 
   // ---- reading ----
 
-  /** The messages of a channel held on this device, oldest first; `before` (a message id) and `limit` page backwards from the newest. */
+  /**
+   * The messages of a channel held on this device, oldest first; `before` (a message id) and `limit` page backwards from the
+   * newest. The newest page ends with this person's messages that are still waiting to go.
+   */
   async messages(serverId: string, channelId: string, options: { before?: string; limit?: number } = {}): Promise<ChannelMessageView[]> {
     const me = await this.engine.whoami();
     let list = Object.values((await this.local(serverId)).messages)
@@ -593,7 +680,8 @@ export class ChannelMessages {
       const at = list.findIndex((m) => m.id === options.before);
       if (at >= 0) list = list.slice(0, at);
     }
-    return list.slice(-(options.limit ?? 50)).map((m) => this.view(m, me.userId));
+    const waiting = options.before ? [] : await this.waitingIn((await this.local(serverId)).groupId, channelId, me.userId);
+    return [...list.slice(-(options.limit ?? 50)).map((m) => this.view(m, me.userId)), ...waiting];
   }
 
   /**

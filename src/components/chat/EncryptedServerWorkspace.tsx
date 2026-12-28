@@ -84,6 +84,8 @@ function startOfDay(date: string, plusDays = 0): number {
  * The server's group reaches every member, so for now a private channel takes nothing from here: no message, edit, new reaction
  * or file is sent in one, what arrives for one is dropped, and search and unread answer from the channels the person may read.
  *
+ * A message the group cannot take yet (a removal is owed that this device could not commit) is drawn as waiting, never as sent.
+ *
  * Nothing here polls: the person's stream says that a message was stored in a group (`e2ee.message`, with its ciphertext, so a
  * device that is up to date asks the server nothing: lib/server-read.ts), that a key log changed (`e2ee.keys.changed`), that a
  * device asked into the group (`e2ee.join.requested`, answered by an owner's or a moderator's device), that a member was approved
@@ -134,6 +136,15 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     [viewerId, currentMember.user, t.chat.deletedUser],
   );
 
+  /**
+   * The roles of the people who are members now. A person who has left has none, whatever this page held for them, so their
+   * messages are an owner's or a moderator's to take away.
+   */
+  const rolesNow = useCallback(
+    (): Record<string, string> => ({ [viewerId]: currentMember.role, ...Object.fromEntries(people.current.members.map((m) => [m.id, people.current.roles[m.id] ?? "GUEST"])) }),
+    [viewerId, currentMember.role],
+  );
+
   /** One decrypted message in the shape the shared list draws. */
   const toClient = useCallback(
     (view: ChannelMessageView): ClientMessage => {
@@ -148,10 +159,10 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         content: view.text,
         sentAt: at,
         sequence: view.seq,
-        status: "SENT",
+        status: view.waiting ? "WAITING" : "SENT",
         serverId,
         channelId: view.channelId,
-        member: { id: author.id, role: people.current.roles[author.id] ?? "GUEST", user: author },
+        member: { id: author.id, role: rolesNow()[author.id] ?? "GUEST", user: author },
         author,
         createdAt: at,
         replyToId: view.replyTo?.id ?? null,
@@ -163,7 +174,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         attachments: view.files.map((f): AttachmentWire => ({ id: `${view.id}:${f.index}`, name: f.name, type: f.type, size: f.size, sealed: { messageId: view.id, index: f.index } })),
       };
     },
-    [serverId, userOf],
+    [serverId, userOf, rolesNow],
   );
 
   // One thing at a time on the device's side: a read that crosses another read or a send would only do the same work twice
@@ -220,7 +231,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     try {
       if (await client.names.hasKey(serverId)) await client.names.publishKey(groupId.current, serverId);
     } catch (error) {
-      if ((error as Error)?.message !== "closed") console.error("Failed to send the server's name key:", error);
+      // A person who may not post now sends it from a later visit
+      if ((error as Error)?.message !== "closed" && (error as Error)?.name !== "PostRefusedError") console.error("Failed to send the server's name key:", error);
     }
   }, [client, serverId, serverNameSealed]);
 
@@ -244,7 +256,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     try {
       await client.builds.publish(groupId.current, mine);
     } catch (error) {
-      if ((error as Error)?.message !== "closed") console.error("Failed to send this client's build:", error);
+      // A guest of a read-only server and a person who is timed out send no report: the server refuses it as it does a message
+      if ((error as Error)?.message !== "closed" && (error as Error)?.name !== "PostRefusedError") console.error("Failed to send this client's build:", error);
     }
   }, [client]);
 
@@ -281,13 +294,13 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   const receive = useCallback(async (delivered?: Delivered) => {
     if (!client) return;
     try {
-      await serial(() => readServerGroup({ device: client, serverId, delivered, takeNames, privateChannels, closedChannels, renewNames, checkBuilds }));
+      await serial(() => readServerGroup({ device: client, serverId, delivered, takeNames, privateChannels, closedChannels, renewNames, checkBuilds, roles: rolesNow }));
       notify();
     } catch (error) {
       // A page that was left while it read closed the device under it; any other failure is read again with the next event
       if ((error as Error)?.message !== "closed") console.error("Failed to read the server's encrypted channels:", error);
     }
-  }, [client, serverId, serial, notify, takeNames, checkBuilds, privateChannels, closedChannels, renewNames]);
+  }, [client, serverId, serial, notify, takeNames, checkBuilds, privateChannels, closedChannels, renewNames, rolesNow]);
 
   /** Makes the server's group or asks into it, adds the members' devices that are missing, and reads. */
   const openGroup = useCallback(async () => {
@@ -421,28 +434,31 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     const refuseClosed = (channelId: string) => {
       if (people.current.channels.find((c) => c.id === channelId)?.isPrivate) throw new Error(PRIVATE_CHANNEL_CLOSED);
     };
+    /** An edit, a delete or a reaction that waits has not happened for the others: the list stays as it was and the person is told. */
+    const mustHaveGone = (sent: { queued: boolean }) => {
+      if (sent.queued) throw new Error(t.sealedChannels.changeWaiting);
+    };
     return {
       send: async (channelId, input) => {
         refuseClosed(channelId);
         const files = input.attachments.map((a) => a.sealed?.ref as FileRef).filter(Boolean);
         const sent = await serial(() => device.send(serverId, channelId, { text: input.content, replyTo: input.replyTo?.id, ...(files.length ? { files } : {}) }));
-        if (sent.message) return toClient(sent.message);
-        // The send waits for an owner's or a moderator's device to finish a change of members: it goes out then and the next read shows it
-        const now = new Date().toISOString();
-        const me = currentMember.user;
-        return { id: crypto.randomUUID(), clientId: crypto.randomUUID(), content: input.content, sentAt: now, sequence: 0, status: "SENT", serverId, channelId, member: { id: me.id, role: currentMember.role, user: me }, author: me, createdAt: now, replyToId: input.replyTo?.id ?? null, replyTo: input.replyTo, replyToDeleted: false, editedAt: null, reactions: [], attachments: input.attachments };
+        if (!sent.message) throw new Error(t.sealedChannels.sendFailed);
+        return toClient(sent.message);
       },
       edit: async (channelId, messageId, content) => {
         refuseClosed(channelId);
-        await serial(() => device.edit(serverId, channelId, messageId, content));
+        mustHaveGone(await serial(() => device.edit(serverId, channelId, messageId, content)));
         const held = (await device.messages(serverId, channelId, { limit: 200 })).find((m) => m.id === messageId);
         return { content: held?.text ?? content, editedAt: new Date().toISOString() };
       },
-      remove: (channelId, messageId) => serial(() => device.remove(serverId, channelId, messageId)),
+      remove: async (channelId, messageId) => {
+        mustHaveGone(await serial(() => device.remove(serverId, channelId, messageId, rolesNow())));
+      },
       react: async (channelId, messageId, emoji, on) => {
         // Taking a reaction back stays possible, as deleting does
         if (on) refuseClosed(channelId);
-        await serial(() => device.react(serverId, channelId, messageId, emoji, on));
+        mustHaveGone(await serial(() => device.react(serverId, channelId, messageId, emoji, on)));
       },
       older: async (channelId, beforeId) => (await device.messages(serverId, channelId, { before: beforeId, limit: 50 })).map(toClient),
       upload: (channelId, file, onProgress) => {
@@ -483,7 +499,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         return opened;
       },
     };
-  }, [client, serverId, serial, toClient, currentMember.user, currentMember.role]);
+  }, [client, serverId, serial, toClient, rolesNow, t]);
 
   const subscribeIdentity = useCallback<Subscribe>((handler) => direct.subscribe((signal) => handler(signal as IdentityEvent)), [direct]);
 
@@ -549,7 +565,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       page: async (channelId, around) => {
         if (!device) return { messages: [], hasOlder: false };
         const views = await device.messages(serverId, channelId, { limit: around ? 1_000_000 : PAGE + 1 });
-        const hasOlder = !around && views.length > PAGE;
+        // What waits to be sent comes after the stored ones and is no part of the page's count
+        const hasOlder = !around && views.filter((v) => !v.waiting).length > PAGE;
         return { messages: (hasOlder ? views.slice(1) : views).map(toClient), hasOlder };
       },
       unread: async () => (device ? (await device.unread(serverId, { readable: people.current.channels.map((c) => c.id), held: true })).channels : {}),

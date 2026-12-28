@@ -25,6 +25,18 @@ export class UnverifiedDeviceError extends Error {
   }
 }
 
+/**
+ * The server's rules refuse what this person sends to the group: a guest of a read-only server, or a time-out. The message is
+ * the server's own word for it, which the page translates.
+ */
+export class PostRefusedError extends Error {
+  readonly status = 403;
+  constructor(message: string) {
+    super(message);
+    this.name = "PostRefusedError";
+  }
+}
+
 /** The key log of this person names an identity this device does not hold: someone replaced it (or the person started over elsewhere). */
 export class IdentityReplacedError extends Error {
   constructor(message = "The key log names another identity than the one this device holds") {

@@ -14,7 +14,7 @@ import type { Delivered } from "@/lib/e2ee/engine";
 export interface ServerPageDevice {
   deliver(message: Delivered): Promise<boolean>;
   dm: { receiveMarkers(): Promise<unknown> };
-  channels: { receive(serverId: string, options: { closed: string[]; held?: boolean; keep?: boolean }): Promise<{ behind?: boolean }> };
+  channels: { receive(serverId: string, options: { closed: string[]; held?: boolean; keep?: boolean; roles?: Record<string, string> }): Promise<{ behind?: boolean }> };
 }
 
 export interface ServerRead {
@@ -30,20 +30,22 @@ export interface ServerRead {
   /** The owner's page keeps the names under a key nobody who left holds. */
   renewNames(held: boolean): Promise<void>;
   checkBuilds(): Promise<void>;
+  /** The members' roles as the page has them: a delete follows the moderation ladder with them. */
+  roles?(): Record<string, string>;
 }
 
-export async function readServerGroup({ device, serverId, delivered, takeNames, privateChannels, closedChannels, renewNames, checkBuilds }: ServerRead): Promise<void> {
+export async function readServerGroup({ device, serverId, delivered, takeNames, privateChannels, closedChannels, renewNames, checkBuilds, roles }: ServerRead): Promise<void> {
   let held = delivered ? await device.deliver(delivered) : false;
   if (!delivered) await device.dm.receiveMarkers().catch(() => undefined);
   // The name key first: reading the channels acknowledges every message of the group, the key's among them. When it could not be
   // taken, nothing is acknowledged, so the next read finds it
   let keep = !(await takeNames(held));
   // The channel reader opens every message of the group, the members' build reports among them
-  const read = await device.channels.receive(serverId, { closed: held ? privateChannels() : await closedChannels(), held, keep });
+  const read = await device.channels.receive(serverId, { closed: held ? privateChannels() : await closedChannels(), held, keep, roles: roles?.() });
   if (read.behind) {
     held = false;
     keep = !(await takeNames(held));
-    await device.channels.receive(serverId, { closed: await closedChannels(), keep });
+    await device.channels.receive(serverId, { closed: await closedChannels(), keep, roles: roles?.() });
   }
   await renewNames(held);
   await checkBuilds();

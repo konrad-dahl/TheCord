@@ -9,8 +9,9 @@ import { publishToUsers } from "@/lib/realtime/direct";
  * off the list, the account deleted) is cut off by the server at once, in the same write that changed their standing: every
  * route holds to `mayBeInGroup` before it answers (most through `groupFor`), so no ciphertext, commit or welcome is served to them from that moment. The tree
  * of the group still holds their leaves. Only a device of the group can take them out (the server cannot make a commit), so the
- * server keeps the list of what is owed (`pendingRemovals`) and tells the devices that may commit (`announceRemovals`): the
- * first online admin makes the Remove commit, and the group moves to the next epoch, which the removed person never gets.
+ * server keeps the list of what is owed (`pendingRemovals`) and tells the admins (`announceRemovals`). Any device of the group
+ * may make the Remove commit: an admin's when it is told, anyone's before it next sends or when it next reads. The group then
+ * moves to the next epoch, which the removed person never gets.
  */
 
 type Db = Pick<Prisma.TransactionClient, "member" | "channelMember" | "e2eeGroupMember" | "e2eeGroup" | "e2eePendingJoin">;

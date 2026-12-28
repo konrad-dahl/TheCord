@@ -6,9 +6,11 @@ import type { User } from "@prisma/client";
 import ConditionalFooter from "@/components/ConditionalFooter";
 import { DebugProvider } from "@/contexts/DebugContext";
 import DirectProvider from "@/components/direct/DirectProvider";
+import RemovalWatch from "@/components/e2ee/RemovalWatch";
 import NotificationBridge from "@/components/notifications/NotificationBridge";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { loadMe } from "@/lib/chat-page-data/me";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import ReverificationHost from "@/components/auth/ReverificationHost";
 import type { Lang } from "@/i18n/dictionary";
 
@@ -46,6 +48,7 @@ export default async function SiteFrame({
     <DirectProvider initialUnread={unread}>
       {frame}
       <NotificationBridge userId={user.id} />
+      {e2eeEnabled() && <RemovalWatch profile={user.id} />}
     </DirectProvider>
   ) : (
     frame

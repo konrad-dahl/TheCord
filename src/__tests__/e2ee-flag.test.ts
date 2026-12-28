@@ -209,6 +209,8 @@ describe("nothing visible changes", () => {
       });
     const mounts = walk(src).filter((file) => /from\s+["'](@\/components\/e2ee|(\.\.?\/)+(components\/)?e2ee)(\/[^"']*)?["']/.test(readFileSync(file, "utf8")));
     expect(mounts.map((file) => path.relative(src, file)).sort()).toEqual([
+      // The two frames mount the watch that makes an owed removal from any page; it opens a device only when told to
+      path.join("chat-client", "frame.tsx"),
       path.join("chat-client", "screens.tsx"),
       path.join("components", "chat", "EncryptedServerWorkspace.tsx"),
       // The names of the servers in a list: the read-only hook of the open device, and the one conditional provider of the server list
@@ -219,9 +221,12 @@ describe("nothing visible changes", () => {
       path.join("components", "settings", "SealedSettingsName.tsx"),
       // The rename form reads the device SealedSettingsName opened, and opens none
       path.join("components", "settings", "ServerRenameForm.tsx"),
+      path.join("site", "SiteFrame.tsx"),
       path.join("site", "pages", "MessagesPage.tsx"),
       path.join("site", "pages", "ServerChatPage.tsx"),
     ]);
+    // The main origin's frame mounts the watch only with the switch on. The chat client is the encrypted app itself
+    expect(readFileSync(path.join(src, "site", "SiteFrame.tsx"), "utf8")).toContain("{e2eeEnabled() && <RemovalWatch");
     // The page draws the provider and the encrypted workspace only inside the branch the server's switch opens
     const page = readFileSync(path.join(src, "site", "pages", "MessagesPage.tsx"), "utf8");
     const branch = page.indexOf("if (e2eeEnabled())");

@@ -17,6 +17,7 @@ vi.mock("@/lib/auth", () => ({
 }));
 
 import { routeFetch } from "./e2ee-route-fetch";
+import { ApiError, E2eeApi } from "@/lib/e2ee/api";
 import { announceRemovals, closeChannelGroup } from "@/lib/e2ee-server/removal";
 import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
 import * as messageRoute from "@/app/api/e2ee/groups/[groupId]/messages/route";
@@ -237,7 +238,8 @@ describe("a loss of access removes the leaf, and nobody reads past the commit", 
     expect((await carol.groups())[0].removed).toBe(true);
   });
 
-  it("is made by an admin's own send first, and a guest's send waits as update pending until it is made", async () => {
+  /** A private channel with a moderator, a guest and a guest who has just been taken off it. */
+  async function owing() {
     const { alice, groupId } = await groupOf(C1, ["bob", "carol"]);
     const bob = await tab("bob");
     const carol = await tab("carol");
@@ -248,26 +250,50 @@ describe("a loss of access removes the leaf, and nobody reads past the commit", 
     await alice.syncChannel(groupId, [id("dave")]);
     await dave.joinWelcomesNow();
     unlist("dave", C1);
+    return { alice, bob, carol, dave, groupId };
+  }
 
-    // Carol is a guest: the group owes a removal she cannot make, so her message is held and nothing leaves her device
+  it("is made by a guest's own send, with no admin's device there: the message goes out in an epoch the removed person has no part in", async () => {
+    const { alice, bob, carol, dave, groupId } = await owing();
+    const epoch = (await stateOf("carol", groupId)).data.epoch;
+    const sent = await carol.send(groupId, bytes("hello from Carol"));
+    expect(sent.queued).toBeUndefined();
+    expect((await stateOf("carol", groupId)).data).toMatchObject({ epoch: epoch + 1, pendingRemovals: [] });
+    expect(db.current.tables.e2eeMessage.rows.map((r) => r.epoch)).toEqual([BigInt(epoch + 1)]);
+    for (const device of [alice, bob]) expect((await device.receive(groupId)).map((m) => str(m.plaintext))).toEqual(["hello from Carol"]);
+    await dave.receive(groupId).catch(() => undefined);
+    expect((await dave.groups())[0].removed).toBe(true);
+  });
+
+  it("is made by whoever reads next, too", async () => {
+    const { carol, groupId } = await owing();
+    await carol.receive(groupId);
+    expect((await stateOf("carol", groupId)).data.pendingRemovals).toEqual([]);
+  });
+
+  it("leaves a send waiting when the group will not take the commit, and the message goes with a later read", async () => {
+    const { alice, carol, groupId } = await owing();
+    const refused = vi.spyOn(E2eeApi.prototype, "postCommit").mockRejectedValue(new ApiError(429, { error: "Too many" }, "POST commits"));
+
     const held = await carol.send(groupId, bytes("hello from Carol"));
     expect(held).toMatchObject({ queued: true, seq: 0 });
     expect((await carol.groups())[0].updatePending).toBe(true);
     expect(db.current.tables.e2eeMessage.rows).toHaveLength(0);
+    expect((await carol.waiting(groupId)).map((m) => str(m.plaintext))).toEqual(["hello from Carol"]);
+    // A read while the commit is still refused is no error, and the message goes on waiting
+    await carol.receive(groupId);
+    expect(await carol.waiting(groupId)).toHaveLength(1);
 
-    // Bob is a moderator: his send makes the commit first, in an epoch that Dave's leaf is not in
-    const epoch = (await stateOf("bob", groupId)).data.epoch;
-    const sent = await bob.send(groupId, bytes("hello from Bob"));
-    expect(sent.queued).toBeUndefined();
-    expect((await stateOf("bob", groupId)).data.epoch).toBe(epoch + 1);
-    expect(db.current.tables.e2eeMessage.rows).toHaveLength(1);
-    expect(db.current.tables.e2eeMessage.rows[0].epoch).toBe(BigInt(epoch + 1));
-
-    // and Carol's message, still in her outbox, goes out when she next looks
-    const got = (await carol.receive(groupId)).map((m) => str(m.plaintext));
-    expect(got).toEqual(["hello from Bob"]);
+    refused.mockRestore();
+    await carol.receive(groupId);
     expect((await carol.groups())[0].updatePending).toBe(false);
-    expect((await alice.receive(groupId)).map((m) => str(m.plaintext)).sort()).toEqual(["hello from Bob", "hello from Carol"]);
+    expect(await carol.waiting(groupId)).toEqual([]);
+    // What waited is handed back to the device that sent it, which the group gives nothing of its own
+    const late = await carol.sentLate(groupId);
+    expect(late.map((l) => [l.seq, str(l.plaintext)])).toEqual([[1, "hello from Carol"]]);
+    await carol.ackLate(groupId, late.map((l) => l.clientId));
+    expect(await carol.sentLate(groupId)).toEqual([]);
+    expect((await alice.receive(groupId)).map((m) => str(m.plaintext))).toEqual(["hello from Carol"]);
   });
 
   it("takes a demoted moderator's leaf out of every private group they are not listed on, and no admin rights with it", async () => {

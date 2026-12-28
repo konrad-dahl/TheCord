@@ -283,7 +283,7 @@ describe("a channel's messages", () => {
     await raw(b, groupId, { k: "edit", id: alices.id, ts: Date.now(), ch: GENERAL, text: "moderators do not edit" });
     expect((await a.channels.receive(S)).changes).toBe(0);
     expect(texts(await a.channels.messages(S, GENERAL))).toEqual(["carol wrote this", "alice wrote this"]);
-    await expect(c.channels.remove(S, GENERAL, alices.id)).rejects.toThrow(/Only the sender, an owner or a moderator/);
+    await expect(c.channels.remove(S, GENERAL, alices.id)).rejects.toThrow(/Only the sender, or an owner or a moderator above the sender/);
     // Bob, a moderator, deletes Carol's message, and everyone drops it
     await b.channels.remove(S, GENERAL, mine.id);
     await a.channels.receive(S);
@@ -559,34 +559,41 @@ describe("what the live stream carries", () => {
   });
 
   it("asks who the admins are when it takes somebody's message away", async () => {
-    const { a, b, c, heard, asked, stop, general } = await listening();
+    const { b, c, heard, asked, stop, general } = await listening();
+    // A guest's message, which a moderator may take away
+    await c.channels.send(S, GENERAL, { text: "from Carol" });
+    await c.channels.receive(S);
     await b.channels.receive(S);
-    const [first] = await a.channels.messages(S, GENERAL);
-    await b.channels.remove(S, GENERAL, first.id);
+    const carols = (await b.channels.messages(S, GENERAL)).find((m) => m.from === C)!;
+    heard.length = 0;
+    asked.length = 0;
+    await b.channels.remove(S, GENERAL, carols.id);
     stop();
     expect(await c.deliver(heard[0])).toBe(true);
     await c.channels.receive(S, { held: true });
-    expect(await general()).toEqual(["from Bob"]);
+    expect(await general()).toEqual(["from Alice", "from Bob"]);
     expect(asked.filter((url) => /\/groups\/[^/]+$/.test(url))).toHaveLength(1);
   });
 
   it("keeps a delete for the next read when the server cannot be asked who the admins are", async () => {
     const { b, c, heard, stop, general } = await listening();
+    await c.channels.send(S, GENERAL, { text: "from Carol" });
     // Carol's list of admins is from before Bob was made a moderator again
     const bob = db.current.tables.member.rows.find((m) => m.userId === B)!;
     bob.role = "GUEST";
     await c.channels.receive(S);
     bob.role = "MODERATOR";
     await b.channels.receive(S);
-    const [first] = await b.channels.messages(S, GENERAL);
-    await b.channels.remove(S, GENERAL, first.id);
+    const carols = (await b.channels.messages(S, GENERAL)).find((m) => m.from === C)!;
+    heard.length = 0;
+    await b.channels.remove(S, GENERAL, carols.id);
     stop();
     expect(await c.deliver(heard[0])).toBe(true);
     const offline = vi.spyOn(E2eeApi.prototype, "group").mockRejectedValueOnce(new Error("offline"));
     await c.channels.receive(S, { held: true }).catch(() => undefined);
     offline.mockRestore();
     await c.channels.receive(S, { held: true });
-    expect(await general()).toEqual(["from Bob"]);
+    expect(await general()).toEqual(["from Alice", "from Bob"]);
   });
 
   it("keeps a name key for the next read when it could not be taken", async () => {

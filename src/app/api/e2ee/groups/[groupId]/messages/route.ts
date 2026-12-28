@@ -15,6 +15,8 @@ import { mayMessageInGroup } from "@/lib/e2ee-server/direct";
 import { announceToClosedBrowsers } from "@/lib/e2ee-server/push";
 import { qualifying } from "@/lib/e2ee-server/removal";
 import { closedAnswer, staleAnswer } from "@/lib/e2ee-server/stale";
+import { timeoutRefusal } from "@/lib/moderation-db";
+import { canPost } from "@/lib/rbac";
 import { groupFor, invalid, isUniqueViolation, limited, liveDevice, notFound, num, queryInt, Refused, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
 
 interface RouteContext {
@@ -60,6 +62,9 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * Stores one encrypted message and gives it the next number in the group. `epoch` is the epoch it was encrypted in: when the
  * group has moved on, 409 `epoch_stale` { epoch, commits } and the sender encrypts again in the new one. `clientId` makes sending idempotent: the
  * same id again answers 200 with the stored message and stores nothing. Answers 201 { id, seq, epoch }.
+ * A group of a server is under the rules of a plaintext send: a guest of a read-only server gets 403, and so does a person who
+ * is timed out (`error: "timed_out"` with `until` and `reason`). The server cannot tell what a ciphertext is, so this holds for
+ * everything sent to the group: an edit, a delete, a reaction and the messages a client sends by itself (its build, a name key).
  * `notify` (optional) names the people to alert with a push to a closed browser; it is not stored (see push.ts).
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
@@ -93,6 +98,13 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     };
     const again = await answerWithStored();
     if (again) return again;
+
+    // Asked after the look for a stored copy: saying again what was stored while the person could post stores nothing
+    if (group.serverId) {
+      if (!(await canPost(user.id, group.serverId))) return refuse("You do not have permission to post in this server", 403);
+      const timedOut = await timeoutRefusal(user.id, group.serverId);
+      if (timedOut) return timedOut;
+    }
 
     try {
       const stored = await prisma.$transaction(async (tx) => {

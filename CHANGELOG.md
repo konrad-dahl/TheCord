@@ -52,6 +52,8 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- In an encrypted server, a guest of a read-only server and a person who is timed out could still post with a request of their own, and a moderator could delete the owner's messages.
+- In an encrypted server, a person who left stopped everyone who is not an owner or a moderator from being heard until one of those opened it, and a message that waited was shown as sent.
 - A conversation could not be sent in after a contact's new key was accepted, and the safety number's buttons could be out of sight.
 - Deleting a private channel on an encrypted service works, and deleting a channel, a conversation or an account deletes its encrypted group.
 - A channel read on an encrypted page stays read after a reload, and a newly admitted device opens its composer by itself.

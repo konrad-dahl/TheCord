@@ -13,7 +13,11 @@ import type { SearchHit, SearchState } from "./MessageSearch";
  * Every function answers what the device now holds, in the shapes the lists and the composer already use.
  */
 export interface SealedChannels {
-  /** Seals and sends a message; answers it as the device now reads it. A send that waits for an admin's commit answers a placeholder that the next read replaces. */
+  /**
+   * Seals and sends a message; answers it as the device now reads it. One the group cannot take yet answers with the status
+   * `WAITING`, and `page` lists it that way until it has gone. An edit, a delete or a reaction that has to wait throws, with
+   * words for the person.
+   */
   send(channelId: string, input: { content: string; replyTo: ReplyQuote | null; attachments: AttachmentWire[] }): Promise<ClientMessage>;
   edit(channelId: string, messageId: string, content: string): Promise<{ content: string; editedAt: string }>;
   remove(channelId: string, messageId: string): Promise<void>;

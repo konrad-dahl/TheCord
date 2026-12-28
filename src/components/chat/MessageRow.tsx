@@ -500,6 +500,12 @@ function MessageRowView({
                 </div>
               )
             )}
+            {message.status === "WAITING" && (
+              <p className="message-waiting" role="status">
+                <Icon name="clock" size={14} />
+                <span>{t.sealedChannels.waitingToSend}</span>
+              </p>
+            )}
             {removing && (
               <form
                 className="message-remove-form"

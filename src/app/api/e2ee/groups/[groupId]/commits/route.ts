@@ -60,8 +60,10 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * must fetch what happened and make its commit again. In the same transaction the devices in `adds` join the group's list
  * (each gets its welcome, and a pending join of its is closed) and the devices in `removes` leave it, with their waiting
  * welcomes. A device may be added only if its person is a member of the group's server (a group with no server takes only
- * the caller's own devices, and one bound to a direct conversation also the devices of the other person of it), and removed only by its own person or by an owner or a moderator of the server.
- * In a group of a server the commits that touch other people are the admins': a device of someone else is added only by an owner or a
+ * the caller's own devices, and one bound to a direct conversation also the devices of the other person of it), and removed only by
+ * its own person, by an owner or a moderator of the server, or, when its person no longer qualifies for the group (removal.ts), by
+ * anyone in it: the server has cut that person off already, so taking the device out gives nobody anything.
+ * In a group of a server the other commits that touch other people are the admins': a device of someone else is added only by an owner or a
  * moderator of the server who is in the group (a person's own new device may be added by the person), and a group of a private
  * channel takes only the devices of people listed on the channel, so an owner or a moderator who is not listed is not in it and
  * cannot be added to it by anyone but the listing itself. A group that was closed takes nothing: 409 `group_closed`.
@@ -121,7 +123,12 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     if (removes.length > 0) {
       const leaving = await prisma.e2eeGroupMember.findMany({ where: { groupId, deviceId: { in: removes } } });
       if (leaving.length !== removes.length) return refuse("A device to remove is not in the group", 400);
-      if (leaving.some((row) => row.userId !== user.id) && !admin) return refuse("Only the owner or a moderator of the server removes someone else's device", 403);
+      const others = leaving.filter((row) => row.userId !== user.id).map((row) => row.userId);
+      if (others.length > 0 && !admin) {
+        // A group with no server has no such rule: everyone qualifies for it
+        const fit = await qualifying(prisma, group, others);
+        if (others.some((id) => fit.has(id))) return refuse("Only the owner or a moderator of the server removes someone else's device", 403);
+      }
     }
 
     try {

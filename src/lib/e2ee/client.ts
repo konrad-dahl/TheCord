@@ -171,12 +171,12 @@ export class E2eeClient {
     admit: (serverId: string) => this.callChannels("admit", serverId) as Promise<{ added: string[] }>,
     syncDevices: (serverId: string, members: string[]) => this.callChannels("syncDevices", serverId, members) as Promise<{ skipped: string[] }>,
     /** Fetches and opens what the group holds (on a `e2ee.message` event, or when a channel is opened); answers the channels that changed. */
-    receive: (serverId: string, options?: { closed?: string[]; held?: boolean; keep?: boolean }) => this.callChannels("receive", serverId, options) as Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean }>,
+    receive: (serverId: string, options?: { closed?: string[]; held?: boolean; keep?: boolean; roles?: Record<string, string> }) => this.callChannels("receive", serverId, options) as Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean }>,
     send: (serverId: string, channelId: string, input: { text: string; replyTo?: string; files?: FileRef[] }) =>
       this.callChannels("send", serverId, channelId, input) as Promise<{ message: ChannelMessageView | null; queued: boolean }>,
-    edit: (serverId: string, channelId: string, messageId: string, text: string) => this.callChannels("edit", serverId, channelId, messageId, text) as Promise<void>,
-    remove: (serverId: string, channelId: string, messageId: string) => this.callChannels("remove", serverId, channelId, messageId) as Promise<void>,
-    react: (serverId: string, channelId: string, messageId: string, emoji: string, on = true) => this.callChannels("react", serverId, channelId, messageId, emoji, on) as Promise<void>,
+    edit: (serverId: string, channelId: string, messageId: string, text: string) => this.callChannels("edit", serverId, channelId, messageId, text) as Promise<{ queued: boolean }>,
+    remove: (serverId: string, channelId: string, messageId: string, roles?: Record<string, string>) => this.callChannels("remove", serverId, channelId, messageId, roles) as Promise<{ queued: boolean }>,
+    react: (serverId: string, channelId: string, messageId: string, emoji: string, on = true) => this.callChannels("react", serverId, channelId, messageId, emoji, on) as Promise<{ queued: boolean }>,
     attach: (serverId: string, channelId: string, name: string, type: string, data: Uint8Array) => this.callChannels("attach", serverId, channelId, name, type, data) as Promise<FileRef>,
     download: (serverId: string, messageId: string, index: number) => this.callChannels("download", serverId, messageId, index) as Promise<{ name: string; type: string; data: Uint8Array }>,
     messages: (serverId: string, channelId: string, options?: { before?: string; limit?: number }) => this.callChannels("messages", serverId, channelId, options) as Promise<ChannelMessageView[]>,
@@ -300,7 +300,7 @@ export class E2eeClient {
   admitPending(groupId: string) {
     return this.call({ method: "admitPending", args: [groupId] }) as Promise<{ added: string[] }>;
   }
-  /** Takes out of the group the devices of people who no longer qualify (an admin's device; on `e2ee.removal`). */
+  /** Takes out of the group the devices of people who no longer qualify (any device of the group; an admin's on `e2ee.removal`). */
   applyRemovals(groupId: string) {
     return this.call({ method: "applyRemovals", args: [groupId] }) as Promise<{ epoch: number; removed: string[] }>;
   }

@@ -23,14 +23,15 @@ import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, translateError, type Lang } from "@/i18n/dictionary";
 import { PRIVATE_CHANNEL_CLOSED, PRIVATE_CHANNELS_UNAVAILABLE } from "@/lib/private-channel-block";
-import { E2eeApi } from "@/lib/e2ee/api";
+import RemovalWatch from "@/components/e2ee/RemovalWatch";
+import { ApiError, E2eeApi } from "@/lib/e2ee/api";
 import { E2eeClient } from "@/lib/e2ee/client";
 import { HttpFileTransport } from "@/lib/e2ee/dm-http";
 import { E2eeEngine as Engine, type E2eeEngine } from "@/lib/e2ee/engine";
 import { createHandler } from "@/lib/e2ee/handler";
 import type { Reply, Request } from "@/lib/e2ee/rpc";
 import { Vault } from "@/lib/e2ee/vault";
-import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
+import { publishToUsers, subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -441,6 +442,83 @@ describe("two members use a channel through the mounted screens", () => {
     expect(clicked).toHaveBeenCalled();
     clicked.mockRestore();
     await bob.unmount();
+  });
+});
+
+describe("a departure that has not been committed", () => {
+  const C = people.carol;
+
+  /** The server's group with all three in it, and then Carol gone from the server: her device is still in the group. */
+  async function carolLeaves() {
+    await provisionBoth();
+    browsers.set("carol", newBrowser());
+    db.current.tables.member.rows.push({ id: "m3", userId: C.id, serverId: S, role: "GUEST" });
+    const devices = { alice: await engineFor("alice", browsers.get("alice")!), bob: await engineFor("bob", browsers.get("bob")!), carol: await engineFor("carol", browsers.get("carol")!) };
+    await provision(devices.carol);
+    await devices.alice.open();
+    await devices.alice.channels.open(S, { members: [A.id, B.id, C.id] });
+    for (const device of [devices.bob, devices.carol]) {
+      await device.open();
+      await device.channels.open(S);
+    }
+    db.current.tables.member.rows = db.current.tables.member.rows.filter((m) => m.userId !== C.id);
+  }
+  const serverGroup = () => db.current.tables.e2eeGroup.rows.find((g) => g.serverId === S)!.id as string;
+  const inGroup = () => db.current.tables.e2eeGroupMember.rows.filter((r) => r.groupId === serverGroup()).map((r) => r.userId).sort();
+
+  it.each(["en", "sv"] as const)("holds a message the group would not take the commit for, says that it waits, and shows it sent once it has gone (%s)", async (lang) => {
+    await carolLeaves();
+    const refused = vi.spyOn(E2eeApi.prototype, "postCommit").mockRejectedValue(new ApiError(429, { error: "Too many" }, "POST commits"));
+    const bob = await mount("bob", { lang });
+    await send("is anyone there, 4ab2-needle");
+    await settle(() => !!document.querySelector(".chat-feed .message-waiting"), "the message marked as waiting");
+    expect(document.querySelector(".message-waiting")!.textContent).toBe(dictionary[lang].sealedChannels.waitingToSend);
+    expect(document.querySelector(".chat-feed .message-status-sent")).toBeNull();
+    // It can be neither edited nor deleted before it has gone: there is nothing on the server to change
+    await focusMessage("4ab2-needle");
+    expect(document.querySelector(".chat-feed .message-actions")).toBeNull();
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(0);
+    await bob.unmount();
+
+    // A new page still says so
+    const again = await mount("bob", { lang });
+    await settle(() => !!document.querySelector(".chat-feed .message-waiting"), "the waiting message after a reload");
+    expect(feed()).toContain("4ab2-needle");
+    await again.unmount();
+
+    refused.mockRestore();
+    const later = await mount("bob", { lang });
+    await settle(() => /4ab2-needle/.test(feed()) && !document.querySelector(".message-waiting") && allSent(), "the message, sent");
+    expect(ownWords("4ab2-needle")).toHaveLength(1);
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(1);
+    expect(inGroup()).toEqual([A.id, B.id]);
+    await later.unmount();
+  });
+
+  it("is committed by the watch every page carries, when an owner's page is told of it", async () => {
+    await carolLeaves();
+    BusEventSource.user = A.id;
+    who = "alice";
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    mounted.push({ root, container });
+    const opened = vi.fn(openDevice("alice", browsers.get("alice")!));
+    await act(async () =>
+      root.render(
+        <DirectProvider initialUnread={0}>
+          <RemovalWatch profile={A.id} open={opened} />
+        </DirectProvider>,
+      ),
+    );
+    await act(async () => new Promise((r) => setTimeout(r, 50)));
+    // No device is opened until there is something to do
+    expect(opened).not.toHaveBeenCalled();
+    expect(inGroup()).toEqual([A.id, B.id, C.id]);
+    await act(async () => void publishToUsers([A.id], { type: "e2ee.removal", groupId: serverGroup() }));
+    await settle(() => inGroup().length === 2, "the departed device out of the group");
+    expect(inGroup()).toEqual([A.id, B.id]);
+    expect(opened).toHaveBeenCalledTimes(1);
   });
 });
 

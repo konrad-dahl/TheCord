@@ -175,6 +175,9 @@ export function createFakeE2eeDb() {
     e2eeEnrolment: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), answer: null, approvedAt: null, createdAt: now() }) }),
     passkey: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), prfEnabled: false }) }),
     member: table({ unique: [["id"], ["userId", "serverId"]], defaults: () => ({ id: randomUUID(), role: "GUEST" }) }),
+    // What a send to a server's group is checked against: whether the server is read-only, and who is timed out in it
+    server: table({ unique: [["id"]], defaults: () => ({ isRestricted: false }) }),
+    timeout: table({ unique: [["serverId", "userId"]], defaults: () => ({ reason: "" }) }),
     // The private channels a group can be the readers of, and who is listed on them
     channel: table({ unique: [["id"], ["serverId", "name"]], defaults: () => ({ id: randomUUID(), isPrivate: false, createdAt: now() }) }),
     channelMember: table({ unique: [["channelId", "memberId"]], defaults: () => ({}) }),
@@ -186,6 +189,11 @@ export function createFakeE2eeDb() {
     notificationSetting: table({ unique: [["id"], ["memberId", "channelId"]], defaults: () => ({ id: randomUUID() }) }),
     e2eeSelfGroup: table({ unique: [["userId"], ["groupId"]], defaults: () => ({ createdAt: now() }) }),
   };
+
+  // A server that has members is one: a test adds a row only for one that is read-only
+  const findServer = tables.server.findUnique;
+  tables.server.findUnique = async (query: { where: Row }) =>
+    (await findServer(query)) ?? (tables.member.rows.some((m) => m.serverId === query.where.id) ? { id: query.where.id, isRestricted: false } : null);
 
   // Transactions run one after another, which is what the row lock the compare-and-swap takes comes to in the real database
   let queue: Promise<unknown> = Promise.resolve();
@@ -216,7 +224,7 @@ export function createFakeE2eeDb() {
   function dump(): string {
     const lines: string[] = [];
     for (const [name, t] of Object.entries(tables)) {
-      if (name === "member" || name === "passkey" || name === "conversation" || name === "channel" || name === "channelMember" || name === "notificationSetting") continue; // the existing table of server memberships, which is not part of this store
+      if (name === "member" || name === "passkey" || name === "conversation" || name === "channel" || name === "channelMember" || name === "notificationSetting" || name === "server" || name === "timeout") continue; // the existing table of server memberships, which is not part of this store
       for (const row of t.rows) {
         lines.push(Object.values(row).map((v) => (Buffer.isBuffer(v) ? v.toString("hex") : v instanceof Date ? v.toISOString() : String(v))).join("\t"));
       }

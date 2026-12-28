@@ -7,14 +7,16 @@ import ReverificationHost from "@/components/auth/ReverificationHost";
 import BuildGuard from "@/components/chat/BuildGuard";
 import BuildInfo from "@/components/chat/BuildInfo";
 import DirectProvider from "@/components/direct/DirectProvider";
+import RemovalWatch from "@/components/e2ee/RemovalWatch";
 import NotificationBridge from "@/components/notifications/NotificationBridge";
 import { ChatOriginProvider } from "@/contexts/ChatOriginContext";
 import { DebugProvider } from "@/contexts/DebugContext";
 import type { Lang } from "@/i18n/dictionary";
 import type { ChatMe } from "@/lib/chat-page-data/types";
 import ChatClientHeader from "./header";
+import type { OpenDevice } from "./screens";
 
-export default function ChatFrame({ lang, me, children }: { lang: Lang; me: ChatMe; children: ReactNode }) {
+export default function ChatFrame({ lang, me, openDevice, children }: { lang: Lang; me: ChatMe; openDevice: OpenDevice; children: ReactNode }) {
   // A session that has not shown the second factor gets no live connection (the stream would be refused) and the screen shows the check
   const factors = me.secondFactor.step === "ok" ? me.factors : null;
   const frame = (
@@ -33,6 +35,8 @@ export default function ChatFrame({ lang, me, children }: { lang: Lang; me: Chat
         <DirectProvider initialUnread={me.unreadTotal}>
           {frame}
           <NotificationBridge userId={me.user.id} />
+          {/* The event is sent only while the server's encryption switch is on, so with it off no device is opened */}
+          <RemovalWatch profile={me.user.id} open={openDevice} />
         </DirectProvider>
       ) : (
         frame

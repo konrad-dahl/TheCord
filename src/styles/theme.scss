@@ -2161,6 +2161,21 @@ input[type="radio"] {
   }
 }
 
+// An encrypted message that has not left this device: said in words under its text, where a phone shows it too
+.message-waiting {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  margin: var(--space-xs) 0 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  color: var(--color-text-secondary);
+
+  svg {
+    flex-shrink: 0;
+  }
+}
+
 .message-retry {
   min-height: 0;
   padding: 2px var(--space-sm);

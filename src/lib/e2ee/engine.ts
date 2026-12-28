@@ -5,6 +5,7 @@ import {
   DeviceNotCertifiedError,
   IdentityReplacedError,
   KeyChangedError,
+  PostRefusedError,
   RecoveryAcknowledgementRequired,
   RestoreMismatchError,
   SetupRequiredError,
@@ -66,6 +67,15 @@ const KEY_PACKAGES_REFILL = 30;
 const KEY_PACKAGE_DAYS = 79;
 /** A commit or a message that loses the race for an epoch is made again this many times. */
 const TRIES = 4;
+/** The words the message route refuses a guest of a read-only server with. */
+const NO_POSTING = "You do not have permission to post in this server";
+
+/** The server's rules refusing a message (not a fault, and not the group having moved on), or null for any other failure. */
+function postRefusal(error: unknown): PostRefusedError | null {
+  if (!(error instanceof ApiError) || error.status !== 403) return null;
+  const why = error.body.error;
+  return why === "timed_out" || why === NO_POSTING ? new PostRefusedError(why) : null;
+}
 
 interface GroupMeta {
   serverId: string | null;
@@ -81,7 +91,7 @@ interface GroupMeta {
   unverified?: string[];
   /** The private channel the group is the readers of, if it is one. */
   channelId?: string | null;
-  /** Someone the server has cut off is still in the tree and this device may not commit their removal: sends wait (audit 2.2.4, "update pending"). */
+  /** Someone the server has cut off is still in the tree and the commit that takes them out could not be made: sends wait (audit 2.2.4, "update pending"). */
   updatePending?: boolean;
   /** A commit this device staged and sent, whose outcome it has not seen yet. */
   pending?: CommitBody;
@@ -104,6 +114,15 @@ interface OutboxItem {
   notify?: string[];
   epoch?: number;
   ciphertext?: string;
+  /** The caller was told this one waits (`queued`): it stays until the group takes it, and is then handed back (`sentLate`). */
+  waiting?: boolean;
+}
+/** A message that had to wait and has since been stored: the group gives a device nothing back of its own, so this is its copy. */
+interface LateItem {
+  groupId: string;
+  clientId: string;
+  seq: number;
+  plaintext: string;
 }
 /** What this device first saw of a person's identity key, and whether the person compared safety numbers for it. */
 interface Pin {
@@ -144,6 +163,7 @@ interface Meta {
   groups: Record<string, GroupMeta>;
   inbox: InboxItem[];
   outbox: OutboxItem[];
+  late: LateItem[];
   sent: Record<string, number>;
 }
 
@@ -198,7 +218,7 @@ export interface GroupSummary {
   cursor: number;
   /** The private channel the group is the readers of, if it is one. */
   channelId: string | null;
-  /** True while a removal is owed that only an admin's device can commit: what this device sends to the group waits until it is made. */
+  /** True while a removal is owed that this device could not commit: what it sends to the group waits until the removal is made. */
   updatePending: boolean;
   /** The epoch that began with the latest removal of a device this device has taken in; 0 when it has seen none. */
   removalEpoch: number;
@@ -230,7 +250,7 @@ export interface OwnDevice {
   current: boolean;
 }
 
-const emptyMeta = (): Meta => ({ v: 1, deviceId: "", pins: {}, logs: {}, verified: {}, registered: false, groups: {}, inbox: [], outbox: [], sent: {} });
+const emptyMeta = (): Meta => ({ v: 1, deviceId: "", pins: {}, logs: {}, verified: {}, registered: false, groups: {}, inbox: [], outbox: [], late: [], sent: {} });
 
 /** A state written before identities existed has none of the newer fields. */
 const normalize = (m: Meta): Meta => ({ ...emptyMeta(), ...m });
@@ -1165,9 +1185,9 @@ export class E2eeEngine {
   /**
    * Makes the commit that takes out of the group every device whose person no longer qualifies: the server lists them as
    * `pendingRemovals` (kicked, banned, left, taken off the channel's list, no longer a member), and a device that is in the tree
-   * and in no row of the server's (its account or device went) is owed the same. The server accepts it only from an owner or a
-   * moderator of the server who is in the group. Afterwards the group is in a new epoch whose secrets the removed devices never
-   * receive. Answers the devices taken out.
+   * and in no row of the server's (its account or device went) is owed the same. The server accepts it from any device of the
+   * group, since it has cut these people off already. Afterwards the group is in a new epoch whose secrets the removed devices
+   * never receive. Answers the devices taken out.
    */
   applyRemovals(groupId: string): Promise<{ epoch: number; removed: string[] }> {
     return this.txn("exclusive", async (s) => {
@@ -1182,14 +1202,14 @@ export class E2eeEngine {
   }
 
   /** The devices of the group's tree that are owed a removal: the server's list, and the leaves that no row of the server's names. */
-  private async owedRemovals(s: Session, groupId: string): Promise<{ owed: string[]; pending: string[]; admins: string[] }> {
+  private async owedRemovals(s: Session, groupId: string): Promise<{ owed: string[]; pending: string[] }> {
     const state = await this.deps.api.group(groupId);
     const roster = new Set(state.devices.map((d) => d.deviceId));
     const pending = (state.pendingRemovals ?? []).map((r) => r.deviceId).filter((id) => id !== s.meta.deviceId);
     const owed = new Set(pending);
     for (const id of readFrames(s.mls.members(utf8(groupId))).map(text)) if (!roster.has(id)) owed.add(id);
     owed.delete(s.meta.deviceId);
-    return { owed: [...owed], pending, admins: state.admins ?? [] };
+    return { owed: [...owed], pending };
   }
 
   private async removeOwed(s: Session, groupId: string): Promise<{ epoch: number; removed: string[] }> {
@@ -1241,20 +1261,24 @@ export class E2eeEngine {
   }
 
   /**
-   * Before a message leaves for a group, or after a sync: a removal that is owed is made at once by a device that may (an admin of
-   * the group), and held for one that may not. Answers true when the group's sends must wait for an admin's commit ("update pending").
+   * Before a message leaves for a group, or after a sync: a removal that is owed is made at once, by whichever device of the
+   * group is here, so a departure holds nobody up until an admin comes by. Answers true when the group would not take the commit
+   * and the server still lists someone it has cut off: the group's sends then wait ("update pending") and the next one tries again.
    */
   private async settleRemovals(s: Session, groupId: string): Promise<boolean> {
     const gm = this.group(s, groupId);
     if (!gm.serverId) return false;
-    const { owed, pending, admins } = await this.owedRemovals(s, groupId);
-    // An admin's device makes whatever is owed, the server's list and the leaves of accounts and devices that went; any other
-    // device waits only for what the server says it has cut off (a leaf left by a deleted account does not hold a send)
-    if (owed.length > 0 && admins.includes(this.userId(s))) {
-      await this.removeOwed(s, groupId);
-      gm.updatePending = false;
-      return false;
+    const { owed, pending } = await this.owedRemovals(s, groupId);
+    if (owed.length > 0) {
+      try {
+        await this.removeOwed(s, groupId);
+        gm.updatePending = false;
+        return false;
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+      }
     }
+    // A leaf left by a deleted account, which the server no longer lists, does not hold a send
     gm.updatePending = pending.length > 0;
     return gm.updatePending;
   }
@@ -1519,8 +1543,12 @@ export class E2eeEngine {
     return true;
   }
 
-  /** Sends the messages waiting in the outbox of the group. */
-  private async drain(s: Session, groupId: string): Promise<void> {
+  /**
+   * Sends the messages waiting in the outbox of the group. A message the server's rules refuse is taken out, or it would stand in
+   * front of everything after it; one the caller was told is waiting stays and goes on waiting. The refusal is thrown only for
+   * `sending`, the message the caller is in the middle of.
+   */
+  private async drain(s: Session, groupId: string, sending?: string): Promise<void> {
     const { api } = this.deps;
     const gm = this.group(s, groupId);
     const gid = utf8(groupId);
@@ -1532,10 +1560,23 @@ export class E2eeEngine {
           item.ciphertext = toB64u(s.mls.encrypt(gid, fromB64u(item.plaintext)));
           await this.save(s);
         }
-        const result = await api.postMessage(groupId, { deviceId: s.meta.deviceId, epoch: item.epoch as number, clientId: item.clientId, ciphertext: item.ciphertext, ...(item.notify?.length ? { notify: item.notify } : {}) });
+        let result;
+        try {
+          result = await api.postMessage(groupId, { deviceId: s.meta.deviceId, epoch: item.epoch as number, clientId: item.clientId, ciphertext: item.ciphertext, ...(item.notify?.length ? { notify: item.notify } : {}) });
+        } catch (error) {
+          const refused = postRefusal(error);
+          if (!refused) throw error;
+          if (!item.waiting) {
+            s.meta.outbox = s.meta.outbox.filter((o) => o !== item);
+            await this.save(s);
+          }
+          if (item.clientId === sending) throw refused;
+          break;
+        }
         if (result.ok) {
           s.meta.outbox = s.meta.outbox.filter((o) => o !== item);
-          s.meta.sent[item.clientId] = result.seq;
+          if (item.waiting) s.meta.late.push({ groupId, clientId: item.clientId, seq: result.seq, plaintext: item.plaintext });
+          else s.meta.sent[item.clientId] = result.seq;
           await this.save(s);
           break;
         }
@@ -1555,9 +1596,17 @@ export class E2eeEngine {
       const gm = this.group(s, groupId);
       this.alive(gm);
       const clientId = this.uuid();
-      s.meta.outbox.push({ groupId, clientId, plaintext: toB64u(plaintext), ...(notify.length ? { notify } : {}) });
+      const item: OutboxItem = { groupId, clientId, plaintext: toB64u(plaintext), ...(notify.length ? { notify } : {}) };
+      s.meta.outbox.push(item);
       await this.save(s);
       await this.pull(s, groupId);
+      // A removal that is owed is made first, or the message waits in the outbox. It goes before the check below, which asks
+      // about every person in the tree and would be refused for one who has left
+      if (await this.settleRemovals(s, groupId)) {
+        item.waiting = true;
+        await this.save(s);
+        return { clientId, seq: 0, queued: true };
+      }
       // Nothing is sent to a group that holds a device no signed device list stands behind.
       const bad = await this.unverifiedMembers(s, groupId);
       gm.unverified = bad;
@@ -1566,12 +1615,7 @@ export class E2eeEngine {
         await this.save(s);
         throw new UnverifiedDeviceError(bad);
       }
-      // A removal that is owed is made first (by an admin's device), or the message waits in the outbox for one
-      if (await this.settleRemovals(s, groupId)) {
-        await this.save(s);
-        return { clientId, seq: 0, queued: true };
-      }
-      await this.drain(s, groupId);
+      await this.drain(s, groupId, clientId);
       const seq = s.meta.sent[clientId];
       delete s.meta.sent[clientId];
       await this.save(s);
@@ -1584,10 +1628,11 @@ export class E2eeEngine {
     return this.txn("exclusive", async (s) => {
       const gm = this.group(s, groupId);
       await this.pull(s, groupId);
+      const waits = !gm.removed && (await this.settleRemovals(s, groupId));
       if (!gm.removed) gm.unverified = await this.unverifiedMembers(s, groupId).catch(() => gm.unverified ?? []);
       await this.save(s);
-      // What is waiting in the outbox goes only to a group every device of which is certified and that owes no removal an admin has not made.
-      if ((gm.unverified ?? []).length === 0 && !gm.removed && !(await this.settleRemovals(s, groupId))) await this.drain(s, groupId);
+      // What is waiting in the outbox goes only to a group every device of which is certified and that owes no removal still to be made.
+      if ((gm.unverified ?? []).length === 0 && !gm.removed && !waits) await this.drain(s, groupId);
       await this.save(s);
       return this.inbox(s, groupId);
     });
@@ -1615,6 +1660,24 @@ export class E2eeEngine {
   /** The messages of the group this device holds and has not acknowledged. Asks the server nothing. */
   held(groupId: string): Promise<Received[]> {
     return this.txn("shared", async (s) => this.inbox(s, groupId));
+  }
+
+  /** What this device was told waits and has not been stored yet, oldest first. Asks the server nothing. */
+  waiting(groupId: string): Promise<{ clientId: string; plaintext: Uint8Array }[]> {
+    return this.txn("shared", async (s) => s.meta.outbox.filter((o) => o.groupId === groupId && o.waiting).map((o) => ({ clientId: o.clientId, plaintext: fromB64u(o.plaintext) })));
+  }
+
+  /** What waited and has been stored since, with the number the group gave it, until `ackLate`. */
+  sentLate(groupId: string): Promise<{ clientId: string; seq: number; plaintext: Uint8Array }[]> {
+    return this.txn("shared", async (s) => s.meta.late.filter((l) => l.groupId === groupId).map((l) => ({ clientId: l.clientId, seq: l.seq, plaintext: fromB64u(l.plaintext) })));
+  }
+
+  /** The caller has these: they are dropped. */
+  ackLate(groupId: string, clientIds: readonly string[]): Promise<void> {
+    return this.txn("exclusive", async (s) => {
+      s.meta.late = s.meta.late.filter((l) => !(l.groupId === groupId && clientIds.includes(l.clientId)));
+      await this.save(s);
+    });
   }
 
   /** A person's key log changed (`e2ee.keys.changed`), or, with no one named, changes may have been missed. */

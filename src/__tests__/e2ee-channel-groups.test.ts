@@ -42,7 +42,7 @@ const tab = (who: Who) =>
     return engine;
   })());
 
-/** Alice is the owner, Bob a moderator, Carol and Dave guests; Eve is no member. */
+/** Alice is the owner, Bob a moderator, Carol and Dave guests. */
 beforeEach(() => {
   db.current = createFakeE2eeDb();
   vi.stubEnv("E2EE_ENABLED", "true");
@@ -331,6 +331,36 @@ describe("a loss of access removes the leaf, and nobody reads past the commit", 
     const done = await alice.applyRemovals(groupId);
     expect(done.removed).toEqual([carolDevice]);
     expect(db.current.tables.e2eeCommit.rows.at(-1)).toBeDefined();
+  });
+});
+
+describe("who the live stream gives a message to", () => {
+  it("sends the ciphertext only to those who may read the group now, whatever devices are still in its tree", async () => {
+    const { alice, groupId } = await groupOf(C1, ["bob", "carol"]);
+    for (const who of ["bob", "carol"] as const) await (await tab(who)).joinWelcomesNow();
+    const { deviceId } = await alice.whoami();
+    const everyone = ["alice", "bob", "carol", "dave"] as const;
+    const heardBy = async () => {
+      const heard: Who[] = [];
+      const stops = everyone.map((who) => subscribeUser(id(who), (event) => event.type === "e2ee.message" && heard.push(who)));
+      const sent = await call(messageRoute.POST, "alice", {
+        method: "POST",
+        url: `http://localhost/api/e2ee/groups/${groupId}/messages`,
+        params: { groupId },
+        body: { deviceId, epoch: Number((await stateOf("alice", groupId)).data.epoch), clientId: crypto.randomUUID(), ciphertext: b64(noise(100)) },
+      });
+      stops.forEach((stop) => stop());
+      expect(sent.status, JSON.stringify(sent.data)).toBe(201);
+      return heard.sort();
+    };
+    // Dave is a member of the server who is not listed on the channel
+    expect(await heardBy()).toEqual(["alice", "bob", "carol"]);
+    // taken off the list: no commit has removed her device yet
+    unlist("carol", C1);
+    expect(await heardBy()).toEqual(["alice", "bob"]);
+    // kicked or banned: the member row is gone, the row of the channel's list and the device are still there
+    db.current.tables.member.rows = db.current.tables.member.rows.filter((m) => m.userId !== id("bob"));
+    expect(await heardBy()).toEqual(["alice"]);
   });
 });
 

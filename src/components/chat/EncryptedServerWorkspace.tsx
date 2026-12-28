@@ -19,6 +19,7 @@ import type { ChannelMessageView } from "@/lib/e2ee/channels";
 import type { FileRef } from "@/lib/e2ee/dm-protocol";
 import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 import { renewServerNames } from "@/lib/server-names";
+import { readServerGroup } from "@/lib/server-read";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
 import { MIN_QUERY_LENGTH, SNIPPET_ELLIPSIS, snippetSource, type SnippetPart } from "@/lib/search";
@@ -272,15 +273,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   const receive = useCallback(async () => {
     if (!client) return;
     try {
-      await serial(async () => {
-        await client.dm.receiveMarkers().catch(() => undefined);
-        // The name key first: reading the channels acknowledges every message of the group, the key's among them
-        await takeNames();
-        // The channel reader opens every message of the group, the members' build reports among them
-        await client.channels.receive(serverId, { closed: await closedChannels() });
-        await renewNames();
-        await checkBuilds();
-      });
+      await serial(() => readServerGroup({ device: client, serverId, takeNames, closedChannels, renewNames, checkBuilds }));
       notify();
     } catch (error) {
       // A page that was left while it read closed the device under it; any other failure is read again with the next event

@@ -250,16 +250,16 @@ describe("Crockford base32", () => {
 describe("the enrolment of a new device", () => {
   const make = async () => {
     const ephemeral = await newEphemeral();
-    const request = encodeRequest({ deviceId: "d9", deviceKey: new Uint8Array(32).fill(4), ephemeralKey: ephemeral.publicKey, nonce: crypto.getRandomValues(new Uint8Array(16)) });
+    const request = encodeRequest({ deviceId: "d9", deviceKey: new Uint8Array(32).fill(4), ephemeralKey: ephemeral.publicKey, nonce: crypto.getRandomValues(new Uint8Array(16)), issuedAt: 1_000_000 });
     return { ephemeral, request };
   };
 
-  it("names a request by ten characters that change with any byte of it", async () => {
+  it("names a request by sixteen characters that change with any byte of it", async () => {
     const { request } = await make();
     const code = await requestCode(request);
-    expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/);
+    expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$/);
     expect(await requestCode(request)).toBe(code);
-    expect(normalizeCode(code.toLowerCase().replace("-", " "))).toBe(code);
+    expect(normalizeCode(code.toLowerCase().replaceAll("-", " "))).toBe(code);
     for (let at = 0; at < request.length; at += 5) {
       const swapped = request.slice();
       swapped[at] ^= 1;
@@ -281,6 +281,7 @@ describe("the enrolment of a new device", () => {
     const second = await make();
     await expect(openAnswer(second.request, second.ephemeral.privateKey, answer)).rejects.toBeInstanceOf(EnrolmentError);
     expect(decodeRequest(request).deviceId).toBe("d9");
+    expect(decodeRequest(request).issuedAt).toBe(1_000_000);
     expect(() => decodeRequest(putFrames([utf8("x")]))).toThrow(EnrolmentError);
   });
 });

@@ -11,6 +11,8 @@ export function identityMessage(t: Dict, error: unknown, fallback: string): stri
       return s.restoreMismatch;
     case "EnrolmentError":
       return s.approveNoMatch;
+    case "EnrolmentExpiredError":
+      return s.approveExpired;
     case "IdentityReplacedError":
       return s.identityReplaced;
     case "PasskeyWithoutPrf":

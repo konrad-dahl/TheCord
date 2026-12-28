@@ -88,12 +88,22 @@ export default function NewDevice({ client, subscribe, onReady, onStartOver }: {
           {s.enrolAsk}
         </button>
       ) : (
-        <div role="status">
-          <p className="settings-lead">{s.enrolCodeLead}</p>
-          <p className="e2ee-digits">
-            <code>{code}</code>
-          </p>
-          <p className="settings-lead">{s.enrolWaiting}</p>
+        <div className="factor-form">
+          <div role="status">
+            {/* A page opened again while a request waits no longer has its code: it offers a new one */}
+            {code && (
+              <>
+                <p className="settings-lead">{s.enrolCodeLead}</p>
+                <p className="e2ee-digits">
+                  <code>{code}</code>
+                </p>
+              </>
+            )}
+            <p className="settings-lead">{s.enrolWaiting}</p>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={ask} disabled={busy}>
+            {s.enrolAgain}
+          </button>
         </div>
       )}
 

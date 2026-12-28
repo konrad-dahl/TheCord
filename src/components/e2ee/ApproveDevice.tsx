@@ -63,7 +63,7 @@ export default function ApproveDevice({ client, subscribe, onApproved }: { clien
       <p className="settings-lead">{s.approveLead}</p>
       {waiting > 0 && <p className="factor-notice">{s.approveWaiting(waiting)}</p>}
       <label htmlFor={id}>{s.approveCodeLabel}</label>
-      <input id={id} type="text" value={code} onChange={(event) => setCode(event.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={14} aria-describedby={error ? `${id}-error` : undefined} />
+      <input id={id} className="device-code-input" type="text" value={code} onChange={(event) => setCode(event.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={24} aria-describedby={error ? `${id}-error` : undefined} />
       {error && (
         <p id={`${id}-error`} className="inline-error" role="alert">
           {error}

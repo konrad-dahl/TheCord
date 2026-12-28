@@ -74,7 +74,7 @@ export function newBrowser(): Browser {
 }
 
 /** A tab: a new engine (and so a new wasm instance, nothing in memory) on a browser's database. */
-export async function openTab(browser: Browser, fetchFn: Fetch, options: { profile?: string; enabled?: boolean; uuid?: () => string } = {}) {
+export async function openTab(browser: Browser, fetchFn: Fetch, options: { profile?: string; enabled?: boolean; uuid?: () => string; now?: () => number } = {}) {
   const Mls = await loadModule();
   return E2eeEngine.create({
     enabled: options.enabled ?? true,
@@ -85,6 +85,7 @@ export async function openTab(browser: Browser, fetchFn: Fetch, options: { profi
     locks: browser.locks,
     api: new E2eeApi(fetchFn),
     ...(options.uuid ? { randomUUID: options.uuid } : {}),
+    ...(options.now ? { now: options.now } : {}),
   });
 }
 

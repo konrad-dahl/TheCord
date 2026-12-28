@@ -89,7 +89,7 @@ function fakeClient(state: IdentityClient["state"], overrides: Partial<IdentityC
     completeSetup: vi.fn(async () => ({ deviceId: "d" })),
     restoreWithRecoveryKey: vi.fn(async () => ({ deviceId: "d" })),
     restoreWithPasskey: vi.fn(async () => ({ deviceId: "d" })),
-    requestEnrolment: vi.fn(async () => ({ id: "e1", code: "ABCDE-FGHJK", expiresAt: "" })),
+    requestEnrolment: vi.fn(async () => ({ id: "e1", code: "ABCD-EFGH-JKMN-PQRS", expiresAt: "" })),
     completeEnrolment: vi.fn(async () => ({ done: true, deviceId: "d" })),
     cancelEnrolment: vi.fn(async () => {}),
     waitingEnrolments: vi.fn(async () => []),
@@ -137,7 +137,7 @@ describe("a new device", () => {
     const onReady = vi.fn();
     show(<NewDevice client={client} subscribe={subscribe} onReady={onReady} />);
     await click(button("Ask a device I already use"));
-    expect(document.querySelector(".e2ee-digits")?.textContent).toBe("ABCDE-FGHJK");
+    expect(document.querySelector(".e2ee-digits")?.textContent).toBe("ABCD-EFGH-JKMN-PQRS");
     // a long wait with no event: nothing is asked
     await act(async () => void vi.advanceTimersByTime(10 * 60_000));
     expect(client.completeEnrolment).not.toHaveBeenCalled();
@@ -147,6 +147,15 @@ describe("a new device", () => {
     expect(client.completeEnrolment).toHaveBeenCalledTimes(1);
     expect(onReady).toHaveBeenCalled();
     vi.useRealTimers();
+  });
+
+  it("asks again for a new code, also on a page opened while a request waits and so without the code", async () => {
+    const client = fakeClient("pending");
+    show(<NewDevice client={client} onReady={() => {}} />);
+    expect(document.querySelector(".e2ee-digits")).toBeNull();
+    await click(button(dictionary.en.e2ee.enrolAgain));
+    expect(client.requestEnrolment).toHaveBeenCalledTimes(1);
+    expect(document.querySelector(".e2ee-digits")?.textContent).toBe("ABCD-EFGH-JKMN-PQRS");
   });
 
   it("restores with the recovery key, removing the other devices by default, and says what went wrong", async () => {
@@ -186,7 +195,7 @@ describe("a new device", () => {
 
 describe("the device that approves", () => {
   it("counts the waiting devices when it opens and when the stream says one arrived, and approves the code that is typed", async () => {
-    const waiting = vi.fn().mockResolvedValueOnce([]).mockResolvedValue([{ id: "e1", deviceId: "d", code: "ABCDE-FGHJK", expiresAt: "" }]);
+    const waiting = vi.fn().mockResolvedValueOnce([]).mockResolvedValue([{ id: "e1", deviceId: "d", code: "ABCD-EFGH-JKMN-PQRS", expiresAt: "" }]);
     const client = fakeClient("ready", { waitingEnrolments: waiting });
     const handlers: ((e: IdentityEvent) => void)[] = [];
     show(<ApproveDevice client={client} subscribe={(h) => (handlers.push(h), () => {})} />);
@@ -194,16 +203,24 @@ describe("the device that approves", () => {
     expect(document.body.textContent).not.toContain("waiting");
     await act(async () => handlers.forEach((h) => h({ type: "e2ee.enrolment.requested", id: "e1" })));
     expect(document.body.textContent).toContain("1 device is waiting");
-    await type(document.querySelector<HTMLInputElement>("input")!, "abcde fghjk");
+    await type(document.querySelector<HTMLInputElement>("input")!, "abcd efgh jkmn pqrs");
     await click(button("Add the device"));
-    expect(client.approveEnrolment).toHaveBeenCalledWith("abcde fghjk");
+    expect(client.approveEnrolment).toHaveBeenCalledWith("abcd efgh jkmn pqrs");
     expect(document.querySelector("[role=status]")?.textContent).toBe(dictionary.en.e2ee.approveDone);
+  });
+
+  it("says the code is too old when the request has outlived its ten minutes", async () => {
+    const approve = vi.fn().mockRejectedValue(Object.assign(new Error("too old"), { name: "EnrolmentExpiredError" }));
+    show(<ApproveDevice client={fakeClient("ready", { approveEnrolment: approve })} />);
+    await type(document.querySelector<HTMLInputElement>("input")!, "AAAA-AAAA-AAAA-AAAA");
+    await click(button("Add the device"));
+    expect(document.querySelector("[role=alert]")?.textContent).toBe(dictionary.en.e2ee.approveExpired);
   });
 
   it("says no waiting device has the code when none does", async () => {
     const approve = vi.fn().mockRejectedValue(Object.assign(new Error("No waiting device has that code"), { name: "EnrolmentError" }));
     show(<ApproveDevice client={fakeClient("ready", { approveEnrolment: approve })} />);
-    await type(document.querySelector<HTMLInputElement>("input")!, "AAAAA-AAAAA");
+    await type(document.querySelector<HTMLInputElement>("input")!, "AAAA-AAAA-AAAA-AAAA");
     await click(button("Add the device"));
     expect(document.querySelector("[role=alert]")?.textContent).toBe(dictionary.en.e2ee.approveNoMatch);
   });

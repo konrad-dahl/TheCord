@@ -15,7 +15,7 @@ import { ApiError, type Fetch } from "@/lib/e2ee/api";
 import { fromB64u, toB64u } from "@/lib/e2ee/bytes";
 import { foldKeyLog, identityFromSeed, issueCertificate, LOG_KIND, LOG_START, newIdentity, sha256, signLogEntry, verifyCertificate } from "@/lib/e2ee/identity";
 import { parseRecoveryKey } from "@/lib/e2ee/recovery";
-import { RECOVERY_MAX_WRONG } from "@/lib/e2ee-server/limits";
+import { ENROLMENT_TTL_MS, RECOVERY_MAX_WRONG } from "@/lib/e2ee-server/limits";
 
 const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
 const stepUp = vi.hoisted(() => ({ fresh: true }));
@@ -323,17 +323,18 @@ describe("a new device certified by a device the person has", () => {
   it("is asked for with a short code, typed on the device that has the identity, and the new device takes the answer", async () => {
     const { a1, a2, first } = await twoDevices();
     const asked = await a2.requestEnrolment();
-    expect(asked.code).toMatch(/^[0-9A-Z]{5}-[0-9A-Z]{5}$/);
+    // 80 bits: a server has no way to find another request with the same code
+    expect(asked.code).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$/);
     expect((await a2.open()).state).toBe("pending");
     expect(await a2.completeEnrolment()).toMatchObject({ done: false });
 
     const waiting = await a1.waitingEnrolments();
     expect(waiting).toHaveLength(1);
     expect(waiting[0].code).toBe(asked.code);
-    await expect(a1.approveEnrolment("AAAAA-AAAAA")).rejects.toMatchObject({ name: "EnrolmentError" });
+    await expect(a1.approveEnrolment("AAAA-AAAA-AAAA-AAAA")).rejects.toMatchObject({ name: "EnrolmentError" });
     expect(db.current.tables.e2eeEnrolment.rows[0].answer).toBeNull();
     // typed any way a person types it
-    await a1.approveEnrolment(asked.code.toLowerCase().replace("-", " "));
+    await a1.approveEnrolment(asked.code.toLowerCase().replaceAll("-", " "));
     expect(await a2.completeEnrolment()).toMatchObject({ done: true });
     expect((await a2.open()).state).toBe("ready");
 
@@ -346,6 +347,24 @@ describe("a new device certified by a device the person has", () => {
     expect(db.current.dump().toLowerCase()).not.toContain(Buffer.from(seed).toString("hex"));
     // the device that took the answer cleared the request, so nothing of the exchange is left on the server
     expect(db.current.tables.e2eeEnrolment.rows).toHaveLength(0);
+  });
+
+  it("is not approved after ten minutes by the approving device's own clock, however long the server keeps the request", async () => {
+    const { a1, a2 } = await twoDevices();
+    const asked = await a2.requestEnrolment();
+    // the server ignores its own expiry and goes on listing the request
+    db.current.tables.e2eeEnrolment.rows[0].expiresAt = new Date(Date.now() + 24 * 60 * 60_000);
+    const late = await openTab(aliceBrowser, noted("alice"), { profile: "alice", now: () => Date.now() + ENROLMENT_TTL_MS + 3 * 60_000 });
+    await expect(late.approveEnrolment(asked.code)).rejects.toMatchObject({ name: "EnrolmentExpiredError" });
+    // and a request dated ahead of the approving device's clock would outlive the limit, so it is refused too
+    const early = await openTab(aliceBrowser, noted("alice"), { profile: "alice", now: () => Date.now() - 3 * 60_000 });
+    await expect(early.approveEnrolment(asked.code)).rejects.toMatchObject({ name: "EnrolmentExpiredError" });
+    expect(db.current.tables.e2eeEnrolment.rows[0].answer).toBeNull();
+    expect((await logOf(A)).devices).toHaveLength(1);
+    // inside the limit, with clocks a minute apart, it goes through
+    const near = await openTab(aliceBrowser, noted("alice"), { profile: "alice", now: () => Date.now() - 60_000 });
+    await near.approveEnrolment(asked.code);
+    void a1;
   });
 
   it("asks for a fresh proof of the second factor, both to ask and to approve", async () => {

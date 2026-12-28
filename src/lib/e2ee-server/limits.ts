@@ -109,8 +109,7 @@ export const RECOVERY_WRITE_RATE: RateRule = { max: 10, windowMs: 60 * 60_000 };
 /** An enrolment request (a device's id, key, an ephemeral key and a nonce) and the approver's answer (the seed and a certificate, sealed). */
 export const ENROLMENT_REQUEST_MAX_BYTES = 1024;
 export const ENROLMENT_ANSWER_MAX_BYTES = 2048;
-/** A request lives ten minutes: a short code is only as strong as the time anyone has to find another request with the same one. */
-export const ENROLMENT_TTL_MS = 10 * 60_000;
+export { ENROLMENT_TTL_MS } from "./sizes";
 /** Requests one person may have waiting. */
 export const MAX_PENDING_ENROLMENTS = 5;
 export const ENROLMENT_RATE: RateRule = { max: 20, windowMs: 10 * 60_000 };

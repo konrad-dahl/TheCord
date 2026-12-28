@@ -5633,6 +5633,16 @@ input[type="search"].emoji-picker-search {
 
 .direct-encryption {
   padding: var(--space-sm) var(--space-md);
+
+  > * + * {
+    margin-top: var(--space-md);
+  }
+
+  // The new device's sixteen characters and their dashes, all in view in the narrow column
+  .device-code-input {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+  }
 }
 
 .direct-encryption-summary {
@@ -8505,6 +8515,11 @@ input.sf-backup-input {
     margin-top: 0.2em;
     flex: none;
   }
+}
+
+// In a factor form every field is as wide as the form; a tick box beside its sentence is not a field
+.factor-form .e2ee-ack input {
+  width: 20px; // the theme's size of a tick box
 }
 
 .e2ee-digits {

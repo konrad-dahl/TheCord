@@ -1,6 +1,6 @@
 import { ApiError, type CommitBody, type E2eeApi, type StoredCommit } from "./api";
 import { equalBytes, fromB64u, putFrames, readFrames, text, toB64u, utf8 } from "./bytes";
-import { decodeRequest, encodeRequest, EnrolmentError, newEphemeral, normalizeCode, openAnswer, REQUEST_NONCE_BYTES, requestCode, sealAnswer } from "./enrol";
+import { decodeRequest, encodeRequest, EnrolmentError, newEphemeral, normalizeCode, openAnswer, REQUEST_NONCE_BYTES, requestCode, requireFresh, sealAnswer } from "./enrol";
 import {
   DeviceNotCertifiedError,
   IdentityReplacedError,
@@ -717,7 +717,13 @@ export class E2eeEngine {
       if (!(await this.personKeys(s, this.userId(s)))) throw new SetupRequiredError("The person has no identity to be certified by: set one up");
       if (s.meta.enrolment) await this.deps.api.deleteEnrolment(s.meta.enrolment.id).catch(() => undefined);
       const ephemeral = await newEphemeral();
-      const request = encodeRequest({ deviceId: s.meta.deviceId, deviceKey: this.deviceKey(s), ephemeralKey: ephemeral.publicKey, nonce: crypto.getRandomValues(new Uint8Array(REQUEST_NONCE_BYTES)) });
+      const request = encodeRequest({
+        deviceId: s.meta.deviceId,
+        deviceKey: this.deviceKey(s),
+        ephemeralKey: ephemeral.publicKey,
+        nonce: crypto.getRandomValues(new Uint8Array(REQUEST_NONCE_BYTES)),
+        issuedAt: this.deps.now?.() ?? Date.now(),
+      });
       const posted = await this.deps.api.requestEnrolment(toB64u(request));
       s.meta.enrolment = { id: posted.id, request: toB64u(request), privateKey: toB64u(ephemeral.privateKey), expiresAt: posted.expiresAt };
       s.meta.setup = undefined;
@@ -789,7 +795,8 @@ export class E2eeEngine {
   /**
    * The person typed a short code on this device (one that holds the identity): the request whose own code it is gets a certificate,
    * the signed device list gains the new device, and the identity seed and the certificate go to it sealed to its ephemeral key.
-   * A server that changed anything in a request made its code differ, so nothing matches and nothing is approved.
+   * A server that changed anything in a request made its code differ, so nothing matches and nothing is approved. A request more
+   * than ten minutes old by this device's clock is refused (`EnrolmentExpiredError`), whatever the server says of it.
    */
   approveEnrolment(typedCode: string): Promise<{ deviceId: string }> {
     return this.txn("exclusive", async (s) => {
@@ -804,6 +811,7 @@ export class E2eeEngine {
       }
       if (!target) throw new EnrolmentError("No waiting device has that code");
       const request = decodeRequest(target.bytes);
+      requireFresh(request, this.deps.now?.() ?? Date.now());
       const certificate = await issueCertificate(identity, { userId, deviceId: request.deviceId, deviceKey: request.deviceKey, issuedAt: this.deps.now?.() ?? Date.now() });
       await this.publishList(s, identity, (current) => [...current.filter((d) => d.deviceId !== request.deviceId), { deviceId: request.deviceId, deviceKey: request.deviceKey }]);
       await this.deps.api.approveEnrolment(target.id, toB64u(await sealAnswer(target.bytes, identity.seed, certificate)));

@@ -1,3 +1,4 @@
+import { ENROLMENT_TTL_MS } from "@/lib/e2ee-server/sizes";
 import { putFrames, readFrames, text, utf8 } from "./bytes";
 import { crockfordEncode, groupText } from "./crockford";
 import { KEY_BYTES, SEED_BYTES, sha256 } from "./identity";
@@ -7,19 +8,24 @@ import { KEY_BYTES, SEED_BYTES, sha256 } from "./identity";
  * the person ties the two together with a short code read from one screen and typed on the other.
  *
  *  1. The new device makes its keys and an ephemeral ECDH key (P-256), and posts a request: its id, its signature key, the
- *     ephemeral public key and a nonce. It shows `requestCode(request)`.
+ *     ephemeral public key, a nonce and the time by its own clock. It shows `requestCode(request)`.
  *  2. The person types that code on a device they already use. That device takes the requests the server lists and answers only
- *     the one whose own code is the typed one. A server that changed any byte of the request (to put its own key in) makes the
- *     code differ, so the approver finds no request and approves nothing.
+ *     the one whose own code is the typed one, and only while the time in it is at most ten minutes old. A server that changed
+ *     any byte of the request (to put its own key or a later time in) makes the code differ, so the approver finds no request
+ *     and approves nothing.
  *  3. The approver certifies the new device, appends the new device list to the key log and sends the identity seed and the
  *     certificate sealed to the request's ephemeral key. The new device opens them with its private half.
  *
- * The code is 50 bits (ten characters of Crockford base32). A server has only the minutes a request lives (ten) to find another
- * request that gives the same code, which is 2^50 hashes.
+ * The code is 80 bits (sixteen characters of Crockford base32). Another request that gives the same code takes 2^80 hashes to
+ * find, which nobody can do, in ten minutes or in years. The ten minutes are the approver's own to hold: the server, which keeps
+ * the request, is not asked how old it is.
  */
-const REQUEST_MAGIC = "TCER1";
+const REQUEST_MAGIC = "TCER2";
 const ANSWER_MAGIC = "TCEA1";
-export const CODE_CHARS = 10;
+export const CODE_CHARS = 16;
+const CODE_GROUP = 4;
+/** How far the clocks of the two devices may be apart. */
+export const ENROLMENT_CLOCK_SKEW_MS = 2 * 60_000;
 export const REQUEST_NONCE_BYTES = 16;
 const P256_PUBLIC_BYTES = 65;
 
@@ -28,6 +34,8 @@ export interface EnrolmentRequest {
   deviceKey: Uint8Array;
   ephemeralKey: Uint8Array;
   nonce: Uint8Array;
+  /** When the new device made the request, in milliseconds by its own clock. */
+  issuedAt: number;
 }
 
 export class EnrolmentError extends Error {
@@ -37,26 +45,40 @@ export class EnrolmentError extends Error {
   }
 }
 
-export const encodeRequest = (r: EnrolmentRequest): Uint8Array => putFrames([utf8(REQUEST_MAGIC), utf8(r.deviceId), r.deviceKey, r.ephemeralKey, r.nonce]);
+/** The request is older than it may be (or dated ahead of this device's clock). */
+export class EnrolmentExpiredError extends EnrolmentError {
+  constructor() {
+    super("That code is more than ten minutes old, or the clocks of the two devices differ");
+    this.name = "EnrolmentExpiredError";
+  }
+}
+
+export const encodeRequest = (r: EnrolmentRequest): Uint8Array => putFrames([utf8(REQUEST_MAGIC), utf8(r.deviceId), r.deviceKey, r.ephemeralKey, r.nonce, utf8(String(r.issuedAt))]);
 
 export function decodeRequest(bytes: Uint8Array): EnrolmentRequest {
   const p = readFrames(bytes);
-  if (p.length !== 5 || text(p[0]) !== REQUEST_MAGIC) throw new EnrolmentError("Not an enrolment request");
-  const request = { deviceId: text(p[1]), deviceKey: p[2], ephemeralKey: p[3], nonce: p[4] };
+  if (p.length !== 6 || text(p[0]) !== REQUEST_MAGIC || !/^\d{1,15}$/.test(text(p[5]))) throw new EnrolmentError("Not an enrolment request");
+  const request = { deviceId: text(p[1]), deviceKey: p[2], ephemeralKey: p[3], nonce: p[4], issuedAt: Number(text(p[5])) };
   if (request.deviceKey.length !== KEY_BYTES || request.ephemeralKey.length !== P256_PUBLIC_BYTES || request.nonce.length !== REQUEST_NONCE_BYTES) throw new EnrolmentError("An enrolment request has a key of the wrong size");
   return request;
 }
 
-/** The ten characters that name a request, from every byte of it. */
-export async function requestCode(request: Uint8Array): Promise<string> {
-  const hash = await sha256(utf8("thecord/enrol-code/v1"), request);
-  return groupText(crockfordEncode(hash.subarray(0, 7)).slice(0, CODE_CHARS));
+/** Throws unless the request is inside its ten minutes at `now`, by the clock of the device that asks. */
+export function requireFresh(request: EnrolmentRequest, now: number): void {
+  const age = now - request.issuedAt;
+  if (age > ENROLMENT_TTL_MS + ENROLMENT_CLOCK_SKEW_MS || age < -ENROLMENT_CLOCK_SKEW_MS) throw new EnrolmentExpiredError();
 }
 
-/** What a person typed, as the ten characters it stands for (case, dashes and spaces do not matter). */
+/** The sixteen characters that name a request, from every byte of it. */
+export async function requestCode(request: Uint8Array): Promise<string> {
+  const hash = await sha256(utf8("thecord/enrol-code/v2"), request);
+  return groupText(crockfordEncode(hash.subarray(0, (CODE_CHARS * 5) / 8)), CODE_GROUP);
+}
+
+/** What a person typed, as the sixteen characters it stands for (case, dashes and spaces do not matter). */
 export const normalizeCode = (typed: string): string => {
   const clean = typed.toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
-  return groupText(clean);
+  return groupText(clean, CODE_GROUP);
 };
 
 export interface EphemeralKeys {

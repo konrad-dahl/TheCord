@@ -35,6 +35,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Changed
 
+- The code a new device shows is sixteen characters, and the device that approves it refuses one more than ten minutes old.
 - A message in an encrypted server reaches an open page without a request: the live event carries the ciphertext, and a group's commits are asked for only when its epoch has moved.
 - The servers view, the second-factor screens and the other pages are redrawn, and a channel switch no longer shows a blank list.
 - A page that fails while it is drawn offers to try again.

@@ -78,6 +78,32 @@ describe("the engine on the real routes", () => {
     expect((await a.receive(groupId)).map((m) => str(m.plaintext))).toEqual(["the group still works"]);
   });
 
+  it("asks for commits only when the group's epoch has moved", async () => {
+    const asked: string[] = [];
+    const a = await alice();
+    const b = await openTab(bobBrowser, (input, init) => {
+      asked.push(input);
+      return routeFetch("bob")(input, init);
+    }, { profile: "bob" });
+    await provision(a);
+    await provision(b);
+    const { groupId } = await a.createGroup("s1");
+    await a.addDevices(groupId, people.bob.id);
+    await b.joinWelcomesNow();
+    const commitsAsked = async () => {
+      asked.length = 0;
+      await b.receive(groupId);
+      return asked.filter((url) => url.includes("/commits")).length;
+    };
+    await a.send(groupId, bytes("same epoch"));
+    expect(await commitsAsked()).toBe(0);
+    await a.commit(groupId);
+    // A commit with no message after it is still taken in
+    expect(await commitsAsked()).toBe(1);
+    expect((await b.groups())[0].epoch).toBe(2);
+    expect(await commitsAsked()).toBe(0);
+  });
+
   it("catches up over commits that come one page at a time", async () => {
     const a = await alice();
     const b = await openTab(bobBrowser, routeFetch("bob", (path, method, response) => {

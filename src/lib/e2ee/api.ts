@@ -196,8 +196,9 @@ export class E2eeApi {
     return { ok: status !== 409, epoch: data.epoch };
   }
 
-  async messagesAfter(groupId: string, seq: number, limit = 100): Promise<{ messages: StoredMessage[]; hasMore: boolean }> {
-    return (await this.call<{ messages: StoredMessage[]; hasMore: boolean }>("GET", `/groups/${groupId}/messages?after=${seq}&limit=${limit}`)).data;
+  /** A page of the group's messages, and the epoch the group is in now. */
+  async messagesAfter(groupId: string, seq: number, limit = 100): Promise<{ epoch: number; messages: StoredMessage[]; hasMore: boolean }> {
+    return (await this.call<{ epoch: number; messages: StoredMessage[]; hasMore: boolean }>("GET", `/groups/${groupId}/messages?after=${seq}&limit=${limit}`)).data;
   }
   async postMessage(groupId: string, body: { deviceId: string; epoch: number; clientId: string; ciphertext: string; notify?: string[] }): Promise<{ ok: true; seq: number; epoch: number } | { ok: false; epoch: number }> {
     const { status, data } = await this.call<{ seq: number; epoch: number }>("POST", `/groups/${groupId}/messages`, body, [409]);

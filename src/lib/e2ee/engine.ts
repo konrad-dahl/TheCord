@@ -1371,6 +1371,7 @@ export class E2eeEngine {
       }
     };
 
+    let now = 0;
     for (;;) {
       let page;
       try {
@@ -1393,9 +1394,11 @@ export class E2eeEngine {
         gm.cursor = m.seq;
       }
       await this.save(s);
+      now = page.epoch;
       if (gm.removed || !page.hasMore) break;
     }
-    await advanceTo(Number.MAX_SAFE_INTEGER);
+    // Commits that no message followed: asked for only when the group says it is past this device
+    await advanceTo(now);
     await this.save(s);
     await this.reportCursor(s, groupId);
   }

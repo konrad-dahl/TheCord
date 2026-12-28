@@ -24,8 +24,9 @@ interface RouteContext {
 /**
  * GET /api/e2ee/groups/[groupId]/messages?after=<seq>&limit=<n>
  * The stored messages after number `after` (default 0), oldest first, for a person with a device in the group:
- * { messages: [{ id, seq, epoch, ciphertext, createdAt }], hasMore }. The server cannot read `ciphertext` and keeps no
- * sender, no kind and no text with it.
+ * { epoch, messages: [{ id, seq, epoch, ciphertext, createdAt }], hasMore }. The server cannot read `ciphertext` and keeps no
+ * sender, no kind and no text with it. The outer `epoch` is the group's epoch now: a device asks for commits only when it is
+ * past its own.
  */
 export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
@@ -40,10 +41,12 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
     const after = queryInt(url, "after", 0, Number.MAX_SAFE_INTEGER);
     const limit = queryInt(url, "limit", MESSAGE_PAGE_DEFAULT, MESSAGE_PAGE_MAX);
     if (after === null || limit === null || limit < 1) return refuse("Invalid query", 400);
-    if (!(await groupFor(user.id, groupId))) return notFound("Group not found");
+    const group = await groupFor(user.id, groupId);
+    if (!group) return notFound("Group not found");
 
     const rows = await prisma.e2eeMessage.findMany({ where: { groupId, seq: { gt: BigInt(after) } }, orderBy: { seq: "asc" }, take: limit + 1 });
     return NextResponse.json({
+      epoch: num(group.epoch),
       messages: rows.slice(0, limit).map((r) => ({ id: r.id, seq: num(r.seq), epoch: num(r.epoch), ciphertext: encodeBytes(r.ciphertext), createdAt: r.createdAt.toISOString() })),
       hasMore: rows.length > limit,
     });

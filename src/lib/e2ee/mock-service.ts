@@ -422,7 +422,7 @@ export class MockE2eeService {
       const limit = Math.min(Number(q.get("limit") ?? 50), 100);
       if (!Number.isInteger(after) || after < 0 || !Number.isInteger(limit) || limit < 1) return fail(400, "Invalid query");
       const rows = g.messages.filter((m) => m.seq > after);
-      return json({ messages: rows.slice(0, limit).map((m) => ({ id: m.id, seq: m.seq, epoch: m.epoch, ciphertext: m.ciphertext, createdAt: m.createdAt })), hasMore: rows.length > limit });
+      return json({ epoch: g.epoch, messages: rows.slice(0, limit).map((m) => ({ id: m.id, seq: m.seq, epoch: m.epoch, ciphertext: m.ciphertext, createdAt: m.createdAt })), hasMore: rows.length > limit });
     }
     const { deviceId, epoch, clientId, ciphertext } = body as { deviceId: string; epoch: number; clientId: string; ciphertext: string };
     if (!UUID.test(String(deviceId)) || !UUID.test(String(clientId)) || !Number.isInteger(epoch) || typeof ciphertext !== "string" || !ciphertext) return fail(400, "Invalid input");

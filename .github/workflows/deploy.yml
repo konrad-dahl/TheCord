@@ -1,21 +1,147 @@
 name: Deploy
 
-# Ships to production on every push to main, once CI has passed.
-# The server is reached over SSH with a key restricted to a single command,
-# so this workflow can deploy this project and nothing else.
+# Ships to production on every push to main, once CI has passed, and only as a signed build. In this order
+# (docs/build-verification.md):
+#   job build    the commit is built twice from nothing, on two machines, without a secret
+#   job compare  the two manifests must be the same bytes
+#   job sign     the manifest is signed, recorded in Sigstore's public log and pushed to the tag signed-<sequence>
+#   job deploy   only then is the server asked to deploy; the tag build-<sequence>, which the outside check compares the
+#                origin with, is pushed once the new version is served
+# A job that fails stops the ones after it: two builds that differ, a log that cannot be reached or a tag that cannot be
+# pushed means the server is asked for nothing.
+# The server is reached over SSH with keys restricted to a single command each, so this workflow can deploy this project and
+# place a signature that verifies, and nothing else. The signing key is seen by job `sign` alone.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  build:
+    name: Build ${{ matrix.run }}
+    # A push to main and nothing else: CI also runs for pull requests, and one can come from a branch that is called main
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        run: [a, b]
+    container:
+      image: node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+    steps:
+      - name: Tools the image does not carry
+        run: apt-get update -qq && apt-get install -y -qq git openssl ca-certificates && corepack enable && corepack prepare pnpm@10 --activate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - name: Rebuild the commit from nothing
+        env:
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+          CLERK_KEY: ${{ vars.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          node scripts/reproduce-build.mjs --commit "$COMMIT" --clerk-key "$CLERK_KEY" --work "$RUNNER_TEMP/rebuild-${{ matrix.run }}"
+          cp "$RUNNER_TEMP/rebuild-${{ matrix.run }}/out/build-manifest.json" "build-manifest-${{ matrix.run }}.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: manifest-${{ matrix.run }}
+          path: build-manifest-${{ matrix.run }}.json
+          overwrite: true
+
+  compare:
+    name: Both builds are the same
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: manifest-*
+          merge-multiple: true
+      - name: Compare the two manifests
+        run: |
+          sha256sum build-manifest-a.json build-manifest-b.json
+          cmp build-manifest-a.json build-manifest-b.json
+          mkdir -p rebuilt
+          cp build-manifest-a.json rebuilt/build-manifest.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rebuilt-manifest
+          path: rebuilt/build-manifest.json
+          overwrite: true
+
+  sign:
+    name: Sign, log and tag the build
+    needs: compare
+    runs-on: ubuntu-latest
+    # The environment `signing`, limited to the main branch, is where the signing secret belongs (docs/build-verification.md).
+    environment: signing
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: rebuilt-manifest
+          path: rebuilt
+      - name: Only the commit being released, on main, with its own time as the sequence
+        env:
+          COMMIT: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          built=$(node scripts/check-served-build.mjs commit --manifest rebuilt/build-manifest.json --branch origin/main)
+          if [ "$built" != "$COMMIT" ]; then echo "The manifest is of $built, not of the commit being released"; exit 1; fi
+          mkdir -p build-manifest
+          cp rebuilt/build-manifest.json build-manifest/build-manifest.json
+      - name: Sign
+        env:
+          BUILD_MANIFEST_SIGNING_KEY: ${{ secrets.BUILD_MANIFEST_SIGNING_KEY }}
+        run: node scripts/sign-manifest.mjs --manifest build-manifest/build-manifest.json
+      # No secret here: the envelope was signed above, and the log is public
+      - name: Record in Rekor's public log
+        run: node scripts/log-manifest.mjs --manifest build-manifest/build-manifest.json
+      # Checks the signature and the log entry once more before it pushes anything, and keeps a tag that already holds this build
+      - name: Push the tag signed-<sequence>
+        run: node scripts/release-tag.mjs push --tag signed --manifest build-manifest/build-manifest.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signed-manifest
+          path: build-manifest/
+          overwrite: true
+
   deploy:
     name: Deploy to production
+    needs: sign
     runs-on: ubuntu-latest
-    if: github.event.workflow_run.conclusion == 'success'
-
+    # For SIGN_PLACE_KEY, wherever it is kept; the signing key is not named in this job
+    environment: signing
+    permissions:
+      contents: write
+    # One release reaches the server at a time
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
+    env:
+      ORIGIN: ${{ vars.SIGN_ORIGIN || 'https://thecord.konradsystems.se' }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: signed-manifest
+          path: build-manifest
+      # A run that was overtaken, or an old one run again, would take the server back, and browsers refuse that
+      - name: No newer build has been served
+        run: node scripts/release-tag.mjs newer --manifest build-manifest/build-manifest.json --origin "$ORIGIN"
       - name: Trigger deployment
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
@@ -31,3 +157,40 @@ jobs:
           # the tested commit id from the command. Output streams back so a failed
           # deployment fails this job.
           ssh -i ~/.ssh/deploy -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" "deploy ${{ github.event.workflow_run.head_sha }}"
+          rm -f ~/.ssh/deploy
+      # The server relays the signature only once it has it, and the log entry before that: a published signature with no proof would
+      # be refused by every browser. The key SIGN_PLACE_KEY may run one command on the server,
+      # thecord-manifest-sig, which reads the signature on stdin and puts it beside the served manifest only when it verifies
+      # against that manifest with the owner's public key, so the key can neither forge a signature nor remove a good one. Its `log` form
+      # reads the Rekor entry on stdin and puts it beside the manifest only when the entry holds that manifest, signed by the owner's key, and
+      # its inclusion proof checks against Rekor's key (the same check as scripts/verify-manifest.mjs). A deploy script that publishes
+      # the signed set itself has put the same files there already, and this changes nothing.
+      - name: Hand the log entry and the signature to the server
+        env:
+          SIGN_PLACE_KEY: ${{ secrets.SIGN_PLACE_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SIGN_PLACE_KEY" > ~/.ssh/sign
+          chmod 600 ~/.ssh/sign
+          printf '%s %s\n' "$DEPLOY_HOST" "$DEPLOY_HOST_KEY" >> ~/.ssh/known_hosts
+          ssh -i ~/.ssh/sign -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" log < build-manifest/build-log.json
+          ssh -i ~/.ssh/sign -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" sign < build-manifest/build-manifest.sig
+          rm -f ~/.ssh/sign
+      - name: The new version is served, as signed
+        run: |
+          mkdir -p served
+          curl --fail --silent --show-error --max-time 60 "$ORIGIN/.well-known/thecord/build-manifest.json" -o served/build-manifest.json
+          node scripts/check-served-build.mjs same --rebuilt build-manifest/build-manifest.json --served served/build-manifest.json
+          node scripts/verify-manifest.mjs --origin "$ORIGIN" --key "$(cat build-manifest/build-key)"
+      - name: Push the tag build-<sequence>
+        run: node scripts/release-tag.mjs push --tag build --manifest build-manifest/build-manifest.json
+      - name: What to do when the release did not finish
+        if: failure()
+        run: |
+          echo "::error::This release did not finish, and its build- tag is not pushed."
+          echo "Running this job again is safe: a tag that holds this build is kept and the server is asked for the same commit."
+          echo "If the server already serves the new build without a signature, run the workflow Sign the build."
+          echo "Do not put the previous container back: browsers that took the new build refuse an older one, signed or not. Revert the commit on main instead."

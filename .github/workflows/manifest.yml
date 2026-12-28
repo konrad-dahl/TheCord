@@ -1,7 +1,9 @@
 name: Sign the build
 
-# Signs what is deployed, with the owner's key, publishes the signed manifest to a git tag and hands the signature to the server.
-# It runs by itself after every successful Deploy of main, and by hand (docs/build-verification.md). It signs a build only when public source builds it: the manifest the chat origin serves names a
+# Signs what an origin serves, with the owner's key, publishes the signed manifest to git tags and hands the signature to the server.
+# A release signs its own build before the server is asked to deploy it (deploy.yml), so this workflow is run by hand
+# (docs/build-verification.md), when a server serves a build without its signature: a release that stopped after the server was
+# asked, or a signature that was lost. It signs a build only when public source builds it: the manifest the chat origin serves names a
 # commit; job `rebuild` builds that commit from nothing in the Node image pinned by digest in Dockerfile.deploy (as reproduce.yml
 # does) and is refused unless the manifest it writes is the same bytes as the served one. Job `sign` then checks the served
 # manifest again, checks that every file the origin serves hashes as it says, and signs the manifest it rebuilt. So the origin,
@@ -14,18 +16,13 @@ name: Sign the build
 # The key is the repository secret BUILD_MANIFEST_SIGNING_KEY (the PEM text of the Ed25519 key `node scripts/manifest-keygen.mjs`
 # made elsewhere); only job `sign` sees it, the rebuild runs without it. It never enters the repository, the tag or a log.
 # The workflow runs from main only, and the Clerk key is the repository variable, never an input.
-# The address it signs is the input when run by hand, otherwise the repository variable SIGN_ORIGIN (the chat origin while it is
-# on), otherwise the main origin.
+# Running it again on a build that is tagged already keeps the tags and hands the signature over again.
 on:
   workflow_dispatch:
     inputs:
       origin:
         description: The chat origin to sign, as an address (https://chat.thecord.konradsystems.se)
         required: true
-  workflow_run:
-    workflows: [Deploy]
-    types: [completed]
-    branches: [main]
 
 permissions:
   contents: read
@@ -33,7 +30,7 @@ permissions:
 jobs:
   rebuild:
     name: Rebuild the served commit and compare
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     container:
       image: node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
@@ -46,7 +43,7 @@ jobs:
       - name: Read the manifest the origin serves, and take its commit
         id: served
         env:
-          ORIGIN: ${{ inputs.origin || vars.SIGN_ORIGIN || 'https://thecord.konradsystems.se' }}
+          ORIGIN: ${{ inputs.origin }}
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           case "$ORIGIN" in https://*) ;; *) echo "The origin must be an https address"; exit 1 ;; esac
@@ -67,6 +64,7 @@ jobs:
         with:
           name: rebuilt-manifest
           path: rebuilt/build-manifest.json
+          overwrite: true
 
   sign:
     name: Verify, sign and tag the build public source makes
@@ -78,6 +76,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
@@ -87,7 +87,7 @@ jobs:
           path: rebuilt
       - name: The origin still serves what was rebuilt, and its files are that build
         env:
-          ORIGIN: ${{ inputs.origin || vars.SIGN_ORIGIN || 'https://thecord.konradsystems.se' }}
+          ORIGIN: ${{ inputs.origin }}
         run: |
           mkdir -p served build-manifest
           curl --fail --silent --show-error --max-time 60 "$ORIGIN/.well-known/thecord/build-manifest.json" -o served/build-manifest.json
@@ -102,22 +102,13 @@ jobs:
       # No secret here: the envelope was signed above, and the log is public
       - name: Record in Rekor's public log
         run: node scripts/log-manifest.mjs --manifest build-manifest/build-manifest.json
-      - name: Publish to the tag build-<sequence>
-        run: |
-          sequence=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("build-manifest/build-manifest.json","utf8")).sequence)')
-          mkdir -p build
-          cp build-manifest/build-manifest.json build-manifest/build-manifest.sig build-manifest/build-key build-manifest/build-log.json build/
-          git config user.name "build signer"
-          git config user.email "noreply@users.noreply.github.com"
-          git checkout --detach
-          git add -f build
-          git commit -m "Signed build manifest $sequence"
-          git tag "build-$sequence"
-          git push origin "build-$sequence"
+      - name: Push the tag signed-<sequence>
+        run: node scripts/release-tag.mjs push --tag signed --manifest build-manifest/build-manifest.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: signed-manifest
           path: build-manifest/
+          overwrite: true
       # The server relays the signature only once it has it, and the log entry before that: a published signature with no proof would
       # be refused by every browser. The key SIGN_PLACE_KEY may run one command on the server,
       # thecord-manifest-sig, which reads the signature on stdin and puts it beside the served manifest only when it verifies
@@ -140,5 +131,10 @@ jobs:
           rm -f ~/.ssh/sign
       - name: The origin now serves a signature that verifies, and the log entry that proves it is public
         env:
-          ORIGIN: ${{ inputs.origin || vars.SIGN_ORIGIN || 'https://thecord.konradsystems.se' }}
+          ORIGIN: ${{ inputs.origin }}
         run: node scripts/verify-manifest.mjs --origin "$ORIGIN" --key "$(cat build-manifest/build-key)"
+      # Last, as in deploy.yml: the outside check compares the origin with the build- tags, so a build gets one once it is served
+      - name: Push the tag build-<sequence>
+        run: node scripts/release-tag.mjs push --tag build --manifest build-manifest/build-manifest.json
+      - name: Say so when a newer build than this one has been served
+        run: node scripts/release-tag.mjs newer --manifest build-manifest/build-manifest.json || echo "::warning::A newer build has been served. Browsers that took it refuse this one, signed or not. The way back is to revert the commit on main."

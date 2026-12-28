@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The two checks the signing workflow (.github/workflows/manifest.yml) makes around the rebuild of the served commit. The manifest
-// an origin serves is untrusted; nothing is signed that public source does not build.
+// The two checks the signing workflows (.github/workflows/deploy.yml and manifest.yml) make on a manifest. The one an origin
+// serves is untrusted; nothing is signed that public source does not build.
 //   node scripts/check-served-build.mjs commit --manifest <served manifest> [--branch origin/main]
 //        refuses unless the manifest names a full commit sha that is on the branch, in this clone, with its own time as sequence;
 //        prints the sha

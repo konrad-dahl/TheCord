@@ -67,7 +67,7 @@ const en: CodeCheckText = {
     serverLook: "The server's own last look",
     look: {
       ok: "The files match the signed list.",
-      pending: "The files match the list of this build, which has no signature yet. This lasts a few minutes after a new version goes live.",
+      pending: "The files match the list of this build, which has no signature yet. This should last only a moment, just as a new version goes live.",
       stopped: "The files do not match, and the chat is stopped.",
       off: "The server's own check is not running here.",
       unknown: "The server has not looked yet.",
@@ -113,7 +113,7 @@ const en: CodeCheckText = {
     {
       title: "Just after a new version",
       paragraphs: [
-        "A new version has no signature for the first few minutes, because a separate computer at GitHub first rebuilds it from the public source. During that time the chat keeps running and nobody is alarmed.",
+        "Before our server is asked to run a new version, computers at GitHub build it twice from the public source. It is signed only if both builds are the same. The signature may reach the server a little after the new version does. During that time the chat keeps running and nobody is alarmed.",
         "The limit is 15 minutes. If the signature has not arrived by then, the server stops the chat and the outside check raises the alarm.",
       ],
     },
@@ -176,7 +176,7 @@ const sv: CodeCheckText = {
     serverLook: "Serverns egen senaste kontroll",
     look: {
       ok: "Filerna stämmer med den signerade listan.",
-      pending: "Filerna stämmer med den här versionens lista, som ännu saknar signatur. Det varar några minuter efter att en ny version har gått live.",
+      pending: "Filerna stämmer med den här versionens lista, som ännu saknar signatur. Det ska bara vara en kort stund, just när en ny version går live.",
       stopped: "Filerna stämmer inte, och chatten är stoppad.",
       off: "Serverns egen kontroll körs inte här.",
       unknown: "Servern har inte hunnit titta än.",
@@ -222,7 +222,7 @@ const sv: CodeCheckText = {
     {
       title: "Strax efter en ny version",
       paragraphs: [
-        "En ny version saknar signatur de första minuterna, eftersom en separat dator hos GitHub först bygger om den från den öppna källkoden. Under tiden fortsätter chatten att köra och ingen larmas.",
+        "Innan vår server ombeds köra en ny version bygger datorer hos GitHub den två gånger från den öppna källkoden. Den signeras bara om båda byggena blir likadana. Signaturen kan nå servern en kort stund efter den nya versionen. Under tiden fortsätter chatten att köra och ingen larmas.",
         "Gränsen är 15 minuter. Har signaturen inte kommit då stoppar servern chatten och kontrollen utifrån slår larm.",
       ],
     },

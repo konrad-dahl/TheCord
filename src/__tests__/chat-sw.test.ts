@@ -835,6 +835,144 @@ describe("a proof of inclusion", () => {
   });
 });
 
+describe("a read that straddles a deploy", () => {
+  const V2_WORKER = "the worker of build 11";
+
+  /** What the server publishes and serves for build 10 and for build 11, to put together as they are during a swap. */
+  async function twoBuilds() {
+    const env = await installed();
+    const { server } = env;
+    const snapshot = () => ({ manifest: server.manifest, signature: server.signature, key: server.key, log: server.log, files: new Map(server.files) });
+    const old = snapshot();
+    server.publish({ sequence: 11, files: V2, signer: OWNER, worker: V2_WORKER });
+    const next = snapshot();
+    const put = ({ files, ...published }: ReturnType<typeof snapshot>) => Object.assign(server, published, { files });
+    put(old);
+    /** Runs `then` once, after the server has answered for `path`: the deploy's next step, between two of the worker's requests. */
+    const after = (path: string, then: () => void) =>
+      server.next.set(path, [
+        () => {
+          const body = path === MANIFEST_PATH ? server.manifest : path === SIGNATURE_PATH ? server.signature! : server.files.get(path)!;
+          then();
+          return new Response(body, { headers: { "content-type": "text/html; charset=utf-8" } });
+        },
+      ]);
+    return { ...env, old, next, put, after };
+  }
+
+  const page = async (response: Response | null) => ({ status: response!.status, text: await response!.text() });
+
+  it("shows no refusal when the files are published between two of the worker's reads, and offers the update once they are whole", async () => {
+    for (const read of [MANIFEST_PATH, SIGNATURE_PATH]) {
+      const { guard, server, next, put, after, told } = await twoBuilds();
+      // the published files are new and the server's files are new too from here: the manifest or signature read before is of build 10
+      after(read, () => put(next));
+      const answer = await page(await guard.onFetch(navigate("/servers/1")));
+      expect(answer.text, read).toContain(ACCEPT_PATH);
+      expect(answer.text, read).not.toContain("was refused");
+      expect(told.map((m) => m.state), read).not.toContain("refused");
+      expect(server.requests.filter((p) => p === MANIFEST_PATH).length, read).toBeGreaterThan(1);
+    }
+  });
+
+  it("shows no refusal when the server changes over after the published files were read and before the worker file is", async () => {
+    const { guard, server, next, put, told } = await twoBuilds();
+    server.next.set("/chat-sw.js", [() => (put(next), new Response(V2_WORKER))]);
+    expect(await guard.evaluate()).toBe("update");
+    expect(told.map((m) => m.state)).not.toContain("refused");
+  });
+
+  it("keeps the pinned build, with no prompt and no refusal, while the new one is published and the old one still answers", async () => {
+    // With a new worker file and without one: the shell then says which build the server still answers with
+    for (const worker of [true, false]) {
+      const { guard, server, next, old, put, told } = await twoBuilds();
+      if (!worker) {
+        server.publish({ sequence: 11, files: V2, signer: OWNER, worker: "worker" });
+        Object.assign(next, { manifest: server.manifest, signature: server.signature, log: server.log, files: new Map(server.files) });
+      }
+      put({ ...next, files: old.files });
+      expect(await guard.evaluate()).toBe("pinned");
+      expect((await page(await guard.onFetch(navigate("/servers/1")))).text).toBe(SHELL1);
+      expect(await (await guard.onFetch(get("/_next/static/chunks/app.js")))?.text()).toBe("console.log('v1')");
+      // there is nothing to accept yet, so a press of an old button moves no pin
+      await guard.onMessage({ type: "thecord-build-accept" }, () => undefined);
+      expect(told.map((m) => m.state)).not.toContain("refused");
+      expect(told.map((m) => m.state)).not.toContain("update");
+      put(next);
+      expect((await page(await guard.onFetch(navigate("/servers/1")))).text).toContain(ACCEPT_PATH);
+    }
+  });
+
+  it("shows the update prompt when the server changes over while the page is being fetched", async () => {
+    const { guard, server, next, put, told } = await twoBuilds();
+    server.next.set("/servers/1", [() => (put(next), new Response(SHELL2, { headers: { "content-type": "text/html" } }))]);
+    expect((await page(await guard.onFetch(navigate("/servers/1")))).text).toContain(ACCEPT_PATH);
+    expect(told.map((m) => m.state)).not.toContain("refused");
+  });
+
+  it("takes a part that cannot be read for no verdict: the pin holds and nothing new is loaded", async () => {
+    for (const part of [SIGNATURE_PATH, KEY_PATH, LOG_PATH]) {
+      for (const failure of [() => new Response("", { status: 502 }), (): Response => { throw new TypeError("connection reset"); }]) {
+        const { guard, server, next, old, put, told } = await twoBuilds();
+        put({ ...next, files: old.files });
+        server.next.set(part, [failure]);
+        expect((await page(await guard.onFetch(navigate("/servers/1")))).text, part).toBe(SHELL1);
+        expect(told.map((m) => m.state), part).not.toContain("refused");
+      }
+    }
+  });
+
+  it("pins nothing and refuses nothing on a first visit that reads the files of two builds, and pins on the next look", async () => {
+    const { server, guard, told } = setup();
+    server.publish({ sequence: 10, files: V1, signer: OWNER });
+    server.next.set(LOG_PATH, [() => new Response("", { status: 502 })]);
+    expect(await guard.evaluate()).toBe("unverified");
+    // the log entry of another build than the manifest and the signature that were just read
+    const entry = server.log!;
+    server.log = JSON.stringify(LOG.recordManifest("another build\n", OWNER.privateKey, OWNER.publicKey));
+    server.next.set(LOG_PATH, [() => {
+      const stale = server.log!;
+      server.log = entry;
+      return new Response(stale);
+    }]);
+    expect(await guard.evaluate()).toBe("pinned");
+    expect(told.map((m) => m.state)).not.toContain("refused");
+  });
+
+  it("does not lift a refusal because a part cannot be read afterwards", async () => {
+    const { server, guard } = setup();
+    server.publish({ sequence: 10, files: V1, signer: OWNER, logged: false });
+    expect(await guard.evaluate()).toBe("refused");
+    server.next.set(LOG_PATH, [() => new Response("", { status: 502 })]);
+    expect(await guard.evaluate()).toBe("refused");
+    expect((await guard.onFetch(get("/_next/static/chunks/app.js")))?.status).toBe(503);
+  });
+
+  it("answers a gateway's error page as a page that did not load, not as a refused one", async () => {
+    const { guard, server } = await installed();
+    for (const status of [502, 504]) {
+      const gateway = () => new Response("<h1>Bad gateway</h1>", { status, headers: { "content-type": "text/html" } });
+      server.next.set("/servers/1", [gateway, gateway]);
+      const answer = await page(await guard.onFetch(navigate("/servers/1")));
+      expect(answer.status).toBe(503);
+      expect(answer.text).toContain("could not be loaded");
+      expect(answer.text).not.toContain("Bad gateway");
+    }
+  });
+
+  it("still refuses what reads the same twice: an unsigned build, and a changed page behind a newer published one", async () => {
+    const unsigned = await twoBuilds();
+    unsigned.put({ ...unsigned.next, signature: null });
+    expect((await page(await unsigned.guard.onFetch(navigate("/servers/1")))).text).toContain("was refused");
+
+    const altered = await twoBuilds();
+    altered.put({ ...altered.next, files: new Map([...altered.old.files, ["/chat-shell.html", "<script>steal()</script>"]]) });
+    const answer = await page(await altered.guard.onFetch(navigate("/servers/1")));
+    expect(answer.status).toBe(503);
+    expect(answer.text).not.toContain("steal");
+  });
+});
+
 describe("a server that has stopped its own chat client", () => {
   it("shows the worker's own page for the reason it names, none of the server's words, and the shell again when the server is back", async () => {
     const { server, guard } = await installed();

@@ -13,6 +13,11 @@
 // With a pin in place the worker fails closed: a request that fails, a body that is cut short or an error of its own is answered
 // with the worker's page or a 503, never with a second, unchecked trip to the network.
 //
+// A deploy publishes the new manifest, log entry and signature just before it swaps the server, and the worker reads them and the
+// files in several requests, so what it reads can straddle that. It therefore refuses only what still reads the same when it
+// reads again, takes a published file it could not read for no verdict, and offers a newer build only once the server answers
+// with it. With a pin in place none of that loads anything that is not checked against it.
+//
 // The pin cannot be kept from the server: on a Clear-Site-Data header the browser empties the caches and removes this worker
 // before the worker is handed the response, and it does so for answers the worker never sees too (docs/security/web-client-limit.md).
 // What the worker can do, while it still runs, is refuse: an answer it fetched that carries the header, and everything once a
@@ -340,23 +345,43 @@ function createBuildGuard(env) {
     for (const part of [...PARTS, ...OPTIONAL_PARTS]) await cache.delete(pinUrl(slot, part));
   }
 
+  /** A published file: its text, null when the server says there is none, undefined when it could not be read. */
   async function fetchText(path) {
     try {
       const response = await network(new Request(new URL(path, origin), { cache: "no-store", credentials: "omit" }));
-      return response.ok ? await response.text() : null;
+      if (response.ok) return await response.text();
+      return response.status >= 500 ? undefined : null;
     } catch {
-      return null;
+      return undefined;
     }
   }
 
-  /** The manifest, its signature and the key the server publishes, or null when any is missing (offline, unsigned). */
+  /**
+   * The manifest, its signature, the key and the log entry the server publishes, or null when there is no manifest to read
+   * (offline). `unread` when one of the others could not be read, which is not the same as the server saying it has none.
+   */
   async function fetchPublished() {
     const manifest = await fetchText(MANIFEST_PATH);
-    if (manifest === null) return null;
+    if (typeof manifest !== "string") return null;
     const signature = await fetchText(SIGNATURE_PATH);
     const key = await fetchText(KEY_PATH);
     const log = await fetchText(LOG_PATH);
-    return { manifest, signature, key, log, parsed: parseManifest(manifest) };
+    return { manifest, signature, key, log, unread: [signature, key, log].includes(undefined), parsed: parseManifest(manifest) };
+  }
+
+  /**
+   * The published files are several requests, and a deploy can change them or the server in between: the manifest of one build
+   * with the signature of the next, or the manifest of the old build and the worker file of the new. So a refusal stands only
+   * when the published files read the same afterwards; when they have changed, what is published now is judged instead.
+   */
+  async function settled(published, judge) {
+    for (let look = 0; ; look++) {
+      const verdict = await judge(published);
+      if (verdict.state !== "refused" || look === 2 || (await emptied())) return verdict;
+      const again = await fetchPublished();
+      if (!again || ["manifest", "signature", "key", "log"].every((part) => again[part] === published[part])) return verdict;
+      published = again;
+    }
   }
 
   /** "valid" when the published log entry is for this build (signed by `key`) and Rekor's log holds it. */
@@ -399,11 +424,16 @@ function createBuildGuard(env) {
    */
   async function pinFirst() {
     const published = await fetchPublished();
-    if (!published || !published.parsed) return "unverified";
-    if ((await verify(published.manifest, published.signature, published.key)) !== "valid") return "unverified";
-    if ((await logged(published, published.key)) !== "valid") return "refused";
-    await writeSlot("pin", { manifest: published.manifest, signature: published.signature, key: published.key, log: published.log });
-    return "pinned";
+    if (!published) return "unverified";
+    const { state, build } = await settled(published, async (set) => {
+      // No verdict leaves a refusal standing
+      if (set.unread) return { state: current === "refused" ? "refused" : "unverified" };
+      if (!set.parsed || (await verify(set.manifest, set.signature, set.key)) !== "valid") return { state: "unverified" };
+      if ((await logged(set, set.key)) !== "valid") return { state: "refused" };
+      return { state: "pinned", build: set };
+    });
+    if (build) await writeSlot("pin", { manifest: build.manifest, signature: build.signature, key: build.key, log: build.log });
+    return state;
   }
 
   /**
@@ -431,6 +461,43 @@ function createBuildGuard(env) {
     for (const client of await env.clients.matchAll({ type: "window" })) client.postMessage({ type: MESSAGE, state, ...info });
   }
 
+  /** The sha384 of what the server answers for a build file now: undefined when it does not answer with it, null when the body is cut short. */
+  async function servedHash(name) {
+    const response = await network(new Request(new URL("/" + name, origin), { cache: "no-store", credentials: "omit" })).catch(() => null);
+    if (!response || !response.ok) return undefined;
+    const body = await response.arrayBuffer().catch(() => null);
+    return body === null ? null : sha384(body);
+  }
+
+  /** What one reading of the published files means for the pin: { state, candidate }, with state null when it is no verdict. */
+  async function judge(pin, published) {
+    if (published.unread) return { state: null };
+    let state = "pinned";
+    let candidate = null;
+    if (published.manifest !== pin.manifest || published.signature !== pin.signature) {
+      const verdict = published.parsed && published.key === pin.key ? await verify(published.manifest, published.signature, pin.key) : "invalid";
+      // A signed build is a new build only when it is also in the public log
+      if (verdict === "valid" && published.parsed.sequence > pin.parsed.sequence && (await logged(published, pin.key)) === "valid") {
+        candidate = { manifest: published.manifest, signature: published.signature, key: pin.key, log: published.log };
+        state = "update";
+      } else {
+        return { state: "refused", candidate: null };
+      }
+    }
+    const next = candidate ? parseManifest(candidate.manifest) : null;
+    const worker = await servedHash(WORKER_FILE);
+    if (next) {
+      // A newer build is published and the server still answers with the pinned one, by the worker file or by the shell: a
+      // deploy publishes before it swaps. There is nothing to offer yet and nothing to refuse; the pin holds as it is.
+      const stillPinned = (name, hash) => Boolean(hash) && hash === pin.parsed.files[name] && hash !== next.files[name];
+      if (stillPinned(WORKER_FILE, worker) || stillPinned(SHELL_FILE, await servedHash(SHELL_FILE))) return { state: "pinned", candidate: null };
+    }
+    // The worker file the server hands out must be the pinned one, or the one the candidate names; a body that was cut short is neither
+    const expected = (next ?? pin.parsed).files[WORKER_FILE];
+    if (expected && worker !== undefined && worker !== expected) return { state: "refused", candidate: null };
+    return { state, candidate };
+  }
+
   /** Compares what the server publishes now with the pin. One check at a time; the answer is the state, and it is told to the pages. */
   async function evaluate() {
     if (!checking) {
@@ -448,32 +515,11 @@ function createBuildGuard(env) {
             await tell("refused");
             return "refused";
           }
-          // Offline, or the server answers no manifest: nothing to compare, and the pin still holds every file
-          if (!published) return current === "update" || current === "refused" ? current : "pinned";
-          let state = "pinned";
-          let candidate = null;
-          if (published.manifest !== pin.manifest || published.signature !== pin.signature) {
-            const verdict = published.parsed && published.key === pin.key ? await verify(published.manifest, published.signature, pin.key) : "invalid";
-            // A signed build is a new build only when it is also in the public log
-            if (verdict === "valid" && published.parsed.sequence > pin.parsed.sequence && (await logged(published, pin.key)) === "valid") {
-              candidate = { manifest: published.manifest, signature: published.signature, key: pin.key, log: published.log };
-              state = "update";
-            } else {
-              state = "refused";
-            }
-          }
-          // The worker file the server hands out must be the pinned one, or the one the candidate names
-          if (state !== "refused") {
-            const expected = (candidate ? parseManifest(candidate.manifest) : pin.parsed).files[WORKER_FILE];
-            const served = await network(new Request(new URL("/" + WORKER_FILE, origin), { cache: "no-store", credentials: "omit" })).catch(() => null);
-            if (served && served.ok && expected) {
-              // A body that was cut short is not the pinned worker either
-              const body = await served.arrayBuffer().catch(() => null);
-              if (body === null || (await sha384(body)) !== expected) state = "refused";
-            }
-          }
-          if (await emptied()) state = "refused";
-          if (candidate && state === "update") await writeSlot("candidate", candidate);
+          const verdict = published ? await settled(published, (set) => judge(pin, set)) : { state: null };
+          const state = (await emptied()) ? "refused" : verdict.state;
+          // Offline, or a published file could not be read: nothing to compare, and the pin still holds every file
+          if (!state) return current === "update" || current === "refused" ? current : "pinned";
+          if (state === "update") await writeSlot("candidate", verdict.candidate);
           else await clearSlot("candidate");
           await tell(state);
           return state;
@@ -684,10 +730,14 @@ function createBuildGuard(env) {
     const answer = await guardedPage(request, pin.parsed.files[SHELL_FILE], once);
     if (answer.stopped) return stoppedPage(answer.stopped);
     if (answer.response) return answer.response;
-    // Not the pinned shell, or the manifest names none: nothing the server sent is loaded. A newer signed build may be why.
+    // Not the pinned shell, or the manifest names none: nothing the server sent is loaded. A newer signed build may be why, so
+    // look again, with a check that started after this answer.
+    if (checking) await checking.catch(() => undefined);
     if ((await evaluate()) === "update") return updatePage(await readSlot("candidate"), url);
-    // A document that is not the shell is a changed chat. A picture, a file or data opened at an address of its own is not.
-    return isDocument(answer.mismatch) ? refusedPage() : notLoadedPage(url);
+    // A document that is not the shell is a changed chat. A picture, a file or data opened at an address of its own is not, and
+    // neither is the error page of a gateway that had no server behind it.
+    const gateway = answer.mismatch.status === 502 || answer.mismatch.status === 504;
+    return isDocument(answer.mismatch) && !gateway ? refusedPage() : notLoadedPage(url);
   }
 
   /** The files the pin covers: the Next build, the chat client's bundle (public/chat-app) and wasm. */

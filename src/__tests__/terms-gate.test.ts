@@ -56,6 +56,7 @@ vi.mock("@/lib/prisma", () => ({
     timeout: { findMany: vi.fn(async () => []) },
     auditEntry: { findMany: vi.fn(async () => []) },
     conversation: { deleteMany: vi.fn() },
+    waitlistSignup: { deleteMany: vi.fn() },
     e2eeGroup: { deleteMany: vi.fn() },
     member: { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn(), delete: vi.fn() },
     voiceParticipant: { findMany: vi.fn(async () => []), findFirst: vi.fn(), findUnique: vi.fn(), upsert: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },

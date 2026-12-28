@@ -20,7 +20,8 @@ import { hangUp, voiceConnectionsOfAccount } from "@/lib/voice-db";
  * person's conversation with no author (they read "Deleted user"), the person's side of each conversation is set to null,
  * and a conversation whose two sides are both null is deleted with its messages, in the same transaction. So is every
  * encrypted group nobody can reach any more (the person's own devices' group, the group of a conversation that just went),
- * with its commits and messages; the groups of a server or a channel they owned go with the server. The bans and time-outs
+ * with its commits and messages; the groups of a server or a channel they owned go with the server. A newsletter sign-up
+ * under the account's address goes in the same transaction. The bans and time-outs
  * the person is under go with the cascade, and so do those of a server they owned. The audit entries they appear in stay in
  * the server's log with the person set to null (it reads "Deleted user"); an entry holds links to accounts and no names,
  * and no message text.
@@ -56,7 +57,7 @@ export async function ownerRefusal(userId: string): Promise<NextResponse | null>
 }
 
 /** Deletes the person's row and everything that goes with it, and tells whoever has to know. */
-export async function removeUserData(user: Pick<User, "id" | "avatarId">): Promise<void> {
+export async function removeUserData(user: Pick<User, "id" | "avatarId" | "email">): Promise<void> {
   // The memberships that go with the account are read first, to tell the open clients of those servers afterwards:
   // in a server the person only belonged to, their messages lose the author (the database sets Message.authorUserId to null); in one they owned, every member goes.
   const memberships = await prisma.member.findMany({
@@ -76,6 +77,8 @@ export async function removeUserData(user: Pick<User, "id" | "avatarId">): Promi
   const voiceRows = await voiceConnectionsOfAccount(user.id);
   await prisma.$transaction([
     prisma.user.delete({ where: { id: user.id } }),
+    // The newsletter sign-up belongs to no account; the address is all that ties it to the person, stored in lower case
+    prisma.waitlistSignup.deleteMany({ where: { email: user.email.toLowerCase() } }),
     // The database has set this person's side of each conversation to null; one with both sides gone has no reader left
     prisma.conversation.deleteMany({ where: { userOneId: null, userTwoId: null } }),
     // Their devices are gone with the account, and a conversation that went took its binding along: what is left unnamed goes

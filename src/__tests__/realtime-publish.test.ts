@@ -38,6 +38,7 @@ vi.mock("@/lib/prisma", () => ({
     server: { delete: vi.fn(), findUnique: vi.fn(async () => ({ iconId: null })), findMany: vi.fn(async () => []) },
     user: { delete: vi.fn() },
     conversation: { deleteMany: vi.fn() },
+    waitlistSignup: { deleteMany: vi.fn() },
     e2eeGroup: { deleteMany: vi.fn() },
     attachment: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(),
@@ -68,7 +69,7 @@ import { DELETE as KICK_MEMBER } from "@/app/api/servers/[id]/members/[memberId]
 import { DELETE as DELETE_SERVER } from "@/app/api/servers/[id]/route";
 import { DELETE as DELETE_ACCOUNT } from "@/app/api/user/delete/route";
 
-const alice = { id: "user-alice", clerkId: "mock-alice" };
+const alice = { id: "user-alice", clerkId: "mock-alice", email: "alice@example.com" };
 
 /** A message row as Prisma returns it with its author. */
 const row = {

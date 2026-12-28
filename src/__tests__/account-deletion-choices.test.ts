@@ -54,6 +54,9 @@ async function world() {
     db.attachments.push({ id, uploaderId, channelId: "c-bobs", messageId: null, conversationId: null, directMessageId: null, fileName: id, contentType: "text/plain", size: 1 });
     await writeFile(join(dir, id), "x");
   }
+  // The newsletter sign-up stores the address in lower case; the account holds it as Clerk wrote it
+  db.users.find((u) => u.id === "alice")!.email = "Alice@Example.test";
+  for (const email of ["alice@example.test", "bob@example.test"]) db.waitlistSignups.push({ id: email, email });
 }
 
 const left = () => ({
@@ -66,6 +69,7 @@ const left = () => ({
   directMessages: db.directMessages.map((m) => [m.id, m.authorId]),
   attachments: db.attachments.map((a) => a.id),
   files: [ALICE_FILE, BOB_FILE].filter((id) => existsSync(join(dir, id))),
+  signups: db.waitlistSignups.map((s) => s.email),
 });
 
 const REMOVED_BY_BOTH = {
@@ -79,6 +83,8 @@ const REMOVED_BY_BOTH = {
   directMessages: [["d1", null]],
   attachments: [BOB_FILE],
   files: [BOB_FILE],
+  // Alice's sign-up is gone, another person's stays
+  signups: ["bob@example.test"],
 };
 
 const run = async (handler: typeof DELETE_DATA, path: string) => {
@@ -133,6 +139,23 @@ describe("delete my data on TheCord", () => {
     expect(await deleteData()).toBe(409);
     expect(left()).toEqual(before);
     expect(clerk).not.toHaveBeenCalled();
+  });
+});
+
+describe("the newsletter sign-up under the account's address", () => {
+  it.each([["the data", deleteData], ["the sign-in too", deleteSignIn]])("goes in the same transaction as the account when deleting %s", async (_, remove) => {
+    expect(await remove()).toBe(200);
+    expect(db.prisma.waitlistSignup.deleteMany).toHaveBeenCalledWith({ where: { email: "alice@example.test" } });
+    expect(db.prisma.$transaction).toHaveBeenCalledTimes(1);
+    // The array handed to the transaction holds that very delete
+    expect(db.prisma.$transaction.mock.calls[0][0]).toContain(db.prisma.waitlistSignup.deleteMany.mock.results[0].value);
+    expect(db.waitlistSignups.map((s) => s.email)).toEqual(["bob@example.test"]);
+  });
+
+  it("is not needed for the deletion: an account that never signed up is deleted the same", async () => {
+    db.waitlistSignups.length = 0;
+    expect(await deleteData()).toBe(200);
+    expect(db.users.map((u) => u.id)).toEqual(["bob"]);
   });
 });
 

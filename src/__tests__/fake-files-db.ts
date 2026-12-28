@@ -40,6 +40,7 @@ export function createFakeFilesDb() {
   const e2eeCommits: Row[] = [];
   const e2eeMessages: Row[] = [];
   const e2eeSelfGroups: Row[] = [];
+  const waitlistSignups: Row[] = [];
   let nextId = 1;
   // Rows start an hour before the run, so an upload is never older than the 24 h after which an unsent one is swept.
   let clock = Date.now() - 60 * 60 * 1000;
@@ -284,6 +285,13 @@ export function createFakeFilesDb() {
         return { count: hit.length };
       }),
     },
+    waitlistSignup: {
+      deleteMany: vi.fn(async ({ where }: { where: { email: string } }) => {
+        const hit = waitlistSignups.filter((row) => row.email === where.email);
+        for (const row of hit) waitlistSignups.splice(waitlistSignups.indexOf(row), 1);
+        return { count: hit.length };
+      }),
+    },
     conversation: {
       findFirst: vi.fn(async ({ where }: { where: Row }) => find("conversation", conversations, where)[0] ?? null),
       deleteMany: vi.fn(async ({ where }: { where: Row }) => {
@@ -429,8 +437,9 @@ export function createFakeFilesDb() {
     e2eeCommits,
     e2eeMessages,
     e2eeSelfGroups,
+    waitlistSignups,
     reset() {
-      for (const table of [users, servers, members, channels, channelMembers, messages, conversations, directMessages, attachments, e2eeDirects, e2eeGroups, e2eeGroupMembers, e2eeCommits, e2eeMessages, e2eeSelfGroups]) table.length = 0;
+      for (const table of [users, servers, members, channels, channelMembers, messages, conversations, directMessages, attachments, e2eeDirects, e2eeGroups, e2eeGroupMembers, e2eeCommits, e2eeMessages, e2eeSelfGroups, waitlistSignups]) table.length = 0;
       nextId = 1;
     },
     addUser(id: string, name: string | null) {

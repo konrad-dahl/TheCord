@@ -1035,7 +1035,7 @@ Keys and rules:
 
 ## WaitlistSignup
 
-An address that asked, on the start page of the closed beta, to hear when TheCord opens. One row per address (lower case); a repeat sign-up changes nothing. Kept until the opening announcement plus 12 months, or until the person asks at contact@ (the privacy policy says so, and src/__tests__/waitlist-privacy.test.ts ties its text to these columns). It is nobody's account: no relation to User, and nothing but the address, the language, the time and the version of the consent text.
+An address that asked, on the start page of the closed beta, to hear when TheCord opens. One row per address (lower case); a repeat sign-up changes nothing. Kept until the opening announcement plus 12 months, until the person deletes their data under Settings with the same address, or until they ask at contact@ (the privacy policy says so, and src/__tests__/waitlist-privacy.test.ts ties its text to these columns). It is nobody's account: no relation to User, and nothing but the address, the language, the time and the version of the consent text.
 
 | Column | Type | Notes |
 | --- | --- | --- |

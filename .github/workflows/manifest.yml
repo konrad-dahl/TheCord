@@ -40,7 +40,7 @@ jobs:
     steps:
       - name: Tools the image does not carry
         run: apt-get update -qq && apt-get install -y -qq git curl openssl ca-certificates && corepack enable && corepack prepare pnpm@10 --activate
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Read the manifest the origin serves, and take its commit
@@ -63,7 +63,7 @@ jobs:
           mkdir -p rebuilt
           cp "$RUNNER_TEMP/rebuild/out/build-manifest.json" rebuilt/build-manifest.json
           node scripts/check-served-build.mjs same --rebuilt rebuilt/build-manifest.json --served served/build-manifest.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rebuilt-manifest
           path: rebuilt/build-manifest.json
@@ -77,11 +77,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: rebuilt-manifest
           path: rebuilt
@@ -114,7 +114,7 @@ jobs:
           git commit -m "Signed build manifest $sequence"
           git tag "build-$sequence"
           git push origin "build-$sequence"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: signed-manifest
           path: build-manifest/
@@ -128,12 +128,13 @@ jobs:
         env:
           SIGN_PLACE_KEY: ${{ secrets.SIGN_PLACE_KEY }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SIGN_PLACE_KEY" > ~/.ssh/sign
           chmod 600 ~/.ssh/sign
-          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          printf '%s %s\n' "$DEPLOY_HOST" "$DEPLOY_HOST_KEY" >> ~/.ssh/known_hosts
           ssh -i ~/.ssh/sign -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" log < build-manifest/build-log.json
           ssh -i ~/.ssh/sign -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" sign < build-manifest/build-manifest.sig
           rm -f ~/.ssh/sign

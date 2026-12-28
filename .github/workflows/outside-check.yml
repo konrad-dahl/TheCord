@@ -39,15 +39,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           fetch-tags: true
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: The book of open incidents from the last run
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: state
           key: outside-check-state-none
@@ -73,7 +73,7 @@ jobs:
         run: echo "changed=$(node -p 'JSON.parse(require("fs").readFileSync("result/result.json","utf8")).changed')" >> "$GITHUB_OUTPUT"
       - name: Save the book
         if: always() && steps.book.outputs.changed == 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: state
           key: outside-check-state-${{ github.run_id }}-${{ github.run_attempt }}

@@ -14,6 +14,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The group takes nothing more: its channel was made public, or the server's owner restarted it. */
+export const isGroupClosed = (error: unknown): boolean => error instanceof ApiError && error.status === 409 && error.body.code === "group_closed";
+
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface KeyPackageUpload {
@@ -59,11 +62,18 @@ export interface GroupState {
   closed?: boolean;
   epoch: number;
   lastSeq: number;
+  /** Set for a group that goes on from a restarted one: its messages are numbered after this. */
+  firstSeq?: number;
   devices: { deviceId: string; userId: string; addedEpoch: number }[];
   /** The owners and moderators of the server in the group: the people whose devices may add and remove others. */
   admins?: string[];
   /** Devices in the tree whose people no longer qualify (kicked, banned, left, taken off the channel's list): a Remove commit is owed. */
   pendingRemovals?: { deviceId: string; userId: string }[];
+}
+/** A restart of a group by the server's owner: of the whole server's (`channelId: null`) or of a private channel's. */
+export interface Restarted {
+  channelId: string | null;
+  at: string;
 }
 export interface WaitingWelcome {
   id: string;
@@ -185,8 +195,13 @@ export class E2eeApi {
    * are listed on. With a `deviceId`, `unfinished` marks one that nobody finished and that this device may finish or replace.
    */
   async serverGroups(serverId: string, deviceId?: string): Promise<{ groupId: string; channelId: string | null; epoch: number; unfinished?: boolean }[]> {
+    return (await this.serverState(serverId, deviceId)).groups;
+  }
+  /** `serverGroups` with the restarts the owner has made of groups this person could read. */
+  async serverState(serverId: string, deviceId?: string): Promise<{ groups: { groupId: string; channelId: string | null; epoch: number; unfinished?: boolean }[]; restarted: Restarted[] }> {
     const query = deviceId ? `?deviceId=${deviceId}` : "";
-    return (await this.call<{ groups: { groupId: string; channelId: string | null; epoch: number; unfinished?: boolean }[] }>("GET", `/servers/${serverId}/groups${query}`)).data.groups;
+    const { data } = await this.call<{ groups: { groupId: string; channelId: string | null; epoch: number; unfinished?: boolean }[]; restarted?: Restarted[] }>("GET", `/servers/${serverId}/groups${query}`);
+    return { groups: data.groups, restarted: data.restarted ?? [] };
   }
   async group(groupId: string): Promise<GroupState> {
     return (await this.call<GroupState>("GET", `/groups/${groupId}`)).data;
@@ -195,9 +210,11 @@ export class E2eeApi {
   async commitsAfter(groupId: string, epoch: number, limit = 100): Promise<{ epoch: number; commits: StoredCommit[]; hasMore: boolean }> {
     return (await this.call<{ epoch: number; commits: StoredCommit[]; hasMore: boolean }>("GET", `/groups/${groupId}/commits?after=${epoch}&limit=${limit}`)).data;
   }
-  /** `{ ok: true, epoch }` when stored, `{ ok: false, epoch }` when the group has moved on (409). */
+  /** `{ ok: true, epoch }` when stored, `{ ok: false, epoch }` when the group has moved on (409). A closed group throws (`isGroupClosed`). */
   async postCommit(groupId: string, body: CommitBody): Promise<{ ok: boolean; epoch: number }> {
-    const { status, data } = await this.call<{ epoch: number }>("POST", `/groups/${groupId}/commits`, body, [409]);
+    const where = `/groups/${groupId}/commits`;
+    const { status, data } = await this.call<{ epoch: number; code?: string }>("POST", where, body, [409]);
+    if (data.code === "group_closed") throw new ApiError(status, data, `POST ${where}`);
     return { ok: status !== 409, epoch: data.epoch };
   }
 
@@ -206,7 +223,9 @@ export class E2eeApi {
     return (await this.call<{ epoch: number; messages: StoredMessage[]; hasMore: boolean }>("GET", `/groups/${groupId}/messages?after=${seq}&limit=${limit}`)).data;
   }
   async postMessage(groupId: string, body: { deviceId: string; epoch: number; clientId: string; ciphertext: string; notify?: string[] }): Promise<{ ok: true; seq: number; epoch: number } | { ok: false; epoch: number }> {
-    const { status, data } = await this.call<{ seq: number; epoch: number }>("POST", `/groups/${groupId}/messages`, body, [409]);
+    const where = `/groups/${groupId}/messages`;
+    const { status, data } = await this.call<{ seq: number; epoch: number; code?: string }>("POST", where, body, [409]);
+    if (data.code === "group_closed") throw new ApiError(status, data, `POST ${where}`);
     return status === 409 ? { ok: false, epoch: data.epoch } : { ok: true, seq: data.seq, epoch: data.epoch };
   }
 

@@ -166,7 +166,9 @@ export class E2eeClient {
    */
   readonly channels = {
     /** Makes the server's group (an owner or a moderator's device) or asks into it, and adds the members' devices that are missing. */
-    open: (serverId: string, options?: { members?: string[] }) => this.callChannels("open", serverId, options) as Promise<OpenResult>,
+    open: (serverId: string, options?: { members?: string[]; closed?: string[] }) => this.callChannels("open", serverId, options) as Promise<OpenResult>,
+    /** Whether the group this device reads the server from has been restarted since. */
+    replaced: (serverId: string) => this.callChannels("replaced", serverId) as Promise<boolean>,
     /** Admits the devices that asked into the group (call it on `e2ee.join.requested`). */
     admit: (serverId: string) => this.callChannels("admit", serverId) as Promise<{ added: string[] }>,
     syncDevices: (serverId: string, members: string[]) => this.callChannels("syncDevices", serverId, members) as Promise<{ skipped: string[] }>,

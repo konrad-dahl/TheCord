@@ -1,4 +1,4 @@
-import { ApiError, type CommitBody, type E2eeApi, type StoredCommit } from "./api";
+import { ApiError, isGroupClosed, type CommitBody, type E2eeApi, type StoredCommit } from "./api";
 import { equalBytes, fromB64u, putFrames, readFrames, text, toB64u, utf8 } from "./bytes";
 import { decodeRequest, encodeRequest, EnrolmentError, newEphemeral, normalizeCode, openAnswer, REQUEST_NONCE_BYTES, requestCode, requireFresh, sealAnswer } from "./enrol";
 import {
@@ -1459,7 +1459,12 @@ export class E2eeEngine {
     if (stored) {
       mine = equalBytes(fromB64u(stored.commit), fromB64u(pending.commit));
     } else {
-      mine = (await this.deps.api.postCommit(groupId, pending)).ok;
+      try {
+        mine = (await this.deps.api.postCommit(groupId, pending)).ok;
+      } catch (error) {
+        if (!isGroupClosed(error)) throw error;
+        mine = false;
+      }
     }
     if (mine) this.applyCommit(s, groupId, () => s.mls.merge_pending(gid));
     else s.mls.discard_pending(gid);
@@ -1484,8 +1489,11 @@ export class E2eeEngine {
       .map((i) => ({ seq: i.seq, epoch: i.epoch, plaintext: i.data === null ? null : fromB64u(i.data), ...(i.error ? { error: i.error } : {}) }));
   }
 
-  /** Takes in the commits and messages of the group this device has not seen, in the order the group made them. */
-  private async pull(s: Session, groupId: string): Promise<void> {
+  /**
+   * Takes in the commits and messages of the group this device has not seen, in the order the group made them. With `closed`
+   * (a group that was restarted), a commit that cannot be taken in ends the reading there instead of failing it.
+   */
+  private async pull(s: Session, groupId: string, { closed = false }: { closed?: boolean } = {}): Promise<void> {
     const { api } = this.deps;
     const gm = this.group(s, groupId);
     if (gm.removed) return;
@@ -1497,6 +1505,7 @@ export class E2eeEngine {
       throw error;
     }
     let commits: StoredCommit[] = [];
+    let stuck = false;
 
     // Applies the commits until the group is in `target` (or the group has no more commits).
     const advanceTo = async (target: number) => {
@@ -1508,9 +1517,15 @@ export class E2eeEngine {
           next = commits.find((c) => c.epoch === here);
           if (!next) return;
         }
-        const kind = this.applyCommit(s, groupId, () => s.mls.process(gid, fromB64u(next.commit)))[0];
-        if (kind === KIND.removed) gm.removed = true;
-        else if (kind !== KIND.commit) throw new Error("A stored commit was not a commit this device could take in");
+        try {
+          const kind = this.applyCommit(s, groupId, () => s.mls.process(gid, fromB64u(next.commit)))[0];
+          if (kind === KIND.removed) gm.removed = true;
+          else if (kind !== KIND.commit) throw new Error("A stored commit was not a commit this device could take in");
+        } catch (error) {
+          if (!closed) throw error;
+          stuck = true;
+          return;
+        }
       }
     };
 
@@ -1526,14 +1541,14 @@ export class E2eeEngine {
       for (const m of page.messages) {
         if (m.epoch >= gm.joinedEpoch) {
           await advanceTo(m.epoch);
-          if (gm.removed) break;
+          if (gm.removed || stuck) break;
           this.take(s, { groupId, ...m });
         }
         gm.cursor = m.seq;
       }
       await this.save(s);
       now = page.epoch;
-      if (gm.removed || !page.hasMore) break;
+      if (gm.removed || stuck || !page.hasMore) break;
     }
     // Commits that no message followed: asked for only when the group says it is past this device
     await advanceTo(now);
@@ -1592,7 +1607,8 @@ export class E2eeEngine {
         try {
           result = await api.postMessage(groupId, { deviceId: s.meta.deviceId, epoch: item.epoch as number, clientId: item.clientId, ciphertext: item.ciphertext, ...(item.notify?.length ? { notify: item.notify } : {}) });
         } catch (error) {
-          const refused = postRefusal(error);
+          // A closed group takes nothing, ever: what was not told to wait is the caller's failure, what waits is moved on (channels.ts)
+          const refused = isGroupClosed(error) ? (error as ApiError) : postRefusal(error);
           if (!refused) throw error;
           if (!item.waiting) {
             s.meta.outbox = s.meta.outbox.filter((o) => o !== item);
@@ -1682,6 +1698,24 @@ export class E2eeEngine {
       gm.cursor = message.seq;
       await this.save(s);
       return true;
+    });
+  }
+
+  /**
+   * Reads what a restarted group still holds for this device, as far as its commits can be taken in, so it is on the device
+   * before the new group is used. Sends nothing to the group.
+   */
+  readClosed(groupId: string): Promise<void> {
+    return this.txn("exclusive", async (s) => {
+      if (s.meta.groups[groupId]) await this.pull(s, groupId, { closed: true });
+    });
+  }
+
+  /** Drops messages that wait for a group, once they have gone another way (`waiting` lists them). */
+  dropWaiting(groupId: string, clientIds: readonly string[]): Promise<void> {
+    return this.txn("exclusive", async (s) => {
+      s.meta.outbox = s.meta.outbox.filter((o) => !(o.groupId === groupId && clientIds.includes(o.clientId)));
+      await this.save(s);
     });
   }
 

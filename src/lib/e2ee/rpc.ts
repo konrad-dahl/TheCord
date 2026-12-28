@@ -69,6 +69,7 @@ export type DmMethod = (typeof DM_METHODS)[number];
 /** The channel-message methods the page may call (`channels.<name>`, answered by `engine.channels`). */
 export const CHANNEL_METHODS = [
   "open",
+  "replaced",
   "admit",
   "syncDevices",
   "receive",

@@ -205,6 +205,16 @@ export class ServerNames {
   }
 
   /**
+   * The server's group was restarted. The epochs noted for the keys were the old group's, and the new group counts from the
+   * start again: left in place, they would hide a later removal from `rotateIfDue`.
+   */
+  async groupReplaced(serverId: string): Promise<void> {
+    await this.update(serverId, (r) => {
+      delete r.epochs;
+    });
+  }
+
+  /**
    * Replaces the key when someone has been taken out of the server's group since the newest one was made, and on a device that
    * was only sent its keys and so cannot tell; answers whether it did. The group is read as far as this device has caught up with it, so call it after the group's commits are taken in.
    */

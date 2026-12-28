@@ -1,4 +1,4 @@
-import { ApiError, type E2eeApi } from "./api";
+import { ApiError, type E2eeApi, type Restarted } from "./api";
 import { fromB64u, text, toB64u, utf8 } from "./bytes";
 import type { DirectMessages, FileTransport } from "./dm";
 import {
@@ -93,6 +93,10 @@ export interface ServerState {
   index: SearchIndexData;
   /** The numbers of this device's own messages that its cursor has not passed. */
   own?: number[];
+  /** The private channels as the last read of the group named them. */
+  closed?: string[];
+  /** The group this device read from before the server's owner restarted it: messages that waited for it are still to go. */
+  previous?: string;
 }
 
 export type ChannelEffect = "message" | "edit" | "delete" | "reaction" | "ignored";
@@ -224,6 +228,10 @@ export interface OpenResult {
   made: boolean;
   /** Members this device could not add (no device, a key that changed, a device no signed list stands behind). */
   skipped: string[];
+  /** The restarts by the server's owner that this person was there for. */
+  restarted?: Restarted[];
+  /** The group this device reads from now takes the place of one that was restarted. */
+  replaced?: true;
 }
 
 /** The messages of a server's channels, on top of the engine. */
@@ -291,11 +299,15 @@ export class ChannelMessages {
    * that made it. With a group this device is not in, it asks to be added (the admins are told; nothing polls) and takes its welcome
    * when it arrives. A device in the group that may commit adds the devices of members that are not in it yet and makes the commit
    * for whoever has left; any other device adds only the other devices of its own person. `members` are the server's members' ids
-   * (the page has the list).
+   * (the page has the list). Where the group this device read from has been restarted, what it still holds is read first
+   * (`closed` as in `receive`), and messages that waited for it go to the new one.
    */
-  async open(serverId: string, options: { members?: string[] } = {}): Promise<OpenResult> {
+  async open(serverId: string, options: { members?: string[]; closed?: string[] } = {}): Promise<OpenResult> {
     const me = await this.engine.whoami();
-    const standing = (await this.api.serverGroups(serverId, me.deviceId)).find((g) => !g.channelId);
+    const { groups, restarted } = await this.api.serverState(serverId, me.deviceId);
+    const standing = groups.find((g) => !g.channelId);
+    const told = restarted.length ? { restarted } : {};
+    await this.readReplaced(serverId, standing?.groupId ?? null, me.userId, options.closed);
     let groupId = standing?.groupId ?? null;
     let made = false;
     if (!standing || (standing.unfinished && !(await this.inGroup(standing.groupId)))) {
@@ -308,7 +320,7 @@ export class ChannelMessages {
         groupId = typeof error.body.groupId === "string" ? error.body.groupId : (await this.api.serverGroups(serverId)).find((g) => !g.channelId)?.groupId ?? null;
       }
     }
-    if (!groupId) return { groupId: null, joined: false, made: false, skipped: [] };
+    if (!groupId) return { groupId: null, joined: false, made: false, skipped: [], ...told };
     const joined = await this.inGroup(groupId);
     if (!joined) {
       try {
@@ -316,20 +328,74 @@ export class ChannelMessages {
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 409) throw error;
       }
-      return { groupId, joined: false, made, skipped: [] };
+      return { groupId, joined: false, made, skipped: [], ...told };
     }
     const skipped = await this.addMissing(groupId, me.userId, options.members ?? [], false);
     const state = await this.api.group(groupId);
     if ((state.pendingRemovals?.length ?? 0) > 0 && (state.admins ?? []).includes(me.userId)) await this.engine.applyRemovals(groupId);
     const admins = state.admins ?? [];
-    await this.engine.localUpdate(this.record(serverId), (current) => {
+    // 0, or where the restarted group before this one stopped
+    const from = state.firstSeq ?? 0;
+    const { previous, followed } = await this.engine.localUpdate<{ previous?: string; followed?: boolean }>(this.record(serverId), (current) => {
       const kept = this.decode<ServerState>(current);
-      // A record of a group that was replaced follows the new one; its numbers start over
-      if (kept) return { data: kept.groupId === groupId ? null : this.encode({ ...kept, groupId: groupId!, admins, applied: 0, own: [] }), result: undefined };
-      const fresh: ServerState = { v: 1, serverId, groupId: groupId!, admins, applied: 0, lastSeq: 0, messages: {}, deleted: [], index: { words: {} } };
-      return { data: this.encode(fresh), result: undefined };
+      if (!kept) {
+        const fresh: ServerState = { v: 1, serverId, groupId: groupId!, admins, applied: from, lastSeq: from, messages: {}, deleted: [], index: { words: {} } };
+        return { data: this.encode(fresh), result: {} };
+      }
+      if (kept.groupId === groupId) return { data: null, result: { previous: kept.previous } };
+      // A record of a group that was replaced follows the new one, with everything it holds
+      return { data: this.encode({ ...kept, groupId: groupId!, admins, applied: from, lastSeq: from, own: [], previous: kept.groupId }), result: { previous: kept.groupId, followed: true } };
     });
-    return { groupId, joined: true, made, skipped };
+    if (followed) await this.engine.names.groupReplaced(serverId);
+    if (previous) await this.moveWaiting(serverId, previous, groupId, me.userId, options.closed);
+    return { groupId, joined: true, made, skipped, ...told, ...(from ? { replaced: true as const } : {}) };
+  }
+
+  /** Whether the group this device reads the server from is no longer the standing one. */
+  async replaced(serverId: string): Promise<boolean> {
+    const kept = this.decode<ServerState>(await this.engine.localRead(this.record(serverId)));
+    if (!kept) return false;
+    return (await this.api.serverGroups(serverId)).find((g) => !g.channelId)?.groupId !== kept.groupId;
+  }
+
+  /**
+   * Before the record leaves a group that is no longer the standing one: the messages, edits, deletes and reactions that group
+   * still holds for this device, and the name key, are read into what the device keeps. A failure that may pass (no network,
+   * a server error) is thrown, so nothing is left behind for it; what cannot be opened at all is what the restart is for.
+   */
+  private async readReplaced(serverId: string, standing: string | null, me: string, closed: string[] | undefined): Promise<void> {
+    const kept = this.decode<ServerState>(await this.engine.localRead(this.record(serverId)));
+    if (!kept || kept.groupId === standing) return;
+    if (!(await this.engine.groups()).some((g) => g.groupId === kept.groupId && !g.removed)) return;
+    try {
+      await this.engine.readClosed(kept.groupId);
+      await this.engine.names.receiveKeys(kept.groupId, serverId, { held: true });
+      await this.fold(serverId, kept, me, { closed: closed ?? kept.closed });
+    } catch (error) {
+      const passing = error instanceof TypeError || (error instanceof ApiError && (error.status === 429 || error.status >= 500));
+      if (passing) throw error;
+      console.error("Failed to read what the restarted group held:", error);
+    }
+  }
+
+  /** Messages that waited for the replaced group (engine.ts, `queued`) were never stored: they are sealed again for the new one. */
+  private async moveWaiting(serverId: string, from: string, to: string, me: string, closed: string[] | undefined): Promise<void> {
+    const waiting = await this.engine.waiting(from);
+    if (waiting.length === 0) return;
+    const private_ = closed ?? (await this.local(serverId)).closed ?? [];
+    for (const item of waiting) {
+      const body = decodeBody(openEnvelope(item.plaintext).body);
+      if (carriesChannel(body) && !writesInto(body, private_)) {
+        try {
+          await this.took(serverId, me, body, await this.post(to, body));
+        } catch (error) {
+          // It stays waiting and is tried at the next open. Should it have gone after all, its id makes the second copy nothing
+          console.error("Failed to move a waiting message to the server's new group:", error);
+          continue;
+        }
+      }
+      await this.engine.dropWaiting(from, [item.clientId]);
+    }
   }
 
   /**
@@ -398,8 +464,14 @@ export class ChannelMessages {
     const me = await this.engine.whoami();
     const conv = await this.local(serverId);
     if (!(await this.engine.groups()).some((g) => g.groupId === conv.groupId && !g.removed)) throw new ServerGroupUnavailableError();
+    if (!options.held) await this.engine.receive(conv.groupId);
+    return this.fold(serverId, conv, me.userId, options);
+  }
+
+  /** `receive`, past the fetching: what the device holds of `conv`'s group is folded into the channels. */
+  private async fold(serverId: string, conv: ServerState, userId: string, options: { closed?: string[]; held?: boolean; keep?: boolean; roles?: Record<string, string> }): Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean }> {
+    const me = { userId };
     const { held } = options;
-    if (!held) await this.engine.receive(conv.groupId);
     const late = await this.takeLate(serverId, conv.groupId, me.userId);
     // How far the device has come is read before the messages it holds: another tab may take one in between, and `applied` must
     // not pass a message that was not read here
@@ -456,6 +528,7 @@ export class ChannelMessages {
       orphans.length = 0;
       if (admins) state.admins = admins;
       if (options.roles) state.roles = options.roles;
+      if (!held && options.closed) state.closed = options.closed;
       let n = late.length;
       for (const v of valid) {
         if (v.seq <= state.applied) continue;

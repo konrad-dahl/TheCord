@@ -262,7 +262,7 @@ export class MockE2eeService {
         if (!UUID.test(deviceId)) return fail(400, "Invalid input");
         if (!this.live(user, deviceId)) return notFound("Device not found");
         if (serverId && !this.isMember(user, serverId)) return notFound("Server not found");
-        const g: Group = { id: this.id(), serverId, epoch: 0, nextSeq: 1, members: [{ deviceId, userId: user, addedEpoch: 0 }], commits: [], messages: [], pending: [] };
+        const g: Group = { id: serverId && typeof body.groupId === "string" ? body.groupId : this.id(), serverId, epoch: 0, nextSeq: 1, members: [{ deviceId, userId: user, addedEpoch: 0 }], commits: [], messages: [], pending: [] };
         this.groups.set(g.id, g);
         return json({ groupId: g.id, serverId, epoch: 0 }, 201);
       }

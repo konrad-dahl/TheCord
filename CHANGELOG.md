@@ -6,6 +6,10 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 How each part works is in [the architecture](docs/architecture.md), its rules and limits in [the engineering notes](docs/engineering.md), and what it stores in [privacy and data](docs/privacy-and-data.md). This list only says what changed. Everything about end-to-end encryption sits behind `E2EE_ENABLED`.
 
+### Fixed
+
+- An encrypted group whose page closed before the device stored it is finished or replaced the next time its maker opens the server, instead of staying closed to everyone.
+
 ### Changed
 
 - Deleting says that the sign-in is shared with Volonto, Dial-In and Drone Delights, and offers two choices: delete your data on TheCord and keep the sign-in, or delete the sign-in too.

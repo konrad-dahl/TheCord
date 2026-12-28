@@ -176,12 +176,17 @@ export class E2eeApi {
   async groups(deviceId: string): Promise<{ groupId: string; serverId: string | null; epoch: number }[]> {
     return (await this.call<{ groups: { groupId: string; serverId: string | null; epoch: number }[] }>("GET", `/groups?deviceId=${deviceId}`)).data.groups;
   }
-  async createGroup(deviceId: string, serverId?: string | null, channelId?: string | null): Promise<{ groupId: string; serverId: string | null; epoch: number }> {
-    return (await this.call<{ groupId: string; serverId: string | null; epoch: number }>("POST", "/groups", { deviceId, ...(serverId ? { serverId } : {}), ...(serverId && channelId ? { channelId } : {}) })).data;
+  /** `chosen` is for a server's group only: the id written down for it, and the standing group it takes the place of. */
+  async createGroup(deviceId: string, serverId?: string | null, channelId?: string | null, chosen?: { groupId: string; replaces?: string }): Promise<{ groupId: string; serverId: string | null; epoch: number }> {
+    return (await this.call<{ groupId: string; serverId: string | null; epoch: number }>("POST", "/groups", { deviceId, ...(serverId ? { serverId } : {}), ...(serverId && channelId ? { channelId } : {}), ...(serverId ? chosen : {}) })).data;
   }
-  /** The open groups of a server the caller may ask into: the group of the whole server and the group of each private channel they are listed on. */
-  async serverGroups(serverId: string): Promise<{ groupId: string; channelId: string | null; epoch: number }[]> {
-    return (await this.call<{ groups: { groupId: string; channelId: string | null; epoch: number }[] }>("GET", `/servers/${serverId}/groups`)).data.groups;
+  /**
+   * The open groups of a server the caller may ask into: the group of the whole server and the group of each private channel they
+   * are listed on. With a `deviceId`, `unfinished` marks one that nobody finished and that this device may finish or replace.
+   */
+  async serverGroups(serverId: string, deviceId?: string): Promise<{ groupId: string; channelId: string | null; epoch: number; unfinished?: boolean }[]> {
+    const query = deviceId ? `?deviceId=${deviceId}` : "";
+    return (await this.call<{ groups: { groupId: string; channelId: string | null; epoch: number; unfinished?: boolean }[] }>("GET", `/servers/${serverId}/groups${query}`)).data.groups;
   }
   async group(groupId: string): Promise<GroupState> {
     return (await this.call<GroupState>("GET", `/groups/${groupId}`)).data;

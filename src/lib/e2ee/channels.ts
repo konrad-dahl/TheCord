@@ -287,26 +287,28 @@ export class ChannelMessages {
   /**
    * Opens a server's channels on this device. With no group yet, an owner or a moderator's device makes it (the server refuses anyone
    * else) and adds the members' devices; anyone else is told there is none (`groupId: null`) and opens it again when an admin has
-   * made it. With a group this device is not in, it asks to be added (the admins are told; nothing polls) and takes its welcome
+   * made it. A group that was made and never stored (a page closed half way) is finished, or replaced, by a device of the account
+   * that made it. With a group this device is not in, it asks to be added (the admins are told; nothing polls) and takes its welcome
    * when it arrives. A device in the group that may commit adds the devices of members that are not in it yet and makes the commit
    * for whoever has left; any other device adds only the other devices of its own person. `members` are the server's members' ids
    * (the page has the list).
    */
   async open(serverId: string, options: { members?: string[] } = {}): Promise<OpenResult> {
     const me = await this.engine.whoami();
-    let groupId = (await this.api.serverGroups(serverId)).find((g) => !g.channelId)?.groupId ?? null;
+    const standing = (await this.api.serverGroups(serverId, me.deviceId)).find((g) => !g.channelId);
+    let groupId = standing?.groupId ?? null;
     let made = false;
-    if (!groupId) {
+    if (!standing || (standing.unfinished && !(await this.inGroup(standing.groupId)))) {
       try {
-        groupId = (await this.engine.createGroup(serverId)).groupId;
+        groupId = (await this.engine.createGroup(serverId, null, standing?.groupId)).groupId;
         made = true;
       } catch (error) {
         if (!(error instanceof ApiError) || (error.status !== 403 && error.status !== 409)) throw error;
         // 403: a member who may not make it, waits for an admin. 409: another admin's device made it first
         groupId = typeof error.body.groupId === "string" ? error.body.groupId : (await this.api.serverGroups(serverId)).find((g) => !g.channelId)?.groupId ?? null;
-        if (!groupId) return { groupId: null, joined: false, made: false, skipped: [] };
       }
     }
+    if (!groupId) return { groupId: null, joined: false, made: false, skipped: [] };
     const joined = await this.inGroup(groupId);
     if (!joined) {
       try {
@@ -321,7 +323,9 @@ export class ChannelMessages {
     if ((state.pendingRemovals?.length ?? 0) > 0 && (state.admins ?? []).includes(me.userId)) await this.engine.applyRemovals(groupId);
     const admins = state.admins ?? [];
     await this.engine.localUpdate(this.record(serverId), (current) => {
-      if (current) return { data: null, result: undefined };
+      const kept = this.decode<ServerState>(current);
+      // A record of a group that was replaced follows the new one; its numbers start over
+      if (kept) return { data: kept.groupId === groupId ? null : this.encode({ ...kept, groupId: groupId!, admins, applied: 0, own: [] }), result: undefined };
       const fresh: ServerState = { v: 1, serverId, groupId: groupId!, admins, applied: 0, lastSeq: 0, messages: {}, deleted: [], index: { words: {} } };
       return { data: this.encode(fresh), result: undefined };
     });

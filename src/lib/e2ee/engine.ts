@@ -161,6 +161,8 @@ interface Meta {
   verified: Record<string, { userId: string; deviceKey: string }>;
   registered: boolean;
   groups: Record<string, GroupMeta>;
+  /** The ids chosen for server groups that are being made, by server and channel: written before the server is asked, gone once the group is stored. */
+  creating?: Record<string, string>;
   inbox: InboxItem[];
   outbox: OutboxItem[];
   late: LateItem[];
@@ -1052,13 +1054,39 @@ export class E2eeEngine {
 
   // ---- groups ----
 
-  /** Makes a group with this device alone in it (epoch 0). */
-  createGroup(serverId?: string | null, channelId?: string | null): Promise<{ groupId: string; epoch: number }> {
+  /**
+   * Makes a group with this device alone in it (epoch 0). The id of a server's group is chosen and written down here before the
+   * server is asked, so a page that closed half way finishes the same group when it asks again. `replaces` is a standing group
+   * the server marked unfinished and this device does not hold: the server puts the new one in its place (or refuses).
+   */
+  createGroup(serverId?: string | null, channelId?: string | null, replaces?: string): Promise<{ groupId: string; epoch: number }> {
     return this.txn("exclusive", async (s) => {
-      const made = await this.deps.api.createGroup(s.meta.deviceId, serverId, channelId);
+      // Another tab finished it while this one was on its way
+      if (replaces && s.meta.groups[replaces] && !s.meta.groups[replaces].removed) return { groupId: replaces, epoch: Number(s.mls.epoch(utf8(replaces))) };
+      const slot = serverId ? `${serverId}/${channelId ?? ""}` : null;
+      let chosen: { groupId: string; replaces?: string } | undefined;
+      if (slot) {
+        chosen = { groupId: s.meta.creating?.[slot] ?? this.uuid(), replaces };
+        s.meta.creating = { ...s.meta.creating, [slot]: chosen.groupId };
+        await this.save(s);
+      }
+      let made;
+      try {
+        made = await this.deps.api.createGroup(s.meta.deviceId, serverId, channelId, chosen);
+      } catch (error) {
+        // Refused: the next try starts afresh. After anything else the server may have made the group, and the id is kept
+        if (slot && error instanceof ApiError && error.status < 500) {
+          delete s.meta.creating?.[slot];
+          await this.save(s);
+        }
+        throw error;
+      }
       s.mls.create_group(utf8(made.groupId));
       s.meta.groups[made.groupId] = { serverId: made.serverId, channelId: channelId ?? null, cursor: 0, joinedEpoch: 0, removed: false };
+      if (slot) delete s.meta.creating?.[slot];
       await this.save(s);
+      // Tells the server the group is stored; if this is lost, the next catch-up says it again
+      if (slot) await this.reportCursor(s, made.groupId);
       return { groupId: made.groupId, epoch: made.epoch };
     });
   }

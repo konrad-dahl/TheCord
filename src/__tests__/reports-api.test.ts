@@ -43,7 +43,7 @@ const { db, session } = await vi.hoisted(async () => {
         const m = messages.find((row) => row.id === where.id);
         if (!m) return null;
         const member = members.find((x) => x.userId === m.authorId && x.serverId === m.serverId);
-        return { ...m, member: member ? { userId: member.userId } : null };
+        return { ...m, authorUserId: m.authorId, member: member ? { userId: member.userId } : null };
       },
     },
     conversation: {
@@ -146,6 +146,14 @@ describe("filing a report", () => {
       note: "it keeps happening",
       handledAt: null,
     });
+  });
+
+  it("names the author of a message whose author has since been kicked", async () => {
+    db.members.splice(db.members.findIndex((m) => m.userId === "bad"), 1);
+    expect((await file("gus", reportOf("m-bad"))).status).toBe(201);
+    expect(db.reports[0]).toMatchObject({ serverId: "s1", targetUserId: "bad", targetMessageId: "m-bad" });
+    const [shown] = await loadQueue({ serverId: "s1" }, "olga", false);
+    expect(shown.target).toMatchObject({ id: "bad", name: "Bad" });
   });
 
   it("files a report of a direct message with no server, so no server's moderators can reach it", async () => {

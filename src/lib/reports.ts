@@ -90,11 +90,12 @@ async function resolveTarget(reporterId: string, input: CreateReportInput): Prom
   if (input.kind === "message") {
     const message = await prisma.message.findUnique({
       where: { id: input.messageId },
-      select: { id: true, content: true, serverId: true, channelId: true, member: { select: { userId: true } } },
+      select: { id: true, content: true, serverId: true, channelId: true, authorUserId: true, member: { select: { userId: true } } },
     });
     // A message the reporter cannot read (another server, a private channel they are not on) is a message that is not there
     if (!message || !(await canReadChannel(reporterId, message.channelId))) return NOT_FOUND;
-    const authorId = message.member?.userId ?? null;
+    // The author kept on the message: a kick or a ban removes the membership, and the report still has to name them
+    const authorId = message.authorUserId ?? message.member?.userId ?? null;
     if (authorId === reporterId) return { ok: false, status: 400, error: "You cannot report your own message" };
     return { serverId: message.serverId, targetUserId: authorId, targetMessageId: message.id, targetDirectMessageId: null, targetText: keptText(message.content) };
   }

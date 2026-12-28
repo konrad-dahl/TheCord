@@ -22,6 +22,7 @@ import { fromB64u, toB64u } from "@/lib/e2ee/bytes";
 import { foldKeyLog, LOG_KIND, newIdentity, signLogEntry } from "@/lib/e2ee/identity";
 import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
 import { announceRemovals } from "@/lib/e2ee-server/removal";
+import { readServerGroup } from "@/lib/server-read";
 import * as groupMessages from "@/app/api/e2ee/groups/[groupId]/messages/route";
 import * as groupsRoute from "@/app/api/e2ee/groups/route";
 
@@ -34,7 +35,7 @@ vi.mock("@/lib/auth", () => ({
   getAcceptedUser: vi.fn(async () => (session.person ? { user: session.person, refusal: null } : { user: null, refusal: null })),
 }));
 
-const S = "s1";
+const S = "5ca1e100-0000-4000-8000-000000000001";
 const GENERAL = "general-channel";
 const RANDOM = "random-channel";
 const A = people.alice.id;
@@ -586,6 +587,31 @@ describe("what the live stream carries", () => {
     offline.mockRestore();
     await c.channels.receive(S, { held: true });
     expect(await general()).toEqual(["from Bob"]);
+  });
+
+  it("keeps a name key for the next read when it could not be taken", async () => {
+    const { a, c, heard, stop, groupId } = await listening();
+    await a.names.createKey(S);
+    await a.names.publishKey(groupId, S);
+    stop();
+    // The page's read, with a failure to take the key swallowed as the page does
+    const read = () =>
+      readServerGroup({
+        device: c,
+        serverId: S,
+        delivered: heard[0],
+        takeNames: (held) => c.names.receiveKeys(groupId, S, { held }).then(() => true, () => false),
+        privateChannels: () => [],
+        closedChannels: async () => [],
+        renewNames: async () => {},
+        checkBuilds: async () => {},
+      });
+    const offline = vi.spyOn(E2eeApi.prototype, "group").mockRejectedValueOnce(new Error("offline"));
+    await read();
+    offline.mockRestore();
+    expect(await c.names.hasKey(S)).toBe(false);
+    await read();
+    expect(await c.names.hasKey(S)).toBe(true);
   });
 
   it("is checked against the key read before only until the key log is said to have changed", async () => {

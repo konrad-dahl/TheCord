@@ -182,14 +182,17 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
    * The name key the group's admins sent (a signed message in the server's group, accepted only from an admin). The key is taken
    * whether or not this page knows yet that the server is sealed: reading the channels acknowledges every message of the group, so a
    * key that arrived before the page heard of the switch (the owner sends it just before and just after) would be dropped and never
-   * read again. A failure here leaves the key as it was, and the next event reads again.
+   * read again. A failure here leaves the key as it was and answers false: the read of the channels then acknowledges nothing
+   * (lib/server-read.ts), and the next event reads again.
    */
   const takeKey = useCallback(async (held = false) => {
-    if (!client || !groupId.current) return;
+    if (!client || !groupId.current) return true;
     try {
       await client.names.receiveKeys(groupId.current, serverId, { held });
+      return true;
     } catch (error) {
       if ((error as Error)?.message !== "closed") console.error("Failed to read the server's name key:", error);
+      return false;
     }
   }, [client, serverId]);
 
@@ -206,8 +209,9 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   }, [client, serverId, serverNameSealed]);
 
   const takeNames = useCallback(async (held = false) => {
-    await takeKey(held);
+    const taken = await takeKey(held);
     await showName();
+    return taken;
   }, [takeKey, showName]);
 
   /** An owner's or a moderator's device that holds the name key sends it into the group, for the devices in it and for ones added since. */

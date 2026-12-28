@@ -53,7 +53,7 @@ async function answer(page: Page, event: Event) {
     device: engine,
     serverId: SERVER,
     delivered: event,
-    takeNames: async (held) => void (await engine.names.receiveKeys(groupId, SERVER, { held })),
+    takeNames: (held) => engine.names.receiveKeys(groupId, SERVER, { held }).then(() => true),
     privateChannels: () => [],
     closedChannels: async () => [],
     renewNames: async (held) => {

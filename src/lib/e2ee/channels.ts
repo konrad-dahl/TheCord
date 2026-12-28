@@ -364,8 +364,10 @@ export class ChannelMessages {
    * With `held`, what the device already took from the live stream is read and the group is not fetched; the server is asked only
    * what a delete needs. `closed` is then the page's own list, which may be old, so a message it would drop is not dropped:
    * the answer is `behind`, and the caller reads again with a fresh list.
+   *
+   * With `keep`, nothing is acknowledged: something else that reads the group has not had its turn at these messages yet.
    */
-  async receive(serverId: string, options: { closed?: string[]; held?: boolean } = {}): Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean }> {
+  async receive(serverId: string, options: { closed?: string[]; held?: boolean; keep?: boolean } = {}): Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean }> {
     const me = await this.engine.whoami();
     const conv = await this.local(serverId);
     if (!(await this.engine.groups()).some((g) => g.groupId === conv.groupId && !g.removed)) throw new ServerGroupUnavailableError();
@@ -442,7 +444,7 @@ export class ChannelMessages {
       state.own = (state.own ?? []).filter((s) => s > state.applied);
       return n;
     });
-    if (top > 0) await this.engine.ack(conv.groupId, top);
+    if (top > 0 && !options.keep) await this.engine.ack(conv.groupId, top);
     for (const id of orphans) await this.files?.remove(id).catch(() => undefined);
     return { channels: [...touched], changes, rejected };
   }

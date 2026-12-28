@@ -171,7 +171,7 @@ export class E2eeClient {
     admit: (serverId: string) => this.callChannels("admit", serverId) as Promise<{ added: string[] }>,
     syncDevices: (serverId: string, members: string[]) => this.callChannels("syncDevices", serverId, members) as Promise<{ skipped: string[] }>,
     /** Fetches and opens what the group holds (on a `e2ee.message` event, or when a channel is opened); answers the channels that changed. */
-    receive: (serverId: string, options?: { closed?: string[]; held?: boolean }) => this.callChannels("receive", serverId, options) as Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean }>,
+    receive: (serverId: string, options?: { closed?: string[]; held?: boolean; keep?: boolean }) => this.callChannels("receive", serverId, options) as Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean }>,
     send: (serverId: string, channelId: string, input: { text: string; replyTo?: string; files?: FileRef[] }) =>
       this.callChannels("send", serverId, channelId, input) as Promise<{ message: ChannelMessageView | null; queued: boolean }>,
     edit: (serverId: string, channelId: string, messageId: string, text: string) => this.callChannels("edit", serverId, channelId, messageId, text) as Promise<void>,

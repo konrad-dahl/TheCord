@@ -322,7 +322,11 @@ export class DirectMessages {
     const conv = await this.local(conversationId);
     const groups = await this.engine.groups();
     if (!groups.some((g) => g.groupId === conv.groupId && !g.removed)) throw new ConversationUnavailableError();
-    const received = await this.engine.receive(conv.groupId);
+    await this.engine.receive(conv.groupId);
+    // How far the device has come is read before the messages it holds: another tab may take one in between, and `applied` must
+    // not pass a message that was not read here
+    const cursor = (await this.engine.groups()).find((g) => g.groupId === conv.groupId)?.cursor ?? 0;
+    const received = await this.engine.held(conv.groupId);
     const parsed: { seq: number; from: string; content: Uint8Array; signature: Uint8Array; body: Body | null }[] = [];
     let top = 0;
     let rejected = 0;
@@ -351,7 +355,6 @@ export class DirectMessages {
         rejected++;
       }
     });
-    const cursor = (await this.engine.groups()).find((g) => g.groupId === conv.groupId)?.cursor ?? top;
     const changes = await this.updateLocal(conversationId, (state, index) => {
       let n = 0;
       for (const v of valid) {

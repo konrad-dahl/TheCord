@@ -193,6 +193,20 @@ describe("a conversation", () => {
     expect((await a.dm.messages(CONVERSATION)).map((m) => m.text)).toEqual(["Yes, bring the keys"]);
   });
 
+  it("keeps a message another tab takes in while this one is still reading the message before it", async () => {
+    const { a, b, joined } = await pair();
+    const other = await device(bobBrowser, "bob");
+    await a.dm.send(CONVERSATION, { text: "first of two" });
+    const check = b.checkAttestations.bind(b);
+    vi.spyOn(b, "checkAttestations").mockImplementationOnce(async (...args) => {
+      await a.dm.send(CONVERSATION, { text: "second of two" });
+      await other.receive(joined.groupId);
+      return check(...args);
+    });
+    await b.dm.receive(CONVERSATION);
+    expect((await other.dm.receive(CONVERSATION)).messages.map((m) => m.text)).toEqual(["first of two", "second of two"]);
+  });
+
   it("sends a number and the group to both people's streams when a message is stored, and nothing of its content", async () => {
     const { a } = await pair();
     const heard: DirectEvent[] = [];

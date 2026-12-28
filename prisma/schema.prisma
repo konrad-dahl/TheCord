@@ -53,6 +53,8 @@ enum ModerationAction {
   E2EE_SWITCH
   // The owner had the server's frozen plaintext messages and files deleted
   LEGACY_PURGE
+  // The owner closed a broken encrypted group so that a new one can open in its place
+  E2EE_RESTART
 }
 
 // What happened to a person's own account that they would want to know about (see SecurityEvent).
@@ -1045,6 +1047,11 @@ model E2eeGroup {
   // going with the channel when that is deleted.
   closedChannelId String?
   closedChannel   Channel? @relation("ChannelClosedGroups", fields: [closedChannelId], references: [id], onDelete: Cascade)
+  // Set with `closedAt` when the server's owner restarted the group (POST /api/servers/[id]/e2ee/restart): the group that
+  // opens in its place goes on from its message numbers, and a closed group of a private channel stays with the listed people.
+  restartedAt DateTime?
+  // The message number the group began after: 0, or the last number of the restarted group it took the place of.
+  firstSeq  BigInt   @default(0)
   epoch     BigInt   @default(0)
   nextSeq   BigInt   @default(0)
   createdAt DateTime @default(now())

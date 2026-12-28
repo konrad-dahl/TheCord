@@ -13,6 +13,23 @@ interface RouteContext {
   params: Promise<{ serverId: string }>;
 }
 
+/** The latest restart of each group this member could read when it happened; a person who joined after it is told nothing. */
+async function restartsSeenBy(serverId: string, userId: string) {
+  const closed = await prisma.e2eeGroup.findMany({ where: { serverId, restartedAt: { not: null } }, orderBy: { restartedAt: "desc" } });
+  if (closed.length === 0) return [];
+  const member = await prisma.member.findFirst({ where: { serverId, userId }, select: { createdAt: true } });
+  const seen = new Set<string | null>();
+  const out: { channelId: string | null; at: string }[] = [];
+  for (const g of closed) {
+    const channelId = g.closedChannelId;
+    if (seen.has(channelId)) continue;
+    seen.add(channelId);
+    if (member?.createdAt && member.createdAt > g.restartedAt!) continue;
+    if ((await qualifying(prisma, g, [userId])).has(userId)) out.push({ channelId, at: g.restartedAt!.toISOString() });
+  }
+  return out;
+}
+
 /**
  * GET /api/e2ee/servers/[serverId]/groups?deviceId=<id>
  * The open groups of a server the caller may ask to join, for a person who is a member of it: { groups: [{ groupId, channelId,
@@ -20,7 +37,8 @@ interface RouteContext {
  * is listed on. This is how a person whose join request was approved finds the group to ask into (`POST .../pending-joins`);
  * the groups of channels they are not listed on are not named. A person outside the server gets 404. With a `deviceId`, a group
  * that nobody finished and that this device of the caller may finish or replace if it does not hold it (unfinished.ts) also says
- * `unfinished: true`; no other group has the field.
+ * `unfinished: true`; no other group has the field. Where the owner has restarted a group the caller could read, and the caller
+ * was a member then, the answer also has `restarted: [{ channelId, at }]` with the latest restart of each.
  */
 export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
@@ -42,7 +60,8 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
       const unfinished = deviceId.success && (await unfinishedFor(prisma, g, user.id, deviceId.data));
       groups.push({ groupId: g.id, channelId: g.channelId, epoch: num(g.epoch), ...(unfinished ? { unfinished: true } : {}) });
     }
-    return NextResponse.json({ groups });
+    const restarted = await restartsSeenBy(serverId, user.id);
+    return NextResponse.json({ groups, ...(restarted.length ? { restarted } : {}) });
   } catch (error) {
     return serverError("GET /api/e2ee/servers/[serverId]/groups", error);
   }

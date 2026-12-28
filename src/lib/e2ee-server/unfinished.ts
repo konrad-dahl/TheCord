@@ -10,6 +10,7 @@ export interface UnfinishedFacts {
   closedAt: Date | null;
   epoch: bigint;
   nextSeq: bigint;
+  firstSeq: bigint;
   unstoredById: string | null;
 }
 
@@ -20,7 +21,7 @@ export interface UnfinishedFacts {
  * noted the account has only the first of these two ways, since another device of the account may hold it.
  */
 export async function unfinishedFor(db: Pick<Prisma.TransactionClient, "e2eeGroupMember">, group: UnfinishedFacts, userId: string, deviceId: string): Promise<boolean> {
-  if (group.closedAt || group.epoch !== BigInt(0) || group.nextSeq !== BigInt(0)) return false;
+  if (group.closedAt || group.epoch !== BigInt(0) || group.nextSeq !== group.firstSeq) return false;
   const roster = await db.e2eeGroupMember.findMany({ where: { groupId: group.id }, select: { userId: true, deviceId: true } });
   if (roster.some((row) => row.userId !== userId)) return false;
   return group.unstoredById === userId || roster.some((row) => row.deviceId === deviceId);

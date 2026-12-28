@@ -22,5 +22,5 @@ export async function staleAnswer(groupId: string, seenEpoch: bigint | number, n
   );
 }
 
-/** The answer for a group that was closed when its channel stopped being private: nothing more is accepted in it. */
+/** The answer for a closed group (its channel stopped being private, or the owner restarted it): nothing more is accepted in it. */
 export const closedAnswer = () => NextResponse.json({ error: "The group is closed", code: "group_closed" }, { status: 409 });

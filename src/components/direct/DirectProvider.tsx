@@ -62,6 +62,7 @@ const EVENT_TYPES = [
   "e2ee.join.approved",
   "e2ee.join.admitted",
   "e2ee.removal",
+  "e2ee.group.restarted",
 ] as const satisfies readonly DirectEvent["type"][];
 
 /**

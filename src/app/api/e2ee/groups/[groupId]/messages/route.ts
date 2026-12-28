@@ -109,10 +109,10 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     try {
       const stored = await prisma.$transaction(async (tx) => {
         // The number is taken only while the group is in the sender's epoch; the update locks the row, so numbers are never given twice
-        const taken = await tx.e2eeGroup.updateMany({ where: { id: groupId, epoch: BigInt(epoch) }, data: { nextSeq: { increment: 1 } } });
+        const taken = await tx.e2eeGroup.updateMany({ where: { id: groupId, epoch: BigInt(epoch), closedAt: null }, data: { nextSeq: { increment: 1 } } });
         if (taken.count !== 1) {
           const now = await tx.e2eeGroup.findUnique({ where: { id: groupId } });
-          throw new Refused(await staleAnswer(groupId, epoch, now?.epoch ?? epoch));
+          throw new Refused(now?.closedAt ? closedAnswer() : await staleAnswer(groupId, epoch, now?.epoch ?? epoch));
         }
         const group = await tx.e2eeGroup.findUnique({ where: { id: groupId } });
         return tx.e2eeMessage.create({ data: { groupId, seq: group!.nextSeq, epoch: BigInt(epoch), clientId, ciphertext } });

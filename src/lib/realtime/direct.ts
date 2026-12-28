@@ -98,7 +98,13 @@ export type DirectEvent =
    * waiting to be added reads the group and opens. It goes only to the people whose devices were added and names the server, like
    * `e2ee.join.approved`, and nothing more.
    */
-  | { type: "e2ee.join.admitted"; serverId: string };
+  | { type: "e2ee.join.admitted"; serverId: string }
+  /**
+   * The server's owner restarted one of its encrypted groups: a page with the server open reads what the closed group still
+   * holds, then makes the new group or asks into it. It names the server and nothing more; for a private channel's group it
+   * goes to the listed people and the owner only.
+   */
+  | { type: "e2ee.group.restarted"; serverId: string };
 
 export type DirectHandler = (event: DirectEvent) => void;
 

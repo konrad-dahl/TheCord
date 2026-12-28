@@ -51,7 +51,8 @@ const taken = (channelId: string | null, groupId: string) =>
  * POST /api/e2ee/groups { deviceId, serverId?, channelId?, groupId?, replaces? }
  * Makes a group in epoch 0 with the caller's device as its only member. With a `serverId` the caller must be an owner or a moderator
  * of that server, and the group is for its members only; it carries the messages of the server's public channels, and a server has one
- * open group of its own (409 `{ groupId }` when it has one already). With a `channelId` as well it is the group of that private channel, for the people
+ * open group of its own (409 `{ groupId }` when it has one already). A group that takes the place of one the owner restarted
+ * numbers its messages from where that one stopped. With a `channelId` as well it is the group of that private channel, for the people
  * listed on it: the caller must be listed, and an owner or a moderator of the server (the admins make the groups), and a channel has
  * one open group (409 `{ groupId }` when it has one already; a channel that is not private has none, 404). A device is in at most MAX_GROUPS_PER_DEVICE groups. Answers 201
  * { groupId, serverId, epoch: 0 }.
@@ -116,10 +117,18 @@ export const POST = guardMutation(async function POST(req: NextRequest) {
         }
         if (standing) {
           // Deleted only as it was judged above: a commit, a message or the first device's word that it stored it keeps it
-          const gone = await tx.e2eeGroup.deleteMany({ where: { id: standing.id, epoch: BigInt(0), nextSeq: BigInt(0), unstoredById: standing.unstoredById } });
+          const gone = await tx.e2eeGroup.deleteMany({ where: { id: standing.id, epoch: BigInt(0), nextSeq: standing.firstSeq, unstoredById: standing.unstoredById } });
           if (gone.count !== 1) throw new Refused(taken(channelId, standing.id));
         }
-        const made = await tx.e2eeGroup.create({ data: { serverId, channelId, ...(groupId ? { id: groupId, unstoredById: user.id } : {}) } });
+        // Devices keep the messages of a restarted group by their numbers, so the new group's numbers go on from them
+        const restarted = serverId
+          ? await tx.e2eeGroup.findFirst({
+              where: { ...(channelId ? { closedChannelId: channelId } : { serverId, channelId: null, closedChannelId: null }), restartedAt: { not: null } },
+              orderBy: { nextSeq: "desc" },
+            })
+          : null;
+        const from = restarted?.nextSeq ?? BigInt(0);
+        const made = await tx.e2eeGroup.create({ data: { serverId, channelId, firstSeq: from, nextSeq: from, ...(groupId ? { id: groupId, unstoredById: user.id } : {}) } });
         await tx.e2eeGroupMember.create({ data: { groupId: made.id, deviceId, userId: user.id, addedEpoch: BigInt(0) } });
         return made;
       });

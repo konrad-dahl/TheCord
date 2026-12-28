@@ -66,7 +66,8 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * In a group of a server the other commits that touch other people are the admins': a device of someone else is added only by an owner or a
  * moderator of the server who is in the group (a person's own new device may be added by the person), and a group of a private
  * channel takes only the devices of people listed on the channel, so an owner or a moderator who is not listed is not in it and
- * cannot be added to it by anyone but the listing itself. A group that was closed takes nothing: 409 `group_closed`.
+ * cannot be added to it by anyone but the listing itself. A group that was closed (its channel made public, or restarted by the owner) takes nothing:
+ * 409 `group_closed`.
  * A commit made in an epoch the group has left is 409 `epoch_stale` with the commits to apply (see stale.ts).
  * Answers 201 { epoch: <the new epoch> }. When devices were added to the group of a whole server, their people are told on their own
  * stream (`e2ee.join.admitted`, the server's id only) once the commit is stored.
@@ -134,8 +135,11 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     try {
       await prisma.$transaction(async (tx) => {
         // The compare-and-swap: the epoch moves only if it is still the one the sender saw. The row is locked from here on.
-        const moved = await tx.e2eeGroup.updateMany({ where: { id: groupId, epoch: BigInt(epoch) }, data: { epoch: { increment: 1 } } });
-        if (moved.count !== 1) throw new Refused(await staleAnswer(groupId, epoch, (await tx.e2eeGroup.findUnique({ where: { id: groupId } }))?.epoch ?? epoch));
+        const moved = await tx.e2eeGroup.updateMany({ where: { id: groupId, epoch: BigInt(epoch), closedAt: null }, data: { epoch: { increment: 1 } } });
+        if (moved.count !== 1) {
+          const now = await tx.e2eeGroup.findUnique({ where: { id: groupId } });
+          throw new Refused(now?.closedAt ? closedAnswer() : await staleAnswer(groupId, epoch, now?.epoch ?? epoch));
+        }
         const next = BigInt(epoch) + BigInt(1);
 
         await tx.e2eeCommit.create({ data: { groupId, epoch: BigInt(epoch), commit } });

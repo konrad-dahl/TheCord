@@ -21,7 +21,15 @@ export interface GroupFacts {
   id: string;
   serverId: string | null;
   channelId: string | null;
+  closedChannelId?: string | null;
+  restartedAt?: Date | null;
 }
+
+/**
+ * The private channel whose list a group's readers come from: its own, and for a group of a channel that the owner restarted,
+ * the channel it was of (the channel is still private, so a person taken off the list reads nothing from it either).
+ */
+const listedChannel = (group: GroupFacts): string | null => group.channelId ?? (group.restartedAt ? (group.closedChannelId ?? null) : null);
 
 /** The owner and the moderators make the commits that add people to a group of a server, and take other people out of it. */
 export const isAdminRole = (role: string): boolean => role === "OWNER" || role === "MODERATOR";
@@ -40,11 +48,12 @@ export async function qualifying(db: Db, group: GroupFacts, userIds: readonly st
   const wanted = [...new Set(userIds)];
   if (wanted.length === 0) return out;
   const members = await db.member.findMany({ where: { serverId: group.serverId, userId: { in: wanted } }, select: { id: true, userId: true, role: true } });
-  if (!group.channelId) {
+  const channelId = listedChannel(group);
+  if (!channelId) {
     for (const m of members) out.set(m.userId, m.role);
     return out;
   }
-  const listed = await db.channelMember.findMany({ where: { channelId: group.channelId, memberId: { in: members.map((m) => m.id) } }, select: { memberId: true } });
+  const listed = await db.channelMember.findMany({ where: { channelId, memberId: { in: members.map((m) => m.id) } }, select: { memberId: true } });
   const ids = new Set(listed.map((row) => row.memberId));
   for (const m of members) if (ids.has(m.id)) out.set(m.userId, m.role);
   return out;
@@ -66,12 +75,16 @@ export async function roleInGroup(group: GroupFacts, userId: string, db: Db = pr
  */
 export function readableBy(userId: string): Prisma.E2eeGroupWhereInput {
   const inServer = { members: { some: { userId } } };
+  const listed = { members: { some: { member: { userId } } } };
   return {
     members: { some: { userId } },
     OR: [
       { serverId: null },
-      { channelId: null, server: inServer },
-      { server: inServer, channel: { members: { some: { member: { userId } } } } },
+      // A group of the whole server, or one closed when its channel was made public
+      { channelId: null, server: inServer, OR: [{ closedChannelId: null }, { restartedAt: null }] },
+      { server: inServer, channel: listed },
+      // A restarted group of a channel that is still private
+      { server: inServer, restartedAt: { not: null }, closedChannel: listed },
     ],
   };
 }
@@ -112,6 +125,24 @@ export async function closeChannelGroup(db: Db, channelId: string): Promise<void
   if (!group) return;
   await db.e2eePendingJoin.deleteMany({ where: { groupId: group.id } });
   await db.e2eeGroup.updateMany({ where: { id: group.id }, data: { closedAt: new Date(), channelId: null, closedChannelId: channelId } });
+}
+
+/**
+ * The owner's restart of a group of a server or of a private channel that is broken. It is closed as above, so devices keep what
+ * they hold and can still fetch what the server holds of it, but it takes no commit and no message, and a new group can be made
+ * in its place. Whoever the server has cut off and no commit has taken out yet loses the row here, since no commit will: they
+ * fetch nothing from the closed group, now or after joining again. Waiting joins and welcomes are dropped. Answers false for a
+ * group that is closed already, and then changes nothing. Run in the transaction that writes the audit entry.
+ */
+export async function restartGroup(db: Db & Pick<Prisma.TransactionClient, "e2eeWelcome">, group: GroupFacts, now: Date = new Date()): Promise<boolean> {
+  const closed = await db.e2eeGroup.updateMany({ where: { id: group.id, closedAt: null }, data: { closedAt: now, restartedAt: now, channelId: null, closedChannelId: group.channelId, unstoredById: null } });
+  if (closed.count !== 1) return false;
+  // `group` is as it was before the write, so a channel's group is still judged by the channel's list
+  const owed = await pendingRemovals(group, db);
+  if (owed.length > 0) await db.e2eeGroupMember.deleteMany({ where: { groupId: group.id, deviceId: { in: owed.map((o) => o.deviceId) } } });
+  await db.e2eePendingJoin.deleteMany({ where: { groupId: group.id } });
+  await db.e2eeWelcome.deleteMany({ where: { groupId: group.id } });
+  return true;
 }
 
 /**

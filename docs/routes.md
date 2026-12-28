@@ -80,7 +80,7 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | POST | `/api/e2ee/enrolments/[id]/approve` | A device that holds the person's identity answers one of their requests: `answer` is the seed and the new device's certificate, sealed to the key in the request. |
 | GET | `/api/e2ee/groups` | The groups one of the caller's devices is in: { groups: [{ groupId, serverId, channelId, epoch }] }. |
 | POST | `/api/e2ee/groups` | Makes a group in epoch 0 with the caller's device as its only member. |
-| GET | `/api/e2ee/groups/[groupId]` | The state of a group for a person with a device in it: { groupId, serverId, channelId, closed, epoch, lastSeq, devices: [{ deviceId, userId, addedEpoch }], admins: [userId], pendingRemovals: [{ deviceId, userId }] }. |
+| GET | `/api/e2ee/groups/[groupId]` | The state of a group for a person with a device in it: { groupId, serverId, channelId, closed, epoch, lastSeq, devices: [{ deviceId, userId, addedEpoch }], admins: [userId], pendingRemovals: [{ deviceId, userId }] }, with `firstSeq` for a group that goes on from a restarted one. |
 | POST | `/api/e2ee/groups/[groupId]/blobs` | Stores one encrypted blob of at most BLOB_MAX_BYTES, for a person with a device in the group; the device must be the caller's and in the group. |
 | GET | `/api/e2ee/groups/[groupId]/commits` | The commits made in epoch `after` and later (default 0), in order, for a person with a device in the group: { epoch, commits: [{ epoch, commit, createdAt }], hasMore }. |
 | POST | `/api/e2ee/groups/[groupId]/commits` | Stores a commit made in `epoch` and moves the group to epoch + 1, only if the group is still in `epoch`: the update is `WHERE epoch = <epoch>`, so of two commits made in one epoch exactly one is stored and the other gets 409 { epoch } and must fetch what happened and make its commit again. |
@@ -144,6 +144,7 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | DELETE | `/api/servers/[id]/channels/[channelId]/voice` | Leave the voice channel. |
 | GET | `/api/servers/[id]/e2ee` | Where the server stands in its cut-over to end-to-end encryption: `{ status: { enabledAt, frozen, purgedAt, backupsRollAt, backupsRolled }, backupWindowDays }` for every member, so the client can label the history as not encrypted and read-only. |
 | POST | `/api/servers/[id]/e2ee/purge` | The owner has the frozen plaintext of the server deleted: every message with its files, edit trails, reactions and mentions, the files that never reached a message, the copy of the reported text in the server's reports, and the search vector with the rows. |
+| POST | `/api/servers/[id]/e2ee/restart` | The owner restarts a broken encrypted group, of the server or of one of its private channels (listed on it or not). |
 | POST | `/api/servers/[id]/e2ee/switch` | The owner switches the server to end-to-end encryption, once and for good. |
 | PUT | `/api/servers/[id]/icon` | Set the server's icon: the body is the picture itself (png, jpeg, gif or webp, up to 2 MB, found from its bytes). |
 | DELETE | `/api/servers/[id]/icon` | Take the icon away; the server is shown with the first letter of its name again. |

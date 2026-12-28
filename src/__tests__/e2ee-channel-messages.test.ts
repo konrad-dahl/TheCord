@@ -530,6 +530,23 @@ describe("what the live stream carries", () => {
     expect((await general()).at(-1)).toBe("new epoch");
   });
 
+  it("is kept when another tab takes it in while this one is still reading the message before it", async () => {
+    const { a, c, heard, stop, general } = await listening();
+    const other = await device("carol");
+    await a.channels.send(S, GENERAL, { text: "first of two" });
+    await a.channels.send(S, GENERAL, { text: "second of two" });
+    stop();
+    await c.deliver(heard[0]);
+    const check = c.checkAttestations.bind(c);
+    vi.spyOn(c, "checkAttestations").mockImplementationOnce(async (...args) => {
+      await other.deliver(heard[1]);
+      return check(...args);
+    });
+    await c.channels.receive(S, { held: true });
+    await other.channels.receive(S, { held: true });
+    expect(await general()).toEqual(["from Alice", "from Bob", "first of two", "second of two"]);
+  });
+
   it("is not dropped on the page's old word that its channel is private", async () => {
     const { a, c, heard, stop, general } = await listening();
     await a.channels.send(S, GENERAL, { text: "made public again" });

@@ -370,7 +370,11 @@ export class ChannelMessages {
     const conv = await this.local(serverId);
     if (!(await this.engine.groups()).some((g) => g.groupId === conv.groupId && !g.removed)) throw new ServerGroupUnavailableError();
     const { held } = options;
-    const received = held ? await this.engine.held(conv.groupId) : await this.engine.receive(conv.groupId);
+    if (!held) await this.engine.receive(conv.groupId);
+    // How far the device has come is read before the messages it holds: another tab may take one in between, and `applied` must
+    // not pass a message that was not read here
+    const cursor = (await this.engine.groups()).find((g) => g.groupId === conv.groupId)?.cursor ?? 0;
+    const received = await this.engine.held(conv.groupId);
     const parsed: { seq: number; from: string; content: Uint8Array; signature: Uint8Array }[] = [];
     let top = 0;
     let rejected = 0;
@@ -414,7 +418,6 @@ export class ChannelMessages {
       serverId,
       valid.flatMap((v) => (v.body.k === "build" ? [{ userId: v.from, body: v.body }] : [])),
     );
-    const cursor = (await this.engine.groups()).find((g) => g.groupId === conv.groupId)?.cursor ?? top;
     const touched = new Set<string>();
     const orphans: string[] = [];
     const changes = await this.updateLocal(serverId, (state, index) => {

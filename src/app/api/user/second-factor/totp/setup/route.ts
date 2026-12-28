@@ -14,7 +14,7 @@ import { guardMutation } from "@/lib/same-origin";
  * A person with no factor yet may call it (it is how they enrol); one who has a factor needs a proof for this session.
  */
 export const POST = guardMutation(withKeyCheck(async function POST(request: NextRequest) {
-  const { user, refusal } = await getFactorUser(request.headers);
+  const { user, refusal } = await getFactorUser(request.headers, { save: true });
   if (refusal) return refusal;
   if (!user) return unauthorized();
 

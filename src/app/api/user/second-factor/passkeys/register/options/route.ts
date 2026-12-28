@@ -17,7 +17,7 @@ import { guardMutation } from "@/lib/same-origin";
  * 409 `too_many_passkeys` at ten.
  */
 export const POST = guardMutation(withKeyCheck(async function POST(request: NextRequest) {
-  const { user, refusal } = await getFactorUser(request.headers);
+  const { user, refusal } = await getFactorUser(request.headers, { save: true });
   if (refusal) return refusal;
   if (!user) return unauthorized();
 

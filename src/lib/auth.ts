@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { prisma } from "./prisma";
 import type { User } from "@prisma/client";
 import { createClerkAuth, type AppUserStore, type DemoIdentity } from "@konrad-dahl/clerk-kit/next";
@@ -30,25 +31,40 @@ import { BetaClosedError, betaClosedRefusal, betaExempt, isBetaClosed, isBetaRef
  */
 
 /**
- * An account belongs to its Clerk user id; an email address only finds a row that has no Clerk user yet. The kit, when a
- * verified address matches a row with another Clerk id and Clerk says that user is gone, calls `linkClerkId` to move the row
- * to the new user. This store never does that for a row of a Clerk user: that row is flagged orphaned (it keeps its data and
- * belongs to nobody) and the new Clerk user gets a row of their own, so a recycled address never inherits another person's
- * messages, memberships or standing. The one row it still hands over is one from before Clerk (an id that is not a Clerk
- * user id and not a demo one), which its person claims once with a verified address, as they always could.
+ * A signed-in person who has saved nothing has no row. The kit asks the store to create one at their first request, and the
+ * store answers with what the row would hold, kept for that request only; saveUser writes it at the first thing the person
+ * saves. That is starting to set up the second factor (getFactorUser with `save`), which every other write is behind.
+ * Its id belongs to no row, so everything read by it is empty and a write that skipped saveUser fails on the foreign key.
  */
-export async function linkOrOrphan(user: User, clerkId: string): Promise<User> {
-  // The closed beta (src/lib/beta.ts): an address that is not a tester's is not given an account, nor handed an old one
-  if (isBetaRefused(user.email)) throw new BetaClosedError();
-  const beforeClerk = !isClerkUserId(user.clerkId) && !user.clerkId.startsWith("mock-");
-  if (beforeClerk) return prisma.user.update({ where: { id: user.id }, data: { clerkId } });
+const unsaved = new WeakSet<User>();
+
+function unsavedUser(clerkId: string, email: string, name: string): User {
+  const user: User = {
+    id: randomUUID(),
+    clerkId,
+    email,
+    name,
+    orphanedAt: null,
+    securityState: null,
+    termsVersion: null,
+    termsAcceptedAt: null,
+    avatarId: null,
+    avatarType: null,
+    avatarSize: null,
+    createdAt: new Date(),
+  };
+  unsaved.add(user);
+  return user;
+}
+
+/** The person's row, written now if they have none yet. */
+async function saveUser(user: User): Promise<User> {
+  if (!unsaved.has(user)) return user;
+  const { clerkId, email, name } = user;
   try {
-    return await prisma.$transaction(async (tx) => {
-      await tx.user.update({ where: { id: user.id }, data: { orphanedAt: new Date() } });
-      return tx.user.create({ data: { clerkId, email: user.email, name: user.email.split("@")[0] } });
-    });
+    return await prisma.user.create({ data: { clerkId, email, name } });
   } catch (error) {
-    // Two requests of the same new Clerk user met here: the one that lost reads the winner's row
+    // Two first saves of the same person met here: the one that lost reads the winner's row
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const winner = await prisma.user.findUnique({ where: { clerkId } });
       if (winner) return winner;
@@ -57,16 +73,33 @@ export async function linkOrOrphan(user: User, clerkId: string): Promise<User> {
   }
 }
 
+/**
+ * An account belongs to its Clerk user id; an email address only finds a row that has no Clerk user yet. The kit, when a
+ * verified address matches a row with another Clerk id and Clerk says that user is gone, calls `linkClerkId` to move the row
+ * to the new user. This store never does that for a row of a Clerk user: that row is flagged orphaned (it keeps its data and
+ * belongs to nobody) and the new Clerk user is a new person with a row of their own once they save something, so a recycled
+ * address never inherits another person's messages, memberships or standing. The one row it still hands over is one from before Clerk (an id that is not a Clerk
+ * user id and not a demo one), which its person claims once with a verified address, as they always could.
+ */
+export async function linkOrOrphan(user: User, clerkId: string): Promise<User> {
+  // The closed beta (src/lib/beta.ts): an address that is not a tester's is not given an account, nor handed an old one
+  if (isBetaRefused(user.email)) throw new BetaClosedError();
+  const beforeClerk = !isClerkUserId(user.clerkId) && !user.clerkId.startsWith("mock-");
+  if (beforeClerk) return prisma.user.update({ where: { id: user.id }, data: { clerkId } });
+  await prisma.user.update({ where: { id: user.id }, data: { orphanedAt: new Date() } });
+  return unsavedUser(clerkId, user.email, user.email.split("@")[0]);
+}
+
 const store: AppUserStore<User> = {
   findByClerkId: (clerkId) => prisma.user.findUnique({ where: { clerkId } }),
   // Only a live row can be found by its address: an orphaned one is nobody's
   findByEmail: (email) => prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" }, orphanedAt: null } }),
   clerkIdOf: (user) => user.clerkId,
   linkClerkId: linkOrOrphan,
-  // The closed beta refuses before it writes: a stranger Clerk signed in gets no row here (src/lib/beta.ts)
+  // Writes nothing (see unsavedUser). The closed beta refuses a stranger Clerk signed in here (src/lib/beta.ts)
   create: async ({ clerkId, email, name }) => {
     if (isBetaRefused(email)) throw new BetaClosedError();
-    return prisma.user.create({ data: { clerkId, email, name: name ?? email.split("@")[0] } });
+    return unsavedUser(clerkId, email, name ?? email.split("@")[0]);
   },
 };
 
@@ -183,7 +216,8 @@ async function loadUser(headers: Headers, options: SessionOptions): Promise<User
     return user && !user.orphanedAt ? user : null;
   }
   const user = await appAuth.getAppUser(headers);
-  if (!user || isDemoAuth) return user;
+  // With no row there is nothing to copy onto and nowhere to log: that starts at the first request after it is saved
+  if (!user || isDemoAuth || unsaved.has(user)) return user;
   // The first request of a Clerk session also reads the user from Clerk: the verified primary email is required, the address
   // and the name are copied, a new browser and a change of sign-in methods are logged (lib/session-sync.ts)
   const sessionId = await currentSessionId();
@@ -277,8 +311,9 @@ export type FactorUser =
  * be signed in with Clerk, in a session that is not impersonated (nobody but the person themselves may set up or check
  * their factor). A person who already has a factor must hold a proof to change anything about it, unless the route is
  * the one that takes the proof (`unproven`). A person who has none is let through to set up the first one.
+ * `save` is for the routes that start a set-up: they are the first thing a new person saves, so their row is written here.
  */
-export async function getFactorUser(headers: Headers, options: SessionOptions & { unproven?: boolean } = {}): Promise<FactorUser> {
+export async function getFactorUser(headers: Headers, options: SessionOptions & { unproven?: boolean; save?: boolean } = {}): Promise<FactorUser> {
   const none = (refusal: NextResponse | null): FactorUser => ({ user: null, session: null, hasFactor: false, refusal });
   const { user, betaClosed } = await resolveUser(headers, options);
   if (betaClosed) return none(betaClosedRefusal());
@@ -292,7 +327,7 @@ export async function getFactorUser(headers: Headers, options: SessionOptions & 
       const { step } = await secondFactorGate(user, headers, options);
       if (step !== "ok") return none(secondFactorRefusal(step));
     }
-    return { user, session, hasFactor: had, refusal: null };
+    return { user: options.save ? await saveUser(user) : user, session, hasFactor: had, refusal: null };
   } catch (error) {
     if (error instanceof MissingKeyError) return none(secondFactorUnavailable());
     throw error;

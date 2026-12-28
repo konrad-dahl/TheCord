@@ -130,11 +130,10 @@ describe("the user store while the beta is closed", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it("creates the account of a tester by address and of one at a listed domain", async () => {
-    create.mockImplementation(async ({ data }: { data: object }) => ({ id: "u", ...data }));
-    await userStore.create({ clerkId: "user_a", email: "Anna@Example.SE", name: "Anna" });
-    await userStore.create({ clerkId: "user_p", email: "proof-1@konradsystems.se", name: null });
-    expect(create).toHaveBeenCalledTimes(2);
+  it("takes a tester by address and one at a listed domain, and writes nothing until they save something", async () => {
+    await expect(userStore.create({ clerkId: "user_a", email: "Anna@Example.SE", name: "Anna" })).resolves.toMatchObject({ clerkId: "user_a" });
+    await expect(userStore.create({ clerkId: "user_p", email: "proof-1@konradsystems.se", name: null })).resolves.toMatchObject({ name: "proof-1" });
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("does not hand an old account to a stranger, nor make them a new one over a Clerk user's", async () => {
@@ -144,10 +143,8 @@ describe("the user store while the beta is closed", () => {
     expect(transaction).not.toHaveBeenCalled();
   });
 
-  it("creates whatever it is asked to once the beta is open again", async () => {
+  it("takes anyone once the beta is open again", async () => {
     vi.stubEnv("BETA_CLOSED", "false");
-    create.mockResolvedValue({ id: "u" });
-    await userStore.create({ clerkId: "user_s", email: "stranger@example.test", name: "S" });
-    expect(create).toHaveBeenCalledTimes(1);
+    await expect(userStore.create({ clerkId: "user_s", email: "stranger@example.test", name: "S" })).resolves.toMatchObject({ clerkId: "user_s" });
   });
 });

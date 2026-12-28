@@ -151,7 +151,7 @@ beforeEach(() => {
 });
 
 describe("a recycled email address", () => {
-  it("gives the new Clerk user a row of their own and flags the old one orphaned, never re-linking it", async () => {
+  it("treats the new Clerk user as a new person and flags the old row orphaned, never re-linking it", async () => {
     // Alice's Clerk user is deleted at Clerk; the address is later registered by Bea, a different person
     const alice = seed({ id: "alice-row", clerkId: "user_a", email: "shared@example.test", name: "Alice", termsVersion: "2026-12-01", termsAcceptedAt: new Date() });
     clerkUser("user_b", { email: "shared@example.test", name: "Bea" });
@@ -163,23 +163,23 @@ describe("a recycled email address", () => {
     expect(bea?.email).toBe("shared@example.test");
     // What Alice had is not Bea's: no terms acceptance, not her name
     expect(bea?.termsVersion).toBeNull();
-    expect(bea?.name).toBe("Bea");
     // Alice's row is kept with its data, flagged, and still names her Clerk user: nothing moved
     expect(alice.orphanedAt).toBeInstanceOf(Date);
     expect(alice.clerkId).toBe("user_a");
     expect(alice.termsVersion).toBe("2026-12-01");
-    // Exactly one live row holds the address
-    expect(world.rows.filter((row) => row.email === "shared@example.test" && row.orphanedAt === null)).toHaveLength(1);
+    // Bea has saved nothing, so she has no row: no live one holds the address
+    expect(world.rows).toHaveLength(1);
   });
 
   it("keeps working for Bea afterwards, and an orphaned row is found by nobody's address again", async () => {
     seed({ id: "alice-row", clerkId: "user_a", email: "shared@example.test" });
     clerkUser("user_b", { email: "shared@example.test" });
-    const first = await getAuthenticatedUser(headers());
+    await getAuthenticatedUser(headers());
     resetSessionSync();
     const second = await getAuthenticatedUser(headers());
-    expect(second?.id).toBe(first?.id);
-    expect(world.rows).toHaveLength(2);
+    expect(second).toMatchObject({ clerkId: "user_b", email: "shared@example.test" });
+    expect(second?.id).not.toBe("alice-row");
+    expect(world.rows).toHaveLength(1);
   });
 
   it("refuses the new Clerk user while the old one still exists at Clerk, and changes no row", async () => {

@@ -167,7 +167,7 @@ The tests are in `src/__tests__` and run with [Vitest](https://vitest.dev): `pnp
 - **Every route is walked.** Some tests read `src/app/api` and fail when a new route is missing a rule: the terms and second-factor gates, the cross-origin guard (`same-origin.test.ts`) and the check of ids in the address (`path-ids-api.test.ts`).
 - **The stylesheet** is compiled and read as rules (`compiled-css.ts`), for target and font sizes on a phone.
 - **A real build** is made by the tests that check what production holds (no demo login, the chat origin's bytes).
-- **The large-group test** (`e2ee-scale-200.test.ts`) is left out of `pnpm test` and runs through `pnpm run test:scale`, in its own workflow.
+- **The large-group tests.** `e2ee-scale-200.test.ts` is left out of `pnpm test`. `e2ee-scale-100.test.ts` counts the requests a message costs each open page: with 20 devices in `pnpm test`, with 100 under `pnpm run test:scale`, which runs both, in its own workflow.
 - **The browser checks** in `e2e/` run with `node e2e/<name>.mjs`. They need a browser and `playwright-core`, neither of which is a dependency of the project: `PLAYWRIGHT_CORE=<folder with node_modules/playwright-core> CHROME_PATH=<chrome>`, and `SHOTS_DIR` saves screenshots.
 
 ## Design decisions

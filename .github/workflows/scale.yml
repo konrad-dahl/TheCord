@@ -1,7 +1,8 @@
 name: Scale
 
-# The 200-member group test, on its own. It takes minutes, so the CI run leaves it out, and this workflow runs it
-# when the encryption code changes. It gates nothing: Deploy waits for CI only.
+# The large-group tests, on their own. They take minutes, so the CI run leaves out the 200-member one and takes the
+# request count at 20 devices, and this workflow runs both in full when the encryption code changes. It gates nothing:
+# Deploy waits for CI only.
 
 on:
   push:
@@ -11,6 +12,8 @@ on:
       - 'src/lib/e2ee-server/**'
       - 'src/app/api/e2ee/**'
       - 'src/__tests__/e2ee-scale-200.test.ts'
+      - 'src/__tests__/e2ee-scale-100.test.ts'
+      - 'src/lib/server-read.ts'
       - 'vitest.config.ts'
       - 'package.json'
       - '.github/workflows/scale.yml'
@@ -18,7 +21,7 @@ on:
 
 jobs:
   scale:
-    name: Scale test (200 members)
+    name: Scale tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

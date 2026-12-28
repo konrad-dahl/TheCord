@@ -15,7 +15,7 @@
     "docs:generate": "node scripts/generate-docs.mjs",
     "docs:check": "node scripts/generate-docs.mjs --check",
     "test": "vitest run",
-    "test:scale": "E2EE_SCALE=1 vitest run src/__tests__/e2ee-scale-200.test.ts",
+    "test:scale": "E2EE_SCALE=1 vitest run src/__tests__/e2ee-scale-200.test.ts src/__tests__/e2ee-scale-100.test.ts",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
     "postinstall": "prisma generate"

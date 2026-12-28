@@ -45,6 +45,7 @@ import {
   MESSAGE_MAX_BYTES,
   WELCOME_MAX_BYTES,
 } from "@/lib/e2ee-server/limits";
+import { groupFor } from "@/lib/e2ee-server/access";
 import { createHash } from "node:crypto";
 
 type Device = ReturnType<typeof makeDevice>;
@@ -352,6 +353,32 @@ describe("groups, commits and the epoch compare-and-swap", () => {
     expect((await call(group.GET, "alice", { url: `${BASE}/groups/${groupId}`, params: { groupId } })).data.epoch).toBe(1);
     expect(db.current.tables.e2eeCommit.rows).toHaveLength(1);
     expect(db.current.tables.e2eeWelcome.rows.filter((w) => w.deviceId === c.deviceId)).toHaveLength(0);
+  });
+
+  it("decides who may read a group with one query", async () => {
+    const { groupId } = await pair();
+    const real = db.current.prisma;
+    const queries: string[] = [];
+    const counted = (table: string, model: Record<string, unknown>) =>
+      new Proxy(model, {
+        get: (target, method: string) => (...args: unknown[]) => {
+          queries.push(`${table}.${method}`);
+          return (target[method] as (...a: unknown[]) => unknown)(...args);
+        },
+      });
+    db.current.prisma = new Proxy(real, { get: (target, table: string) => counted(table, (target as unknown as Record<string, Record<string, unknown>>)[table]) });
+    const asked = async (who: Who) => {
+      queries.length = 0;
+      const found = await groupFor(people[who].id, groupId);
+      expect(queries).toEqual(["e2eeGroup.findFirst"]);
+      return found?.id ?? null;
+    };
+    expect(await asked("bob")).toBe(groupId);
+    expect(await asked("dave")).toBeNull();
+    // A person who left the server is out at once, though their device is still in the tree
+    real.member.rows = real.member.rows.filter((m) => m.userId !== people.bob.id);
+    expect(await asked("bob")).toBeNull();
+    db.current.prisma = real;
   });
 
   it("serves the commits in order from an epoch, so a device can catch up", async () => {

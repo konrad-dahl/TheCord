@@ -17,12 +17,18 @@ const same = (a: unknown, b: unknown): boolean => {
 };
 const order = (a: any, b: any) => (a instanceof Date ? a.getTime() - b.getTime() : Buffer.isBuffer(a) ? Buffer.compare(a, b) : a < b ? -1 : a > b ? 1 : 0); // eslint-disable-line @typescript-eslint/no-explicit-any
 
+/** The relations to one row that a filter may go through (see `join`). */
+const RELATIONS = ["server", "channel", "member"];
+
 function matches(row: Row, where: Row | undefined): boolean {
   if (!where) return true;
   return Object.entries(where).every(([key, want]) => {
     if (key === "OR") return (want as Row[]).some((w) => matches(row, w));
     if (key === "AND") return (want as Row[]).every((w) => matches(row, w));
     const have = row[key];
+    // A relation, which only a joined row has: a list is asked for `some` of it, a single one is matched itself
+    if (Array.isArray(have)) return have.some((r) => matches(r as Row, (want as Row).some as Row));
+    if (RELATIONS.includes(key)) return !!have && matches(have as Row, want as Row);
     if (want !== null && typeof want === "object" && !(want instanceof Date) && !Buffer.isBuffer(want)) {
       return Object.entries(want as Row).every(([op, value]) => {
         if (op === "in") return (value as unknown[]).some((v) => same(have, v));
@@ -57,6 +63,8 @@ interface TableSpec {
   /** Sets of fields that must be unique together. */
   unique: string[][];
   defaults: () => Row;
+  /** The row with its relations, for a filter that goes through one. */
+  join?: (row: Row) => Row;
 }
 
 function table(spec: TableSpec) {
@@ -99,7 +107,7 @@ function table(spec: TableSpec) {
       return api.create({ data: create });
     },
     async findMany({ where, orderBy, take }: { where?: Row; orderBy?: Row; take?: number } = {}) {
-      let found = rows.filter((r) => matches(r, where)).map((r) => ({ ...r }));
+      let found = rows.filter((r) => matches(spec.join ? spec.join(r) : r, where)).map((r) => ({ ...r }));
       if (orderBy) {
         const [[field, dir]] = Object.entries(orderBy);
         found.sort((a, b) => order(a[field], b[field]) * (dir === "desc" ? -1 : 1));
@@ -140,7 +148,21 @@ export function createFakeE2eeDb() {
   const tables = {
     e2eeDevice: table({ unique: [["id"]], defaults: () => ({ createdAt: now(), revokedAt: null }) }),
     e2eeKeyPackage: table({ unique: [["id"], ["ref"]], defaults: () => ({ id: randomUUID(), lastResort: false, claimedAt: null, createdAt: now() }) }),
-    e2eeGroup: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), serverId: null, channelId: null, closedAt: null, closedChannelId: null, epoch: BigInt(0), nextSeq: BigInt(0), createdAt: now() }) }),
+    e2eeGroup: table({
+      unique: [["id"]],
+      defaults: () => ({ id: randomUUID(), serverId: null, channelId: null, closedAt: null, closedChannelId: null, epoch: BigInt(0), nextSeq: BigInt(0), createdAt: now() }),
+      // What `groupFor` asks through: the group's devices, its server's members and its channel's list
+      join: (group): Row => {
+        const members: Row[] = tables.member.rows;
+        const listed: Row[] = tables.channelMember.rows.filter((l) => l.channelId === group.channelId);
+        return {
+          ...group,
+          members: tables.e2eeGroupMember.rows.filter((m) => m.groupId === group.id),
+          server: group.serverId ? { members: members.filter((m) => m.serverId === group.serverId) } : null,
+          channel: group.channelId ? { members: listed.map((l) => ({ ...l, member: members.find((m) => m.id === l.memberId) ?? null })) } : null,
+        };
+      },
+    }),
     e2eeGroupMember: table({ unique: [["groupId", "deviceId"]], defaults: () => ({ cursorSeq: BigInt(0), cursorEpoch: BigInt(0), createdAt: now() }) }),
     e2eeCommit: table({ unique: [["groupId", "epoch"]], defaults: () => ({ createdAt: now() }) }),
     e2eeWelcome: table({ unique: [["id"], ["groupId", "deviceId", "epoch"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),

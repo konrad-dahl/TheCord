@@ -7,7 +7,7 @@ import { publishToUsers } from "@/lib/realtime/direct";
  * step 25). A group of a server holds the devices of its members; a group of a private channel holds the devices of the
  * people listed on the channel. A person who stops qualifying (kicked, banned, left, demoted off a private channel's list, taken
  * off the list, the account deleted) is cut off by the server at once, in the same write that changed their standing: every
- * route asks `mayBeInGroup` before it answers, so no ciphertext, commit or welcome is served to them from that moment. The tree
+ * route holds to `mayBeInGroup` before it answers (most through `groupFor`), so no ciphertext, commit or welcome is served to them from that moment. The tree
  * of the group still holds their leaves. Only a device of the group can take them out (the server cannot make a commit), so the
  * server keeps the list of what is owed (`pendingRemovals`) and tells the devices that may commit (`announceRemovals`): the
  * first online admin makes the Remove commit, and the group moves to the next epoch, which the removed person never gets.
@@ -57,6 +57,22 @@ export async function mayBeInGroup(group: GroupFacts, userId: string, db: Db = p
 /** The role of a person who qualifies for the group, or null. */
 export async function roleInGroup(group: GroupFacts, userId: string, db: Db = prisma): Promise<string | null> {
   return (await qualifying(db, group, [userId])).get(userId) ?? null;
+}
+
+/**
+ * `mayBeInGroup` as a filter, with "has a device in the group" beside it: the groups this person may read, for a query that
+ * settles all of it in one statement (`groupFor`). The two state one rule and change together.
+ */
+export function readableBy(userId: string): Prisma.E2eeGroupWhereInput {
+  const inServer = { members: { some: { userId } } };
+  return {
+    members: { some: { userId } },
+    OR: [
+      { serverId: null },
+      { channelId: null, server: inServer },
+      { server: inServer, channel: { members: { some: { member: { userId } } } } },
+    ],
+  };
 }
 
 export interface PendingRemoval {

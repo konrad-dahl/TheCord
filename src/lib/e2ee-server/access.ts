@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { rateRefusal, type RateRule } from "@/lib/limits";
-import { mayBeInGroup } from "./removal";
+import { readableBy } from "./removal";
 
 /** `{ error }` with a status: the shape every route answers a refusal in. */
 export const refuse = (error: string, status: number) => NextResponse.json({ error }, { status });
@@ -39,12 +39,7 @@ export async function sharesServer(a: string, b: string): Promise<boolean> {
  * the tree: see removal.ts). Null for anyone else, which the routes answer as 404, so a group's id says nothing.
  */
 export async function groupFor(userId: string, groupId: string) {
-  const group = await prisma.e2eeGroup.findUnique({ where: { id: groupId } });
-  if (!group) return null;
-  const inside = await prisma.e2eeGroupMember.findFirst({ where: { groupId, userId }, select: { deviceId: true } });
-  if (!inside) return null;
-  if (!(await mayBeInGroup(group, userId))) return null;
-  return group;
+  return prisma.e2eeGroup.findFirst({ where: { id: groupId, ...readableBy(userId) } });
 }
 
 /** The numbers of a group as JSON: epochs and sequence numbers stay far below 2^53. */

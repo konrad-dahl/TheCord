@@ -15,8 +15,13 @@ export const dynamic = "force-dynamic";
 /** A comment line now and then keeps proxies and the browser from closing a quiet connection. */
 const HEARTBEAT_MS = 25_000;
 
-/** A client that stops reading is closed past this many unread chunks; the browser reconnects and fetches again. */
-const MAX_UNREAD_CHUNKS = 256;
+/**
+ * A client that stops reading is closed past this many unread units; the browser reconnects and fetches again. An event is one
+ * unit for each `UNREAD_UNIT_BYTES` of it or part of that, so small events are counted by their number and large ones (a stored
+ * encrypted message travels in its event) by their bytes: a stream holds about 4 MiB at most.
+ */
+const MAX_UNREAD_UNITS = 256;
+const UNREAD_UNIT_BYTES = 16 * 1024;
 
 /** One server-sent event: the type is the event name, the whole event is the data. */
 function frame(event: DirectEvent): string {
@@ -84,7 +89,7 @@ export async function GET(req: NextRequest) {
 
         const send = (chunk: string) => {
           if (finished) return;
-          if (controller.desiredSize !== null && controller.desiredSize < -MAX_UNREAD_CHUNKS) {
+          if (controller.desiredSize !== null && controller.desiredSize < -MAX_UNREAD_UNITS) {
             finish();
             return;
           }
@@ -105,7 +110,7 @@ export async function GET(req: NextRequest) {
       cancel() {
         finish();
       },
-    });
+    }, { highWaterMark: 1, size: (chunk) => Math.ceil(chunk.byteLength / UNREAD_UNIT_BYTES) });
 
     return new Response(body, {
       headers: {

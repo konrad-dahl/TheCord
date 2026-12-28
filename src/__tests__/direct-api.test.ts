@@ -26,6 +26,7 @@ import { GET as MESSAGES, POST as SEND } from "@/app/api/conversations/[id]/mess
 import { PATCH as EDIT, DELETE as REMOVE } from "@/app/api/conversations/[id]/messages/[messageId]/route";
 import { POST as READ } from "@/app/api/conversations/[id]/read/route";
 import { GET as STREAM } from "@/app/api/me/stream/route";
+import { publishToUsers } from "@/lib/realtime/direct";
 
 const as = (userId: string | null) => {
   session.userId = userId;
@@ -491,6 +492,26 @@ describe("the user stream", () => {
     await listen("bob");
     await send("alice", id, "x");
     expect(server?.size ?? 0).toBe(before);
+  });
+});
+
+describe("a stream nobody reads", () => {
+  it("holds a few megabytes at most before it is closed, however large its events are", async () => {
+    as("bob");
+    const abort = new AbortController();
+    const stream = await STREAM(new NextRequest("http://localhost/api/me/stream", { signal: abort.signal }));
+    // The largest event there is: a stored message of 64 KiB, in base64
+    const ciphertext = "A".repeat(87_382);
+    for (let seq = 1; seq <= 300; seq++) publishToUsers(["bob"], { type: "e2ee.message", groupId: "g1", seq, epoch: 0, ciphertext });
+    const reader = stream.body!.getReader();
+    let held = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      held += value.byteLength;
+    }
+    expect(held).toBeLessThan(5 * 1024 * 1024);
+    abort.abort();
   });
 });
 

@@ -5,7 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { withStorableParams } from "@/lib/path-params";
 import { guardMutation } from "@/lib/same-origin";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
-import { groupFor, notFound, serverError, unauthorized } from "@/lib/e2ee-server/access";
+import { isAdminRole, roleInGroup } from "@/lib/e2ee-server/removal";
+import { groupFor, notFound, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
 
 interface RouteContext {
   params: Promise<{ groupId: string; deviceId: string }>;
@@ -13,8 +14,8 @@ interface RouteContext {
 
 /**
  * DELETE /api/e2ee/groups/[groupId]/pending-joins/[deviceId]
- * Withdraws a device's request to join (by the person it belongs to) or declines it (by a person with a device in the group).
- * Anyone else, and a request that does not exist, gets 404.
+ * Withdraws a device's request to join (by the person it belongs to) or declines it (by the owner or a moderator of the server with a device in the group).
+ * Another person with a device in the group gets 403. Anyone else, and a request that does not exist, gets 404.
  */
 export const DELETE = guardMutation(withStorableParams(async function DELETE(_req: NextRequest, context: RouteContext) {
   try {
@@ -26,7 +27,13 @@ export const DELETE = guardMutation(withStorableParams(async function DELETE(_re
 
     const { groupId, deviceId } = await context.params;
     const pending = await prisma.e2eePendingJoin.findFirst({ where: { groupId, deviceId } });
-    if (!pending || (pending.userId !== user.id && !(await groupFor(user.id, groupId)))) return notFound("Request not found");
+    if (!pending) return notFound("Request not found");
+    if (pending.userId !== user.id) {
+      const group = await groupFor(user.id, groupId);
+      if (!group) return notFound("Request not found");
+      const role = await roleInGroup(group, user.id);
+      if (!role || !isAdminRole(role)) return refuse("Only the requester, the owner or a moderator of the server declines a request to join", 403);
+    }
     await prisma.e2eePendingJoin.deleteMany({ where: { id: pending.id } });
     return NextResponse.json({ deleted: true });
   } catch (error) {

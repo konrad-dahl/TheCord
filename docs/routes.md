@@ -88,7 +88,7 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | POST | `/api/e2ee/groups/[groupId]/messages` | Stores one encrypted message and gives it the next number in the group. |
 | GET | `/api/e2ee/groups/[groupId]/pending-joins` | The devices that asked to be added and have not been: { pending: [{ deviceId, userId, createdAt }] }, for a person with a device in the group. |
 | POST | `/api/e2ee/groups/[groupId]/pending-joins` | The caller's device asks to be added to a group of a server the caller is a member of (for the group of a private channel: listed on it) and that it is not in yet. |
-| DELETE | `/api/e2ee/groups/[groupId]/pending-joins/[deviceId]` | Withdraws a device's request to join (by the person it belongs to) or declines it (by a person with a device in the group). |
+| DELETE | `/api/e2ee/groups/[groupId]/pending-joins/[deviceId]` | Withdraws a device's request to join (by the person it belongs to) or declines it (by the owner or a moderator of the server with a device in the group). |
 | POST | `/api/e2ee/key-log` | Appends an entry to the caller's own key log. |
 | GET | `/api/e2ee/push` | `{ publicKey }`: the VAPID key a browser subscribes with, or null while the server has none (nothing is sent then, and the settings page offers no button). |
 | PUT | `/api/e2ee/push` | Keeps this browser's push subscription for the caller, so a message in an encrypted group they are named in reaches them with TheCord closed. |

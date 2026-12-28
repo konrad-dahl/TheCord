@@ -8,6 +8,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- A request to join an encrypted group can be declined only by the owner or a moderator, or withdrawn by the person who made it. Any member with a device in the group could remove it before.
 - The security email no longer names a place. It was read from request headers that anybody who sends a request can fill in with their own words.
 - A report of a message whose author has since been kicked, banned or has left names that author.
 - Downloading your data asks for the second step again when the last one is older than ten minutes, as deleting does.

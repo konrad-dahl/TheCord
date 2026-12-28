@@ -580,18 +580,38 @@ describe("pending joins", () => {
     expect((await ask("bob", await register("bob"), loose)).status).toBe(404);
   });
 
-  it("is withdrawn by its own person or declined by a member, and by nobody else", async () => {
+  it("is withdrawn by its own person or declined by the owner or a moderator, and by nobody else", async () => {
     const { groupId } = await pair();
     const c = await register("carol");
     const ask = () => call(pending.POST, "carol", { method: "POST", url: `${BASE}/x`, params: { groupId }, body: { deviceId: c.deviceId } });
     const drop = (who: Who) => call(pendingOne.DELETE, who, { method: "DELETE", url: `${BASE}/x`, params: { groupId, deviceId: c.deviceId } });
+    const waiting = () => db.current.tables.e2eePendingJoin.rows.length;
     await ask();
     expect((await drop("dave")).status).toBe(404);
+    // Bob is a guest with a device in the group: he reads the list and cannot take from it
+    expect(await drop("bob")).toMatchObject({ status: 403, data: { error: "Only the requester, the owner or a moderator of the server declines a request to join" } });
+    expect(waiting()).toBe(1);
     expect((await drop("carol")).status).toBe(200);
     expect((await drop("carol")).status).toBe(404);
+
     await ask();
+    expect((await drop("alice")).status).toBe(200);
+    expect(waiting()).toBe(0);
+
+    await ask();
+    db.current.tables.member.rows.find((m) => m.userId === people.bob.id)!.role = "MODERATOR";
     expect((await drop("bob")).status).toBe(200);
-    expect(db.current.tables.e2eePendingJoin.rows).toHaveLength(0);
+    expect(waiting()).toBe(0);
+  });
+
+  it("is not declined by a moderator who has no device in the group", async () => {
+    const { groupId } = await pair();
+    const c = await register("carol");
+    await call(pending.POST, "carol", { method: "POST", url: `${BASE}/x`, params: { groupId }, body: { deviceId: c.deviceId } });
+    db.current.tables.member.rows.push({ id: "m5", userId: people.dave.id, serverId: "s1", role: "MODERATOR" });
+    const r = await call(pendingOne.DELETE, "dave", { method: "DELETE", url: `${BASE}/x`, params: { groupId, deviceId: c.deviceId } });
+    expect(r.status).toBe(404);
+    expect(db.current.tables.e2eePendingJoin.rows).toHaveLength(1);
   });
 });
 

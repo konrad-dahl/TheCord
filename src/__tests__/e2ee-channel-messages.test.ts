@@ -569,6 +569,25 @@ describe("what the live stream carries", () => {
     expect(asked.filter((url) => /\/groups\/[^/]+$/.test(url))).toHaveLength(1);
   });
 
+  it("keeps a delete for the next read when the server cannot be asked who the admins are", async () => {
+    const { b, c, heard, stop, general } = await listening();
+    // Carol's list of admins is from before Bob was made a moderator again
+    const bob = db.current.tables.member.rows.find((m) => m.userId === B)!;
+    bob.role = "GUEST";
+    await c.channels.receive(S);
+    bob.role = "MODERATOR";
+    await b.channels.receive(S);
+    const [first] = await b.channels.messages(S, GENERAL);
+    await b.channels.remove(S, GENERAL, first.id);
+    stop();
+    expect(await c.deliver(heard[0])).toBe(true);
+    const offline = vi.spyOn(E2eeApi.prototype, "group").mockRejectedValueOnce(new Error("offline"));
+    await c.channels.receive(S, { held: true }).catch(() => undefined);
+    offline.mockRestore();
+    await c.channels.receive(S, { held: true });
+    expect(await general()).toEqual(["from Bob"]);
+  });
+
   it("is checked against the key read before only until the key log is said to have changed", async () => {
     const { a, c, heard, asked, stop, general } = await listening();
     // Alice's log gets a reset with another identity: the pages are told, and what her old key signs is no longer hers

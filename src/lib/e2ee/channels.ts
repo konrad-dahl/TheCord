@@ -36,7 +36,7 @@ import { MAX_MENTIONS, tokenIds } from "@/lib/mentions";
  *  - Messages are kept on this device only, sealed, one record per server with its search index. Search and mentions are computed
  *    from the decrypted text here; the server never sees a word of either.
  *  - A delete is the author's, or an owner's or a moderator's (as the server's list of the group's admins says, read when a
- *    message is received). An edit is the author's only. A reaction is anyone's own.
+ *    delete is received). An edit is the author's only. A reaction is anyone's own.
  *  - A file is encrypted here (files.ts), the ciphertext uploaded to the channel, and the key, name and type travel in the message.
  *  - For now the pages have no group for a private channel: what writes into one through the server's group is dropped on the way
  *    in, and search, unread and mentions answer only from the channels the page says it may read.
@@ -410,9 +410,11 @@ export class ChannelMessages {
       }
     });
     if (behind) return { channels: [], changes: 0, rejected: 0, behind };
-    // Who may delete whose message is read from the server's list as it is now
+    // Who may delete whose message is read from the server's list as it is now. With `held`, a list that cannot be read leaves
+    // the messages for the next read: judged by the old list, a delete could be dropped for good
     const ask = !held || valid.some((v) => v.body.k === "del" && conv.messages[v.body.id]?.from !== v.from);
-    const admins = ask ? (await this.api.group(conv.groupId).catch(() => null))?.admins : undefined;
+    const state = ask ? this.api.group(conv.groupId) : null;
+    const admins = (await (held ? state : state?.catch(() => null)))?.admins;
     // The builds the members' clients report are theirs to keep, whatever the channels do with the rest
     await this.engine.builds.take(
       serverId,

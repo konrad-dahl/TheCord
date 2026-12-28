@@ -511,7 +511,7 @@ describe("what the server holds", () => {
       expect(Buffer.isBuffer(row.ciphertext)).toBe(true);
     }
     // Only the "channel" table of the server's own plaintext app names a channel; the encrypted store has no column for one
-    expect(Object.keys(db.current.tables.e2eeGroup.rows[0]).sort()).toEqual(["channelId", "closedAt", "createdAt", "epoch", "id", "nextSeq", "serverId"]);
+    expect(Object.keys(db.current.tables.e2eeGroup.rows[0]).sort()).toEqual(["channelId", "closedAt", "closedChannelId", "createdAt", "epoch", "id", "nextSeq", "serverId"]);
     expect(db.current.tables.e2eeGroup.rows[0].channelId).toBeNull();
   });
 });

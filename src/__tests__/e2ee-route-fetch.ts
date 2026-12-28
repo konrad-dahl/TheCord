@@ -21,6 +21,7 @@ import * as groups from "@/app/api/e2ee/groups/route";
 import * as group from "@/app/api/e2ee/groups/[groupId]/route";
 import * as commits from "@/app/api/e2ee/groups/[groupId]/commits/route";
 import * as messages from "@/app/api/e2ee/groups/[groupId]/messages/route";
+import * as cursor from "@/app/api/e2ee/groups/[groupId]/cursor/route";
 import * as serverGroups from "@/app/api/e2ee/servers/[serverId]/groups/route";
 import * as pending from "@/app/api/e2ee/groups/[groupId]/pending-joins/route";
 import * as direct from "@/app/api/e2ee/direct/route";
@@ -50,6 +51,7 @@ const ROUTES: Route[] = [
   { pattern: /^\/groups\/([^/]+)$/, names: ["groupId"], module: group },
   { pattern: /^\/groups\/([^/]+)\/commits$/, names: ["groupId"], module: commits },
   { pattern: /^\/groups\/([^/]+)\/messages$/, names: ["groupId"], module: messages },
+  { pattern: /^\/groups\/([^/]+)\/cursor$/, names: ["groupId"], module: cursor },
   { pattern: /^\/groups\/([^/]+)\/pending-joins$/, names: ["groupId"], module: pending },
   { pattern: /^\/servers\/([^/]+)\/groups$/, names: ["serverId"], module: serverGroups },
   { pattern: /^\/direct$/, names: [], module: direct },

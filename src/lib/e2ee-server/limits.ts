@@ -52,6 +52,12 @@ export const MESSAGE_PAGE_DEFAULT = 50;
 /** Commits in one page of a list. */
 export const COMMIT_PAGE_MAX = 100;
 
+/**
+ * The least time the server keeps an encrypted commit or message, in days. Past it, one that every device has passed is deleted
+ * (prune.ts). The privacy text says the number.
+ */
+export const CIPHERTEXT_FLOOR_DAYS = 30;
+
 /** One blob, 960 KiB: under the 1 MB the proxy takes of a body, so it travels as the raw body of one request. */
 export const BLOB_MAX_BYTES = 960 * 1024;
 /** What one person may keep in blobs in all, and in how many pieces. */
@@ -75,6 +81,8 @@ export const CLAIM_RATE: RateRule = { max: 30, windowMs: 60_000 };
 export const COMMIT_RATE: RateRule = { max: 30, windowMs: 60_000 };
 /** Devices registered and key packages uploaded. */
 export const REGISTER_RATE: RateRule = { max: 30, windowMs: 60 * 60_000 };
+/** Cursor reports: one for each group a device has caught up in. */
+export const CURSOR_RATE: RateRule = { max: 240, windowMs: 60_000 };
 /** Other writes (pending joins, key log entries). */
 export const WRITE_RATE: RateRule = { max: 60, windowMs: 60_000 };
 

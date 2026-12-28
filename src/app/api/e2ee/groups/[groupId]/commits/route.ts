@@ -139,10 +139,12 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
           if (already > 0) throw new Refused(refuse("A device to add is already in the group", 409));
           const size = await tx.e2eeGroupMember.count({ where: { groupId } });
           if (size + incoming.length > MAX_GROUP_DEVICES) throw new Refused(refuse(`A group holds at most ${MAX_GROUP_DEVICES} devices`, 409));
+          // A device that joins now can read nothing already stored, so it starts past all of it (the row is locked: none arrives meanwhile)
+          const newest = (await tx.e2eeGroup.findUnique({ where: { id: groupId } }))!.nextSeq;
           for (const device of incoming) {
             const waiting = await tx.e2eeWelcome.count({ where: { deviceId: device.id } });
             if (waiting >= MAX_WELCOMES_PER_DEVICE) throw new Refused(refuse("A device to add has too many welcomes waiting", 409));
-            await tx.e2eeGroupMember.create({ data: { groupId, deviceId: device.id, userId: device.userId, addedEpoch: next } });
+            await tx.e2eeGroupMember.create({ data: { groupId, deviceId: device.id, userId: device.userId, addedEpoch: next, cursorSeq: newest } });
             // The schema holds the welcome to be present whenever a device is added, so this is never empty here
             await tx.e2eeWelcome.create({ data: { groupId, deviceId: device.id, epoch: next, welcome: welcome! } });
           }

@@ -16,6 +16,7 @@ import GuidelinesPage from "@/site/pages/GuidelinesPage";
 import { CONTACT_EMAIL, LINK_NAMES, parseInline } from "@/site/RichText";
 import { E2EE_TERMS_VERSION, TERMS_VERSION, currentTermsVersion, hasAcceptedTerms } from "@/lib/terms";
 import { REPORT_EVIDENCE_DAYS } from "@/lib/e2ee-server/report-evidence";
+import { CIPHERTEXT_FLOOR_DAYS } from "@/lib/e2ee-server/limits";
 import { storageAllowlist } from "@/site/storage";
 
 const langs: Lang[] = ["en", "sv"];
@@ -78,6 +79,28 @@ describe("the encrypted texts", () => {
     }
     expect(text(encryptedTexts.en.report)).toMatch(/commitment/i);
     expect(text(encryptedTexts.sv.report)).toMatch(/åtagande/i);
+  });
+
+  it("say how long ciphertext is kept, what deletes it sooner and what deleting a public channel does not", () => {
+    const keep = (lang: Lang, title: string) => encryptedTexts[lang].privacy.sections.find((s) => s.title === title)!.blocks.flat().join("\n");
+    const en = keep("en", "How long we keep the data");
+    for (const phrase of [
+      `once every device in the conversation has fetched it and it is at least ${CIPHERTEXT_FLOOR_DAYS} days old`,
+      "when a conversation is deleted",
+      "a private channel is deleted",
+      "deleting a public channel does not delete the ciphertext",
+    ]) expect(en).toContain(phrase);
+    const sv = keep("sv", "Hur länge vi sparar uppgifterna");
+    for (const phrase of [
+      `när varje enhet i konversationen har hämtat det och det är minst ${CIPHERTEXT_FLOOR_DAYS} dagar gammalt`,
+      "när en konversation raderas",
+      "en privat kanal raderas",
+      "raderar inte chiffertexten",
+    ]) expect(sv).toContain(phrase);
+    expect(text(encryptedTexts.en.privacy)).not.toMatch(/ciphertext[^.]*stays until the conversation/);
+    expect(text(encryptedTexts.sv.privacy)).not.toMatch(/chiffertext[^.]*ligger kvar tills konversationen/);
+    expect(text(encryptedTexts.en.privacy)).toContain("how far it has fetched");
+    expect(text(encryptedTexts.sv.privacy)).toContain("hur långt den har hämtat");
   });
 
   it("name the processors: Clerk, Brevo, Hetzner and LiveKit, and Cloudflare, which holds the name records", () => {

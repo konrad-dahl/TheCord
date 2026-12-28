@@ -52,6 +52,7 @@ const EXPECTED = [
   "POST /api/e2ee/recovery/blob",
   "POST /api/e2ee/users/[userId]/key-packages/claim",
   "PUT /api/e2ee/direct/[conversationId]",
+  "PUT /api/e2ee/groups/[groupId]/cursor",
   "PUT /api/e2ee/push",
   "PUT /api/e2ee/recovery/passkeys/[passkeyId]",
   "PUT /api/e2ee/self-group",

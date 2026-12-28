@@ -38,6 +38,7 @@ vi.mock("@/lib/prisma", () => ({
     server: { delete: vi.fn(), findUnique: vi.fn(async () => ({ iconId: null })), findMany: vi.fn(async () => []) },
     user: { delete: vi.fn() },
     conversation: { deleteMany: vi.fn() },
+    e2eeGroup: { deleteMany: vi.fn() },
     attachment: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),

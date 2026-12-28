@@ -814,7 +814,7 @@ Keys and rules:
 
 ## E2eeGroupMember
 
-Who the server lets read a group: one row per device in it. It changes only with an accepted commit (the adds and removes the sender names) and it is what the routes check. It decides nothing cryptographic: the MLS tree does.
+Who the server lets read a group: one row per device in it. It changes only with an accepted commit (the adds and removes the sender names) and it is what the routes check. It decides nothing cryptographic: the MLS tree does. The row also holds how far the device has fetched the group (its cursor), which the device says itself: a commit or a message is deleted only when every device that may read it has passed it and it is 30 days old (src/lib/e2ee-server/prune.ts).
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -822,6 +822,8 @@ Who the server lets read a group: one row per device in it. It changes only with
 | `deviceId` | String |  |
 | `userId` | String |  |
 | `addedEpoch` | BigInt |  |
+| `cursorSeq` | BigInt | default `0`. The number of the last message the device has passed. A device that is added starts at the group's newest, as it can read nothing older |
+| `cursorEpoch` | BigInt | default `0`. The epoch the device has reached: it has no use for a commit made in an earlier one (nor for one made before `addedEpoch`) |
 | `createdAt` | DateTime |  |
 
 Relations:

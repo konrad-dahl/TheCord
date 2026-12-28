@@ -71,6 +71,8 @@ interface GroupMeta {
   serverId: string | null;
   /** The last message (by its number in the group) this device has gone through. */
   cursor: number;
+  /** The cursor and epoch the server was last told of. */
+  reported?: { seq: number; epoch: number };
   /** The epoch this device joined in: earlier messages were never for it. */
   joinedEpoch: number;
   /** Set when a commit took this device out of the group. */
@@ -1394,6 +1396,26 @@ export class E2eeEngine {
       if (gm.removed || !page.hasMore) break;
     }
     await advanceTo(Number.MAX_SAFE_INTEGER);
+    await this.save(s);
+    await this.reportCursor(s, groupId);
+  }
+
+  /**
+   * Tells the server how far this device has come, so it can delete what every device has passed. Only after the state that
+   * holds it is saved, and only when it moved. A report that fails is no error here: the server keeps what it has, and the
+   * next catch-up says it again.
+   */
+  private async reportCursor(s: Session, groupId: string): Promise<void> {
+    const gm = this.group(s, groupId);
+    if (gm.removed) return;
+    const at = { seq: gm.cursor, epoch: Number(s.mls.epoch(utf8(groupId))) };
+    if (gm.reported?.seq === at.seq && gm.reported.epoch === at.epoch) return;
+    try {
+      await this.deps.api.setCursor(groupId, { deviceId: s.meta.deviceId, ...at });
+    } catch {
+      return;
+    }
+    gm.reported = at;
     await this.save(s);
   }
 

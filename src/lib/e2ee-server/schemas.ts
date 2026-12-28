@@ -71,6 +71,14 @@ export const commitSchema = z.strictObject({
   message: "a welcome comes with the devices a commit adds, and only then",
 });
 
+export const cursorSchema = z.strictObject({
+  deviceId: uuidSchema,
+  /** The number of the last message the device has gone through. */
+  seq: count,
+  /** The epoch it has reached. */
+  epoch: count,
+});
+
 export const sendMessageSchema = z.strictObject({
   deviceId: uuidSchema,
   /** The epoch the message was encrypted in: refused when the group has moved on. */

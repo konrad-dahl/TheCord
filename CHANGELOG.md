@@ -42,6 +42,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - One date applies to the legal texts, the privacy policy and terms say what the code does, and Konrad Dahl is named as running TheCord privately.
 - A visitor on the public pages gets no cookie and loads no Clerk script.
 - Messages are ordered by the server's clock.
+- The server deletes encrypted messages once every device has fetched them and they are 30 days old.
 - A person's own messages stand in the same column as everyone else's.
 - The image build needs no database URL.
 - The data export holds every message the person wrote and the data added by the features above.
@@ -49,6 +50,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 ### Fixed
 
 - A conversation could not be sent in after a contact's new key was accepted, and the safety number's buttons could be out of sight.
+- Deleting a private channel on an encrypted service works, and deleting a channel, a conversation or an account deletes its encrypted group.
 - A channel read on an encrypted page stays read after a reload, and a newly admitted device opens its composer by itself.
 - An encrypted server shows its name once the device has the key, never the row's id, and its owner can make the switch from the settings.
 - Signing in on the main address now signs in the chat address, with one second step, no redirect loop and no false new-device mail.

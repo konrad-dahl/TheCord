@@ -101,6 +101,8 @@ export function createFakeDirectDb() {
       }),
       findMany: vi.fn(async () => [] as unknown[]),
     },
+    // An account delete also clears the encrypted groups nobody can reach; there are none here (e2ee-delete.test.ts has them)
+    e2eeGroup: { deleteMany: vi.fn(async () => ({ count: 0 })) },
     conversation: {
       findUnique: vi.fn(async ({ where }: { where: { userOneId_userTwoId: { userOneId: string; userTwoId: string } } }) => {
         const pair = where.userOneId_userTwoId;

@@ -29,6 +29,7 @@ function matches(row: Row, where: Row | undefined): boolean {
         if (op === "gt") return order(have, value) > 0;
         if (op === "gte") return order(have, value) >= 0;
         if (op === "lt") return order(have, value) < 0;
+        if (op === "lte") return order(have, value) <= 0;
         if (op === "not") return !same(have, value);
         if (op === "equals") return same(have, value);
         throw new Error(`the fake database does not know the filter ${op}`);
@@ -106,6 +107,11 @@ function table(spec: TableSpec) {
       if (take !== undefined) found = found.slice(0, take);
       return found;
     },
+    /** Grouped by the fields named, as `by` alone asks: one row per distinct combination. */
+    async groupBy({ by, where }: { by: string[]; where?: Row }) {
+      const seen = new Map(rows.filter((r) => matches(r, where)).map((r) => [by.map((f) => String(r[f])).join("\t"), Object.fromEntries(by.map((f) => [f, r[f]]))]));
+      return [...seen.values()];
+    },
     async count({ where }: { where?: Row } = {}) {
       return rows.filter((r) => matches(r, where)).length;
     },
@@ -135,7 +141,7 @@ export function createFakeE2eeDb() {
     e2eeDevice: table({ unique: [["id"]], defaults: () => ({ createdAt: now(), revokedAt: null }) }),
     e2eeKeyPackage: table({ unique: [["id"], ["ref"]], defaults: () => ({ id: randomUUID(), lastResort: false, claimedAt: null, createdAt: now() }) }),
     e2eeGroup: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), serverId: null, channelId: null, closedAt: null, closedChannelId: null, epoch: BigInt(0), nextSeq: BigInt(0), createdAt: now() }) }),
-    e2eeGroupMember: table({ unique: [["groupId", "deviceId"]], defaults: () => ({ createdAt: now() }) }),
+    e2eeGroupMember: table({ unique: [["groupId", "deviceId"]], defaults: () => ({ cursorSeq: BigInt(0), cursorEpoch: BigInt(0), createdAt: now() }) }),
     e2eeCommit: table({ unique: [["groupId", "epoch"]], defaults: () => ({ createdAt: now() }) }),
     e2eeWelcome: table({ unique: [["id"], ["groupId", "deviceId", "epoch"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
     e2eeMessage: table({ unique: [["id"], ["groupId", "seq"], ["groupId", "clientId"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),

@@ -204,6 +204,11 @@ export class E2eeApi {
     return status === 409 ? { ok: false, epoch: data.epoch } : { ok: true, seq: data.seq, epoch: data.epoch };
   }
 
+  /** Says how far this device has come in the group: the last message it has gone through and the epoch it is in. */
+  async setCursor(groupId: string, body: { deviceId: string; seq: number; epoch: number }): Promise<void> {
+    await this.call("PUT", `/groups/${groupId}/cursor`, body);
+  }
+
   /** The caller's encrypted direct conversations (metadata only) and the group of their own devices. */
   async directList(): Promise<{ conversations: { conversationId: string; groupId: string; otherUserId: string | null; lastSeq: number }[]; selfGroupId: string | null }> {
     return (await this.call<{ conversations: { conversationId: string; groupId: string; otherUserId: string | null; lastSeq: number }[]; selfGroupId: string | null }>("GET", "/direct")).data;

@@ -19,5 +19,8 @@ export async function register() {
     // The evidence of a report of an encrypted message is kept 90 days and then deleted, now and once a day
     const { startReportEvidencePurge } = await import("@/lib/reports");
     startReportEvidencePurge();
+    // Encrypted commits and messages that every device has passed are deleted once they are 30 days old, now and once a day
+    const { startEncryptedPrune } = await import("@/lib/e2ee-server/prune");
+    startEncryptedPrune();
   }
 }

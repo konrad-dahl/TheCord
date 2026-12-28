@@ -1,5 +1,5 @@
 /**
- * The client half of the ten-minute rule. A destructive route answers 403 `{ error: "reverification_required" }` when the
+ * The client half of the ten-minute rule. A destructive route, or the data export, answers 403 `{ error: "reverification_required" }` when the
  * session's proof of the second factor is older than ten minutes; `fetchWithReverification` then asks the prompt
  * (<ReverificationHost>, mounted once in the page frame) for a fresh proof and sends the same request again. If the
  * person cancels, the original 403 is returned and the caller shows its own error as it does for any refusal.

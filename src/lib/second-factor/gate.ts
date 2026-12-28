@@ -77,7 +77,7 @@ export const secondFactorUnavailable = (): NextResponse => NextResponse.json({ e
 export { MissingKeyError };
 
 /**
- * The rule of the destructive routes: refused unless the session holds a proof younger than ten minutes, and always
+ * The rule of the destructive routes and of the data export: refused unless the session holds a proof younger than ten minutes, and always
  * refused for a session whose token carries an `act` claim (Clerk's impersonation). Returns the answer to send, or null
  * when the route may go on. A stale proof is 403 `reverification_required`, which the client answers with its prompt and a retry.
  */

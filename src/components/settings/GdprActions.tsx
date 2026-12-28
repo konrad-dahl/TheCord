@@ -26,7 +26,7 @@ export default function GdprActions() {
     setError(null);
     setIsExporting(true);
     try {
-      const response = await fetch("/api/user/export", {
+      const response = await fetchWithReverification("/api/user/export", {
         method: "GET",
       });
 

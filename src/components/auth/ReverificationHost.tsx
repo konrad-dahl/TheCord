@@ -10,7 +10,7 @@ import PasskeyVerify from "./PasskeyVerify";
 import { factorMessage } from "./second-factor-errors";
 
 /**
- * The prompt of the ten-minute rule, mounted once in the page frame. A destructive call that is answered with
+ * The prompt of the ten-minute rule, mounted once in the page frame. A call that is answered with
  * `reverification_required` (src/lib/reverify-client.ts) opens it; the person enters a code or uses a passkey, and the
  * call is sent again. It is a native dialog, so the page behind it is inert, Escape closes it and focus comes back.
  */

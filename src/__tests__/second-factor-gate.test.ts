@@ -361,6 +361,7 @@ describe("the demo login", () => {
 const destructive: [string, string][] = [
   ["delete account", "DELETE /api/user/delete"],
   ["delete my data", "DELETE /api/user/data"],
+  ["export my data", "GET /api/user/export"],
   ["transfer a server", "POST /api/servers/[id]/transfer"],
   ["delete a server", "DELETE /api/servers/[id]"],
   ["regenerate an invite", "POST /api/servers/[id]/invite/regenerate"],
@@ -374,7 +375,7 @@ const destructiveEntries = destructive.map(([label, name]) => {
   return [label, entry] as const;
 });
 
-describe("the destructive routes ask for a proof younger than ten minutes", () => {
+describe("the destructive routes and the data export ask for a proof younger than ten minutes", () => {
   beforeEach(() => giveFactor());
 
   it.each(destructiveEntries)("%s: a stale proof is 403 reverification_required, before any data", async (_label, entry) => {

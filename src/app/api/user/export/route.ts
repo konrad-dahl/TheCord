@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getVerifiedUser } from "@/lib/auth";
+import { requireFreshProof } from "@/lib/second-factor/gate";
 import { prisma } from "@/lib/prisma";
 import { SEALED_CHANNEL_TEXT, SEALED_SERVER_TEXT } from "@/lib/sealed-names";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
@@ -38,6 +39,10 @@ import { encryptedConversationsExport } from "@/lib/e2ee-server/export";
  * report about the person, which they do not read), the person's own security log (the kind, a short line and the time of each
  * event of the last 12 months: a sign-in from a new browser, a second factor or a passkey added or removed, backup codes made, a
  * session ended, a step-up used; no id of a browser and no address), and stays open to a person who has not accepted the current terms: it reads the user with getVerifiedUser (the second factor still applies).
+ *
+ * The file holds everything the person wrote, so it asks what the deletions ask: a proof of the second factor younger than
+ * ten minutes (403 `reverification_required`, which the client answers with its prompt and a retry), and no impersonated
+ * session (403 `impersonation_refused`).
  */
 /**
  * A server's or a channel's name in the file. One on end-to-end encryption holds its row's own id in the `name` column and its real name
@@ -54,12 +59,16 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // Ahead of the rate count, so the request sent again after the prompt is the only one of the two that counts
+  const stale = await requireFreshProof(user, request.headers);
+  if (stale) return stale;
+
   // Counted before the database is read: an export reads everything the person wrote
   const tooMany = await storedRateRefusal("export", user.id, EXPORT_RATE);
   if (tooMany) return tooMany;
 
   try {
-    // Using the export is the sensitive account action the app has today, and the log says when it was used
+    // The person's security log says when a fresh proof was used to take the data
     await recordSecurityEvent(user.id, "STEP_UP_USED", { detail: "export" });
 
     // Fetch all user data

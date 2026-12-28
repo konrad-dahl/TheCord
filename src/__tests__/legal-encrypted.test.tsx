@@ -49,7 +49,7 @@ describe("the encrypted texts", () => {
 
   it("apply from the date of the encrypted service's terms, which is the version a person is asked to accept", () => {
     for (const lang of langs) {
-      for (const key of LEGAL_KEYS) expect(encryptedTexts[lang][key].applies).toContain(E2EE_TERMS_VERSION);
+      for (const key of LEGAL_KEYS) expect(encryptedTexts[lang][key].applies).toContain(key === "privacy" ? "2026-12-28" : E2EE_TERMS_VERSION);
     }
   });
 
@@ -269,7 +269,7 @@ describe("the claims of the audit", () => {
   });
 
   it("no longer says an edited message leaves nothing behind: the database and the backups may still hold the old text", () => {
-    expect(text(dictionary.en.privacy)).toContain("The database may still hold the overwritten text in its storage until it is cleaned out, and the backups hold it for up to 7 days");
+    expect(text(dictionary.en.privacy)).toContain("The database may still hold the overwritten text in its storage until it is cleaned out, and the backups hold it for up to 14 days");
     expect(text(dictionary.sv.privacy)).toContain("Databasen kan ändå ha kvar den överskrivna texten i sin lagring tills den städas bort");
     expect(text(dictionary.en.privacy)).not.toContain("no earlier version is kept");
   });

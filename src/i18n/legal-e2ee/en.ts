@@ -7,6 +7,8 @@ import { blockAt, derive, item, listAt, sectionOf } from "./derive";
  * encryption changes. The Swedish texts (./sv.ts) hold the same sections, blocks and list lengths.
  */
 export const APPLIES = "Applies from 2026-12-18";
+/** The privacy policy has moved on its own since: a change that asks nobody to accept again. */
+export const PRIVACY_APPLIES = "Applies from 2026-12-28";
 
 const base = dictionary.en;
 const storeList = listAt(sectionOf(base.privacy, "What we store").blocks, 0);
@@ -27,7 +29,7 @@ const whyBlocks = whyBase.map((block, index) =>
 );
 
 export const privacy: LegalDoc = derive(base.privacy, {
-  applies: APPLIES,
+  applies: PRIVACY_APPLIES,
   description: "What TheCord stores about you, what the encrypted service still lets the server see, why, for how long, and how to export or delete it.",
   replace: {
     "In short": {
@@ -147,6 +149,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           "A conversation whose two people are both gone is deleted with its messages.",
         ],
         "The same Clerk account serves Volonto, Dial-In and Drone Delights, so deleting the shared sign-in signs you out of all of them. If you delete only your data on TheCord, the sign-in stays and we end the session you are in. Neither choice removes what those services store.",
+        "Deleting your account from the account menu removes only the sign-in. What the sites have stored stays, so delete it on each site first, or write to [contact@konradsystems.se](mail).",
       ],
     },
     "Your rights": {
@@ -203,7 +206,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
             "**Lost devices, lost history.** If you lose every device and your recovery key, your history is gone and we cannot bring it back. The recovery key restores your identity, so the people you talk to keep trusting you, and does not restore messages: they lived on your devices. You confirm that when you set up your first device.",
             "**No earlier history for new members.** A person or a device that joins sees only what is sent from then on. A device you add later does not receive the old messages.",
             "**No hidden access.** Owners, moderators and we have no extra way to read. They act on what people report to them.",
-            "**The old messages are not all gone yet.** Messages and files that had been stored readably before encryption was switched on stay readable to us until they are purged: the owner of a server switches it to encrypted and then purges it, and the purge deletes them. Nothing new is stored that way. The database and the disk can keep traces of what was purged until the space is reused, and the copies made before a purge hold the old messages until they run out, within 7 days.",
+            "**The old messages are not all gone yet.** Messages and files that had been stored readably before encryption was switched on stay readable to us until they are purged: the owner of a server switches it to encrypted and then purges it, and the purge deletes them. Nothing new is stored that way. The database and the disk can keep traces of what was purged until the space is reused, and the copies made before a purge hold the old messages until they run out, within 14 days.",
             "**Scale.** TheCord is designed for up to 100 members in a server and 10 people in a voice room.",
           ],
           "**The limit of a web client.** The code that encrypts is delivered to your browser by our server each time you open the page, so a server that wanted to could send you changed code that gives away your keys. We make that hard and easy to detect: the chat runs on its own address (chat.thecord.konradsystems.se) that loads no third-party script, under a strict content policy; each build publishes a signed list of the hash of every file; a service worker pins the build you have; and anyone can rebuild a build from the public source and compare. This catches a change for people who check, and does not prevent it for people who do not: you are still trusting the page you are served, in a way you would not be trusting a program you installed and checked yourself.",

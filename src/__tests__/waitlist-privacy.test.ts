@@ -73,6 +73,11 @@ describe("the privacy text and the WaitlistSignup table", () => {
     }
   });
 
+  it("says on that list that deleting your data under Settings with the same address removes it (account-deletion-choices.test.ts)", () => {
+    expect(JSON.stringify(dictionary.en.privacy)).toContain("until you delete your data under Settings with the same address");
+    expect(JSON.stringify(dictionary.sv.privacy)).toContain("tills du raderar dina uppgifter under Inställningar med samma adress");
+  });
+
   it("tells that the form sets no cookie and sends no mail, which the route does (waitlist-api.test.ts)", () => {
     expect(section("en").text).toMatch(/sets no cookie and sends no email/);
     expect(section("sv").text).toMatch(/sätter ingen kaka och skickar inget e-postmeddelande/);

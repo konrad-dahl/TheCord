@@ -1,7 +1,8 @@
 /**
- * The version of the terms a person has to accept before they can use TheCord. It is the date the terms (and the
- * privacy policy beside them) take effect, the same date the dictionary shows as "Applies from". A material change
- * to either text moves both together: a test fails when they differ, and every account is asked to accept again.
+ * The version of the terms a person has to accept before they can use TheCord. It is the date the terms take effect, the
+ * same date the dictionary shows as "Applies from" on them. A material change to the terms or the privacy policy moves
+ * it, and every account is asked to accept again. The privacy policy can carry a later date of its own, for a change that
+ * asks nobody: the tests name that date.
  */
 export const TERMS_VERSION = "2026-12-17";
 

@@ -8,7 +8,7 @@ TheCord is built so that the people in a group are the only ones who can read wh
 | [Threat model](threat-model.md) | Who might attack, what each one gets, and what nobody can promise |
 | [What the server still sees](server-visible-data.md) | The exact list of what is not hidden: who is in which group, when, how big, from which address |
 | [The limit of the web client](web-client-limit.md) | Why a web page is weaker than an installed app, in one honest paragraph, and what narrows the gap |
-| [The cut-over of a server](legacy-purge.md) | The switch, the freeze of the old messages, the purge and its 7-day window, the sealed names, and the production run |
+| [The cut-over of a server](legacy-purge.md) | The switch, the freeze of the old messages, the purge and its 14-day window, the sealed names, and the production run |
 | [Lost keys mean lost history](lost-keys.md) | The decision that nobody, the owner included, can restore what a person loses with every device and the recovery key |
 | [Verifying the build](verify-build.md) | Steps to check that the code the chat origin serves is the code in this repository |
 

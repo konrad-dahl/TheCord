@@ -27,10 +27,11 @@ import type { SwitchNames } from "./sealed-names";
  */
 
 /**
- * How long backups still hold what was deleted: the database is backed up for 7 days (the privacy text names it). Only after
- * this many days from the purge is "the operator cannot read this server's history" true of the whole of it.
+ * How long backups still hold what was deleted: a nightly copy of the database is kept 7 days, and the daily image of the whole
+ * server, which holds those copies too, is kept 7 days more (the privacy text names the 14 days). Only after this many days
+ * from the purge is "the operator cannot read this server's history" true of the whole of it.
  */
-export const LEGACY_BACKUP_WINDOW_DAYS = 7;
+export const LEGACY_BACKUP_WINDOW_DAYS = 14;
 const DAY_MS = 24 * 60 * 60_000;
 
 /** What the owner is told will disappear, counted from the database. */

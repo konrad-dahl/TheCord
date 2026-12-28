@@ -19,11 +19,11 @@ describe("TERMS_VERSION", () => {
     expect(dateIn(dictionary[lang].terms.applies)).toBe(TERMS_VERSION);
   });
 
-  it.each(langs)("equals the date the %s privacy policy applies from", (lang) => {
-    expect(dateIn(dictionary[lang].privacy.applies)).toBe(TERMS_VERSION);
+  it.each(langs)("is older than the date the %s privacy policy applies from, which moved without asking anyone again", (lang) => {
+    expect(dateIn(dictionary[lang].privacy.applies)).toBe("2026-12-28");
   });
 
-  it.each(langs)("equals the date every other %s legal page applies from, so one date holds for all of them", (lang) => {
+  it.each(langs)("equals the date every other %s legal page applies from, so one date holds for all but the privacy policy", (lang) => {
     for (const key of ["guidelines", "report", "notice", "accessibility"] as const) {
       expect(dateIn(dictionary[lang][key].applies), key).toBe(TERMS_VERSION);
     }

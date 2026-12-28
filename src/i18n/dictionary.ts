@@ -17,7 +17,7 @@ export type LegalDoc = {
 const privacyEn: LegalDoc = {
   title: "Privacy policy",
   description: "What TheCord stores about you, why, for how long, and how to export or delete it.",
-  applies: "Applies from 2026-12-17",
+  applies: "Applies from 2026-12-28",
   sections: [
     {
       title: "In short",
@@ -116,7 +116,7 @@ const privacyEn: LegalDoc = {
           "**Read markers:** until you are removed from the server, the channel is deleted or you delete the account. A conversation's read marker goes with the conversation or with the account.",
           "**Presence and typing:** not stored. They exist while you are connected, and a few seconds after you close the last tab nothing is left.",
           "**Reactions:** until you take them back, the message is deleted or you delete the account.",
-          "**Messages:** until you, a moderator or an owner deletes them, or until the server is deleted. When you edit a message the old text is overwritten in the table where messages live and the service keeps no earlier version, except when a report of the message was open at the time: then the text it had before is kept for as long as the message exists, and goes when the message is deleted. The database may still hold the overwritten text in its storage until it is cleaned out, and the backups hold it for up to 7 days (see Backups below). If you are removed from a server, your messages stay there with your name on them, so the people who moderate it can see who wrote what. If you delete your account, they stay without any link to you.",
+          "**Messages:** until you, a moderator or an owner deletes them, or until the server is deleted. When you edit a message the old text is overwritten in the table where messages live and the service keeps no earlier version, except when a report of the message was open at the time: then the text it had before is kept for as long as the message exists, and goes when the message is deleted. The database may still hold the overwritten text in its storage until it is cleaned out, and the backups hold it for up to 14 days (see Backups below). If you are removed from a server, your messages stay there with your name on them, so the people who moderate it can see who wrote what. If you delete your account, they stay without any link to you.",
           "**Direct messages:** until the author deletes them or the conversation is deleted. If you delete your account, your direct messages stay in the other person's conversation without any link to you and show as Deleted user. A conversation is deleted, with all its messages, when both people's accounts are gone.",
           "**Files:** as long as the message they are on. They are deleted with the message, the channel, the server or the conversation, and when you delete your account: every file you uploaded goes, wherever it ended up, and so does every file in a server you own. A file you attached and never sent is removed once it is more than a day old; the clean-up runs when the next file is uploaded to the service, so on a quiet day it can take longer.",
           "**Pictures:** until you change or remove them, and when you delete your account (your profile picture) or the server is deleted (its icon). Replacing a picture removes the old file at once.",
@@ -126,11 +126,11 @@ const privacyEn: LegalDoc = {
           "**Servers:** until the owner deletes them, or deletes their account while nobody else is a member.",
           "**Notification settings:** until you change them, you are removed from the server, the channel is deleted or you delete the account.",
           "**Limit counters:** a row is removed once its window ended more than a day ago (the clean-up runs when someone next uses one of the four actions, so on a quiet day it can take longer), and with your account. The counters of the newsletter sign-up, which belong to no account and are kept under a hash of a network address, are removed by the same day rule when someone next signs up.",
-          "**Newsletter sign-up:** until the announcement that TheCord has opened has been sent plus 12 months, or until you ask us to delete it at [contact@konradsystems.se](mail).",
+          "**Newsletter sign-up:** until the announcement that TheCord has opened has been sent plus 12 months, until you delete your data under Settings with the same address, or until you ask us to delete it at [contact@konradsystems.se](mail).",
           "**Security log:** 12 months, then each event is deleted; all of it goes with the account.",
           "**Server log:** at most 24 hours.",
           "**Database log:** log files older than 31 days are deleted every day.",
-          "**Backups:** at most 7 days. What you delete disappears from the copies within 7 days.",
+          "**Backups:** what you delete is gone from all copies within 14 days. Each nightly copy is kept 7 days, and Hetzner's daily image of the whole server, which holds those copies too, is kept 7 days.",
         ],
       ],
     },
@@ -163,6 +163,7 @@ const privacyEn: LegalDoc = {
           "Your direct messages stay in the other person's conversation in the same way, as Deleted user, without the files you attached. Your side of each conversation and your read markers are deleted, and a conversation whose two people are both gone is deleted with its messages. You can ask us to delete a direct message of yours that stays there. We weigh your request against the other person's interest in keeping their conversation and tell you our reason.",
         ],
         "The same Clerk account serves Volonto, Dial-In and Drone Delights, so deleting the shared sign-in signs you out of all of them. If you delete only your data on TheCord, the sign-in stays and we end the session you are in. Neither choice removes what those services store.",
+        "Deleting your account from the account menu removes only the sign-in. What the sites have stored stays, so delete it on each site first, or write to [contact@konradsystems.se](mail).",
       ],
     },
     {
@@ -232,7 +233,7 @@ const privacyEn: LegalDoc = {
     {
       title: "Changes",
       blocks: [
-        "We update this policy when the service or the processing changes. The latest version is always on this page, and the date at the top says when it applies from. When that date moves, TheCord asks you to read the terms again and accept them before you continue.",
+        "We update this policy when the service or the processing changes. The latest version is always on this page, and the date at the top says when it applies from. When the terms change in a way that matters, TheCord asks you to read them again and accept them before you continue.",
       ],
     },
   ],
@@ -566,7 +567,7 @@ const noticeEn: LegalDoc = {
 const privacySv: LegalDoc = {
   title: "Integritetspolicy",
   description: "Vad TheCord sparar om dig, varför, hur länge och hur du exporterar eller raderar det.",
-  applies: "Gäller från 2026-12-17",
+  applies: "Gäller från 2026-12-28",
   sections: [
     {
       title: "I korthet",
@@ -665,7 +666,7 @@ const privacySv: LegalDoc = {
           "**Läsmarkörer:** tills du tas bort ur servern, kanalen raderas eller du raderar kontot. En konversations läsmarkör försvinner med konversationen eller med kontot.",
           "**Närvaro och skrivning:** sparas inte. De finns medan du är ansluten, och några sekunder efter att du stängt den sista fliken finns inget kvar.",
           "**Reaktioner:** tills du tar tillbaka dem, meddelandet raderas eller du raderar kontot.",
-          "**Meddelanden:** tills du, en moderator eller en ägare raderar dem, eller tills servern raderas. Redigerar du ett meddelande skrivs den gamla texten över i tabellen där meddelandena ligger, och tjänsten sparar ingen tidigare version, utom när en rapport om meddelandet var öppen vid redigeringen: då sparas texten det hade före så länge meddelandet finns, och den försvinner när meddelandet raderas. Databasen kan ändå ha kvar den överskrivna texten i sin lagring tills den städas bort, och säkerhetskopiorna har den i upp till 7 dagar (se Säkerhetskopior nedan). Tas du bort ur en server ligger dina meddelanden kvar där med ditt namn på, så att de som modererar servern kan se vem som skrev vad. Raderar du kontot ligger de kvar utan koppling till dig.",
+          "**Meddelanden:** tills du, en moderator eller en ägare raderar dem, eller tills servern raderas. Redigerar du ett meddelande skrivs den gamla texten över i tabellen där meddelandena ligger, och tjänsten sparar ingen tidigare version, utom när en rapport om meddelandet var öppen vid redigeringen: då sparas texten det hade före så länge meddelandet finns, och den försvinner när meddelandet raderas. Databasen kan ändå ha kvar den överskrivna texten i sin lagring tills den städas bort, och säkerhetskopiorna har den i upp till 14 dagar (se Säkerhetskopior nedan). Tas du bort ur en server ligger dina meddelanden kvar där med ditt namn på, så att de som modererar servern kan se vem som skrev vad. Raderar du kontot ligger de kvar utan koppling till dig.",
           "**Direktmeddelanden:** tills författaren raderar dem eller konversationen raderas. Raderar du kontot ligger dina direktmeddelanden kvar i den andra personens konversation utan koppling till dig och visas som Raderad användare. En konversation raderas, med alla sina meddelanden, när båda personernas konton är borta.",
           "**Filer:** så länge meddelandet de sitter på finns. De raderas med meddelandet, kanalen, servern eller konversationen, och när du raderar kontot: varje fil du har laddat upp försvinner, var den än hamnat, och likaså varje fil i en server du äger. En fil du har bifogat och aldrig skickat tas bort när den är mer än ett dygn gammal; städningen sker när nästa fil laddas upp i tjänsten, så en lugn dag kan det dröja längre.",
           "**Bilder:** tills du byter eller tar bort dem, och när du raderar kontot (din profilbild) eller servern raderas (dess ikon). När en bild byts tas den gamla filen bort direkt.",
@@ -675,11 +676,11 @@ const privacySv: LegalDoc = {
           "**Servrar:** tills ägaren raderar dem, eller raderar sitt konto medan ingen annan är medlem.",
           "**Aviseringsinställningar:** tills du ändrar dem, du tas bort ur servern, kanalen raderas eller du raderar kontot.",
           "**Gränsräknare:** en rad tas bort när dess tidsfönster tog slut för mer än ett dygn sedan (städningen körs när någon nästa gång använder en av de fyra åtgärderna, så en lugn dag kan det dröja längre), och tillsammans med ditt konto. Räknarna för nyhetsbrevsanmälan, som inte hör till något konto och sparas under en hash av en nätverksadress, tas bort enligt samma dygnsregel när någon nästa gång anmäler sig.",
-          "**Anmälan till nyhetsbrevet:** tills meddelandet om att TheCord har öppnat har skickats plus 12 månader, eller tills du ber oss radera den på [contact@konradsystems.se](mail).",
+          "**Anmälan till nyhetsbrevet:** tills meddelandet om att TheCord har öppnat har skickats plus 12 månader, tills du raderar dina uppgifter under Inställningar med samma adress, eller tills du ber oss radera den på [contact@konradsystems.se](mail).",
           "**Säkerhetslogg:** 12 månader, sedan raderas varje händelse; allt tas bort med kontot.",
           "**Serverlogg:** högst 24 timmar.",
           "**Databasloggen:** loggfiler som är äldre än 31 dagar raderas varje dag.",
-          "**Säkerhetskopior:** högst 7 dagar. Det du raderar försvinner ur kopiorna inom 7 dagar.",
+          "**Säkerhetskopior:** det du raderar är borta ur alla kopior inom 14 dagar. Varje nattlig kopia sparas i 7 dagar, och Hetzners dagliga bild av hela servern, som också innehåller de kopiorna, sparas i 7 dagar.",
         ],
       ],
     },
@@ -712,6 +713,7 @@ const privacySv: LegalDoc = {
           "Dina direktmeddelanden ligger kvar i den andra personens konversation på samma sätt, som Raderad användare, utan filerna du bifogade. Din sida av varje konversation och dina läsmarkörer raderas, och en konversation där båda personerna är borta raderas med sina meddelanden. Du kan be oss radera ett direktmeddelande av dig som ligger kvar där. Vi väger din begäran mot den andra personens intresse av att behålla sin konversation och berättar varför vi beslutar som vi gör.",
         ],
         "Samma Clerk-konto används av Volonto, Dial-In och Drone Delights, så raderar du den gemensamma inloggningen loggas du ut från alla. Raderar du bara dina uppgifter på TheCord finns inloggningen kvar och vi avslutar sessionen du är i. Inget av valen tar bort det som de tjänsterna har sparat.",
+        "Raderar du kontot i kontomenyn försvinner bara inloggningen. Det som sajterna har sparat finns kvar, så radera det på varje sajt först, eller skriv till [contact@konradsystems.se](mail).",
       ],
     },
     {
@@ -781,7 +783,7 @@ const privacySv: LegalDoc = {
     {
       title: "Ändringar",
       blocks: [
-        "Vi uppdaterar den här policyn när tjänsten eller behandlingen ändras. Den senaste versionen finns alltid på den här sidan, och datumet överst anger från när den gäller. När det datumet flyttas ber TheCord dig läsa villkoren på nytt och godkänna dem innan du går vidare.",
+        "Vi uppdaterar den här policyn när tjänsten eller behandlingen ändras. Den senaste versionen finns alltid på den här sidan, och datumet överst anger från när den gäller. När villkoren ändras på ett betydande sätt ber TheCord dig läsa dem på nytt och godkänna dem innan du går vidare.",
       ],
     },
   ],
@@ -1313,7 +1315,7 @@ const en = {
     deleteTitle: "Delete account",
     deleteShared: "Your sign-in is shared by TheCord, Volonto, Dial-In and Drone Delights. Deleting the sign-in signs you out of all of them.",
     deleteText:
-      "Both choices remove your account on TheCord. A server you own with no one else in it is deleted too; one with other members has to be handed over or deleted first. Your messages in other servers stay, shown as Deleted user.",
+      "Both choices remove your account on TheCord. A server you own with no one else in it is deleted too; one with other members has to be handed over or deleted first. Your messages in other servers, and your direct messages in other people's conversations, stay and show as Deleted user.",
     deleteDataTitle: "Delete my data on TheCord",
     deleteDataText: "Removes your data here and signs you out. The shared sign-in is kept, so you can sign in again on any of the four sites.",
     deleteDataButton: "Delete my data",
@@ -1322,7 +1324,7 @@ const en = {
     keepData: "Keep my data",
     deleteDataFailed: "Your data was not deleted. Try again.",
     deleteSignInTitle: "Delete the shared sign-in too",
-    deleteSignInText: "Removes your data here and the sign-in itself. What Volonto, Dial-In and Drone Delights have stored about you is not removed by this.",
+    deleteSignInText: "Removes your data here and the sign-in itself. What Volonto, Dial-In and Drone Delights have stored about you is not removed by this: delete it there first, or write to contact@konradsystems.se.",
     deleteButton: "Delete data and sign-in",
     deleteSignInWarning: "You are signed out of TheCord, Volonto, Dial-In and Drone Delights.",
     irreversible: "This cannot be undone",
@@ -2411,7 +2413,7 @@ const sv: Dict = {
     deleteTitle: "Radera konto",
     deleteShared: "Du har samma inloggning på TheCord, Volonto, Dial-In och Drone Delights. Raderar du inloggningen loggas du ut från alla fyra.",
     deleteText:
-      "Båda valen tar bort ditt konto på TheCord. En server du äger där ingen annan är medlem raderas också; en med andra medlemmar måste först lämnas över eller raderas. Dina meddelanden i andra servrar blir kvar och visas som Raderad användare.",
+      "Båda valen tar bort ditt konto på TheCord. En server du äger där ingen annan är medlem raderas också; en med andra medlemmar måste först lämnas över eller raderas. Dina meddelanden i andra servrar och dina direktmeddelanden i andras konversationer blir kvar och visas som Raderad användare.",
     deleteDataTitle: "Radera mina uppgifter på TheCord",
     deleteDataText: "Tar bort dina uppgifter här och loggar ut dig. Den gemensamma inloggningen finns kvar, så du kan logga in igen på alla fyra sajterna.",
     deleteDataButton: "Radera mina uppgifter",
@@ -2420,7 +2422,7 @@ const sv: Dict = {
     keepData: "Behåll uppgifterna",
     deleteDataFailed: "Uppgifterna raderades inte. Försök igen.",
     deleteSignInTitle: "Radera även den gemensamma inloggningen",
-    deleteSignInText: "Tar bort dina uppgifter här och själva inloggningen. Det som Volonto, Dial-In och Drone Delights har sparat om dig tas inte bort av det här.",
+    deleteSignInText: "Tar bort dina uppgifter här och själva inloggningen. Det som Volonto, Dial-In och Drone Delights har sparat om dig tas inte bort av det här: radera det där först, eller skriv till contact@konradsystems.se.",
     deleteButton: "Radera uppgifter och inloggning",
     deleteSignInWarning: "Du loggas ut från TheCord, Volonto, Dial-In och Drone Delights.",
     irreversible: "Det här går inte att ångra",

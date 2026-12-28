@@ -105,7 +105,7 @@ describe("what the owner is told before the switch", () => {
     const owner = await status("owen");
     expect(owner.status).toBe(200);
     expect(owner.body.status).toMatchObject({ enabledAt: null, frozen: false, purgedAt: null, backupsRollAt: null, backupsRolled: false });
-    expect(owner.body.backupWindowDays).toBe(7);
+    expect(owner.body.backupWindowDays).toBe(14);
     expect(owner.body.legacy).toEqual({ messages: 2, files: 3, fileBytes: 1750, editTrails: 2, reactions: 2, reportCopies: 1 });
     const guest = await status("gus");
     expect(guest.status).toBe(200);
@@ -248,7 +248,7 @@ describe("the purge", () => {
     const result = await purge("owen");
     expect(result.status).toBe(200);
     expect(result.body.deleted).toEqual({ messages: 2, files: 3, fileBytes: 1750, editTrails: 2, reactions: 2, reportCopies: 1 });
-    expect(result.body.backupWindowDays).toBe(7);
+    expect(result.body.backupWindowDays).toBe(14);
 
     const s1Messages = db.state.messages.filter((m) => m.serverId === "s1");
     expect(s1Messages).toEqual([]);
@@ -284,7 +284,7 @@ describe("the purge", () => {
     expect(result.body.status.backupsRollAt).toBe(backupRollAt(purgedAt).toISOString());
     expect(backupRollAt(purgedAt).getTime() - purgedAt.getTime()).toBe(LEGACY_BACKUP_WINDOW_DAYS * 24 * 60 * 60_000);
     expect(result.body.status.backupsRolled).toBe(false);
-    expect(LEGACY_BACKUP_WINDOW_DAYS).toBe(7);
+    expect(LEGACY_BACKUP_WINDOW_DAYS).toBe(14);
   });
 
   it("is once: a second purge is a 409 that deletes nothing and writes nothing", async () => {
@@ -334,8 +334,8 @@ describe("the claim the privacy text makes", () => {
   it("is true only once the backups have rolled past the purge", () => {
     const purgedAt = new Date("2026-12-20T10:00:00Z");
     const server = { e2eeEnabledAt: new Date("2026-12-19T10:00:00Z"), legacyPurgedAt: purgedAt };
-    expect(toCutoverStatus(server, new Date("2026-12-26T09:59:59Z")).backupsRolled).toBe(false);
-    expect(toCutoverStatus(server, new Date("2026-12-27T10:00:00Z")).backupsRolled).toBe(true);
+    expect(toCutoverStatus(server, new Date("2027-01-03T09:59:59Z")).backupsRolled).toBe(false);
+    expect(toCutoverStatus(server, new Date("2027-01-03T10:00:00Z")).backupsRolled).toBe(true);
     expect(toCutoverStatus({ e2eeEnabledAt: new Date(), legacyPurgedAt: null }).backupsRolled).toBe(false);
     expect(toCutoverStatus({ e2eeEnabledAt: null, legacyPurgedAt: null }).frozen).toBe(false);
   });

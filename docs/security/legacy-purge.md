@@ -12,7 +12,7 @@ Both acts write one entry in the moderation log (`E2EE_SWITCH`, `LEGACY_PURGE`),
 
 ## The window
 
-Deleting a row does not delete it from a backup. The database is backed up for 7 days (`LEGACY_BACKUP_WINDOW_DAYS` in `src/lib/legacy-cutover.ts`; the privacy text names the same 7 days), and the nightly dump holds the old rows until it is replaced. So the claim "the operator cannot read this server's history" is **false on the day of the purge and true 7 days after it**. The status the owner reads (`GET /api/servers/[id]/e2ee`) carries `purgedAt`, `backupsRollAt` (the purge plus 7 days) and `backupsRolled`, and the settings page says which of the three it is. The date is computed from `Server.legacyPurgedAt`; no job runs for it, because nothing has to happen at that moment.
+Deleting a row does not delete it from a backup. A nightly dump is kept 7 days, and the daily image of the whole server, which holds the dumps too, is kept 7 days more, so the old rows are in some copy for up to 14 days (`LEGACY_BACKUP_WINDOW_DAYS` in `src/lib/legacy-cutover.ts`; the privacy text names the same 14 days). So the claim "the operator cannot read this server's history" is **false on the day of the purge and true 14 days after it**. The status the owner reads (`GET /api/servers/[id]/e2ee`) carries `purgedAt`, `backupsRollAt` (the purge plus 14 days) and `backupsRolled`, and the settings page says which of the three it is. The date is computed from `Server.legacyPurgedAt`; no job runs for it, because nothing has to happen at that moment.
 
 ## The names
 
@@ -70,6 +70,6 @@ SELECT "name" FROM "Server" WHERE id = '<id>';                                  
 SELECT "name" FROM "Channel" WHERE "serverId" = '<id>';                                    -- ids, not names
 ```
 
-7. Seven days later, `GET /api/servers/<id>/e2ee` says `backupsRolled: true`, and the nightly dump taken before the purge has been replaced. Only then is the claim for that server true.
+7. Fourteen days later, `GET /api/servers/<id>/e2ee` says `backupsRolled: true`, and every dump and server image that held the old rows has been replaced. Only then is the claim for that server true.
 
 A dump or an upload folder that was copied before step 5 holds the old rows and files; the second sentence of the window is about those too.

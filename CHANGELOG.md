@@ -10,6 +10,8 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 - Deleting says that the sign-in is shared with Volonto, Dial-In and Drone Delights, and offers two choices: delete your data on TheCord and keep the sign-in, or delete the sign-in too.
 - A signed-in visitor who only reads has no account row; it is created when they start setting up the second step.
+- Both deletions also remove the newsletter sign-up under the account's address.
+- The privacy policy says that what is deleted can stay in backups for up to 14 days, not 7, and that deleting the account from the account menu removes only the sign-in.
 
 ### Added
 

@@ -6,6 +6,8 @@ import { blockAt, derive, listAt, pick, sectionOf } from "./derive";
  * `E2EE_ENABLED=true` (se ./index.ts) och har samma avsnitt, stycken och listlängder som de engelska i ./en.ts.
  */
 export const APPLIES = "Gäller från 2026-12-18";
+/** The privacy policy has moved on its own since: a change that asks nobody to accept again. */
+export const PRIVACY_APPLIES = "Gäller från 2026-12-28";
 
 const base = dictionary.sv;
 const storeList = listAt(sectionOf(base.privacy, "Vilka uppgifter vi sparar").blocks, 0);
@@ -28,7 +30,7 @@ const guidelineList = listAt(sectionOf(base.guidelines, "Vad som inte är tillå
 const ownerList = listAt(sectionOf(base.guidelines, "Vad ägare och moderatorer gör").blocks, 1);
 
 export const privacy: LegalDoc = derive(base.privacy, {
-  applies: APPLIES,
+  applies: PRIVACY_APPLIES,
   description: "Vad TheCord sparar om dig, vad servern fortfarande kan se i den krypterade tjänsten, varför, hur länge och hur du exporterar eller raderar det.",
   replace: {
     "I korthet": {
@@ -148,6 +150,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           "En konversation där båda personerna är borta raderas med sina meddelanden.",
         ],
         "Samma Clerk-konto används av Volonto, Dial-In och Drone Delights, så raderar du den gemensamma inloggningen loggas du ut från alla. Raderar du bara dina uppgifter på TheCord finns inloggningen kvar och vi avslutar sessionen du är i. Inget av valen tar bort det som de tjänsterna har sparat.",
+        "Raderar du kontot i kontomenyn försvinner bara inloggningen. Det som sajterna har sparat finns kvar, så radera det på varje sajt först, eller skriv till [contact@konradsystems.se](mail).",
       ],
     },
     "Dina rättigheter": {
@@ -204,7 +207,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
             "**Förlorade enheter, förlorad historik.** Förlorar du alla enheter och din återställningsnyckel är din historik borta och vi kan inte få tillbaka den. Återställningsnyckeln återställer din identitet, så att de du pratar med fortsätter lita på dig, och inte meddelandena: de fanns på dina enheter. Det bekräftar du när du sätter upp din första enhet.",
             "**Ingen tidigare historik för nya medlemmar.** En person eller en enhet som går med ser bara det som skickas från och med då. En enhet du lägger till senare får inte de gamla meddelandena.",
             "**Ingen dold åtkomst.** Ägare, moderatorer och vi har inget extra sätt att läsa. De agerar på det folk rapporterar till dem.",
-            "**De gamla meddelandena är inte alla borta än.** Meddelanden och filer som hade sparats läsbart innan krypteringen slogs på finns kvar läsbara för oss tills de rensas: ägaren till en server växlar den till krypterad och rensar den sedan, och rensningen raderar dem. Inget nytt sparas på det sättet. Databasen och disken kan behålla spår av det som rensats tills utrymmet används igen, och kopiorna som gjordes före en rensning innehåller de gamla meddelandena tills de går ut, inom 7 dagar.",
+            "**De gamla meddelandena är inte alla borta än.** Meddelanden och filer som hade sparats läsbart innan krypteringen slogs på finns kvar läsbara för oss tills de rensas: ägaren till en server växlar den till krypterad och rensar den sedan, och rensningen raderar dem. Inget nytt sparas på det sättet. Databasen och disken kan behålla spår av det som rensats tills utrymmet används igen, och kopiorna som gjordes före en rensning innehåller de gamla meddelandena tills de går ut, inom 14 dagar.",
             "**Storlek.** TheCord är gjort för upp till 100 medlemmar i en server och 10 personer i ett röstrum.",
           ],
           "**Gränsen för en webbklient.** Koden som krypterar levereras till din webbläsare av vår server varje gång du öppnar sidan, så en server som ville kunde skicka dig ändrad kod som ger bort dina nycklar. Vi gör det svårt och lätt att upptäcka: chatten körs på en egen adress (chat.thecord.konradsystems.se) som inte laddar något skript från andra, under en sträng innehållspolicy; varje version publicerar en signerad lista över hashvärdet för varje fil; en service worker håller fast vid den version du har; och vem som helst kan bygga en version på nytt från den publika källkoden och jämföra. Det fångar en ändring för dem som kontrollerar, och hindrar den inte för dem som inte gör det: du litar fortfarande på sidan du får, på ett sätt som du inte skulle lita på ett program du installerat och kontrollerat själv.",

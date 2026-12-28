@@ -78,6 +78,25 @@ describe("the engine on the real routes", () => {
     expect((await a.receive(groupId)).map((m) => str(m.plaintext))).toEqual(["the group still works"]);
   });
 
+  it("catches up over commits that come one page at a time", async () => {
+    const a = await alice();
+    const b = await openTab(bobBrowser, routeFetch("bob", (path, method, response) => {
+      // The smallest page a server may answer: one commit, and word that there are more
+      const data = response.data as { commits?: unknown[] };
+      if (method !== "GET" || !path.endsWith("/commits") || (data.commits?.length ?? 0) < 2) return;
+      return { status: response.status, data: { ...data, commits: data.commits!.slice(0, 1), hasMore: true } };
+    }), { profile: "bob" });
+    await provision(a);
+    await provision(b);
+    const { groupId } = await a.createGroup("s1");
+    await a.addDevices(groupId, people.bob.id);
+    await b.joinWelcomesNow();
+    for (let i = 0; i < 3; i++) await a.commit(groupId);
+    await a.send(groupId, bytes("three epochs on"));
+    expect((await b.receive(groupId)).map((m) => str(m.plaintext))).toEqual(["three epochs on"]);
+    expect((await b.groups())[0].epoch).toBe(4);
+  });
+
   it("loses a race for an epoch the way the routes say (409) and makes its commit again", async () => {
     const a = await alice();
     const b = await bob();

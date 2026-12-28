@@ -51,6 +51,8 @@ export const MESSAGE_PAGE_MAX = 100;
 export const MESSAGE_PAGE_DEFAULT = 50;
 /** Commits in one page of a list. */
 export const COMMIT_PAGE_MAX = 100;
+/** The bytes of the commits in one page, 1 MiB: 100 commits of the largest size would be 66 MB. A page holds one commit at least. */
+export const COMMIT_PAGE_BYTES = 1024 * 1024;
 
 /**
  * The least time the server keeps an encrypted commit or message, in days. Past it, one that every device has passed is deleted

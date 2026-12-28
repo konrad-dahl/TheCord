@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { encodeBytes } from "./bytes";
-import { COMMIT_PAGE_MAX } from "./limits";
+import { commitPage } from "./commit-page";
 
 /**
  * The answer to a commit or a message made in an epoch the group has left (audit 2.2.4, step 4): 409 with `code: "epoch_stale"`,
@@ -10,14 +9,14 @@ import { COMMIT_PAGE_MAX } from "./limits";
  * is accepted no message is created in the epoch before it. `error` keeps the text the clients already read.
  */
 export async function staleAnswer(groupId: string, seenEpoch: bigint | number, nowEpoch: bigint | number): Promise<NextResponse> {
-  const rows = await prisma.e2eeCommit.findMany({ where: { groupId, epoch: { gte: BigInt(seenEpoch) } }, orderBy: { epoch: "asc" }, take: COMMIT_PAGE_MAX + 1 });
+  const { rows, hasMore } = await commitPage(groupId, BigInt(seenEpoch));
   return NextResponse.json(
     {
       error: "The group has moved on",
       code: "epoch_stale",
       epoch: Number(nowEpoch),
-      commits: rows.slice(0, COMMIT_PAGE_MAX).map((r) => ({ epoch: Number(r.epoch), commit: encodeBytes(r.commit) })),
-      hasMore: rows.length > COMMIT_PAGE_MAX,
+      commits: rows.map((r) => ({ epoch: Number(r.epoch), commit: encodeBytes(r.commit) })),
+      hasMore,
     },
     { status: 409 },
   );

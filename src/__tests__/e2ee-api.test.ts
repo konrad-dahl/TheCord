@@ -37,6 +37,7 @@ import {
   BLOB_QUOTA_COUNT,
   CERTIFICATE_MAX_BYTES,
   COMMIT_MAX_BYTES,
+  COMMIT_PAGE_BYTES,
   KEY_LOG_START,
   KEY_PACKAGE_MAX_BYTES,
   MAX_ADDS_PER_COMMIT,
@@ -393,6 +394,30 @@ describe("groups, commits and the epoch compare-and-swap", () => {
     const first = await call(commits.GET, "alice", { url: `${BASE}/groups/${groupId}/commits?limit=1`, params: { groupId } });
     expect(first.data.hasMore).toBe(true);
     expect((await call(commits.GET, "alice", { url: `${BASE}/groups/${groupId}/commits?after=x`, params: { groupId } })).status).toBe(400);
+  });
+
+  it("cuts a page of commits by their bytes, in the list and in the answer for a passed epoch", async () => {
+    const { a, groupId } = await pair();
+    // Six commits of 400 KiB from epoch 1 on, and one at the end that is larger than a page by itself
+    const stored = db.current.tables.e2eeCommit.rows;
+    for (let epoch = 1; epoch <= 6; epoch++) stored.push({ groupId, epoch: BigInt(epoch), commit: noise(400 * 1024), createdAt: new Date() });
+    stored.push({ groupId, epoch: BigInt(7), commit: noise(COMMIT_PAGE_BYTES + 1), createdAt: new Date() });
+    db.current.tables.e2eeGroup.rows.find((g) => g.id === groupId)!.epoch = BigInt(8);
+
+    const page = async (after: number) => {
+      const { data } = await call(commits.GET, "alice", { url: `${BASE}/groups/${groupId}/commits?after=${after}`, params: { groupId } });
+      return { epochs: data.commits.map((x: { epoch: number }) => x.epoch), hasMore: data.hasMore };
+    };
+    expect(await page(1)).toEqual({ epochs: [1, 2], hasMore: true });
+    expect(await page(3)).toEqual({ epochs: [3, 4], hasMore: true });
+    expect(await page(5)).toEqual({ epochs: [5, 6], hasMore: true });
+    // A page always holds one, so a device gets past a commit of any size
+    expect(await page(7)).toEqual({ epochs: [7], hasMore: false });
+
+    const stale = await commitTo("alice", groupId, { deviceId: a.deviceId, epoch: 1, commit: b64(noise(100)), adds: [], removes: [] });
+    expect(stale.status).toBe(409);
+    expect(stale.data.commits.map((x: { epoch: number }) => x.epoch)).toEqual([1, 2]);
+    expect(stale.data.hasMore).toBe(true);
   });
 
   it("adds only members of the group's server, and in a group with no server only the caller's own devices", async () => {

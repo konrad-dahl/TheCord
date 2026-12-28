@@ -12,6 +12,7 @@ import { mayJoinDirect } from "@/lib/e2ee-server/direct";
 import { isAdminRole, qualifying, roleInGroup } from "@/lib/e2ee-server/removal";
 import { closedAnswer, staleAnswer } from "@/lib/e2ee-server/stale";
 import { commitSchema } from "@/lib/e2ee-server/schemas";
+import { commitPage } from "@/lib/e2ee-server/commit-page";
 import { COMMIT_PAGE_MAX, COMMIT_RATE, MAX_GROUP_DEVICES, MAX_WELCOMES_PER_DEVICE } from "@/lib/e2ee-server/limits";
 import { groupFor, invalid, limited, liveDevice, notFound, num, queryInt, Refused, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
 
@@ -22,7 +23,8 @@ interface RouteContext {
 /**
  * GET /api/e2ee/groups/[groupId]/commits?after=<epoch>&limit=<n>
  * The commits made in epoch `after` and later (default 0), in order, for a person with a device in the group:
- * { epoch, commits: [{ epoch, commit, createdAt }], hasMore }. `epoch` is the group's epoch now.
+ * { epoch, commits: [{ epoch, commit, createdAt }], hasMore }. `epoch` is the group's epoch now. A page is cut by the number
+ * of commits and by their bytes (commit-page.ts).
  */
 export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {
@@ -40,11 +42,11 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
     const group = await groupFor(user.id, groupId);
     if (!group) return notFound("Group not found");
 
-    const rows = await prisma.e2eeCommit.findMany({ where: { groupId, epoch: { gte: BigInt(after) } }, orderBy: { epoch: "asc" }, take: limit + 1 });
+    const { rows, hasMore } = await commitPage(groupId, BigInt(after), limit);
     return NextResponse.json({
       epoch: num(group.epoch),
-      commits: rows.slice(0, limit).map((r) => ({ epoch: num(r.epoch), commit: encodeBytes(r.commit), createdAt: r.createdAt.toISOString() })),
-      hasMore: rows.length > limit,
+      commits: rows.map((r) => ({ epoch: num(r.epoch), commit: encodeBytes(r.commit), createdAt: r.createdAt.toISOString() })),
+      hasMore,
     });
   } catch (error) {
     return serverError("GET /api/e2ee/groups/[groupId]/commits", error);

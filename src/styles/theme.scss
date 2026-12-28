@@ -10826,3 +10826,115 @@ input.sf-backup-input {
 .page-header .btn {
   margin-top: var(--space-md);
 }
+
+// ----------------------------------------------------------------------------
+// The owner's restart of a broken encrypted group (server settings), and the note its members see in the chat
+// ----------------------------------------------------------------------------
+
+.restart-groups {
+  width: 100%;
+  max-width: 44rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-md);
+    padding: var(--space-sm) 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .btn {
+    flex-shrink: 0;
+  }
+}
+
+// Empty until a restart has been made; it stays in the page so that what is put in it is read out
+.restart-done:empty {
+  display: none;
+}
+
+// The second step's dialog, wider for the text
+.factor-dialog.restart-dialog {
+  width: min(calc(100vw - 2 * var(--space-md)), 32rem);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+
+  p {
+    margin: 0;
+    text-wrap: pretty;
+  }
+
+  .settings-subheading {
+    margin: 0 0 var(--space-xs);
+  }
+
+  .settings-subheading ~ .settings-subheading {
+    margin-top: var(--space-md);
+  }
+
+  .restart-no-error {
+    display: none;
+  }
+}
+
+.restart-title {
+  margin: 0;
+  font-size: var(--font-size-xl);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.restart-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--color-text-secondary);
+}
+
+.restart-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+}
+
+.restart-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+  margin: var(--space-sm) var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+
+  p {
+    flex: 1 1 16rem;
+    margin: 0;
+    text-wrap: pretty;
+  }
+}
+
+@media (max-width: 768px) {
+  .restart-groups .btn,
+  .restart-actions .btn,
+  .restart-note .btn {
+    min-height: 44px;
+  }
+}

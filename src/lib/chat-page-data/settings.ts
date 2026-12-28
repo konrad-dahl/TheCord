@@ -61,6 +61,18 @@ export async function loadServerSettingsPage(user: User, params: ServerSettingsP
       ? { status: toCutoverStatus(member.server), legacy: await countLegacy(serverId), backupWindowDays: LEGACY_BACKUP_WINDOW_DAYS }
       : null;
 
+  // The encrypted groups the owner can restart, the server's own first
+  const open =
+    member.role === "OWNER" && e2eeEnabled()
+      ? await prisma.e2eeGroup.findMany({ where: { serverId, closedAt: null }, orderBy: { createdAt: "asc" }, select: { id: true, channel: { select: { id: true, name: true, nameSealed: true } } } })
+      : null;
+  const restartable =
+    open &&
+    [...open.filter((g) => !g.channel), ...open.filter((g) => g.channel)].map((g) => ({
+      groupId: g.id,
+      channel: g.channel ? { id: g.channel.id, name: g.channel.nameSealed ? "" : g.channel.name, nameSealed: sealedOnWire(g.channel.nameSealed) } : null,
+    }));
+
   return {
     kind: "ok",
     serverId,
@@ -90,5 +102,6 @@ export async function loadServerSettingsPage(user: User, params: ServerSettingsP
       canUnban: outranks(member.role, ban.role),
     })),
     cutover,
+    restartable,
   };
 }

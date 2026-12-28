@@ -11,6 +11,7 @@ import { ServerNameText } from "@/components/chat/SealedNames";
 import SealedSettingsName from "@/components/settings/SealedSettingsName";
 import DeviceEncryptionPanel, { type OpenDevice } from "@/components/settings/DeviceEncryptionPanel";
 import ServerEncryptionPanel from "@/components/settings/ServerEncryptionPanel";
+import RestartEncryption from "@/components/settings/RestartEncryption";
 import { getT, type Lang } from "@/i18n/dictionary";
 import type { ServerSettingsOk } from "@/lib/chat-page-data/types";
 import { pathTo } from "@/site/routes";
@@ -44,7 +45,7 @@ export function ServerSettingsNoAccess({ lang }: { lang: Lang }) {
 export default function ServerSettingsView({ lang, data, openDevice }: { lang: Lang; data: ServerSettingsOk; openDevice?: OpenDevice }) {
   const { t } = getT(lang);
   const s = t.serverSettings;
-  const { serverId, server, role, audit: page, before, bans, cutover } = data;
+  const { serverId, server, role, audit: page, before, bans, cutover, restartable } = data;
   // A server on end-to-end encryption holds its row's id as its name, which this page never gets: the name is the one the device opens
   const sealed = !!server.nameSealed;
   const nameOf = (person: { name: string } | null) => person?.name ?? s.deletedUser;
@@ -117,6 +118,17 @@ export default function ServerSettingsView({ lang, data, openDevice }: { lang: L
         </section>
       )}
 
+      {restartable && (
+        <section className="settings-section" aria-labelledby="restart-heading">
+          <h2 id="restart-heading" className="settings-heading">
+            {t.encryptionRestart.title}
+          </h2>
+          <div className="settings-body">
+            <RestartEncryption serverId={serverId} groups={restartable} />
+          </div>
+        </section>
+      )}
+
       <section className="settings-section" aria-labelledby="approval-heading">
         <h2 id="approval-heading" className="settings-heading">
           {s.approvalTitle}
@@ -151,7 +163,7 @@ export default function ServerSettingsView({ lang, data, openDevice }: { lang: L
                       <dt>{s.actor}</dt>
                       <dd>{nameOf(entry.actor)}</dd>
                     </div>
-                    {!["INVITE_REGENERATED", "CHANNEL_ACCESS", "E2EE_SWITCH", "LEGACY_PURGE"].includes(entry.action) && (
+                    {!["INVITE_REGENERATED", "CHANNEL_ACCESS", "E2EE_SWITCH", "LEGACY_PURGE", "E2EE_RESTART"].includes(entry.action) && (
                       <div>
                         <dt>{s.target}</dt>
                         <dd>{nameOf(entry.target)}</dd>

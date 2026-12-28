@@ -192,6 +192,11 @@ export interface ServerSettingsOk {
   bans: SettingsBan[];
   /** The owner's switch to end-to-end encryption, only for an owner and only while the encryption is on. */
   cutover: { status: CutoverStatus; legacy: LegacyCounts; backupWindowDays: number } | null;
+  /**
+   * The open encrypted groups the owner may restart: the server's own (`channel: null`) and private channels'. Null for anyone
+   * but the owner, and while the encryption is off. A sealed channel's `name` is empty, as the server's is.
+   */
+  restartable: { groupId: string; channel: { id: string; name: string; nameSealed: string | null } | null }[] | null;
 }
 
 /** A server's settings: the page, or why there is none. The person who is out because of a ban reads why, as on the server's own page. */

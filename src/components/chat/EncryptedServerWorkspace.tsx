@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ServerWorkspace, { type ServerWorkspaceProps } from "./ServerWorkspace";
 import BuildWarnings, { type NamedBuildWarning } from "./BuildWarnings";
+import RestartNotes, { type Restarted } from "./RestartNotes";
 import { rememberServerName, SealedServerName } from "./SealedNames";
 import type { ClientMessage } from "./ChatContainer";
 import type { SearchHit, SearchState } from "./MessageSearch";
@@ -86,6 +87,9 @@ function startOfDay(date: string, plusDays = 0): number {
  *
  * A message the group cannot take yet (a removal is owed that this device could not commit) is drawn as waiting, never as sent.
  *
+ * When the server's owner restarts the encrypted group (`e2ee.group.restarted`, or found out after a reconnect), the page opens
+ * it again: the device reads what the closed group still holds and moves to the new one, and a note says that it happened.
+ *
  * Nothing here polls: the person's stream says that a message was stored in a group (`e2ee.message`, with its ciphertext, so a
  * device that is up to date asks the server nothing: lib/server-read.ts), that a key log changed (`e2ee.keys.changed`), that a
  * device asked into the group (`e2ee.join.requested`, answered by an owner's or a moderator's device), that a member was approved
@@ -104,7 +108,9 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   const [standing, setStanding] = useState<Standing>("opening");
   // The server's own name as this device opened it (null while it holds no name key for it)
   const [serverName, setServerName] = useState<string | null>(null);
-  const published = useRef(false);
+  // The group the name key was sent into when this page opened it
+  const published = useRef<string | null>(null);
+  const [restarts, setRestarts] = useState<Restarted[]>([]);
   // The build this client runs, as the service worker pinned it, and the members whose reported build does not match it
   const pin = useBuildPin();
   const pinRef = useRef(pin);
@@ -308,8 +314,10 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     try {
       // A change of a key log may have passed while this page was not there to hear it
       await serial(() => client.forgetKeys());
-      const result = await serial(() => client.channels.open(serverId, { members: people.current.members.map((m) => m.id) }));
+      const closed = await closedChannels();
+      const result = await serial(() => client.channels.open(serverId, { members: people.current.members.map((m) => m.id), closed }));
       groupId.current = result.groupId;
+      setRestarts(result.restarted ?? []);
       setStanding(!result.groupId ? "waiting" : !result.joined ? "joining" : "ready");
       if (result.joined) {
         // The key first: a device that was sent it reads it before anything is drawn
@@ -317,8 +325,9 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         // The owner's device that switched the server sends the name key once a page of it is open: members added while it was away get it
         // now. It goes before the name is drawn, so an owner who sees the names and leaves at once has already sent it; a page closed
         // earlier sends nothing, and the next page the owner opens does.
-        if (currentMember.role === "OWNER" && !published.current) {
-          published.current = true;
+        // After a restart a moderator sends it too: the owner may be on a device that was never sent the key
+        if ((currentMember.role === "OWNER" || (currentMember.role === "MODERATOR" && result.replaced)) && published.current !== result.groupId) {
+          published.current = result.groupId;
           await serial(publishNameKey);
         }
         await serial(showName);
@@ -331,12 +340,18 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       if (!(error as { name?: string })?.name?.includes("SetupRequired")) console.error("Failed to open the server's encrypted channels:", error);
       setStanding("failed");
     }
-  }, [client, serverId, serial, receive, takeKey, showName, publishNameKey, publishBuild, currentMember.role]);
+  }, [client, serverId, serial, receive, takeKey, showName, publishNameKey, publishBuild, closedChannels, currentMember.role]);
+
+  /** The group this page reads was restarted: the chat waits behind the gate while the device moves to the new one. */
+  const reopen = useCallback(() => {
+    groupId.current = null;
+    setStanding("opening");
+    void openGroup();
+  }, [openGroup]);
 
   useEffect(() => {
     if (!client || !ready) return;
     // The group is opened once the device is ready: a state set after the await, from an external system
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     void openGroup();
   }, [client, ready, openGroup]);
 
@@ -358,8 +373,13 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       if (signal.type === "connected") {
         // What was stored while the connection was down, a changed key log among it
         void serial(() => client.forgetKeys());
-        if (standingRef.current === "ready") void receive();
-        else void openGroup();
+        if (standingRef.current === "ready") {
+          // A restart may have passed with the connection down, and the closed group would go on answering
+          void serial(() => client.channels.replaced(serverId)).then(
+            (replaced) => (replaced ? reopen() : receive()),
+            () => receive(),
+          );
+        } else void openGroup();
       } else if (signal.type === "e2ee.message") {
         if (standingRef.current === "ready") {
           if (signal.groupId === groupId.current) void receive(signal);
@@ -389,6 +409,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
             }
           });
         }
+      } else if (signal.type === "e2ee.group.restarted") {
+        if (signal.serverId === serverId) reopen();
       } else if (signal.type === "e2ee.join.approved") {
         if (signal.serverId === serverId) void client.requestJoinServer(serverId).catch(() => undefined).then(openGroup);
       } else if (signal.type === "e2ee.join.admitted") {
@@ -404,7 +426,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         }
       }
     });
-  }, [client, ready, direct, serverId, receive, openGroup, serial, notify, publishNameKey, publishBuild, renewNames]);
+  }, [client, ready, direct, serverId, receive, openGroup, reopen, serial, notify, publishNameKey, publishBuild, renewNames]);
 
   // The worker pinned a build, or a new one (the person accepted an update): the group is told, and what it holds is compared again
   useEffect(() => {
@@ -534,7 +556,12 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     };
     return {
       gate,
-      notice: buildWarnings.length > 0 ? <BuildWarnings warnings={buildWarnings} /> : null,
+      notice: (
+        <>
+          <RestartNotes serverId={serverId} restarts={restarts} />
+          {buildWarnings.length > 0 && <BuildWarnings warnings={buildWarnings} />}
+        </>
+      ),
       names: device
         ? {
             channels: async (list: SealedListed[]) => {
@@ -601,7 +628,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     };
     // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings]);
+  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts]);
 
   return (
     <SealedServerName name={serverName}>

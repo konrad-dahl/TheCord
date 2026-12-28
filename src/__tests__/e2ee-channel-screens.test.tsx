@@ -10,7 +10,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
-import { people, session, type Who } from "./e2ee-helpers";
+import { call, people, session, type Who } from "./e2ee-helpers";
 import { loadModule, newBrowser, provision, type Browser } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
 import EncryptedServerWorkspace from "@/components/chat/EncryptedServerWorkspace";
@@ -32,6 +32,7 @@ import { createHandler } from "@/lib/e2ee/handler";
 import type { Reply, Request } from "@/lib/e2ee/rpc";
 import { Vault } from "@/lib/e2ee/vault";
 import { publishToUsers, subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
+import { POST as restartRoute } from "@/app/api/servers/[id]/e2ee/restart/route";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -289,6 +290,7 @@ beforeEach(() => {
   db.current.tables.member.rows.push({ id: "m1", userId: A.id, serverId: S, role: "OWNER" }, { id: "m2", userId: B.id, serverId: S, role: "GUEST" });
   db.current.tables.channel.rows.push({ id: GENERAL, serverId: S, name: "general", isPrivate: false }, { id: RANDOM, serverId: S, name: "random", isPrivate: false });
   browsers.clear();
+  localStorage.clear();
   plaintext.legacy = [];
   plaintext.requests = [];
   plaintext.files.clear();
@@ -694,6 +696,59 @@ describe("a member whose device is not in the group yet", () => {
     await settle(() => !!composer(), "the composer, opened by the stream");
     expect(text()).not.toContain(dictionary.en.sealedChannels.joining);
     expect(db.current.tables.e2eeMessage.rows).toHaveLength(0);
+    await bob.unmount();
+  });
+});
+
+describe("a server whose owner restarts its group", () => {
+  const restart = async () => {
+    const groupId = db.current.tables.e2eeGroup.rows.find((g) => g.serverId === S && g.closedAt === null)!.id;
+    db.current.tables.server.rows.push({ id: S, ownerId: A.id, isRestricted: false });
+    const answer = await call(restartRoute, "alice", { url: `http://localhost/api/servers/${S}/e2ee/restart`, method: "POST", params: { id: S }, headers: { origin: "http://localhost" }, body: JSON.stringify({ acknowledged: true, groupId }) });
+    expect(answer.status).toBe(200);
+  };
+
+  it("moves an open owner's page to a new group by itself, keeps the history and says what happened", async () => {
+    await provisionBoth();
+    const screen = await mount("alice");
+    await send("kept through the restart");
+    await settle(() => /kept through the restart/.test(feed()) && allSent(), "the message, sent");
+    await act(restart);
+
+    await settle(() => !!document.querySelector("[data-restart-note]") && !!composer() && /kept through the restart/.test(feed()), "the new group, the history and the note");
+    expect(db.current.tables.e2eeGroup.rows.filter((g) => g.serverId === S && g.closedAt === null)).toHaveLength(1);
+    await send("written in the new group");
+    await settle(() => /written in the new group/.test(feed()) && allSent(), "a message in the new group");
+    expect(feed().indexOf("kept through")).toBeLessThan(feed().indexOf("written in the new"));
+
+    // Once read, the note stays away, here and after a reload
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent === dictionary.en.sealedChannels.restartedDismiss));
+    expect(document.querySelector("[data-restart-note]")).toBeNull();
+    await screen.unmount();
+    const again = await mount("alice");
+    await settle(() => !!composer() && /written in the new group/.test(feed()), "the page again");
+    expect(document.querySelector("[data-restart-note]")).toBeNull();
+    await again.unmount();
+  });
+
+  it.each(["en", "sv"] as const)("tells a member whose page is open, who reads again once an owner's device has added them (%s)", async (lang) => {
+    await provisionBoth();
+    const aliceDevice = await engineFor("alice", browsers.get("alice")!);
+    await aliceDevice.channels.open(S, { members: [A.id, B.id] });
+    const bob = await mount("bob", { lang });
+    await settle(() => !!composer(), "Bob's composer");
+    await aliceDevice.channels.send(S, GENERAL, { text: "before the restart" });
+    await settle(() => /before the restart/.test(feed()), "the message on Bob's page");
+    await act(restart);
+
+    await settle(() => text().includes(dictionary[lang].sealedChannels.waitingForAdmin) || text().includes(dictionary[lang].sealedChannels.joining), "Bob's page behind the gate");
+    expect(composer()).toBeNull();
+    expect(document.querySelector("[data-restart-note]")).not.toBeNull();
+
+    await aliceDevice.channels.open(S, { members: [A.id, B.id] });
+    await settle(() => !!composer() && /before the restart/.test(feed()), "Bob, added again, with his history");
+    await aliceDevice.channels.send(S, GENERAL, { text: "after the restart" });
+    await settle(() => /after the restart/.test(feed()), "a message of the new group");
     await bob.unmount();
   });
 });

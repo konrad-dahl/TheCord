@@ -69,6 +69,35 @@ export function useSealedServerNames(servers: { id: string; name: string; nameSe
   };
 }
 
+/**
+ * The names of a server's channels where they stand outside the chat (the settings), opened on the person's device when the page
+ * has one (the provider above, on the chat client of a switched server). Null for a sealed name that cannot be opened here.
+ */
+export function useSealedChannelNames(serverId: string, channels: { id: string; name: string; nameSealed?: string | null }[]): (channel: { id: string; name: string; nameSealed?: string | null }) => string | null {
+  const phase = useE2ee();
+  const client = phase?.kind === "open" ? phase.client : null;
+  const [names, setNames] = useState<Record<string, string>>({});
+  // The list is made anew at every draw: what it asks for is what changes
+  const wanted = JSON.stringify(channels.filter((c) => c.nameSealed));
+
+  useEffect(() => {
+    const sealed = JSON.parse(wanted) as { id: string; name: string; nameSealed: string }[];
+    if (!client || sealed.length === 0) return;
+    let live = true;
+    client.names.channelNames(serverId, sealed).then(
+      (opened) => {
+        if (live) setNames(Object.fromEntries(opened.flatMap(({ channel, name }) => (name ? [[channel.id, name]] : []))));
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, serverId, wanted]);
+
+  return (channel) => (channel.nameSealed ? (names[channel.id] ?? null) : channel.name);
+}
+
 /** Held by EncryptedServerWorkspace: `name` is the opened name, or null while the device cannot open it. */
 export function SealedServerName({ name, children }: { name: string | null; children: ReactNode }) {
   return <Opened.Provider value={{ name }}>{children}</Opened.Provider>;

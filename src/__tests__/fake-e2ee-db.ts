@@ -134,7 +134,7 @@ export function createFakeE2eeDb() {
   const tables = {
     e2eeDevice: table({ unique: [["id"]], defaults: () => ({ createdAt: now(), revokedAt: null }) }),
     e2eeKeyPackage: table({ unique: [["id"], ["ref"]], defaults: () => ({ id: randomUUID(), lastResort: false, claimedAt: null, createdAt: now() }) }),
-    e2eeGroup: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), serverId: null, channelId: null, closedAt: null, epoch: BigInt(0), nextSeq: BigInt(0), createdAt: now() }) }),
+    e2eeGroup: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), serverId: null, channelId: null, closedAt: null, closedChannelId: null, epoch: BigInt(0), nextSeq: BigInt(0), createdAt: now() }) }),
     e2eeGroupMember: table({ unique: [["groupId", "deviceId"]], defaults: () => ({ createdAt: now() }) }),
     e2eeCommit: table({ unique: [["groupId", "epoch"]], defaults: () => ({ createdAt: now() }) }),
     e2eeWelcome: table({ unique: [["id"], ["groupId", "deviceId", "epoch"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),

@@ -87,13 +87,24 @@ export async function groupAdmins(group: GroupFacts, db: Db = prisma): Promise<s
 /**
  * Closes the group of a channel that stopped being private. It takes no commit and no message from then on, and a pending join
  * to it is dropped; the channel is no longer tied to it, so a channel made private again gets a new group and the people it is
- * opened to read none of what the old group held. Run in the same transaction as the change of the channel.
+ * opened to read none of what the old group held. `closedChannelId` remembers the channel, so deleting it deletes the closed
+ * group too. Run in the same transaction as the change of the channel.
  */
 export async function closeChannelGroup(db: Db, channelId: string): Promise<void> {
   const group = await db.e2eeGroup.findFirst({ where: { channelId, closedAt: null }, select: { id: true } });
   if (!group) return;
   await db.e2eePendingJoin.deleteMany({ where: { groupId: group.id } });
-  await db.e2eeGroup.updateMany({ where: { id: group.id }, data: { closedAt: new Date(), channelId: null } });
+  await db.e2eeGroup.updateMany({ where: { id: group.id }, data: { closedAt: new Date(), channelId: null, closedChannelId: channelId } });
+}
+
+/**
+ * Deletes the groups nobody can reach any more, with their commits and messages: no server, no conversation, nobody's own
+ * devices and no device in them. That is what a deleted account leaves (the group of its own devices) and what a conversation
+ * leaves when the second of its people is gone. A group of a server or of a channel is not looked for here: the database
+ * deletes it with the server or the channel. Run after the delete, in its transaction.
+ */
+export function deleteUnreachableGroups(db: Pick<Prisma.TransactionClient, "e2eeGroup">) {
+  return db.e2eeGroup.deleteMany({ where: { serverId: null, direct: { is: null }, self: { is: null }, members: { none: {} } } });
 }
 
 /**

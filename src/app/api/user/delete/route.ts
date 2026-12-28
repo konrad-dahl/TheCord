@@ -10,7 +10,7 @@ import { attachmentIdsWhere } from "@/lib/attachments-db";
 import { removeStoredFiles } from "@/lib/uploads";
 import { guardMutation } from "@/lib/same-origin";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
-import { announceRemovals } from "@/lib/e2ee-server/removal";
+import { announceRemovals, deleteUnreachableGroups } from "@/lib/e2ee-server/removal";
 import { hangUp, voiceConnectionsOfAccount } from "@/lib/voice-db";
 
 /**
@@ -22,7 +22,9 @@ import { hangUp, voiceConnectionsOfAccount } from "@/lib/voice-db";
  *  2. Delete the local DB row — cascades to memberships (and with them the read markers), owned servers, messages and
  *     the mentions of the person. Their direct messages stay in the other person's conversation with no author (they
  *     read "Deleted user"), the person's side of each conversation is set to null, and a conversation whose two sides
- *     are both null is deleted with its messages, in the same transaction.
+ *     are both null is deleted with its messages, in the same transaction. So is every encrypted group nobody can reach any
+ *     more (the person's own devices' group, the group of a conversation that just went), with its commits and messages;
+ *     the groups of a server or a channel they owned go with the server.
  *     The bans and time-outs the person is under go with the cascade, and so do those of a server they owned. The audit
  *     entries they appear in stay in the server's log with the person set to null (it reads "Deleted user"); an entry
  *     holds links to accounts and no names, and no message text.
@@ -112,6 +114,8 @@ export const DELETE = guardMutation(async function DELETE(request: NextRequest) 
       prisma.user.delete({ where: { id: user.id } }),
       // The database has set this person's side of each conversation to null; one with both sides gone has no reader left
       prisma.conversation.deleteMany({ where: { userOneId: null, userTwoId: null } }),
+      // Their devices are gone with the account, and a conversation that went took its binding along: what is left unnamed goes
+      deleteUnreachableGroups(prisma),
     ]);
     await removeStoredFiles([...fileIds, ...pictureIds]);
     for (const row of voiceRows) await hangUp(row.channelId, row.userId);

@@ -4,11 +4,23 @@
 // channel, server, conversation or account takes the rows of its files with it (ON DELETE CASCADE), and an update that
 // claims a file matches only a file that is still on no message. The bytes are not here; the tests use a real temporary
 // folder for them.
-import { vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { Prisma } from "@prisma/client";
+import { expect, vi } from "vitest";
 import { createFakeModeration } from "./fake-moderation-db";
 import { createChannelAccessModels, type ChannelMemberRow } from "./fake-channel-access";
 
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+/**
+ * What the database does to an encrypted group when the channel it points at through `field` is deleted, as
+ * prisma/schema.prisma declares it, so the fake follows the schema and not its own idea of it.
+ */
+function onChannelDelete(field: "channelId" | "closedChannelId"): string | null {
+  const schema = readFileSync("prisma/schema.prisma", "utf8");
+  const group = schema.slice(schema.indexOf("model E2eeGroup {"), schema.indexOf("model E2eeGroupMember {"));
+  return group.match(new RegExp(`Channel\\?[^\\n]*fields: \\[${field}\\][^\\n]*onDelete: (\\w+)`))?.[1] ?? null;
+}
 
 export function createFakeFilesDb() {
   const users: Row[] = [];
@@ -22,6 +34,12 @@ export function createFakeFilesDb() {
   const attachments: Row[] = [];
   // The conversations bound to an encrypted group (E2eeDirect); rows are { conversationId, groupId }
   const e2eeDirects: Row[] = [];
+  // The encrypted groups, what they hold, and the group of a person's own devices (E2eeSelfGroup: { userId, groupId })
+  const e2eeGroups: Row[] = [];
+  const e2eeGroupMembers: Row[] = [];
+  const e2eeCommits: Row[] = [];
+  const e2eeMessages: Row[] = [];
+  const e2eeSelfGroups: Row[] = [];
   let nextId = 1;
   // Rows start an hour before the run, so an upload is never older than the 24 h after which an unsent one is swept.
   let clock = Date.now() - 60 * 60 * 1000;
@@ -97,6 +115,27 @@ export function createFakeFilesDb() {
   const byCreated = (a: Row, b: Row) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1);
 
   // ON DELETE CASCADE, the way the schema declares it
+  const without = (rows: Row[], gone: (row: Row) => boolean) => {
+    for (let i = rows.length - 1; i >= 0; i--) if (gone(rows[i])) rows.splice(i, 1);
+  };
+  function dropGroup(id: string) {
+    without(e2eeGroups, (g) => g.id === id);
+    for (const rows of [e2eeGroupMembers, e2eeCommits, e2eeMessages, e2eeDirects, e2eeSelfGroups]) without(rows, (row) => row.groupId === id);
+  }
+  /** A deleted channel's groups go with it or lose the link, whichever the schema says; a lost link can break the one open group a server has (its partial unique index). */
+  function dropGroupsOfChannel(channelId: string) {
+    for (const field of ["channelId", "closedChannelId"] as const) {
+      const action = onChannelDelete(field);
+      for (const group of e2eeGroups.filter((g) => g[field] === channelId)) {
+        if (action === "Cascade") dropGroup(group.id);
+        else if (action === "SetNull") {
+          const open = (g: Row) => g !== group && g.serverId === group.serverId && g.channelId === null && g.closedAt === null;
+          if (group.closedAt === null && e2eeGroups.some(open)) throw new Prisma.PrismaClientKnownRequestError("unique", { code: "P2002", clientVersion: "5" });
+          group[field] = null;
+        }
+      }
+    }
+  }
   function dropMessage(id: string) {
     for (let i = attachments.length - 1; i >= 0; i--) if (attachments[i].messageId === id) attachments.splice(i, 1);
     const index = messages.findIndex((m) => m.id === id);
@@ -108,12 +147,14 @@ export function createFakeFilesDb() {
     if (index !== -1) directMessages.splice(index, 1);
   }
   function dropChannel(id: string) {
+    dropGroupsOfChannel(id);
     for (const m of [...messages]) if (m.channelId === id) dropMessage(m.id);
     for (let i = attachments.length - 1; i >= 0; i--) if (attachments[i].channelId === id) attachments.splice(i, 1);
     const index = channels.findIndex((c) => c.id === id);
     if (index !== -1) channels.splice(index, 1);
   }
   function dropServer(id: string) {
+    for (const g of e2eeGroups.filter((group) => group.serverId === id)) dropGroup(g.id);
     for (const c of [...channels]) if (c.serverId === id) dropChannel(c.id);
     for (let i = members.length - 1; i >= 0; i--) if (members[i].serverId === id) members.splice(i, 1);
     const index = servers.findIndex((s) => s.id === id);
@@ -121,12 +162,15 @@ export function createFakeFilesDb() {
   }
   function dropConversation(id: string) {
     for (const m of [...directMessages]) if (m.conversationId === id) dropDirectMessage(m.id);
+    without(e2eeDirects, (d) => d.conversationId === id);
     for (let i = attachments.length - 1; i >= 0; i--) if (attachments[i].conversationId === id) attachments.splice(i, 1);
     const index = conversations.findIndex((c) => c.id === id);
     if (index !== -1) conversations.splice(index, 1);
   }
   function dropUser(id: string) {
     for (let i = attachments.length - 1; i >= 0; i--) if (attachments[i].uploaderId === id) attachments.splice(i, 1);
+    without(e2eeSelfGroups, (row) => row.userId === id);
+    without(e2eeGroupMembers, (row) => row.userId === id);
     for (const s of servers.filter((server) => server.ownerId === id)) dropServer(s.id);
     for (let i = members.length - 1; i >= 0; i--) if (members[i].userId === id) members.splice(i, 1);
     // ON DELETE SET NULL for a message's member (the membership is gone) and for a conversation's side
@@ -140,7 +184,7 @@ export function createFakeFilesDb() {
     if (index !== -1) users.splice(index, 1);
   }
 
-  const tables = () => [messages, directMessages, attachments];
+  const tables = () => [messages, directMessages, attachments, e2eeGroups, e2eeGroupMembers, e2eeCommits, e2eeMessages, e2eeDirects, e2eeSelfGroups];
 
   const moderation = createFakeModeration();
 
@@ -224,6 +268,21 @@ export function createFakeFilesDb() {
       findUnique: vi.fn(async ({ where }: { where: { conversationId?: string; groupId?: string } }) =>
         e2eeDirects.find((d) => (where.conversationId !== undefined ? d.conversationId === where.conversationId : d.groupId === where.groupId)) ?? null,
       ),
+    },
+    e2eeGroupMember: {
+      findMany: vi.fn(async ({ where }: { where: Row }) => find("e2eeGroupMember", e2eeGroupMembers, where)),
+    },
+    // The one delete of the groups nobody can reach: no server, no conversation, nobody's own devices, no device in it
+    e2eeGroup: {
+      // The groups a deleted account left are announced to their admins (announceRemovals)
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) => e2eeGroups.filter((g) => where.id.in.includes(g.id) && g.closedAt === null)),
+      deleteMany: vi.fn(async ({ where }: { where: Row }) => {
+        expect(where).toEqual({ serverId: null, direct: { is: null }, self: { is: null }, members: { none: {} } });
+        const linked = (rows: Row[], id: string) => rows.some((row) => row.groupId === id);
+        const hit = e2eeGroups.filter((g) => g.serverId === null && !linked(e2eeDirects, g.id) && !linked(e2eeSelfGroups, g.id) && !linked(e2eeGroupMembers, g.id));
+        for (const g of hit) dropGroup(g.id);
+        return { count: hit.length };
+      }),
     },
     conversation: {
       findFirst: vi.fn(async ({ where }: { where: Row }) => find("conversation", conversations, where)[0] ?? null),
@@ -365,8 +424,13 @@ export function createFakeFilesDb() {
     directMessages,
     attachments,
     e2eeDirects,
+    e2eeGroups,
+    e2eeGroupMembers,
+    e2eeCommits,
+    e2eeMessages,
+    e2eeSelfGroups,
     reset() {
-      for (const table of [users, servers, members, channels, channelMembers, messages, conversations, directMessages, attachments, e2eeDirects]) table.length = 0;
+      for (const table of [users, servers, members, channels, channelMembers, messages, conversations, directMessages, attachments, e2eeDirects, e2eeGroups, e2eeGroupMembers, e2eeCommits, e2eeMessages, e2eeSelfGroups]) table.length = 0;
       nextId = 1;
     },
     addUser(id: string, name: string | null) {

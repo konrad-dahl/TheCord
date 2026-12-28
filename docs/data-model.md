@@ -792,8 +792,9 @@ A group. `epoch` is the epoch the group is in now and moves by exactly one with 
 | --- | --- | --- |
 | `id` | String | primary key |
 | `serverId` | String? |  |
-| `channelId` | String? | unique. The private channel this group is the readers of: one open group for each private channel, whose members are the devices of the people listed on the channel (an owner or a moderator only when listed). Null for a group of a whole server, of a direct conversation or of one person's devices. |
+| `channelId` | String? | unique. The private channel this group is the readers of: one open group for each private channel, whose members are the devices of the people listed on the channel (an owner or a moderator only when listed). Null for a group of a whole server, of a direct conversation or of one person's devices. The group goes with the channel, and with it every commit and message in it. |
 | `closedAt` | DateTime? | Set when the channel stopped being private: the group takes no more commits and no more messages. What it holds stays with the devices that had it, and the readers that come after are a new group, so nobody reads back. |
+| `closedChannelId` | String? | The channel a closed group was of: `channelId` is let go, so the channel can have a new group, and this keeps the closed one going with the channel when that is deleted. |
 | `epoch` | BigInt | default `0` |
 | `nextSeq` | BigInt | default `0` |
 | `createdAt` | DateTime |  |
@@ -801,11 +802,13 @@ A group. `epoch` is the epoch the group is in now and moves by exactly one with 
 Relations:
 
 - `serverId` points at `Server`, deleted with it
-- `channelId` points at `Channel`, set to null when it goes
+- `channelId` points at `Channel`, deleted with it
+- `closedChannelId` points at `Channel`, deleted with it
 
 Keys and rules:
 
 - index (`serverId`)
+- index (`closedChannelId`)
 - check `"epoch" >= 0 AND "nextSeq" >= 0`
 - unique (`serverId`) where `"serverId" IS NOT NULL AND "channelId" IS NULL AND "closedAt" IS NULL`
 

@@ -2,13 +2,23 @@
 # is the multi-platform index of node:22-slim read from the registry on 2026-12-16; raise it on purpose (and say so in the
 # commit), never by letting the tag move under a build (docs/verify-build.md).
 ARG NODE_IMAGE=node:22-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
-FROM ${NODE_IMAGE} AS build
+FROM ${NODE_IMAGE} AS deps
 RUN apt-get update -qq && apt-get install -y -qq openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN corepack enable
 WORKDIR /app
 COPY . .
 # The pnpm of package.json's packageManager, checked against its hash
 RUN corepack install
+RUN pnpm install --frozen-lockfile
+
+# The database migrations of a deploy (deploy-site runs this image on the site network, which has no way out): the Prisma of
+# pnpm-lock.yaml with its engine already downloaded, so nothing is fetched at deploy time.
+FROM deps AS migrate
+ENV CHECKPOINT_DISABLE=1
+RUN node_modules/.bin/prisma generate
+CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
+
+FROM deps AS build
 ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 ENV NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -18,7 +28,6 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ARG SOURCE_COMMIT
 ARG SOURCE_SEQUENCE
 ENV SOURCE_COMMIT=$SOURCE_COMMIT
-RUN pnpm install --frozen-lockfile
 # Gate: a known-vulnerable tree must not become an image.
 RUN pnpm audit --prod --audit-level high
 RUN npx prisma generate && pnpm run build

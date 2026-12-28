@@ -60,7 +60,7 @@ jobs:
           mkdir -p rebuilt
           cp "$RUNNER_TEMP/rebuild/out/build-manifest.json" rebuilt/build-manifest.json
           node scripts/check-served-build.mjs same --rebuilt rebuilt/build-manifest.json --served served/build-manifest.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rebuilt-manifest
           path: rebuilt/build-manifest.json
@@ -104,7 +104,7 @@ jobs:
         run: node scripts/log-manifest.mjs --manifest build-manifest/build-manifest.json
       - name: Push the tag signed-<sequence>
         run: node scripts/release-tag.mjs push --tag signed --manifest build-manifest/build-manifest.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-manifest
           path: build-manifest/

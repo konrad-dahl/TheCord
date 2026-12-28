@@ -4,7 +4,10 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+  # Security fixes only: a limit of 0 turns the version updates off. CI needs a private dependency, which a
+  # Dependabot run cannot fetch, so routine bumps could not be checked here.
   - package-ecosystem: "npm"
     directory: "/"
     schedule:
       interval: "weekly"
+    open-pull-requests-limit: 0

@@ -55,6 +55,12 @@ export const createGroupSchema = z.strictObject({
   serverId: z.string().min(1).max(64).nullable().optional(),
   /** The private channel the group is the readers of (needs the channel's server in `serverId`). */
   channelId: z.string().min(1).max(64).optional(),
+  /** The id the device chose for a server's group and wrote down before asking, so asking again finishes the same group. */
+  groupId: uuidSchema.optional(),
+  /** A standing group of the server or channel that the device does not hold and that nobody finished. */
+  replaces: uuidSchema.optional(),
+}).refine((body) => !!body.serverId || (body.groupId === undefined && body.replaces === undefined), {
+  message: "only the group of a server has a chosen id",
 });
 
 export const commitSchema = z.strictObject({

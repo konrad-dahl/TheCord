@@ -181,6 +181,7 @@ model User {
   e2eeRecoveryPasskeys E2eeRecoveryPasskey[]
   e2eeEnrolments      E2eeEnrolment[]
   e2eeSelfGroup       E2eeSelfGroup?
+  e2eeUnstoredGroups  E2eeGroup[]
   pushSubscriptions PushSubscription[]
 
   createdAt DateTime @default(now())
@@ -1047,6 +1048,11 @@ model E2eeGroup {
   epoch     BigInt   @default(0)
   nextSeq   BigInt   @default(0)
   createdAt DateTime @default(now())
+  // The account that made the group, for as long as no device has said it stored it (the first cursor report clears it). While it
+  // is set and nothing has been committed or sent, that account may finish or replace the group (src/lib/e2ee-server/unfinished.ts).
+  // Null for every other group, and set only where the device chose the group's id.
+  unstoredById String?
+  unstoredBy   User?   @relation(fields: [unstoredById], references: [id], onDelete: SetNull)
 
   members      E2eeGroupMember[]
   commits      E2eeCommit[]
@@ -1059,6 +1065,7 @@ model E2eeGroup {
 
   @@index([serverId])
   @@index([closedChannelId])
+  @@index([unstoredById])
 }
 
 // Who the server lets read a group: one row per device in it. It changes only with an accepted commit (the adds and removes

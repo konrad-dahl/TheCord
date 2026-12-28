@@ -798,17 +798,20 @@ A group. `epoch` is the epoch the group is in now and moves by exactly one with 
 | `epoch` | BigInt | default `0` |
 | `nextSeq` | BigInt | default `0` |
 | `createdAt` | DateTime |  |
+| `unstoredById` | String? | The account that made the group, for as long as no device has said it stored it (the first cursor report clears it). While it is set and nothing has been committed or sent, that account may finish or replace the group (src/lib/e2ee-server/unfinished.ts). Null for every other group, and set only where the device chose the group's id. |
 
 Relations:
 
 - `serverId` points at `Server`, deleted with it
 - `channelId` points at `Channel`, deleted with it
 - `closedChannelId` points at `Channel`, deleted with it
+- `unstoredById` points at `User`, set to null when it goes
 
 Keys and rules:
 
 - index (`serverId`)
 - index (`closedChannelId`)
+- index (`unstoredById`)
 - check `"epoch" >= 0 AND "nextSeq" >= 0`
 - unique (`serverId`) where `"serverId" IS NOT NULL AND "channelId" IS NULL AND "closedAt" IS NULL`
 

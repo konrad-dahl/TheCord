@@ -18,7 +18,8 @@ interface RouteContext {
  * PUT /api/e2ee/groups/[groupId]/cursor { deviceId, seq, epoch }
  * One of the caller's devices says how far it has come in the group: the last message it has gone through and the epoch it has
  * reached. A cursor only moves forward and never past where the group is. What every device has passed is deleted once it is
- * 30 days old (prune.ts). Answers 200 { seq, epoch } with what was reported, cut to where the group is.
+ * 30 days old (prune.ts). A report is also the device's word that it has stored the group, so a new one can no longer be replaced
+ * (unfinished.ts). Answers 200 { seq, epoch } with what was reported, cut to where the group is.
  */
 export const PUT = guardMutation(withStorableParams(async function PUT(req: NextRequest, context: RouteContext) {
   try {
@@ -42,6 +43,7 @@ export const PUT = guardMutation(withStorableParams(async function PUT(req: Next
     if (!(await liveDevice(user.id, deviceId)) || !(await prisma.e2eeGroupMember.findFirst({ where: { groupId, deviceId } }))) {
       return refuse("That device is not in the group", 403);
     }
+    if (group.unstoredById) await prisma.e2eeGroup.updateMany({ where: { id: groupId }, data: { unstoredById: null } });
     const seq = BigInt(parsed.data.seq) < group.nextSeq ? BigInt(parsed.data.seq) : group.nextSeq;
     const epoch = BigInt(parsed.data.epoch) < group.epoch ? BigInt(parsed.data.epoch) : group.epoch;
     // Each moves only forward, whatever order two reports of one device arrive in

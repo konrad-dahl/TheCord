@@ -150,7 +150,7 @@ export function createFakeE2eeDb() {
     e2eeKeyPackage: table({ unique: [["id"], ["ref"]], defaults: () => ({ id: randomUUID(), lastResort: false, claimedAt: null, createdAt: now() }) }),
     e2eeGroup: table({
       unique: [["id"]],
-      defaults: () => ({ id: randomUUID(), serverId: null, channelId: null, closedAt: null, closedChannelId: null, epoch: BigInt(0), nextSeq: BigInt(0), createdAt: now() }),
+      defaults: () => ({ id: randomUUID(), serverId: null, channelId: null, closedAt: null, closedChannelId: null, unstoredById: null, epoch: BigInt(0), nextSeq: BigInt(0), createdAt: now() }),
       // What `groupFor` asks through: the group's devices, its server's members and its channel's list
       join: (group): Row => {
         const members: Row[] = tables.member.rows;
@@ -188,6 +188,15 @@ export function createFakeE2eeDb() {
     pushSubscription: table({ unique: [["id"], ["endpoint"]], defaults: () => ({ id: randomUUID(), language: "en", createdAt: now() }) }),
     notificationSetting: table({ unique: [["id"], ["memberId", "channelId"]], defaults: () => ({ id: randomUUID() }) }),
     e2eeSelfGroup: table({ unique: [["userId"], ["groupId"]], defaults: () => ({ createdAt: now() }) }),
+  };
+
+  // A deleted group takes what hangs off it, as the foreign keys do
+  const deleteGroups = tables.e2eeGroup.deleteMany;
+  tables.e2eeGroup.deleteMany = async (query) => {
+    const result = await deleteGroups(query);
+    const kept = new Set(tables.e2eeGroup.rows.map((g) => g.id));
+    for (const t of [tables.e2eeGroupMember, tables.e2eeCommit, tables.e2eeWelcome, tables.e2eeMessage, tables.e2eeBlob, tables.e2eePendingJoin]) t.rows = t.rows.filter((r) => kept.has(r.groupId));
+    return result;
   };
 
   // A server that has members is one: a test adds a row only for one that is read-only

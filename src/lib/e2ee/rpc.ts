@@ -83,7 +83,7 @@ export const CHANNEL_METHODS = [
 export type ChannelMethod = (typeof CHANNEL_METHODS)[number];
 
 /** The sealed-name methods the page may call (`names.<name>`, answered by `engine.names`). */
-export const NAMES_METHODS = ["hasKey", "createKey", "rotateKey", "seal", "switchNames", "serverName", "channelNames", "searchChannels", "publishKey", "receiveKeys"] as const;
+export const NAMES_METHODS = ["hasKey", "createKey", "rotateKey", "rotateIfDue", "resealDue", "reseal", "markResealed", "seal", "switchNames", "serverName", "channelNames", "searchChannels", "publishKey", "receiveKeys"] as const;
 export type NamesMethod = (typeof NAMES_METHODS)[number];
 
 /** The build-comparison methods the page may call (`builds.<name>`, answered by `engine.builds`). */

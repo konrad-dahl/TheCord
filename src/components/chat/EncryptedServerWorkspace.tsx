@@ -18,6 +18,7 @@ import { isInlineImage, UNKNOWN_TYPE } from "@/lib/file-type";
 import type { ChannelMessageView } from "@/lib/e2ee/channels";
 import type { FileRef } from "@/lib/e2ee/dm-protocol";
 import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
+import { renewServerNames } from "@/lib/server-names";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
 import { MIN_QUERY_LENGTH, SNIPPET_ELLIPSIS, snippetSource, type SnippetPart } from "@/lib/search";
@@ -216,6 +217,19 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     }
   }, [client, serverId, serverNameSealed]);
 
+  /**
+   * The owner's device keeps the names under a key that nobody who left holds (lib/server-names.ts). Call it once the group's
+   * commits are taken in. A try that fails is made again with the next event.
+   */
+  const renewNames = useCallback(async () => {
+    if (!client || !serverNameSealed || !groupId.current || currentMember.role !== "OWNER") return;
+    try {
+      await renewServerNames({ serverId, groupId: groupId.current, names: client.names });
+    } catch (error) {
+      if ((error as Error)?.message !== "closed") console.error("Failed to renew the server's sealed names:", error);
+    }
+  }, [client, serverId, serverNameSealed, currentMember.role]);
+
   /** Sends this client's pinned build into the group (nothing while there is no pin), for the other members' clients to compare. */
   const publishBuild = useCallback(async () => {
     const mine = pinRef.current;
@@ -264,6 +278,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         await takeNames();
         // The channel reader opens every message of the group, the members' build reports among them
         await client.channels.receive(serverId, { closed: await closedChannels() });
+        await renewNames();
         await checkBuilds();
       });
       notify();
@@ -271,7 +286,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       // A page that was left while it read closed the device under it; any other failure is read again with the next event
       if ((error as Error)?.message !== "closed") console.error("Failed to read the server's encrypted channels:", error);
     }
-  }, [client, serverId, serial, notify, takeNames, checkBuilds, closedChannels]);
+  }, [client, serverId, serial, notify, takeNames, checkBuilds, closedChannels, renewNames]);
 
   /** Makes the server's group or asks into it, adds the members' devices that are missing, and reads. */
   const openGroup = useCallback(async () => {
@@ -352,10 +367,16 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         // An admin's device added this one to the group: a page still waiting to be added opens it and reads, with no message sent
         if (signal.serverId === serverId && standingRef.current !== "ready") void openGroup();
       } else if (signal.type === "e2ee.removal") {
-        if (signal.groupId === groupId.current) void serial(() => client.applyRemovals(signal.groupId).catch(() => undefined));
+        if (signal.groupId === groupId.current) {
+          // Whoever's commit took the person out, this one or another admin's, is taken in here; then the names get a new key
+          void serial(async () => {
+            await client.applyRemovals(signal.groupId).catch(() => undefined);
+            await renewNames();
+          });
+        }
       }
     });
-  }, [client, ready, direct, serverId, receive, openGroup, serial, publishNameKey, publishBuild]);
+  }, [client, ready, direct, serverId, receive, openGroup, serial, publishNameKey, publishBuild, renewNames]);
 
   // The worker pinned a build, or a new one (the person accepted an update): the group is told, and what it holds is compared again
   useEffect(() => {
@@ -495,6 +516,18 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
             search: async (list: SealedListed[], query: string) => (await client!.names.searchChannels(serverId, list, query)).map((c) => c.id),
           }
         : undefined,
+      sealChannelName: serverNameSealed
+        ? async (channelId: string, name: string) => {
+            try {
+              if (!client) throw new Error("The device is not ready");
+              // A key another device of the owner made since the last read is the one to seal with
+              await serial(takeKey);
+              return await client.names.seal(serverId, "channel", channelId, name);
+            } catch {
+              throw new Error(t.sealedChannels.cannotSealName);
+            }
+          }
+        : undefined,
       // The functions in `channels` read refs only when they are called, not while the page draws
       // eslint-disable-next-line react-hooks/refs
       channels: channels ?? { send: refuse, edit: refuse, remove: refuse, react: refuse, older: refuse, upload: () => ({ promise: refuse(), abort: () => undefined }), openFile: refuse },
@@ -536,7 +569,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     };
     // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels, client, serverId, toClient, serial, ready, standing, phase?.kind, buildWarnings]);
+  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings]);
 
   return (
     <SealedServerName name={serverName}>

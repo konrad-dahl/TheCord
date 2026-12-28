@@ -54,6 +54,11 @@ export interface SealedServer {
   /** The names of the channels of a server that was switched; absent where nothing is sealed. */
   names?: SealedNames;
   /**
+   * Present once the server is switched: seals a channel's name under the newest name key this device holds, for the routes that
+   * make and rename channels. Throws, with words for the person, while this device cannot.
+   */
+  sealChannelName?: (channelId: string, name: string) => Promise<string>;
+  /**
    * While set, this stands in the chat's place (the identity screens, or a note that the device is not in the server's group yet):
    * no message is read and none can be sent. Null once the device can read and write.
    */

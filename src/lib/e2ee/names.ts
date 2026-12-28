@@ -15,12 +15,17 @@ import { FILE_KEY_BYTES } from "./files";
  *    tag also covers is what the name is the name of: the kind (server or channel) and the row's id. So a server that moves a
  *    sealed name to another channel, or a channel's name to the server, is found out when it is opened and no name is shown.
  *  - The key is a random 32 bytes made by a device of an owner. It reaches the other members inside the server's group, as a
- *    signed \`nkey\` message from an owner or a moderator (\`publishKey\`); a member's device takes it with \`receiveKeys\`, which
- *    accepts it only from a person who is an admin of that server's group, only for this server, and never replaces a version
- *    it already holds. A member who joins later gets the key once an admin's device sends it again after admitting them (\`publishKey\`
+ *    signed `nkey` message from an owner or a moderator (`publishKey`); a member's device takes it with `receiveKeys`, which
+ *    accepts it only from a person who is an admin of that server's group and only for this server. A member who joins later gets the key once an admin's device sends it again after admitting them (`publishKey`
  *    is safe to repeat), and reads no earlier message of the group, as for any content; names are not history.
- *  - A key is replaced (\`rotateKey\`) when a member leaves, with the names sealed again under the new one: the old key stays on the
- *    devices that held it so the sealed names of the time can still be opened, and the person who left gets no new one.
+ *  - A key is replaced when a member leaves (`rotateIfDue`: a commit that took a device out of the group came after the newest key
+ *    was made), with the names sealed again under the new one (`reseal`): the old key stays on the devices that held it so the
+ *    sealed names of the time can still be opened, and the person who left gets no new one. The owner's page does it
+ *    (src/lib/server-names.ts), since only the owner renames. A device of the owner that was only sent its keys (a new one) cannot
+ *    tell who left before the first of them reached it, so it replaces the key once.
+ *  - Two devices of an owner may replace the key at the same moment, each with its own bytes under one version number. Every device
+ *    that hears of both seals with the one that sorts first and keeps the other to open names with, and the owner's device seals
+ *    the names that are under the other one again.
  */
 
 const NAME_DOMAIN = "thecord/names/v1";
@@ -86,11 +91,46 @@ interface NameRecord {
   latest: number;
   /** The group messages up to this number have been looked at for keys. */
   seen: Record<string, number>;
+  /** The earliest epoch of the server's group a key version is known to have been in use in. */
+  epochs?: Record<string, number>;
+  /** Other keys that arrived under a version already held: they open names and seal none. */
+  other?: Record<string, string[]>;
+  /** The version every name has been sealed again under; 0 or absent when that is still to be checked. */
+  resealed?: number;
+  /** Set on a device that has made a key of this server itself. */
+  made?: boolean;
+  /** The key this device last sent into the group. */
+  sent?: string;
 }
 const record = (serverId: string) => `names:${serverId}`;
 const encode = (value: unknown) => utf8(JSON.stringify(value));
 const decode = (bytes: Uint8Array | null): NameRecord => (bytes ? (JSON.parse(text(bytes)) as NameRecord) : { v: 1, keys: {}, latest: 0, seen: {} });
 const keysOf = (r: NameRecord): Record<number, Uint8Array> => Object.fromEntries(Object.entries(r.keys).map(([v, k]) => [Number(v), fromB64u(k)]));
+
+/** Opens a sealed name with any key this device holds for its version. */
+async function openWith(r: NameRecord, kind: NameKind, id: string, sealed: Uint8Array): Promise<string> {
+  const version = versionOf(sealed);
+  for (const other of r.other?.[String(version)] ?? []) {
+    const opened = await openName({ [version]: fromB64u(other) }, kind, id, sealed).catch(() => null);
+    if (opened !== null) return opened;
+  }
+  return openName(keysOf(r), kind, id, sealed);
+}
+
+/** Notes that a version was in use at this epoch. The earliest epoch counts, so a key that is sent again stays as old as it was. */
+function usedAt(r: NameRecord, version: number, epoch: number): void {
+  const epochs = (r.epochs ??= {});
+  epochs[String(version)] = Math.min(epochs[String(version)] ?? epoch, epoch);
+}
+
+/** Puts a new random key in the record as its newest version, and answers that version. */
+function replaceKey(r: NameRecord): number {
+  const next = r.latest + 1;
+  r.keys[String(next)] = toB64u(crypto.getRandomValues(new Uint8Array(FILE_KEY_BYTES)));
+  r.latest = next;
+  r.made = true;
+  return next;
+}
 
 /** A channel as the server lists it, with the sealed name (base64url) when it has one. */
 export interface ListedChannel {
@@ -102,6 +142,21 @@ export interface NamedChannel<T extends ListedChannel = ListedChannel> {
   channel: T;
   /** The name to show: the decrypted one, or null when this device cannot open it (it has no key yet, or the name does not check). */
   name: string | null;
+}
+
+/** Every sealed name of a server, as `GET /api/servers/[id]/e2ee` lists them to its owner. */
+export interface SealedList {
+  server: string | null;
+  channels: { id: string; nameSealed: string | null }[];
+}
+
+/** The names that have to be sent again, sealed under the key of `version`. */
+export interface Resealed {
+  version: number;
+  server: string | null;
+  channels: { id: string; sealedName: string }[];
+  /** This device has not sent that key into the group. */
+  unsent: boolean;
 }
 
 /** What the owner's device sends with the switch (`POST /api/servers/[id]/e2ee/switch`). */
@@ -138,6 +193,7 @@ export class ServerNames {
       if (r.latest === 0) {
         r.keys["1"] = toB64u(crypto.getRandomValues(new Uint8Array(FILE_KEY_BYTES)));
         r.latest = 1;
+        r.made = true;
       }
       return r.latest;
     });
@@ -145,11 +201,54 @@ export class ServerNames {
 
   /** A new key for a server (after a member left): the version it takes. The old ones stay, to open what was sealed under them. */
   async rotateKey(serverId: string): Promise<number> {
+    return this.update(serverId, replaceKey);
+  }
+
+  /**
+   * Replaces the key when someone has been taken out of the server's group since the newest one was made, and on a device that
+   * was only sent its keys and so cannot tell; answers whether it did. The group is read as far as this device has caught up with it, so call it after the group's commits are taken in.
+   */
+  async rotateIfDue(groupId: string, serverId: string): Promise<boolean> {
+    const group = (await this.engine.groups()).find((g) => g.groupId === groupId && !g.removed);
+    if (!group) return false;
     return this.update(serverId, (r) => {
-      const next = r.latest + 1;
-      r.keys[String(next)] = toB64u(crypto.getRandomValues(new Uint8Array(FILE_KEY_BYTES)));
-      r.latest = next;
-      return next;
+      if (r.latest === 0 || (r.made && group.removalEpoch <= (r.epochs?.[String(r.latest)] ?? 0))) return false;
+      usedAt(r, replaceKey(r), group.epoch);
+      return true;
+    });
+  }
+
+  /** Whether names may still be under an older key than the newest: a key was replaced and they are not all sent again. */
+  async resealDue(serverId: string): Promise<boolean> {
+    const r = await this.read(serverId);
+    return r.latest > 1 && (r.resealed ?? 0) < r.latest;
+  }
+
+  /** The names that are not under the newest key, sealed again under it. A name this device cannot open is left as it is. */
+  async reseal(serverId: string, sealed: SealedList): Promise<Resealed> {
+    const r = await this.read(serverId);
+    if (r.latest === 0) throw new NameError("This device holds no key for this server's names");
+    const key = fromB64u(r.keys[String(r.latest)]);
+    const again = async (kind: NameKind, id: string, nameSealed: string | null): Promise<string | null> => {
+      if (!nameSealed) return null;
+      const bytes = fromB64u(nameSealed);
+      const current = await openName({ [r.latest]: key }, kind, id, bytes).then(() => true, () => false);
+      if (current) return null;
+      const name = await openWith(r, kind, id, bytes).catch(() => null);
+      return name === null ? null : toB64u(await sealName(key, r.latest, kind, id, name));
+    };
+    const out: Resealed = { version: r.latest, server: await again("server", serverId, sealed.server), channels: [], unsent: r.sent !== r.keys[String(r.latest)] };
+    for (const c of sealed.channels) {
+      const sealedName = await again("channel", c.id, c.nameSealed);
+      if (sealedName) out.channels.push({ id: c.id, sealedName });
+    }
+    return out;
+  }
+
+  /** Every name `reseal` answered for this version has reached the server. */
+  async markResealed(serverId: string, version: number): Promise<void> {
+    await this.update(serverId, (r) => {
+      if (r.latest === version) r.resealed = version;
     });
   }
 
@@ -176,15 +275,15 @@ export class ServerNames {
   /** The name of the server, or null when this device cannot open it yet. */
   async serverName(serverId: string, nameSealed: string | null | undefined): Promise<string | null> {
     if (!nameSealed) return null;
-    return openName(keysOf(await this.read(serverId)), "server", serverId, fromB64u(nameSealed)).catch(() => null);
+    return openWith(await this.read(serverId), "server", serverId, fromB64u(nameSealed)).catch(() => null);
   }
 
   /** The channel list with each name opened on this device. A channel it cannot open is listed with no name; none is invented. */
   async channelNames<T extends ListedChannel>(serverId: string, channels: T[]): Promise<NamedChannel<T>[]> {
-    const keys = keysOf(await this.read(serverId));
+    const r = await this.read(serverId);
     const out: NamedChannel<T>[] = [];
     for (const channel of channels) {
-      out.push({ channel, name: channel.nameSealed ? await openName(keys, "channel", channel.id, fromB64u(channel.nameSealed)).catch(() => null) : channel.name });
+      out.push({ channel, name: channel.nameSealed ? await openWith(r, "channel", channel.id, fromB64u(channel.nameSealed)).catch(() => null) : channel.name });
     }
     return out;
   }
@@ -212,25 +311,31 @@ export class ServerNames {
     const body = parseBody({ k: "nkey", server: serverId, v: r.latest, key: r.keys[String(r.latest)], ts: Date.now() });
     const bytes = encodeBody(body);
     const { userId, signature } = await this.engine.attest(groupId, bytes);
-    await this.engine.send(groupId, sealEnvelope(userId, bytes, signature));
+    const sent = await this.engine.send(groupId, sealEnvelope(userId, bytes, signature));
+    const group = (await this.engine.groups()).find((g) => g.groupId === groupId);
+    // A queued message is in the outbox, which the device empties by itself
+    await this.update(serverId, (current) => {
+      current.sent = r.keys[String(r.latest)];
+      if (group && !sent.queued) usedAt(current, r.latest, group.epoch);
+    });
     return { version: r.latest };
   }
 
   /**
    * Takes the keys the group's admins sent. A message counts only when its signature checks against the sender's identity, the
-   * sender is an owner or moderator of the server's group (as the server's role table lists), it is for this server and it does
-   * not replace a version this device already holds. The messages are not acknowledged: they are the group's, and whatever else
+   * sender is an owner or moderator of the server's group (as the server's role table lists) and it is for this server. A second
+   * key under a version already held is kept beside the first (see the top of this file). The messages are not acknowledged: they are the group's, and whatever else
    * reads the group has its own turn at them.
    */
   async receiveKeys(groupId: string, serverId: string): Promise<{ versions: number[] }> {
     const received = await this.engine.receive(groupId);
     const seen = (await this.read(serverId)).seen[groupId] ?? 0;
-    const items: { seq: number; userId: string; content: Uint8Array; signature: Uint8Array }[] = [];
+    const items: { seq: number; epoch: number; userId: string; content: Uint8Array; signature: Uint8Array }[] = [];
     for (const r of received) {
       if (r.seq <= seen || !r.plaintext) continue;
       try {
         const env = openEnvelope(r.plaintext);
-        items.push({ seq: r.seq, userId: env.userId, content: env.body, signature: env.signature });
+        items.push({ seq: r.seq, epoch: r.epoch, userId: env.userId, content: env.body, signature: env.signature });
       } catch (error) {
         if (!(error instanceof ProtocolError)) throw error;
       }
@@ -238,20 +343,30 @@ export class ServerNames {
     const top = items.reduce((n, i) => Math.max(n, i.seq), seen);
     const verdicts = items.length ? await this.engine.checkAttestations(groupId, items.map(({ userId, content, signature }) => ({ userId, content, signature }))) : [];
     const admins = new Set((await this.api.group(groupId)).admins ?? []);
-    const found: { v: number; key: string }[] = [];
+    const found: { v: number; key: string; epoch: number }[] = [];
     items.forEach((item, i) => {
       if (!verdicts[i] || !admins.has(item.userId)) return;
       try {
         const body = decodeBody(item.content);
-        if (body.k === "nkey" && body.server === serverId) found.push({ v: body.v, key: body.key });
+        if (body.k === "nkey" && body.server === serverId) found.push({ v: body.v, key: body.key, epoch: item.epoch });
       } catch (error) {
         if (!(error instanceof ProtocolError)) throw error;
       }
     });
     const versions = await this.update(serverId, (r) => {
       const added: number[] = [];
-      for (const { v, key } of found) {
-        if (r.keys[String(v)]) continue;
+      for (const { v, key, epoch } of found) {
+        usedAt(r, v, epoch);
+        const held = r.keys[String(v)];
+        const others = r.other?.[String(v)] ?? [];
+        if (held === key || others.includes(key)) continue;
+        // A key this device did not have may open a name it could not, or be the one to seal with: look at the names again
+        r.resealed = 0;
+        if (held) {
+          (r.other ??= {})[String(v)] = [...others, key < held ? held : key];
+          if (key < held) r.keys[String(v)] = key;
+          continue;
+        }
         r.keys[String(v)] = key;
         r.latest = Math.max(r.latest, v);
         added.push(v);

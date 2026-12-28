@@ -71,9 +71,11 @@ export const createChannelSchema = z.object({
 
 /**
  * Create Channel for a server on end-to-end encryption: the name is sealed on the owner's device (`sealedName`), and a plain
- * `name` is refused by the route before this is read, so the server never holds what the channel is called.
+ * `name` is refused by the route before this is read, so the server never holds what the channel is called. The device also
+ * picks the new channel's `id`: a sealed name opens only for the row it was sealed for, so the id has to be known first.
  */
 export const createSealedChannelSchema = z.object({
+  id: z.uuid("A sealed channel needs an id"),
   sealedName: sealedNameSchema,
   kind: channelKindSchema.default("TEXT"),
   isPrivate: z.boolean("isPrivate must be true or false").optional(),

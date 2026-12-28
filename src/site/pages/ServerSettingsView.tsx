@@ -78,12 +78,12 @@ export default function ServerSettingsView({ lang, data, openDevice }: { lang: L
             {s.nameTitle}
           </h2>
           <div className="settings-body">
-            {sealed ? (
+            {sealed && !openDevice ? (
               <p className="settings-lead">{s.renameSealed}</p>
             ) : (
               <>
                 <p className="settings-lead">{s.nameLead}</p>
-                <ServerRenameForm serverId={serverId} serverName={server.name} />
+                <ServerRenameForm serverId={serverId} serverName={server.name} sealed={sealed} />
               </>
             )}
           </div>

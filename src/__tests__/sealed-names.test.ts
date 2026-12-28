@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { db, session } = await vi.hoisted(async () => {
   const { createFakeSocialDb } = await import("./fake-social-db");
   const { vi } = await import("vitest");
+  const { Prisma } = await import("@prisma/client");
   type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
   const db = createFakeSocialDb();
   const models = db.prisma as unknown as Record<string, Record<string, unknown>>;
@@ -15,7 +16,8 @@ const { db, session } = await vi.hoisted(async () => {
   models.channel.create = vi.fn(async ({ data }: { data: Row }) => {
     const { members, ...columns } = data;
     const row = { id: `made-${++made}`, topic: null, isPrivate: false, nameSealed: null, createdAt: new Date(), ...columns };
-    if (db.channels.some((c) => c.serverId === row.serverId && c.name === row.name)) throw Object.assign(new Error("unique"), { code: "P2002", name: "PrismaClientKnownRequestError" });
+    // The id and the name within a server are unique, and the real client says so with this error
+    if (db.channels.some((c) => c.id === row.id || (c.serverId === row.serverId && c.name === row.name))) throw new Prisma.PrismaClientKnownRequestError("unique", { code: "P2002", clientVersion: "5" });
     db.channels.push(row);
     for (const { memberId } of (members?.create ?? []) as { memberId: string }[]) db.channelMembers.push({ channelId: row.id, memberId });
     return row;
@@ -58,6 +60,8 @@ import { sealedNameSchema, opaqueId, SEALED_NAME_MAX_BYTES, SEALED_NAME_MIN_BYTE
 import { toRealtimeChannel } from "@/lib/realtime/channel";
 
 const sealed = (n: number, size = 40) => Buffer.alloc(size, n).toString("base64url");
+/** What a device sends to make a channel: an id of its own picking and the name sealed for it. */
+const channel = (n: number, size?: number) => ({ id: crypto.randomUUID(), sealedName: sealed(n, size) });
 const json = (method: string, body: unknown) =>
   new NextRequest("http://localhost/api", { method, headers: { "content-type": "application/json", origin: "http://localhost" }, body: JSON.stringify(body) });
 const ctx = (p: Record<string, string>) => ({ params: Promise.resolve(p) });
@@ -106,26 +110,39 @@ describe("a switched server", () => {
   beforeEach(frozen);
 
   it("makes a channel from a sealed name: the row's name is its id, and the clients get the sealed bytes", async () => {
-    const made = await create({ sealedName: sealed(7) });
+    const asked = channel(7);
+    const made = await create(asked);
     expect(made.status).toBe(201);
+    // The row has the id the name was sealed for
+    expect(made.body.channel.id).toBe(asked.id);
     const row = db.channels.find((c) => c.id === made.body.channel.id)!;
-    expect(row.name).toMatch(/^[0-9a-f-]{36}$/);
+    expect(row.name).toBe(asked.id);
     expect(Buffer.from(row.nameSealed).equals(Buffer.alloc(40, 7))).toBe(true);
     expect(made.body.channel.nameSealed).toBe(sealed(7));
     expect(made.body.channel.name).toBe(row.name);
     // Two channels get two ids, so the unique name of a server is kept
-    const second = await create({ sealedName: sealed(7) });
+    const second = await create(channel(7));
     expect(second.status).toBe(201);
     expect(second.body.channel.name).not.toBe(made.body.channel.name);
+  });
+
+  it("asks for the new channel's id, and refuses one that is taken", async () => {
+    expect((await create({ sealedName: sealed(1) })).status).toBe(400);
+    expect((await create({ id: "c1", sealedName: sealed(1) })).status).toBe(400);
+    const asked = channel(1);
+    expect((await create(asked)).status).toBe(201);
+    const again = await create(asked);
+    expect([again.status, again.body.error]).toEqual([409, "A channel with that id already exists"]);
+    expect(db.channels).toHaveLength(2);
   });
 
   it("refuses a plain name, on create and on rename, and a sealed name that is not the size of one", async () => {
     expect((await create({ name: "general-chat" })).body.error).toBe("sealed_name_required");
     expect((await create({ name: "general-chat", sealedName: sealed(1) })).body.error).toBe("sealed_name_required");
     expect((await create({})).status).toBe(400);
-    expect((await create({ sealedName: sealed(1, SEALED_NAME_MIN_BYTES - 1) })).status).toBe(400);
-    expect((await create({ sealedName: sealed(1, SEALED_NAME_MAX_BYTES + 1) })).status).toBe(400);
-    expect((await create({ sealedName: "not base64!" })).status).toBe(400);
+    expect((await create(channel(1, SEALED_NAME_MIN_BYTES - 1))).status).toBe(400);
+    expect((await create(channel(1, SEALED_NAME_MAX_BYTES + 1))).status).toBe(400);
+    expect((await create({ id: crypto.randomUUID(), sealedName: "not base64!" })).status).toBe(400);
     expect((await rename("c1", { name: "plain" })).body.error).toBe("sealed_name_required");
     expect((await renameServer({ name: "Plain name" })).body.error).toBe("sealed_name_required");
     expect(db.channels.map((c) => c.name)).toEqual(["plans-for-the-surprise"]);
@@ -156,7 +173,7 @@ describe("a switched server", () => {
   });
 
   it("leaves no readable name in the rows a created channel and a rename touched", async () => {
-    await create({ sealedName: sealed(3) });
+    await create(channel(3));
     await rename("c1", { sealedName: sealed(4) });
     const dump = JSON.stringify(db.channels.map(({ id, name, nameSealed }) => ({ id, name, nameSealed: nameSealed ? Buffer.from(nameSealed).toString("hex") : null })));
     expect(dump).not.toContain("weekend");

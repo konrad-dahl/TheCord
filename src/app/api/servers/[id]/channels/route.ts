@@ -10,7 +10,6 @@ import { getServerMember, canCreateChannel } from "@/lib/rbac";
 import { channelAudience, listedMemberIds, listReadableChannels, UnknownMemberError } from "@/lib/channel-access";
 import { createChannelSchema, createSealedChannelSchema, type CreateChannelInput } from "@/lib/validations/channel";
 import { isFrozen } from "@/lib/legacy-cutover";
-import { opaqueId } from "@/lib/sealed-names";
 import { publish } from "@/lib/realtime/bus";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { MAX_CHANNELS_PER_SERVER, TOO_MANY_CHANNELS } from "@/lib/limits";
@@ -68,7 +67,8 @@ const MAX_POSITION_RETRIES = 10;
  * POST /api/servers/[id]/channels
  * Create a channel at the end of the list. Body: `{ name, kind?, isPrivate?, userIds? }`; the kind is TEXT (the default) or
  * VOICE, a room people talk in. A voice channel is refused (503) when voice is not set up on this installation, so nobody
- * makes a room that cannot be joined. `isPrivate` makes it private, and `userIds` lists the members of the server who
+ * makes a room that cannot be joined. On a server on end-to-end encryption the body carries `{ id, sealedName }` in place of
+ * `name`: a new UUID and the name sealed for it (409 when the id is taken). `isPrivate` makes it private, and `userIds` lists the members of the server who
  * read it besides the owner and the moderators (who read every channel); both kinds can be private. A server holds at
  * most MAX_CHANNELS_PER_SERVER (lib/limits.ts); one more answers 409 `{ error }`. The count is read under the same lock
  * on the server's row as the position, so creates at once cannot pass it. With `E2EE_ENABLED=true` a private channel is
@@ -100,7 +100,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     const switched = await isFrozen(serverId);
 
     // Validate input
-    let validatedData: CreateChannelInput & { sealedName?: Buffer };
+    let validatedData: CreateChannelInput & { id?: string; sealedName?: Buffer };
     try {
       const read = await readJson(req);
       if (!read.ok) return read.response;
@@ -145,8 +145,8 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
             _max: { position: true },
           });
           if ((await tx.channel.count({ where: { serverId } })) >= MAX_CHANNELS_PER_SERVER) return null;
-          // A sealed name is stored beside an id as its plain name, which is unique like any other and tells nothing
-          const named = validatedData.sealedName ? { ...opaqueId(), nameSealed: validatedData.sealedName } : { name: validatedData.name };
+          // A sealed name is stored beside the row's id as its plain name, which is unique like any other and tells nothing
+          const named = validatedData.sealedName ? { id: validatedData.id, name: validatedData.id!, nameSealed: validatedData.sealedName } : { name: validatedData.name };
           return tx.channel.create({
             data: {
               serverId,
@@ -168,6 +168,9 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
           return NextResponse.json({ error: "A person on the list is not a member of this server" }, { status: 400 });
         }
         if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
+        if (validatedData.id && (await prisma.channel.findUnique({ where: { id: validatedData.id }, select: { id: true } }))) {
+          return NextResponse.json({ error: "A channel with that id already exists" }, { status: 409 });
+        }
         // The name is unique inside a server
         const sameName = await prisma.channel.findFirst({
           where: { serverId, name: validatedData.name },

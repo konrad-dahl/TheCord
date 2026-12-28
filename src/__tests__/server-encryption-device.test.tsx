@@ -26,7 +26,7 @@ vi.mock("@/components/server/UnbanButton", () => ({ default: () => null }));
 vi.mock("@/components/server/JoinApproval", () => ({ default: () => null }));
 vi.mock("@/components/settings/ServerIdentityForm", () => ({ default: () => null }));
 vi.mock("@/components/settings/ServerTransferForm", () => ({ default: () => null }));
-vi.mock("@/components/settings/ServerRenameForm", () => ({ default: () => null }));
+vi.mock("@/components/settings/ServerRenameForm", () => ({ default: ({ sealed }: { sealed?: boolean }) => <form data-rename={sealed ? "sealed" : "plain"} /> }));
 
 const STATUS = { enabledAt: null, frozen: false, purgedAt: null, backupsRollAt: null, backupsRolled: false };
 const LEGACY = { messages: 4, files: 1, fileBytes: 2048, editTrails: 0, reactions: 1, reportCopies: 0 };
@@ -362,6 +362,7 @@ describe("the settings of a server that is already switched", () => {
     expect(host.querySelector(".eyebrow")?.textContent).toBe(tr(lang).sealedChannels.serverNameLocked);
     expect(text()).toContain(tr(lang).serverSettings.renameSealed);
     expect(text()).not.toContain(tr(lang).serverSettings.nameLead);
+    expect(host.querySelector("[data-rename]")).toBeNull();
     expect(deleteLabel()).toBe(tr(lang).serverSettings.deleteConfirmLabel(tr(lang).serverSettings.deleteWord));
     expect(text()).not.toContain(ID);
   });
@@ -375,6 +376,9 @@ describe("the settings of a server that is already switched", () => {
     expect(device.raw.names.serverName).toHaveBeenCalledWith(ID, "c2VhbGVk");
     expect(host.querySelector(".eyebrow")?.textContent).toBe("Crew");
     expect(deleteLabel()).toBe(tr("en").serverSettings.deleteConfirmLabel("Crew"));
+    // The owner renames it here, with a name sealed on this device
+    expect(host.querySelector("[data-rename]")?.getAttribute("data-rename")).toBe("sealed");
+    expect(text()).not.toContain(tr("en").serverSettings.renameSealed);
     const input = host.querySelector<HTMLInputElement>("#server-delete-confirm")!;
     const deleteButton = () => host.querySelector<HTMLButtonElement>(".server-danger button")!;
     expect(deleteButton().disabled).toBe(true);

@@ -1735,6 +1735,7 @@ const en = {
     serverNameLocked: "Encrypted server",
     channelNameLocked: "Encrypted channel",
     nameLockedHint: "The name opens once this device holds the server's key.",
+    cannotSealName: "This device cannot encrypt names for this server yet. Open the server here, wait until its name shows, and try again.",
     channelMatches: "Channels",
   },
   panels: {
@@ -1975,7 +1976,7 @@ const en = {
     deleteLead: "The server, its channels, messages, files and members are deleted for good, and there is no way to get them back.",
     deleteConfirmLabel: (name: string) => `Type ${name} to confirm`,
     deleteWord: "delete",
-    renameSealed: "This server's name is sealed on its members' devices, and renaming a sealed server is not built yet, so the name cannot be changed here.",
+    renameSealed: "This server's name is sealed on its members' devices, so it can be changed only in the encrypted app.",
     deleteServer: "Delete server",
     deleting: "Deleting...",
     deleteFailed: "The server was not deleted. Try again.",
@@ -2803,6 +2804,7 @@ const sv: Dict = {
     serverNameLocked: "Krypterad server",
     channelNameLocked: "Krypterad kanal",
     nameLockedHint: "Namnet öppnas när den här enheten har serverns nyckel.",
+    cannotSealName: "Den här enheten kan inte kryptera namn för servern än. Öppna servern här, vänta tills namnet visas och försök igen.",
     channelMatches: "Kanaler",
   },
   panels: {
@@ -3044,7 +3046,7 @@ const sv: Dict = {
     deleteLead: "Servern, dess kanaler, meddelanden, filer och medlemmar raderas för alltid och går inte att få tillbaka.",
     deleteConfirmLabel: (name) => `Skriv ${name} för att bekräfta`,
     deleteWord: "radera",
-    renameSealed: "Serverns namn är krypterat på medlemmarnas enheter, och att byta namn på en krypterad server är inte byggt än, så namnet kan inte ändras här.",
+    renameSealed: "Serverns namn är krypterat på medlemmarnas enheter, så det kan bara ändras i den krypterade appen.",
     deleteServer: "Radera server",
     deleting: "Raderar...",
     deleteFailed: "Servern raderades inte. Försök igen.",

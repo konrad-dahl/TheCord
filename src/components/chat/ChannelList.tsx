@@ -33,6 +33,8 @@ interface ChannelListProps {
   roles?: Record<string, MemberRole>;
   /** The list after a change this person made. The stream carries the same change to everyone else. */
   onChange: (channels: RealtimeChannel[]) => void;
+  /** Given for a server on end-to-end encryption: seals a channel's name on this device, and only the sealed name is sent. */
+  sealName?: (channelId: string, name: string) => Promise<string>;
   /** What is unread in each channel: a channel with unread messages shows a dot, and its mentions a mustard count. */
   unread?: UnreadMap;
   /** Who is in each voice channel and who is speaking: a voice channel lists its people under its name. */
@@ -61,6 +63,7 @@ export default function ChannelList({
   members = [],
   roles = {},
   onChange,
+  sealName,
   unread = {},
   voice,
   currentUserId,
@@ -156,6 +159,19 @@ export default function ChannelList({
 
   const channelsPath = `/api/servers/${serverId}/channels`;
 
+  /** The server cannot read sealed names, so here is where two channels are kept from having one name. */
+  const refuseTaken = (name: string, ownId?: string) => {
+    if (channels.some((c) => c.id !== ownId && c.name === name)) throw new Error("A channel with that name already exists");
+  };
+
+  /** A new channel as the route takes it: a plain name, or an id picked here and the name sealed for it. */
+  const newChannelName = async (name: string) => {
+    if (!sealName) return { name };
+    refuseTaken(name);
+    const id = crypto.randomUUID();
+    return { id, sealedName: await sealName(id, name) };
+  };
+
   const handleCreate = async (event: React.FormEvent) => {
     event.preventDefault();
     setActionError(null);
@@ -171,7 +187,7 @@ export default function ChannelList({
       const { channel } = await request<{ channel: RealtimeChannel }>(
         "POST",
         channelsPath,
-        { name: validation.data.name, kind: validation.data.kind, ...(addPrivate && { isPrivate: true, userIds: guestsOf(addPicked) }) },
+        { ...(await newChannelName(validation.data.name)), kind: validation.data.kind, ...(addPrivate && { isPrivate: true, userIds: guestsOf(addPicked) }) },
         t.channels.created,
         "Failed to create channel",
       );
@@ -205,10 +221,15 @@ export default function ChannelList({
 
     setBusy(true);
     try {
+      let change: { name: string } | { sealedName: string } = { name: validation.data.name };
+      if (sealName) {
+        refuseTaken(validation.data.name, channel.id);
+        change = { sealedName: await sealName(channel.id, validation.data.name) };
+      }
       const { channel: renamed } = await request<{ channel: RealtimeChannel }>(
         "PATCH",
         `${channelsPath}/${channel.id}`,
-        { name: validation.data.name },
+        change,
         t.channels.renamed,
         "Failed to rename channel",
       );

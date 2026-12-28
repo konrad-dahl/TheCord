@@ -11,7 +11,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - End-to-end encrypted channel and direct messages, files, replies, reactions, edits and mentions, built on MLS, with search and unread worked out on the device ([design](docs/security/design.md)).
 - A device identity for every person, safety numbers, a recovery key that can be unlocked by passkey, adding a device through an old one, and the history handed to a new device on approval.
 - Private channels as their own encrypted groups, in the server and the engine; the chat pages do not use them yet. No role reads a private channel by rank once encryption is on.
-- A per-server switch to encryption with sealed server and channel names, a freeze of the readable history and a purge of it ([the cut-over](docs/security/legacy-purge.md)).
+- A per-server switch to encryption with sealed server and channel names under a key that is replaced when a member leaves, a freeze of the readable history and a purge of it ([the cut-over](docs/security/legacy-purge.md)).
 - Reports of encrypted direct messages with verifiable evidence, content-free Web Push to a closed browser, and legal texts for the encrypted service with a notice-and-action page.
 - A chat origin without third-party scripts, a signed and reproducible build recorded in a public log, a service worker that pins it, an outside check, a server stop when the files differ, and members' clients comparing builds ([build verification](docs/build-verification.md)).
 - The public page `/kodkontroll` (`/en/code-check`), which says where the chat's code comes from and how to check it.

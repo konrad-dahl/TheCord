@@ -4,7 +4,7 @@ import type { FileRef } from "./dm-protocol";
 import type { ChannelMessageView, ChannelSearchHit, OpenResult, ServerUnread } from "./channels";
 import type { BuildPin, BuildWarning } from "./builds";
 import type { BuildsMethod, ChannelMethod, DmMethod, NamesMethod } from "./rpc";
-import type { ListedChannel, NamedChannel, NameKind, SwitchNames } from "./names";
+import type { ListedChannel, NamedChannel, NameKind, Resealed, SealedList, SwitchNames } from "./names";
 import { E2eeDisabledError, requireE2ee } from "./flag";
 import type { Reply, Request } from "./rpc";
 
@@ -126,6 +126,10 @@ export class E2eeClient {
     hasKey: (serverId: string) => this.callNames("hasKey", serverId) as Promise<boolean>,
     createKey: (serverId: string) => this.callNames("createKey", serverId) as Promise<number>,
     rotateKey: (serverId: string) => this.callNames("rotateKey", serverId) as Promise<number>,
+    rotateIfDue: (groupId: string, serverId: string) => this.callNames("rotateIfDue", groupId, serverId) as Promise<boolean>,
+    resealDue: (serverId: string) => this.callNames("resealDue", serverId) as Promise<boolean>,
+    reseal: (serverId: string, sealed: SealedList) => this.callNames("reseal", serverId, sealed) as Promise<Resealed>,
+    markResealed: (serverId: string, version: number) => this.callNames("markResealed", serverId, version) as Promise<void>,
     seal: (serverId: string, kind: NameKind, id: string, name: string) => this.callNames("seal", serverId, kind, id, name) as Promise<string>,
     /** What the owner sends with the switch: the server's name and each channel's name, sealed. */
     switchNames: (server: { id: string; name: string }, channels: { id: string; name: string }[]) => this.callNames("switchNames", server, channels) as Promise<SwitchNames>,

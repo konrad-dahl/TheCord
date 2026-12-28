@@ -175,13 +175,15 @@ describe("nothing visible changes", () => {
       });
     const importers = walk(src).filter((file) => /from\s+["'](@\/lib\/e2ee|(\.\.?\/)+(lib\/)?e2ee)(\/[^"']*)?["']/.test(readFileSync(file, "utf8")));
     // The exceptions: the server checks a report's evidence with the same identity and protocol code the browsers sign with, and the
-    // encrypted messages workspace names the package's types (a type import is erased: nothing of the package is loaded through it)
+    // encrypted messages workspace names the package's types (a type import is erased: nothing of the package is loaded through it).
+    // So does what renews a server's sealed names, which is handed the open device and loads nothing itself
     expect(importers.map((file) => path.relative(src, file)).sort()).toEqual([
       path.join("components", "chat", "EncryptedServerWorkspace.tsx"),
       path.join("components", "direct", "EncryptedDirectWorkspace.tsx"),
       path.join("lib", "e2ee-server", "report-evidence.ts"),
+      path.join("lib", "server-names.ts"),
     ]);
-    for (const file of [path.join("components", "chat", "EncryptedServerWorkspace.tsx"), path.join("components", "direct", "EncryptedDirectWorkspace.tsx")]) {
+    for (const file of [path.join("components", "chat", "EncryptedServerWorkspace.tsx"), path.join("components", "direct", "EncryptedDirectWorkspace.tsx"), path.join("lib", "server-names.ts")]) {
       const workspace = readFileSync(path.join(src, file), "utf8");
       const imports = [...workspace.matchAll(/^import\s+(type\s+)?[^;]*?from\s+["']@\/lib\/e2ee(\/[^"']*)?["'];?$/gm)];
       expect(imports.length, file).toBeGreaterThan(0);
@@ -213,6 +215,8 @@ describe("nothing visible changes", () => {
       path.join("components", "direct", "EncryptedDirectWorkspace.tsx"),
       path.join("components", "settings", "DeviceEncryptionPanel.tsx"),
       path.join("components", "settings", "SealedSettingsName.tsx"),
+      // The rename form reads the device SealedSettingsName opened, and opens none
+      path.join("components", "settings", "ServerRenameForm.tsx"),
       path.join("site", "pages", "MessagesPage.tsx"),
       path.join("site", "pages", "ServerChatPage.tsx"),
     ]);
@@ -252,6 +256,7 @@ describe("nothing visible changes", () => {
     expect(readFileSync(path.join(src, "components", "settings", "SealedSettingsName.tsx"), "utf8").match(/<E2eeProvider/g)).toHaveLength(1);
     expect(view.match(/<SealedSettingsName/g)).toHaveLength(1);
     expect(view.indexOf("<SealedSettingsName")).toBeGreaterThan(view.indexOf("openDevice && server.nameSealed"));
+    expect(readFileSync(path.join(src, "components", "settings", "ServerRenameForm.tsx"), "utf8")).not.toMatch(/<E2eeProvider|E2eeClient/);
     // The server list: its one provider starts a device only for a list that holds a sealed server, and only where a loader was given
     const listDevice = readFileSync(path.join(src, "components", "chat", "SealedNamesDevice.tsx"), "utf8");
     expect(listDevice.match(/<E2eeProvider/g)).toHaveLength(1);

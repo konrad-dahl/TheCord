@@ -83,6 +83,8 @@ interface GroupMeta {
   updatePending?: boolean;
   /** A commit this device staged and sent, whose outcome it has not seen yet. */
   pending?: CommitBody;
+  /** The epoch that began with the latest commit this device took in that removed a device from the group. */
+  removalEpoch?: number;
 }
 interface InboxItem {
   groupId: string;
@@ -188,6 +190,8 @@ export interface GroupSummary {
   channelId: string | null;
   /** True while a removal is owed that only an admin's device can commit: what this device sends to the group waits until it is made. */
   updatePending: boolean;
+  /** The epoch that began with the latest removal of a device this device has taken in; 0 when it has seen none. */
+  removalEpoch: number;
 }
 
 export interface ContactStatus {
@@ -980,7 +984,25 @@ export class E2eeEngine {
       cursor: gm.cursor,
       channelId: gm.channelId ?? null,
       updatePending: gm.updatePending ?? false,
+      removalEpoch: gm.removalEpoch ?? 0,
     }));
+  }
+
+  /** Applies a commit to the group's tree (`apply`) and notes the epoch when it took a device out. */
+  private applyCommit<T>(s: Session, groupId: string, apply: () => T): T {
+    const gid = utf8(groupId);
+    const members = () => readFrames(s.mls.members(gid)).map(text);
+    const before = members();
+    const out = apply();
+    // A commit that removed this device leaves it no tree to read
+    let after: Set<string>;
+    try {
+      after = new Set(members());
+    } catch {
+      return out;
+    }
+    if (before.some((id) => !after.has(id))) this.group(s, groupId).removalEpoch = Number(s.mls.epoch(gid));
+    return out;
   }
 
   /** Asks to be added to a group of a server this person is in; a member admits it with `admitPending`. */
@@ -1283,7 +1305,7 @@ export class E2eeEngine {
         throw error;
       }
       if (result.ok) {
-        s.mls.merge_pending(gid);
+        this.applyCommit(s, groupId, () => s.mls.merge_pending(gid));
         gm.pending = undefined;
         await this.save(s);
         return Number(s.mls.epoch(gid));
@@ -1311,7 +1333,7 @@ export class E2eeEngine {
     } else {
       mine = (await this.deps.api.postCommit(groupId, pending)).ok;
     }
-    if (mine) s.mls.merge_pending(gid);
+    if (mine) this.applyCommit(s, groupId, () => s.mls.merge_pending(gid));
     else s.mls.discard_pending(gid);
     gm.pending = undefined;
     await this.save(s);
@@ -1341,7 +1363,7 @@ export class E2eeEngine {
           next = commits.find((c) => c.epoch === here);
           if (!next) return;
         }
-        const kind = s.mls.process(gid, fromB64u(next.commit))[0];
+        const kind = this.applyCommit(s, groupId, () => s.mls.process(gid, fromB64u(next.commit)))[0];
         if (kind === KIND.removed) gm.removed = true;
         else if (kind !== KIND.commit) throw new Error("A stored commit was not a commit this device could take in");
       }

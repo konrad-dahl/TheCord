@@ -25,6 +25,8 @@ interface RouteContext {
  * keeps a fixed name and the type `application/octet-stream`, counts the ciphertext against the person's budget, and never reads a
  * type from it. The name, the type and the key of the file are inside the encrypted message; the uploader says when that message was
  * stored (`POST /api/attachments/[id]/sent`), and from then on the channel's readers can fetch the ciphertext.
+ * A server its owner has switched to end-to-end encryption takes this ciphertext like any other. With `E2EE_ENABLED` unset such a
+ * server takes no file (409 `legacy_frozen`), since the body would be a readable one.
  * For now a private channel takes no file while the encryption is on (409, lib/e2ee-server/private-channels.ts).
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
@@ -52,9 +54,12 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     const timedOut = await timeoutRefusal(user.id, serverId);
     if (timedOut) return timedOut;
 
-    // A server that is switched to end-to-end encryption keeps its plaintext history read-only
-    const frozen = await frozenRefusal(serverId);
-    if (frozen) return frozen;
+    // A server that is switched to end-to-end encryption keeps its plaintext history read-only. With the encryption on, what
+    // this route takes is ciphertext for an encrypted message, so it is open; with it off the body would be a plaintext file.
+    if (!e2eeEnabled()) {
+      const frozen = await frozenRefusal(serverId);
+      if (frozen) return frozen;
+    }
 
     // The channel has to be one of this server's, and one this person reads
     const channel = await findReadableChannel(user.id, serverId, channelId);

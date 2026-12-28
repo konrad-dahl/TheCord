@@ -4,7 +4,7 @@
 // in a channel travel as signed ciphertext, search, mentions and unread come from the decrypted text on the device, a hostile
 // member and a stray channel get nothing a plain member would not, a person who joins later reads nothing from before, a person
 // who is removed reads nothing after, and a dump of the database holds no readable channel text.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { call, people, session, type Who } from "./e2ee-helpers";
@@ -18,6 +18,9 @@ import { Vault } from "@/lib/e2ee/vault";
 import type { FileTransport } from "@/lib/e2ee/dm";
 import { encodeBody, sealEnvelope, type Body } from "@/lib/e2ee/dm-protocol";
 import { FileIntegrityError } from "@/lib/e2ee/files";
+import { fromB64u, toB64u } from "@/lib/e2ee/bytes";
+import { foldKeyLog, LOG_KIND, newIdentity, signLogEntry } from "@/lib/e2ee/identity";
+import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
 import { announceRemovals } from "@/lib/e2ee-server/removal";
 import * as groupMessages from "@/app/api/e2ee/groups/[groupId]/messages/route";
 import * as groupsRoute from "@/app/api/e2ee/groups/route";
@@ -88,9 +91,10 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 /** A person's device on the real routes, with the file transport the channel messages need. */
-async function device(who: Who): Promise<E2eeEngine> {
+async function device(who: Who, asked?: string[]): Promise<E2eeEngine> {
   const browser = (browsers[who] ??= newBrowser());
-  return Engine.create({ enabled: true, profile: who, Mls: await loadModule(), store: browser.store, vault: new Vault(browser.keys), locks: browser.locks, api: new E2eeApi(routeFetch(who)), files });
+  const route = routeFetch(who);
+  return Engine.create({ enabled: true, profile: who, Mls: await loadModule(), store: browser.store, vault: new Vault(browser.keys), locks: browser.locks, api: new E2eeApi((input, init) => (asked?.push(input), route(input, init))), files });
 }
 
 /** Alice (owner), Bob (moderator) and Carol (guest) have a device each; Dave is a member with none yet. Alice has made the group, the others joined. */
@@ -475,6 +479,96 @@ describe("who reads what", () => {
     expect((await c.channels.receive(S)).changes).toBe(0);
     expect((await c.groups()).every((g) => g.removed)).toBe(true);
     expect(texts(await c.channels.messages(S, GENERAL))).toEqual(["while carol was in"]);
+  });
+});
+
+describe("what the live stream carries", () => {
+  /** A device of Carol's that is up to date and has read the log of each sender, the messages of its stream, and what it asks. */
+  async function listening() {
+    const { a, b, opened } = await world();
+    const asked: string[] = [];
+    const c = await device("carol", asked);
+    await a.channels.send(S, GENERAL, { text: "from Alice" });
+    await b.channels.send(S, GENERAL, { text: "from Bob" });
+    await c.channels.receive(S);
+    const heard: Extract<DirectEvent, { type: "e2ee.message" }>[] = [];
+    const stop = subscribeUser(C, (event) => {
+      if (event.type === "e2ee.message" && event.groupId === opened.groupId) heard.push(event);
+    });
+    asked.length = 0;
+    const general = async () => texts(await c.channels.messages(S, GENERAL));
+    return { a, b, c, heard, asked, stop, general, groupId: opened.groupId! };
+  }
+
+  it("is taken in and read with no request when it is the next one of the epoch", async () => {
+    const { a, c, heard, asked, stop, general } = await listening();
+    await a.channels.send(S, GENERAL, { text: "carried" });
+    stop();
+    expect(await c.deliver(heard[0])).toBe(true);
+    await c.channels.receive(S, { held: true });
+    expect(await general()).toEqual(["from Alice", "from Bob", "carried"]);
+    // the same one again changes nothing
+    expect(await c.deliver(heard[0])).toBe(true);
+    await c.channels.receive(S, { held: true });
+    expect(await general()).toHaveLength(3);
+    expect(asked).toEqual([]);
+  });
+
+  it("is left for a catch-up when one was missed or the epoch has moved", async () => {
+    const { a, c, heard, stop, general, groupId } = await listening();
+    await a.channels.send(S, GENERAL, { text: "missed" });
+    await a.channels.send(S, GENERAL, { text: "after a gap" });
+    expect(await c.deliver(heard[1])).toBe(false);
+    await c.channels.receive(S);
+    expect(await general()).toEqual(["from Alice", "from Bob", "missed", "after a gap"]);
+    expect(await c.deliver(heard[0])).toBe(true);
+    await a.commit(groupId);
+    await a.channels.send(S, GENERAL, { text: "new epoch" });
+    stop();
+    expect(await c.deliver(heard[2])).toBe(false);
+    await c.channels.receive(S);
+    expect((await general()).at(-1)).toBe("new epoch");
+  });
+
+  it("is not dropped on the page's old word that its channel is private", async () => {
+    const { a, c, heard, stop, general } = await listening();
+    await a.channels.send(S, GENERAL, { text: "made public again" });
+    stop();
+    await c.deliver(heard[0]);
+    expect(await c.channels.receive(S, { closed: [GENERAL], held: true })).toMatchObject({ behind: true });
+    await c.channels.receive(S, { closed: [] });
+    expect(await general()).toContain("made public again");
+  });
+
+  it("asks who the admins are when it takes somebody's message away", async () => {
+    const { a, b, c, heard, asked, stop, general } = await listening();
+    await b.channels.receive(S);
+    const [first] = await a.channels.messages(S, GENERAL);
+    await b.channels.remove(S, GENERAL, first.id);
+    stop();
+    expect(await c.deliver(heard[0])).toBe(true);
+    await c.channels.receive(S, { held: true });
+    expect(await general()).toEqual(["from Bob"]);
+    expect(asked.filter((url) => /\/groups\/[^/]+$/.test(url))).toHaveLength(1);
+  });
+
+  it("is checked against the key read before only until the key log is said to have changed", async () => {
+    const { a, c, heard, asked, stop, general } = await listening();
+    // Alice's log gets a reset with another identity: the pages are told, and what her old key signs is no longer hers
+    const rows = db.current.tables.e2eeKeyLogEntry.rows.filter((r) => r.userId === A);
+    const { identityKey, version, head } = await foldKeyLog(A, rows.map((r) => ({ seq: Number(r.seq), prevHash: toB64u(r.prevHash), entry: toB64u(r.entry), hash: toB64u(r.hash) })));
+    const prev = fromB64u(head);
+    const entry = await signLogEntry(await newIdentity(), { kind: LOG_KIND.reset, userId: A, version: version + 1, devices: [], at: Date.now() });
+    db.current.tables.e2eeKeyLogEntry.rows.push({ seq: BigInt(999), userId: A, prevHash: Buffer.from(prev), entry: Buffer.from(entry), hash: createHash("sha256").update(prev).update(entry).digest(), createdAt: new Date() });
+    expect(identityKey).toBeTruthy();
+    await c.forgetKeys(A);
+    await a.channels.send(S, GENERAL, { text: "signed with the old key" }).catch(() => undefined);
+    stop();
+    for (const event of heard) await c.deliver(event);
+    expect(await c.channels.receive(S, { held: true })).toMatchObject({ rejected: heard.length });
+    expect(heard.length).toBeGreaterThan(0);
+    expect(asked.filter((url) => url.includes(`/users/${A}/key-log`))).not.toHaveLength(0);
+    expect(await general()).toEqual(["from Alice", "from Bob"]);
   });
 });
 

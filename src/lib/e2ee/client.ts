@@ -1,4 +1,4 @@
-import type { ContactStatus, DeviceState, GroupSummary, Received } from "./engine";
+import type { ContactStatus, Delivered, DeviceState, GroupSummary, Received } from "./engine";
 import type { ConversationView, ExportDocument, MessageView, ReportEvidence, SearchHit } from "./dm";
 import type { FileRef } from "./dm-protocol";
 import type { ChannelMessageView, ChannelSearchHit, OpenResult, ServerUnread } from "./channels";
@@ -98,6 +98,8 @@ export class E2eeClient {
     /** Fetches and opens what a conversation holds (call it on a `e2ee.message` event, or when the person opens the conversation). */
     receive: (conversationId: string) => this.callDm("receive", conversationId) as Promise<{ messages: MessageView[]; changes: number; rejected: number }>,
     receiveMarkers: () => this.callDm("receiveMarkers") as Promise<{ markers: Record<string, number> }>,
+    /** Takes in a message the stream carried, when it is of the group of the person's own devices; answers whether it was. */
+    deliverMarkers: (message: Delivered) => this.callDm("deliverMarkers", message) as Promise<boolean>,
     send: (conversationId: string, input: { text: string; replyTo?: string; files?: FileRef[] }) => this.callDm("send", conversationId, input) as Promise<MessageView>,
     edit: (conversationId: string, messageId: string, text: string) => this.callDm("edit", conversationId, messageId, text) as Promise<void>,
     remove: (conversationId: string, messageId: string) => this.callDm("remove", conversationId, messageId) as Promise<void>,
@@ -137,7 +139,7 @@ export class E2eeClient {
     channelNames: <T extends ListedChannel>(serverId: string, channels: T[]) => this.callNames("channelNames", serverId, channels) as Promise<NamedChannel<T>[]>,
     searchChannels: <T extends ListedChannel>(serverId: string, channels: T[], query: string) => this.callNames("searchChannels", serverId, channels, query) as Promise<T[]>,
     publishKey: (groupId: string, serverId: string) => this.callNames("publishKey", groupId, serverId) as Promise<{ version: number }>,
-    receiveKeys: (groupId: string, serverId: string) => this.callNames("receiveKeys", groupId, serverId) as Promise<{ versions: number[] }>,
+    receiveKeys: (groupId: string, serverId: string, options?: { held?: boolean }) => this.callNames("receiveKeys", groupId, serverId, options) as Promise<{ versions: number[] }>,
   };
 
   /** The builds the server's members run (src/lib/e2ee/builds.ts): this client's pinned build goes into the group, theirs are compared with it. */
@@ -169,7 +171,7 @@ export class E2eeClient {
     admit: (serverId: string) => this.callChannels("admit", serverId) as Promise<{ added: string[] }>,
     syncDevices: (serverId: string, members: string[]) => this.callChannels("syncDevices", serverId, members) as Promise<{ skipped: string[] }>,
     /** Fetches and opens what the group holds (on a `e2ee.message` event, or when a channel is opened); answers the channels that changed. */
-    receive: (serverId: string, options?: { closed?: string[] }) => this.callChannels("receive", serverId, options) as Promise<{ channels: string[]; changes: number; rejected: number }>,
+    receive: (serverId: string, options?: { closed?: string[]; held?: boolean }) => this.callChannels("receive", serverId, options) as Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean }>,
     send: (serverId: string, channelId: string, input: { text: string; replyTo?: string; files?: FileRef[] }) =>
       this.callChannels("send", serverId, channelId, input) as Promise<{ message: ChannelMessageView | null; queued: boolean }>,
     edit: (serverId: string, channelId: string, messageId: string, text: string) => this.callChannels("edit", serverId, channelId, messageId, text) as Promise<void>,
@@ -178,7 +180,7 @@ export class E2eeClient {
     attach: (serverId: string, channelId: string, name: string, type: string, data: Uint8Array) => this.callChannels("attach", serverId, channelId, name, type, data) as Promise<FileRef>,
     download: (serverId: string, messageId: string, index: number) => this.callChannels("download", serverId, messageId, index) as Promise<{ name: string; type: string; data: Uint8Array }>,
     messages: (serverId: string, channelId: string, options?: { before?: string; limit?: number }) => this.callChannels("messages", serverId, channelId, options) as Promise<ChannelMessageView[]>,
-    unread: (serverId: string, options?: { readable?: string[] }) => this.callChannels("unread", serverId, options) as Promise<ServerUnread>,
+    unread: (serverId: string, options?: { readable?: string[]; held?: boolean }) => this.callChannels("unread", serverId, options) as Promise<ServerUnread>,
     markRead: (serverId: string, channelId: string, seq?: number) => this.callChannels("markRead", serverId, channelId, seq) as Promise<number>,
     search: (serverId: string, query: string, options?: { channelId?: string; readable?: string[]; limit?: number }) => this.callChannels("search", serverId, query, options) as Promise<ChannelSearchHit[]>,
     mentions: (serverId: string, options?: { channelId?: string; readable?: string[]; limit?: number }) => this.callChannels("mentions", serverId, options) as Promise<ChannelMessageView[]>,
@@ -307,6 +309,14 @@ export class E2eeClient {
   /** Catches up with the group and answers the messages not yet acknowledged. */
   receive(groupId: string) {
     return this.call({ method: "receive", args: [groupId] }) as Promise<Received[]>;
+  }
+  /** Takes in a message the stream carried, with no request; false when the device has to catch up (`receive`). */
+  deliver(message: Delivered) {
+    return this.call({ method: "deliver", args: [message] }) as Promise<boolean>;
+  }
+  /** A person's key log changed, or (with no one named) a change may have been missed. */
+  forgetKeys(userId?: string) {
+    return this.call({ method: "forgetKeys", args: [userId] }) as Promise<void>;
   }
   ack(groupId: string, seq: number) {
     return this.call({ method: "ack", args: [groupId, seq] }) as Promise<void>;

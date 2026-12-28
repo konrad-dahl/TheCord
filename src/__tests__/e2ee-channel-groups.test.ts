@@ -480,7 +480,8 @@ describe("joining a server: a request, an approval, then a place in the groups",
 
   it("tells nobody of a device added to a private channel's group, and nothing at all while the switch is off", async () => {
     const heard: DirectEvent[] = [];
-    const stop = subscribeUser(id("carol"), (event) => heard.push(event));
+    // (the people who set up a device meanwhile are told that a key log changed, which names no group)
+    const stop = subscribeUser(id("carol"), (event) => event.type !== "e2ee.keys.changed" && heard.push(event));
     await groupOf(C1, ["bob", "carol"]);
     expect(heard).toEqual([]);
 

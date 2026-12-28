@@ -105,12 +105,12 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
         const group = await tx.e2eeGroup.findUnique({ where: { id: groupId } });
         return tx.e2eeMessage.create({ data: { groupId, seq: group!.nextSeq, epoch: BigInt(epoch), clientId, ciphertext } });
       });
-      // Told to every person with a device in the group, and the event carries the group and the number only
+      // Told to every person with a device in the group, with the ciphertext, so a device that is up to date asks for nothing
       // (not to a person the group still holds a device of but who no longer qualifies: the server has cut them off, see removal.ts)
       const people = await prisma.e2eeGroupMember.findMany({ where: { groupId }, select: { userId: true } });
       const fit = await qualifying(prisma, group, people.map((p) => p.userId));
       const readers = people.map((p) => p.userId).filter((id) => fit.has(id));
-      publishToUsers(readers, { type: "e2ee.message", groupId, seq: num(stored.seq) });
+      publishToUsers(readers, { type: "e2ee.message", groupId, seq: num(stored.seq), epoch: num(stored.epoch), ciphertext: encodeBytes(stored.ciphertext) });
       // A person with TheCord closed is told by Web Push, the same two words for everyone; only the people the sender's device named
       announceToClosedBrowsers({ group, senderId: user.id, notify: notify ?? [], readers: new Set(readers) });
       return NextResponse.json({ id: stored.id, seq: num(stored.seq), epoch: num(stored.epoch) }, { status: 201 });

@@ -73,11 +73,16 @@ export type DirectEvent =
   /** A device approved the request: the device that made it fetches the answer. */
   | { type: "e2ee.enrolment.approved"; id: string }
   /**
-   * A message was stored in an encrypted group the person has a device in. It names the group and the message's number and
-   * nothing else: no sender, no kind, no text, so it is as empty of content as a push notification must be. The device opens the
-   * group (`receive`) and decrypts what is there.
+   * A message was stored in an encrypted group the person has a device in: the group, the message's number, the epoch it was
+   * encrypted in and the ciphertext, as `GET .../messages` would answer them, so a device that is up to date takes it in with no
+   * request. No sender, no kind and no text: the server holds none to tell.
    */
-  | { type: "e2ee.message"; groupId: string; seq: number }
+  | { type: "e2ee.message"; groupId: string; seq: number; epoch: number; ciphertext: string }
+  /**
+   * Something was added to the signed key log of this person, or of one who shares a server with them: a device that holds a key
+   * read from that log reads the log again before it trusts the key once more. It names the person and nothing else.
+   */
+  | { type: "e2ee.keys.changed"; userId: string }
   /**
    * A person who is in an encrypted group of a server no longer qualifies for it (kicked, banned, left, demoted off a private
    * channel's list). It goes to the owners and moderators who are in the group, names the group and nothing else, and means: read

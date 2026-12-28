@@ -47,6 +47,7 @@ import {
   WELCOME_MAX_BYTES,
 } from "@/lib/e2ee-server/limits";
 import { groupFor } from "@/lib/e2ee-server/access";
+import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
 import { createHash } from "node:crypto";
 
 type Device = ReturnType<typeof makeDevice>;
@@ -354,6 +355,17 @@ describe("groups, commits and the epoch compare-and-swap", () => {
     expect((await call(group.GET, "alice", { url: `${BASE}/groups/${groupId}`, params: { groupId } })).data.epoch).toBe(1);
     expect(db.current.tables.e2eeCommit.rows).toHaveLength(1);
     expect(db.current.tables.e2eeWelcome.rows.filter((w) => w.deviceId === c.deviceId)).toHaveLength(0);
+  });
+
+  it("tells the person and those who share a server with them that a key log changed, and nobody else", async () => {
+    const heard: Record<string, DirectEvent[]> = { alice: [], bob: [], dave: [] };
+    const stops = (["alice", "bob", "dave"] as const).map((who) => subscribeUser(people[who].id, (event) => heard[who].push(event)));
+    const appended = await call(keyLog.POST, "alice", { method: "POST", url: `${BASE}/key-log`, body: { prevHash: b64(KEY_LOG_START), entry: b64(noise(200)) } });
+    stops.forEach((stop) => stop());
+    expect(appended.status, JSON.stringify(appended.data)).toBe(201);
+    expect(heard.alice).toEqual([{ type: "e2ee.keys.changed", userId: people.alice.id }]);
+    expect(heard.bob).toEqual(heard.alice);
+    expect(heard.dave).toEqual([]);
   });
 
   it("decides who may read a group with one query", async () => {

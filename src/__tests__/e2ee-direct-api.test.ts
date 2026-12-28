@@ -130,7 +130,7 @@ describe("who may join the group", () => {
 });
 
 describe("a message", () => {
-  it("is told to both people with the group and its number only, never a sender, a name or a kind", async () => {
+  it("is told to both people with its group, number, epoch and ciphertext, never a sender, a name or a kind", async () => {
     const { a, b, groupId } = await pair();
     expect((await commitAdding("alice", groupId, a.deviceId, 0, b.deviceId)).status).toBe(201);
     const heard: Record<string, DirectEvent[]> = { alice: [], bob: [], carol: [] };
@@ -138,10 +138,11 @@ describe("a message", () => {
     const r = await send("alice", groupId, a.deviceId, 1);
     stop.forEach((f) => f());
     expect(r.status).toBe(201);
-    expect(heard.alice).toEqual([{ type: "e2ee.message", groupId, seq: 1 }]);
+    const ciphertext = db.current.tables.e2eeMessage.rows[0].ciphertext.toString("base64url");
+    expect(heard.alice).toEqual([{ type: "e2ee.message", groupId, seq: 1, epoch: 1, ciphertext }]);
     expect(heard.bob).toEqual(heard.alice);
     expect(heard.carol).toEqual([]);
-    expect(Object.keys(heard.bob[0]).sort()).toEqual(["groupId", "seq", "type"]);
+    expect(Object.keys(heard.bob[0]).sort()).toEqual(["ciphertext", "epoch", "groupId", "seq", "type"]);
   });
 
   it("is refused once one of the two blocked the other, as a plaintext send is", async () => {

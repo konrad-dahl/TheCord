@@ -16,6 +16,7 @@ import type { AttachmentWire } from "@/lib/attachments";
 import { useBuildPin } from "@/lib/build-pin";
 import { isInlineImage, UNKNOWN_TYPE } from "@/lib/file-type";
 import type { ChannelMessageView } from "@/lib/e2ee/channels";
+import type { Delivered } from "@/lib/e2ee/engine";
 import type { FileRef } from "@/lib/e2ee/dm-protocol";
 import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 import { renewServerNames } from "@/lib/server-names";
@@ -83,8 +84,9 @@ function startOfDay(date: string, plusDays = 0): number {
  * The server's group reaches every member, so for now a private channel takes nothing from here: no message, edit, new reaction
  * or file is sent in one, what arrives for one is dropped, and search and unread answer from the channels the person may read.
  *
- * Nothing here polls: the person's stream says that a message was stored in a group (`e2ee.message`, no content), that a device asked
- * into the group (`e2ee.join.requested`, answered by an owner's or a moderator's device), that a member was approved
+ * Nothing here polls: the person's stream says that a message was stored in a group (`e2ee.message`, with its ciphertext, so a
+ * device that is up to date asks the server nothing: lib/server-read.ts), that a key log changed (`e2ee.keys.changed`), that a
+ * device asked into the group (`e2ee.join.requested`, answered by an owner's or a moderator's device), that a member was approved
  * (`e2ee.join.approved`) or that this person's device was added to the group (`e2ee.join.admitted`), and each is answered once.
  */
 export default function EncryptedServerWorkspace({ serverNameSealed = null, ...props }: ServerWorkspaceProps & {
@@ -182,10 +184,10 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
    * key that arrived before the page heard of the switch (the owner sends it just before and just after) would be dropped and never
    * read again. A failure here leaves the key as it was, and the next event reads again.
    */
-  const takeKey = useCallback(async () => {
+  const takeKey = useCallback(async (held = false) => {
     if (!client || !groupId.current) return;
     try {
-      await client.names.receiveKeys(groupId.current, serverId);
+      await client.names.receiveKeys(groupId.current, serverId, { held });
     } catch (error) {
       if ((error as Error)?.message !== "closed") console.error("Failed to read the server's name key:", error);
     }
@@ -203,8 +205,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     }
   }, [client, serverId, serverNameSealed]);
 
-  const takeNames = useCallback(async () => {
-    await takeKey();
+  const takeNames = useCallback(async (held = false) => {
+    await takeKey(held);
     await showName();
   }, [takeKey, showName]);
 
@@ -222,10 +224,10 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
    * The owner's device keeps the names under a key that nobody who left holds (lib/server-names.ts). Call it once the group's
    * commits are taken in. A try that fails is made again with the next event.
    */
-  const renewNames = useCallback(async () => {
+  const renewNames = useCallback(async (held = false) => {
     if (!client || !serverNameSealed || !groupId.current || currentMember.role !== "OWNER") return;
     try {
-      await renewServerNames({ serverId, groupId: groupId.current, names: client.names });
+      await renewServerNames({ serverId, groupId: groupId.current, names: client.names, held });
     } catch (error) {
       if ((error as Error)?.message !== "closed") console.error("Failed to renew the server's sealed names:", error);
     }
@@ -256,6 +258,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     }
   }, [client, serverId, viewerId, userOf]);
 
+  const privateChannels = useCallback(() => people.current.channels.filter((c) => c.isPrivate).map((c) => c.id), []);
+
   /**
    * The private channels, for the reader of the group to drop what names them. What is dropped is not read again, and the page's list
    * can be behind (a channel made public while this device was away, with messages waiting), so a list that holds a private channel
@@ -269,22 +273,24 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     return channels.filter((c) => c.isPrivate).map((c) => c.id);
   }, [serverId]);
 
-  /** Takes in what the group holds (and the read markers of the person's other devices) and tells the page. */
-  const receive = useCallback(async () => {
+  /** Takes in what the stream carried, or what the group holds, and tells the page. */
+  const receive = useCallback(async (delivered?: Delivered) => {
     if (!client) return;
     try {
-      await serial(() => readServerGroup({ device: client, serverId, takeNames, closedChannels, renewNames, checkBuilds }));
+      await serial(() => readServerGroup({ device: client, serverId, delivered, takeNames, privateChannels, closedChannels, renewNames, checkBuilds }));
       notify();
     } catch (error) {
       // A page that was left while it read closed the device under it; any other failure is read again with the next event
       if ((error as Error)?.message !== "closed") console.error("Failed to read the server's encrypted channels:", error);
     }
-  }, [client, serverId, serial, notify, takeNames, checkBuilds, closedChannels, renewNames]);
+  }, [client, serverId, serial, notify, takeNames, checkBuilds, privateChannels, closedChannels, renewNames]);
 
   /** Makes the server's group or asks into it, adds the members' devices that are missing, and reads. */
   const openGroup = useCallback(async () => {
     if (!client) return;
     try {
+      // A change of a key log may have passed while this page was not there to hear it
+      await serial(() => client.forgetKeys());
       const result = await serial(() => client.channels.open(serverId, { members: people.current.members.map((m) => m.id) }));
       groupId.current = result.groupId;
       setStanding(!result.groupId ? "waiting" : !result.joined ? "joining" : "ready");
@@ -333,16 +339,28 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     if (!client || !ready) return;
     return direct.subscribe((signal: DirectSignal) => {
       if (signal.type === "connected") {
-        // What was stored while the connection was down
+        // What was stored while the connection was down, a changed key log among it
+        void serial(() => client.forgetKeys());
         if (standingRef.current === "ready") void receive();
         else void openGroup();
       } else if (signal.type === "e2ee.message") {
         if (standingRef.current === "ready") {
-          if (signal.groupId === groupId.current) void receive();
+          if (signal.groupId === groupId.current) void receive(signal);
+          else {
+            // The group of the person's own devices: what they read elsewhere is not unread here
+            void serial(() => client.dm.deliverMarkers(signal)).then(
+              (own) => own && notify(),
+              (error) => {
+                if ((error as Error)?.message !== "closed") console.error("Failed to read the markers of the other devices:", error);
+              },
+            );
+          }
         } else if (standingRef.current === "joining" || standingRef.current === "waiting") {
           // A message in a group this device was added to since: it may be this one
           void openGroup();
         }
+      } else if (signal.type === "e2ee.keys.changed") {
+        void serial(() => client.forgetKeys(signal.userId));
       } else if (signal.type === "e2ee.join.requested") {
         if (signal.groupId === groupId.current) {
           // A device admitted into the group reads from its join on: the name key is sent again for it
@@ -369,7 +387,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         }
       }
     });
-  }, [client, ready, direct, serverId, receive, openGroup, serial, publishNameKey, publishBuild, renewNames]);
+  }, [client, ready, direct, serverId, receive, openGroup, serial, notify, publishNameKey, publishBuild, renewNames]);
 
   // The worker pinned a build, or a new one (the person accepted an update): the group is told, and what it holds is compared again
   useEffect(() => {
@@ -530,7 +548,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         const hasOlder = !around && views.length > PAGE;
         return { messages: (hasOlder ? views.slice(1) : views).map(toClient), hasOlder };
       },
-      unread: async () => (device ? (await device.unread(serverId, { readable: people.current.channels.map((c) => c.id) })).channels : {}),
+      unread: async () => (device ? (await device.unread(serverId, { readable: people.current.channels.map((c) => c.id), held: true })).channels : {}),
       markRead: async (channelId, upTo) => {
         if (device && upTo > 0) await serial(() => device.markRead(serverId, channelId, upTo).then(() => undefined));
       },

@@ -42,7 +42,8 @@ const RECONNECTING_NOTE_AFTER_MS = 3_000;
 const RETRY_MIN_MS = 3_000;
 const RETRY_MAX_MS = 30_000;
 
-// The e2ee.* events are sent only while the server's encryption switch is on (they carry no content: a group, a number or an id);
+// The e2ee.* events are sent only while the server's encryption switch is on (they carry nothing readable: ids, numbers and, for a
+// stored message, its ciphertext);
 // the pages that mount the device's client listen for them here, and with the switch off none ever arrives.
 const EVENT_TYPES = [
   "dm.created",
@@ -52,6 +53,7 @@ const EVENT_TYPES = [
   "mention.created",
   "notifications.changed",
   "e2ee.message",
+  "e2ee.keys.changed",
   "e2ee.enrolment.requested",
   "e2ee.enrolment.approved",
   // A server's group: a device asked to join it (an owner's or a moderator's device admits it), a member was approved to join the

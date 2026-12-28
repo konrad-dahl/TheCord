@@ -1,33 +1,49 @@
+import type { Delivered } from "@/lib/e2ee/engine";
+
 /**
- * What an open page of an encrypted server does when its group may hold something new: the read markers of the person's other
- * devices, the name key, the channels' messages, and what follows from them. The page calls it (EncryptedServerWorkspace), and
- * so does the test that counts what one message costs.
+ * What an open page of an encrypted server does when its group may hold something new. The page calls it
+ * (EncryptedServerWorkspace), and so does the test that counts what one message costs.
+ *
+ * With the message the live stream carried (`delivered`) and a device that is up to date, nothing here asks the server anything.
+ * Otherwise (the page opened or reconnected, a message was missed, the epoch moved) the device catches up with the group, and on
+ * an open or a reconnect with the read markers of the person's other devices, whose own messages the stream also carries
+ * (`dm.deliverMarkers`).
  */
 
 /** The parts of the device this uses: `E2eeClient` on the page, `E2eeEngine` where there is no worker. */
 export interface ServerPageDevice {
+  deliver(message: Delivered): Promise<boolean>;
   dm: { receiveMarkers(): Promise<unknown> };
-  channels: { receive(serverId: string, options: { closed: string[] }): Promise<unknown> };
+  channels: { receive(serverId: string, options: { closed: string[]; held?: boolean }): Promise<{ behind?: boolean }> };
 }
 
 export interface ServerRead {
   device: ServerPageDevice;
   serverId: string;
+  delivered?: Delivered;
   /** Takes the name key the group's admins sent and draws the server's name. */
-  takeNames(): Promise<void>;
+  takeNames(held: boolean): Promise<void>;
+  /** The private channels as the page's own list has them. */
+  privateChannels(): string[];
   /** The private channels, asked of the server: what names one of them is dropped. */
   closedChannels(): Promise<string[]>;
   /** The owner's page keeps the names under a key nobody who left holds. */
-  renewNames(): Promise<void>;
+  renewNames(held: boolean): Promise<void>;
   checkBuilds(): Promise<void>;
 }
 
-export async function readServerGroup({ device, serverId, takeNames, closedChannels, renewNames, checkBuilds }: ServerRead): Promise<void> {
-  await device.dm.receiveMarkers().catch(() => undefined);
+export async function readServerGroup({ device, serverId, delivered, takeNames, privateChannels, closedChannels, renewNames, checkBuilds }: ServerRead): Promise<void> {
+  let held = delivered ? await device.deliver(delivered) : false;
+  if (!delivered) await device.dm.receiveMarkers().catch(() => undefined);
   // The name key first: reading the channels acknowledges every message of the group, the key's among them
-  await takeNames();
+  await takeNames(held);
   // The channel reader opens every message of the group, the members' build reports among them
-  await device.channels.receive(serverId, { closed: await closedChannels() });
-  await renewNames();
+  const read = await device.channels.receive(serverId, { closed: held ? privateChannels() : await closedChannels(), held });
+  if (read.behind) {
+    held = false;
+    await takeNames(held);
+    await device.channels.receive(serverId, { closed: await closedChannels() });
+  }
+  await renewNames(held);
   await checkBuilds();
 }

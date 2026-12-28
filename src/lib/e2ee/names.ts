@@ -325,34 +325,28 @@ export class ServerNames {
    * Takes the keys the group's admins sent. A message counts only when its signature checks against the sender's identity, the
    * sender is an owner or moderator of the server's group (as the server's role table lists) and it is for this server. A second
    * key under a version already held is kept beside the first (see the top of this file). The messages are not acknowledged: they are the group's, and whatever else
-   * reads the group has its own turn at them.
+   * reads the group has its own turn at them. With `held`, only what the device already took from the live stream is looked at.
    */
-  async receiveKeys(groupId: string, serverId: string): Promise<{ versions: number[] }> {
-    const received = await this.engine.receive(groupId);
+  async receiveKeys(groupId: string, serverId: string, options: { held?: boolean } = {}): Promise<{ versions: number[] }> {
+    const received = options.held ? await this.engine.held(groupId) : await this.engine.receive(groupId);
     const seen = (await this.read(serverId)).seen[groupId] ?? 0;
-    const items: { seq: number; epoch: number; userId: string; content: Uint8Array; signature: Uint8Array }[] = [];
+    const items: { seq: number; epoch: number; userId: string; content: Uint8Array; signature: Uint8Array; v: number; key: string }[] = [];
     for (const r of received) {
       if (r.seq <= seen || !r.plaintext) continue;
       try {
         const env = openEnvelope(r.plaintext);
-        items.push({ seq: r.seq, epoch: r.epoch, userId: env.userId, content: env.body, signature: env.signature });
+        const body = decodeBody(env.body);
+        if (body.k === "nkey" && body.server === serverId) items.push({ seq: r.seq, epoch: r.epoch, userId: env.userId, content: env.body, signature: env.signature, v: body.v, key: body.key });
       } catch (error) {
         if (!(error instanceof ProtocolError)) throw error;
       }
     }
-    const top = items.reduce((n, i) => Math.max(n, i.seq), seen);
-    const verdicts = items.length ? await this.engine.checkAttestations(groupId, items.map(({ userId, content, signature }) => ({ userId, content, signature }))) : [];
+    // No key among them: nothing to check, and nothing to ask the server
+    if (items.length === 0) return { versions: [] };
+    const top = items.reduce((max, i) => Math.max(max, i.seq), seen);
+    const verdicts = await this.engine.checkAttestations(groupId, items.map(({ userId, content, signature }) => ({ userId, content, signature })), options);
     const admins = new Set((await this.api.group(groupId)).admins ?? []);
-    const found: { v: number; key: string; epoch: number }[] = [];
-    items.forEach((item, i) => {
-      if (!verdicts[i] || !admins.has(item.userId)) return;
-      try {
-        const body = decodeBody(item.content);
-        if (body.k === "nkey" && body.server === serverId) found.push({ v: body.v, key: body.key, epoch: item.epoch });
-      } catch (error) {
-        if (!(error instanceof ProtocolError)) throw error;
-      }
-    });
+    const found = items.filter((item, i) => verdicts[i] && admins.has(item.userId));
     const versions = await this.update(serverId, (r) => {
       const added: number[] = [];
       for (const { v, key, epoch } of found) {

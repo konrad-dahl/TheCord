@@ -18,7 +18,7 @@ import {
 import { decodeBundle, mergeConversation, openPieces, sealBundle, HistoryError, type HistoryBundle } from "./dm-history";
 import { SearchIndex } from "./dm-search";
 import { apply, newConversation, ordered, unread, type ConversationState, type StoredMessage } from "./dm-timeline";
-import type { E2eeEngine } from "./engine";
+import type { Delivered, E2eeEngine } from "./engine";
 import { KeyChangedError } from "./errors";
 import { decryptFile, encryptFile } from "./files";
 
@@ -374,13 +374,13 @@ export class DirectMessages {
    * transfer of history (a request from another device, an answer meant for this one, a device saying it took the pieces in; the
    * blobs of a transfer that was taken in are deleted here). Only a message the person's own identity key signed counts.
    */
-  async receiveMarkers(): Promise<{ markers: Record<string, number> }> {
+  async receiveMarkers(options: { held?: boolean } = {}): Promise<{ markers: Record<string, number> }> {
     const me = await this.engine.whoami();
-    const own = await this.ensureSelfGroup(me);
+    const own = options.held ? (await this.index()).selfGroupId : await this.ensureSelfGroup(me);
     if (!own) return { markers: (await this.index()).markers };
     // A marker kept before the last page was left goes out first
     await this.sendUnsent(own).catch(() => undefined);
-    const received = await this.engine.receive(own);
+    const received = options.held ? await this.engine.held(own) : await this.engine.receive(own);
     let top = 0;
     const items: { seq: number; content: Uint8Array; signature: Uint8Array; userId: string }[] = [];
     for (const r of received) {
@@ -393,7 +393,7 @@ export class DirectMessages {
         if (!(error instanceof ProtocolError)) throw error;
       }
     }
-    const verdicts = items.length ? await this.engine.checkAttestations(own, items.map(({ userId, content, signature }) => ({ userId, content, signature }))) : [];
+    const verdicts = items.length ? await this.engine.checkAttestations(own, items.map(({ userId, content, signature }) => ({ userId, content, signature })), options) : [];
     const bodies: Body[] = [];
     items.forEach((item, i) => {
       // Only this person's own devices are in the group, and only their signature counts: a marker or a transfer is the person's own
@@ -439,6 +439,16 @@ export class DirectMessages {
     }
     if (top > 0) await this.engine.ack(own, top);
     return { markers };
+  }
+
+  /**
+   * A message the live stream carried: when it is of the group of this person's own devices, it is taken in and read, with no
+   * request while the device is up to date. Answers whether it was of that group.
+   */
+  async deliverMarkers(message: Delivered): Promise<boolean> {
+    if ((await this.index()).selfGroupId !== message.groupId) return false;
+    await this.receiveMarkers({ held: await this.engine.deliver(message) });
+    return true;
   }
 
   // ---- history to a new device of the same person ----

@@ -5,12 +5,27 @@ import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { readJson } from "@/lib/read-body";
 import { guardMutation } from "@/lib/same-origin";
+import { publishToUsers } from "@/lib/realtime/direct";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { encodeBytes } from "@/lib/e2ee-server/bytes";
 import { keyLogSchema } from "@/lib/e2ee-server/schemas";
 import { KEY_LOG_START, WRITE_RATE } from "@/lib/e2ee-server/limits";
 import { invalid, isUniqueViolation, limited, num, serverError, unauthorized } from "@/lib/e2ee-server/access";
 
+
+/**
+ * Tells the person and everyone who shares a server with them that the log has a new entry. The entry is stored whether or not
+ * they can be told: a page that misses it reads the log again when it next opens or reconnects.
+ */
+async function announceKeys(userId: string): Promise<void> {
+  try {
+    const mine = await prisma.member.findMany({ where: { userId }, select: { serverId: true } });
+    const others = mine.length ? await prisma.member.findMany({ where: { serverId: { in: mine.map((m) => m.serverId) } }, select: { userId: true } }) : [];
+    publishToUsers([userId, ...others.map((m) => m.userId)], { type: "e2ee.keys.changed", userId });
+  } catch (error) {
+    console.error("Failed to announce a changed key log:", error);
+  }
+}
 
 /**
  * POST /api/e2ee/key-log { prevHash, entry }
@@ -44,6 +59,7 @@ export const POST = guardMutation(async function POST(req: NextRequest) {
     const hash = createHash("sha256").update(parsed.data.prevHash).update(parsed.data.entry).digest();
     try {
       const row = await prisma.e2eeKeyLogEntry.create({ data: { userId: user.id, prevHash: parsed.data.prevHash, entry: parsed.data.entry, hash } });
+      await announceKeys(user.id);
       return NextResponse.json({ seq: num(row.seq), hash: encodeBytes(hash) }, { status: 201 });
     } catch (error) {
       if (isUniqueViolation(error)) return stale();

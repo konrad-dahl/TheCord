@@ -169,6 +169,14 @@ export interface EngineDeps {
   now?: () => number;
 }
 
+/** A stored message as the live stream carries it (`e2ee.message`). */
+export interface Delivered {
+  groupId: string;
+  seq: number;
+  epoch: number;
+  ciphertext: string;
+}
+
 export interface Received {
   seq: number;
   epoch: number;
@@ -228,6 +236,8 @@ const MAX_DEVICES = 10;
  */
 export class E2eeEngine {
   private cache: Session | null = null;
+  /** The identity key each person's log showed when this tab last read it from the server, until `forgetKeys`. */
+  private readKeys = new Map<string, string>();
   /** The direct messages of this device: the conversations, files, read markers, search and export (src/lib/e2ee/dm.ts). */
   readonly dm: DirectMessages;
   /** The messages of a server's channels: the server's one group, files, read markers, search and mentions (src/lib/e2ee/channels.ts). */
@@ -399,11 +409,18 @@ export class E2eeEngine {
    * Whether each item is signed by the person it names: the signature has to check against the identity key that person's signed
    * key log shows now, which is the key this device first saw for them (or accepted). A person whose key changed since, or who has
    * no log, fails every item until the change is accepted. The key log is read once for each person, however many items they have.
+   * With `held`, a log this tab has read since it was last told of a change (`forgetKeys`) is not read again.
    */
-  checkAttestations(groupId: string, items: { userId: string; content: Uint8Array; signature: Uint8Array }[]): Promise<boolean[]> {
+  checkAttestations(groupId: string, items: { userId: string; content: Uint8Array; signature: Uint8Array }[], options: { held?: boolean } = {}): Promise<boolean[]> {
     return this.txn("exclusive", async (s) => {
       const keys = new Map<string, Uint8Array | null>();
       for (const userId of new Set(items.map((i) => i.userId))) {
+        const read = options.held ? this.readKeys.get(userId) : undefined;
+        // Only the key this device trusts for the person: one that differs goes the long way and is refused there
+        if (read && read === (userId === s.meta.userId ? toB64u((await this.identity(s)).publicKey) : s.meta.pins[userId]?.identityKey)) {
+          keys.set(userId, fromB64u(read));
+          continue;
+        }
         try {
           const person = userId === s.meta.userId ? await this.ownKeys(s) : await this.contactKeys(s, userId);
           keys.set(userId, fromB64u(person.identityKey));
@@ -461,7 +478,10 @@ export class E2eeEngine {
       state = await foldKeyLog(userId, page.entries, state);
       if (!page.hasMore) break;
     }
-    if (state) s.meta.logs[userId] = state;
+    if (state) {
+      s.meta.logs[userId] = state;
+      this.readKeys.set(userId, state.identityKey);
+    }
     return state;
   }
 
@@ -1341,6 +1361,23 @@ export class E2eeEngine {
     await this.save(s);
   }
 
+  /** Opens one message of the group in the device's epoch, into the inbox; a commit's epoch is taken before this. */
+  private take(s: Session, m: { groupId: string; seq: number; epoch: number; ciphertext: string }): void {
+    const { groupId, seq, epoch } = m;
+    try {
+      const out = s.mls.process(utf8(groupId), fromB64u(m.ciphertext));
+      if (out[0] === KIND.application) s.meta.inbox.push({ groupId, seq, epoch, data: toB64u(out.subarray(1)) });
+    } catch (error) {
+      s.meta.inbox.push({ groupId, seq, epoch, data: null, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  private inbox(s: Session, groupId: string): Received[] {
+    return s.meta.inbox
+      .filter((i) => i.groupId === groupId)
+      .map((i) => ({ seq: i.seq, epoch: i.epoch, plaintext: i.data === null ? null : fromB64u(i.data), ...(i.error ? { error: i.error } : {}) }));
+  }
+
   /** Takes in the commits and messages of the group this device has not seen, in the order the group made them. */
   private async pull(s: Session, groupId: string): Promise<void> {
     const { api } = this.deps;
@@ -1384,12 +1421,7 @@ export class E2eeEngine {
         if (m.epoch >= gm.joinedEpoch) {
           await advanceTo(m.epoch);
           if (gm.removed) break;
-          try {
-            const out = s.mls.process(gid, fromB64u(m.ciphertext));
-            if (out[0] === KIND.application) s.meta.inbox.push({ groupId, seq: m.seq, epoch: m.epoch, data: toB64u(out.subarray(1)) });
-          } catch (error) {
-            s.meta.inbox.push({ groupId, seq: m.seq, epoch: m.epoch, data: null, error: error instanceof Error ? error.message : String(error) });
-          }
+          this.take(s, { groupId, ...m });
         }
         gm.cursor = m.seq;
       }
@@ -1503,9 +1535,39 @@ export class E2eeEngine {
       // What is waiting in the outbox goes only to a group every device of which is certified and that owes no removal an admin has not made.
       if ((gm.unverified ?? []).length === 0 && !gm.removed && !(await this.settleRemovals(s, groupId))) await this.drain(s, groupId);
       await this.save(s);
-      return s.meta.inbox
-        .filter((i) => i.groupId === groupId)
-        .map((i) => ({ seq: i.seq, epoch: i.epoch, plaintext: i.data === null ? null : fromB64u(i.data), ...(i.error ? { error: i.error } : {}) }));
+      return this.inbox(s, groupId);
+    });
+  }
+
+  /**
+   * Takes in a message the live stream carried, with no request to the server. It is taken when it is the very next one, in the
+   * epoch this device is in, and nothing of this device's waits to go to the group; true also for one the device has already gone
+   * through. False says the device has to catch up (`receive`). The server is told how far the device has come at its next
+   * catch-up, which every reconnect of the stream makes.
+   */
+  deliver(message: Delivered): Promise<boolean> {
+    return this.txn("exclusive", async (s) => {
+      const gm = s.meta.groups[message.groupId];
+      if (!gm || gm.removed || gm.pending || s.meta.outbox.some((o) => o.groupId === message.groupId)) return false;
+      if (message.seq <= gm.cursor) return true;
+      if (message.seq !== gm.cursor + 1 || message.epoch !== Number(s.mls.epoch(utf8(message.groupId)))) return false;
+      this.take(s, message);
+      gm.cursor = message.seq;
+      await this.save(s);
+      return true;
+    });
+  }
+
+  /** The messages of the group this device holds and has not acknowledged. Asks the server nothing. */
+  held(groupId: string): Promise<Received[]> {
+    return this.txn("shared", async (s) => this.inbox(s, groupId));
+  }
+
+  /** A person's key log changed (`e2ee.keys.changed`), or, with no one named, changes may have been missed. */
+  forgetKeys(userId?: string): Promise<void> {
+    return this.txn("shared", async () => {
+      if (userId) this.readKeys.delete(userId);
+      else this.readKeys.clear();
     });
   }
 

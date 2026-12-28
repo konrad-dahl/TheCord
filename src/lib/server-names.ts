@@ -10,7 +10,7 @@ import type { Resealed, SealedList } from "@/lib/e2ee/names";
 
 /** The part of the device's `names` this uses: `E2eeClient.names` on the page, `E2eeEngine.names` where there is no worker. */
 export interface NamesDevice {
-  receiveKeys(groupId: string, serverId: string): Promise<unknown>;
+  receiveKeys(groupId: string, serverId: string, options?: { held?: boolean }): Promise<unknown>;
   rotateIfDue(groupId: string, serverId: string): Promise<boolean>;
   resealDue(serverId: string): Promise<boolean>;
   publishKey(groupId: string, serverId: string): Promise<unknown>;
@@ -18,8 +18,8 @@ export interface NamesDevice {
   markResealed(serverId: string, version: number): Promise<void>;
 }
 
-export async function renewServerNames({ serverId, groupId, names, fetch: request = (input, init) => fetch(input, init) }: { serverId: string; groupId: string; names: NamesDevice; fetch?: Fetch }): Promise<void> {
-  await names.receiveKeys(groupId, serverId);
+export async function renewServerNames({ serverId, groupId, names, held, fetch: request = (input, init) => fetch(input, init) }: { serverId: string; groupId: string; names: NamesDevice; held?: boolean; fetch?: Fetch }): Promise<void> {
+  await names.receiveKeys(groupId, serverId, { held });
   await names.rotateIfDue(groupId, serverId);
   if (!(await names.resealDue(serverId))) return;
 

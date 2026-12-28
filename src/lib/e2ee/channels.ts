@@ -360,13 +360,17 @@ export class ChannelMessages {
    * or from two tabs, folds nothing twice. A file of this person's that someone else deleted is removed from the server.
    * `closed` names the private channels: the server's group carries the public ones only, so a message, an edit or a new
    * reaction that names one of these is dropped for good.
+   *
+   * With `held`, what the device already took from the live stream is read and the group is not fetched; the server is asked only
+   * what a delete needs. `closed` is then the page's own list, which may be old, so a message it would drop is not dropped:
+   * the answer is `behind`, and the caller reads again with a fresh list.
    */
-  async receive(serverId: string, options: { closed?: string[] } = {}): Promise<{ channels: string[]; changes: number; rejected: number }> {
+  async receive(serverId: string, options: { closed?: string[]; held?: boolean } = {}): Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean }> {
     const me = await this.engine.whoami();
     const conv = await this.local(serverId);
     if (!(await this.engine.groups()).some((g) => g.groupId === conv.groupId && !g.removed)) throw new ServerGroupUnavailableError();
-    const admins = (await this.api.group(conv.groupId).catch(() => null))?.admins ?? conv.admins;
-    const received = await this.engine.receive(conv.groupId);
+    const { held } = options;
+    const received = held ? await this.engine.held(conv.groupId) : await this.engine.receive(conv.groupId);
     const parsed: { seq: number; from: string; content: Uint8Array; signature: Uint8Array }[] = [];
     let top = 0;
     let rejected = 0;
@@ -384,19 +388,27 @@ export class ChannelMessages {
         rejected++;
       }
     }
-    const verdicts = parsed.length ? await this.engine.checkAttestations(conv.groupId, parsed.map(({ from, content, signature }) => ({ userId: from, content, signature }))) : [];
+    const verdicts = parsed.length ? await this.engine.checkAttestations(conv.groupId, parsed.map(({ from, content, signature }) => ({ userId: from, content, signature })), { held }) : [];
     const valid: { seq: number; from: string; body: Body }[] = [];
+    let behind = false;
     parsed.forEach((p, i) => {
       if (!verdicts[i]) return void rejected++;
       try {
         const body = decodeBody(p.content);
-        if (writesInto(body, options.closed ?? [])) return void rejected++;
+        if (writesInto(body, options.closed ?? [])) {
+          if (held) behind = true;
+          return void rejected++;
+        }
         valid.push({ seq: p.seq, from: p.from, body });
       } catch (error) {
         if (!(error instanceof ProtocolError)) throw error;
         rejected++;
       }
     });
+    if (behind) return { channels: [], changes: 0, rejected: 0, behind };
+    // Who may delete whose message is read from the server's list as it is now
+    const ask = !held || valid.some((v) => v.body.k === "del" && conv.messages[v.body.id]?.from !== v.from);
+    const admins = ask ? (await this.api.group(conv.groupId).catch(() => null))?.admins : undefined;
     // The builds the members' clients report are theirs to keep, whatever the channels do with the rest
     await this.engine.builds.take(
       serverId,
@@ -408,7 +420,7 @@ export class ChannelMessages {
     const changes = await this.updateLocal(serverId, (state, index) => {
       touched.clear();
       orphans.length = 0;
-      state.admins = admins;
+      if (admins) state.admins = admins;
       let n = 0;
       for (const v of valid) {
         if (v.seq <= state.applied) continue;
@@ -521,7 +533,12 @@ export class ChannelMessages {
     const conv = await this.local(serverId);
     const message = conv.messages[messageId];
     if (message?.ch !== channelId) throw new ChannelMessageError("That message is not in this channel");
-    if (message.from !== me.userId && !conv.admins.includes(me.userId)) throw new ChannelMessageError("Only the sender, an owner or a moderator deletes a message");
+    if (message.from !== me.userId) {
+      // The role is asked for now: the list kept here is as old as the last full read of the group
+      const admins = (await this.api.group(conv.groupId)).admins ?? [];
+      await this.updateLocal(serverId, (state) => void (state.admins = admins));
+      if (!admins.includes(me.userId)) throw new ChannelMessageError("Only the sender, an owner or a moderator deletes a message");
+    }
     const body: Body = { k: "del", id: messageId, ts: this.now(), ch: channelId };
     await this.took(serverId, me.userId, body, await this.post(conv.groupId, body));
     if (message.from === me.userId) for (const f of message.files ?? []) await this.files?.remove(f.id).catch(() => undefined);
@@ -575,9 +592,10 @@ export class ChannelMessages {
   /**
    * What is unread, from this device's own opened messages and read markers: per channel the messages of other people after the
    * channel's marker, and how many of them mention this person. `pending` is what the server holds that this device has not opened.
-   * `readable` are the channels the person may read: no other is counted.
+   * `readable` are the channels the person may read: no other is counted. With `held` the server is not asked what it holds, and
+   * `pending` counts only what this device has heard of.
    */
-  async unread(serverId: string, options: { readable?: string[] } = {}): Promise<ServerUnread> {
+  async unread(serverId: string, options: { readable?: string[]; held?: boolean } = {}): Promise<ServerUnread> {
     const me = await this.engine.whoami();
     const conv = await this.local(serverId);
     const markers = await this.dm.markers();
@@ -590,7 +608,7 @@ export class ChannelMessages {
       // An answer to one of this person's own messages (the original is still held)
       if (m.reply && conv.messages[m.reply.id]?.from === me.userId) entry.replies++;
     }
-    const lastSeq = Math.max(conv.lastSeq, (await this.api.group(conv.groupId).catch(() => null))?.lastSeq ?? 0);
+    const lastSeq = Math.max(conv.lastSeq, options.held ? 0 : ((await this.api.group(conv.groupId).catch(() => null))?.lastSeq ?? 0));
     const own = (conv.own ?? []).filter((n) => n > conv.applied && n <= lastSeq).length;
     return { channels, pending: Math.max(0, lastSeq - conv.applied - own) };
   }

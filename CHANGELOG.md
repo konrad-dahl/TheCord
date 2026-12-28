@@ -8,6 +8,8 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- A deploy under way no longer makes the chat show that a version was refused.
+- Signing a build again, on a commit that is tagged already, no longer fails.
 - A request to join an encrypted group can be declined only by the owner or a moderator, or withdrawn by the person who made it. Any member with a device in the group could remove it before.
 - The security email no longer names a place. It was read from request headers that anybody who sends a request can fill in with their own words.
 - A report of a message whose author has since been kicked, banned or has left names that author.
@@ -16,6 +18,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Changed
 
+- A release is built twice, signed and recorded in the public log before the server is asked to run it ([build verification](docs/build-verification.md)).
 - Deleting says that the sign-in is shared with Volonto, Dial-In and Drone Delights, and offers two choices: delete your data on TheCord and keep the sign-in, or delete the sign-in too.
 - A signed-in visitor who only reads has no account row; it is created when they start setting up the second step.
 - Both deletions also remove the newsletter sign-up under the account's address.

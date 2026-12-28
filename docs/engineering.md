@@ -154,7 +154,7 @@ Why these numbers. The service is designed for 100 members in a server. A server
 | `src/styles/theme.scss` | All styling |
 | `prisma` | The schema ([data model](data-model.md)), the migrations and the demo seed |
 | `scripts` | The build manifest and its signature ([build verification](build-verification.md)), and `generate-docs.mjs` |
-| `.github/workflows` | `ci.yml`, `deploy.yml`, `manifest.yml` (signs a deployed build), `reproduce.yml` (builds a commit twice), `outside-check.yml`, `scale.yml` (the large-group test, gates nothing) |
+| `.github/workflows` | `ci.yml`, `deploy.yml` (signs a build, then deploys it), `manifest.yml` (signs a served build, by hand), `reproduce.yml` (builds a commit twice), `outside-check.yml`, `scale.yml` (the large-group test, gates nothing) |
 | `Dockerfile.deploy` | The production image |
 
 `docs/routes.md` and `docs/data-model.md` are written from the code by `pnpm docs:generate`; CI runs `pnpm docs:check` and fails when they differ. A new route handler needs a doc comment whose first sentence says what it does, and a new table or column is described by the `//` comment above it in the schema.

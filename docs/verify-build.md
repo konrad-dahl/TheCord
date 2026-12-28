@@ -19,7 +19,7 @@ A rebuild is only the same build when the inputs are the same. There are four, a
 
 ## Rebuild
 
-1. **Find the commit and the key to compare with.** The signed manifests are on the git tags `build-<sequence>` of the repository, in `build/`. Pick one:
+1. **Find the commit and the key to compare with.** The signed manifests are on the git tags `build-<sequence>` of the repository, in `build/`, one for every build that has been served (`signed-<sequence>` holds the same and is pushed before the deploy). Pick one:
 
    ```
    git clone https://github.com/konrad-dahl/TheCord.git && cd TheCord

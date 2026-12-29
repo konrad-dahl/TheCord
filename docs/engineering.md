@@ -90,7 +90,8 @@ The settings the app reads from its environment, and when each one is needed. Th
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk sign-in, at build and at run | Clerk's publishable key. |
 | `CLERK_SECRET_KEY` | Clerk sign-in | Clerk's secret key. A production process stops at start without it. |
 | `AUTH_ALLOWED_ORIGINS` | production | Comma-separated origins a session token must be issued for, so a token from another app is refused; also the only `Origin` a POST, PUT, PATCH or DELETE under `/api` is accepted from. A production process stops at start without it. |
-| `TWO_FACTOR_KEY` | always (every sign-in but the demo login of a development process) | 32 random bytes as base64 (`openssl rand -base64 32`), kept stable: it seals the authenticator secrets, keys the hash of the backup codes and signs the proof cookie, each with its own derived key. Losing or changing it turns every authenticator app off in effect (the secrets cannot be opened) and ends every proof. Without it a request that needs the second factor is answered 503. |
+| `TWO_FACTOR_KEY` | always (every sign-in but the demo login of a development process) | 32 random bytes as base64 (`openssl rand -base64 32`): it seals the authenticator secrets, keys the hash of the backup codes and signs the proof cookie and the chat origin's ticket and cookie, each with its own derived key. Losing it, or changing it without listing the old one, turns every authenticator app off in effect (the secrets cannot be opened) and ends every proof. Without it a request that needs the second factor is answered 503. |
+| `TWO_FACTOR_KEY_PREVIOUS` | while `TWO_FACTOR_KEY` is being changed | The key `TWO_FACTOR_KEY` held before ([changing the key](#changing-the-application-key)). Nothing new is sealed or signed with it. A value that is not 32 bytes of base64 is answered 503 like a missing key. |
 | `CALLER_HASH_KEY` | production | A server secret of 32 characters or more (`openssl rand -base64 32`) that keys the HMAC-SHA-256 of the caller's address in the newsletter sign-up's rate counter (`callerKey`, `src/lib/beta.ts`). A production process stops at start without it. Development and the tests use a fixed value. Changing it makes the stored counters stop matching, which costs nothing: a counter is deleted a day after its window ends. |
 | `WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGINS` | passkeys | The relying party id (the host name, `thecord.konradsystems.se` in production, `localhost` otherwise) and the comma-separated origins a passkey may be used from (`https://<id>` in production, `http://localhost:3000` otherwise). A passkey is bound to the id, so changing it orphans every registered passkey. With the chat origin on (`E2EE_ENABLED=true` and `CHAT_ORIGIN`) the chat origin is added to the origins by the code, so a passkey works there under the same id. |
 | `E2EE_ENABLED` | end-to-end encryption | `true` turns on the routes under `/api/e2ee` ([the store](architecture.md#end-to-end-encryption-store)), the browser package and its screens, and the encrypted service's legal texts. Unset, every one of those routes answers 404 and nothing changes. |
@@ -107,6 +108,24 @@ The settings the app reads from its environment, and when each one is needed. Th
 | `UPLOADS_DIR` | production | The folder the uploaded files are written to: `/data/uploads` in the container, a volume on the host. Without it (development, the tests) a folder under the system's temporary directory is used, and a production process says in its log that the files will be lost on a restart. A reverse proxy in front has to let a 25 MB request body through. |
 | `SITE_OWNER_CLERK_IDS` | reports of direct messages | One Clerk user id (`user_…`), or several separated by commas, of the people who run the site and read the [reports no server's moderators can](architecture.md#roles-and-permissions-rbac). Without it nobody does. |
 | `AUTH_DEMO_IN_PRODUCTION` | demo in production | Of no use any more: a production build holds no demo login (the cookie resolver, the `/demo` routes and the switcher are cut out of it), so a production process has no demo users whatever it is told. The kit still refuses `AUTH_MODE=demo` in production without it. |
+
+### Changing the application key
+
+1. Set `TWO_FACTOR_KEY` to a new key and `TWO_FACTOR_KEY_PREVIOUS` to the old one, and restart. Nobody is signed out, and authenticator apps and backup codes keep working. An authenticator secret is sealed again under the new key the next time a code from it is taken.
+2. Keep the old key listed for at least seven days, the longest a cookie of the chat origin lasts.
+3. Before removing it, count the authenticator apps that still need it. A sealed secret ends in the id of its key; this prints the id of the current one:
+
+   ```sh
+   node -p "Buffer.from(require('crypto').hkdfSync('sha256', Buffer.from(process.env.TWO_FACTOR_KEY, 'base64'), Buffer.alloc(0), 'thecord:2fa:key-id', 6)).toString('base64url')"
+   ```
+
+   ```sql
+   SELECT count(*) FROM "TwoFactor" WHERE "confirmedAt" IS NOT NULL AND split_part("secret", '.', 5) <> '<id>';
+   ```
+
+4. Remove `TWO_FACTOR_KEY_PREVIOUS` and restart. The apps counted in step 3 stop working, and so do unused backup codes made before the change: only their hashes are kept, so they cannot be moved to the new key. Somebody who has nothing else (no passkey, no newer codes) cannot pass the second step after this, so leave the old key listed for as long as the count is not zero.
+
+If the old key has leaked, whoever holds it can sign a proof for as long as it is listed. Leaving it out ends that at once, at the price described in step 4.
 
 ## Limits
 

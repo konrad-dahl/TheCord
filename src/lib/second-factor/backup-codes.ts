@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { BACKUP_CODE_COUNT } from "./config";
-import { mac } from "./crypto";
+import { acceptedMacs, mac } from "./crypto";
 
 // No 0, 1, i, l or o: a code read off a sheet of paper has no look-alikes.
 const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -23,4 +23,10 @@ export const normalizeBackupCode = (code: string): string => code.toLowerCase().
 
 export const looksLikeBackupCode = (code: string): boolean => normalizeBackupCode(code).length === 10;
 
-export const hashBackupCode = (userId: string, code: string): string => mac("backup-code", `${userId}:${normalizeBackupCode(code)}`);
+const hashed = (userId: string, code: string): string => `${userId}:${normalizeBackupCode(code)}`;
+
+/** The hash a new code is stored as. */
+export const hashBackupCode = (userId: string, code: string): string => mac("backup-code", hashed(userId, code));
+
+/** Every hash a typed code may be stored as. The code itself is not kept, so one made under the previous key keeps that key's hash. */
+export const backupCodeHashes = (userId: string, code: string): string[] => acceptedMacs("backup-code", hashed(userId, code));

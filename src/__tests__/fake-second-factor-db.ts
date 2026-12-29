@@ -7,6 +7,7 @@ const matches = (row: Row, where: Row): boolean =>
     if (key === "userId_purpose") return row.userId === (condition as Row).userId && row.purpose === (condition as Row).purpose;
     if (condition !== null && typeof condition === "object" && !(condition instanceof Date)) {
       const c = condition as Row;
+      if ("in" in c) return (c.in as unknown[]).includes(row[key]);
       if ("lt" in c) return row[key] !== null && row[key] !== undefined && (row[key] as number) < (c.lt as number);
       if ("not" in c) return row[key] !== c.not;
     }

@@ -1,5 +1,5 @@
 import { FRESH_PROOF_MS, PROOF_COOKIE, PROOF_RENEW_AFTER_MS, SESSION_PROOF_MS } from "./config";
-import { mac, safeEqual } from "./crypto";
+import { mac, verifyMac } from "./crypto";
 
 /**
  * The proof that a Clerk session passed the second factor: a signed, HTTP-only cookie that names the person and the Clerk
@@ -28,7 +28,7 @@ export const signProof = encode;
 function decode(value: string): Proof | null {
   const [body, signature, extra] = value.split(".");
   if (!body || !signature || extra !== undefined) return null;
-  if (!safeEqual(signature, mac("proof-cookie", body))) return null;
+  if (!verifyMac("proof-cookie", body, signature)) return null;
   try {
     const [version, userId, sessionId, verifiedAt, renewedAt] = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as unknown[];
     if (version !== 1 || typeof userId !== "string" || typeof sessionId !== "string" || typeof verifiedAt !== "number" || typeof renewedAt !== "number") return null;

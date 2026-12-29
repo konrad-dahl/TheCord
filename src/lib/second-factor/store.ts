@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { BACKUP_CODE_COUNT, CHALLENGE_TTL_MS, LOCK_MS, MAX_CODE_ATTEMPTS } from "./config";
-import { newBackupCodes, hashBackupCode, looksLikeBackupCode } from "./backup-codes";
-import { open, seal } from "./crypto";
+import { newBackupCodes, hashBackupCode, backupCodeHashes, looksLikeBackupCode } from "./backup-codes";
+import { open, seal, sealedWithCurrentKey } from "./crypto";
 import { matchTotp, newTotpSecret } from "./totp";
 import { newChallenge } from "./webauthn";
 import { recordFactorChange } from "./events";
@@ -88,17 +88,21 @@ export async function checkCode(userId: string, code: string, now: Date, options
   const text = code.trim();
   if (looksLikeBackupCode(text) && !/^\d{6}$/.test(text)) {
     if (options.backup === false || !row.confirmedAt) return failed(userId, now, origin);
-    const used = await prisma.twoFactorBackupCode.updateMany({ where: { userId, hash: hashBackupCode(userId, text), usedAt: null }, data: { usedAt: now } });
+    const used = await prisma.twoFactorBackupCode.updateMany({ where: { userId, hash: { in: backupCodeHashes(userId, text) }, usedAt: null }, data: { usedAt: now } });
     if (used.count !== 1) return failed(userId, now, origin);
     // A backup code is the way in when the app is lost, and a strong sign of trouble when it is not the person: it is told
     await recordFactorChange(userId, "BACKUP_CODE_USED", { origin });
     return succeeded(userId);
   }
-  const step = matchTotp(open(row.secret, userId), text.replace(/\s/g, ""), now.getTime(), row.lastUsedStep);
+  const secret = open(row.secret, userId);
+  const step = matchTotp(secret, text.replace(/\s/g, ""), now.getTime(), row.lastUsedStep);
   if (step === null) return failed(userId, now, origin);
   // The step is written only if nobody got to it first: two requests with the same code cannot both pass.
   const claimed = await prisma.twoFactor.updateMany({ where: { userId, OR: [{ lastUsedStep: null }, { lastUsedStep: { lt: step } }] }, data: { lastUsedStep: step } });
-  return claimed.count === 1 ? succeeded(userId) : failed(userId, now, origin);
+  if (claimed.count !== 1) return failed(userId, now, origin);
+  // Sealed again under the current key, unless a new enrolment has replaced the secret since it was read
+  if (!sealedWithCurrentKey(row.secret)) await prisma.twoFactor.updateMany({ where: { userId, secret: row.secret }, data: { secret: seal(secret, userId) } });
+  return succeeded(userId);
 }
 
 /** Starts (or restarts) an enrolment: a new secret, kept sealed and unconfirmed. Refused when the factor is already on. */

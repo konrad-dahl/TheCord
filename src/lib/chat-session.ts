@@ -7,7 +7,7 @@
 // shown on the main origin, and the chat origin writes its own proof cookie from them (src/app/chat-session/route.ts).
 import { createHash, randomBytes } from "node:crypto";
 import { clerkApi, type ClerkSessionAnswer } from "./clerk-api";
-import { mac, safeEqual } from "./second-factor/crypto";
+import { mac, verifyMac } from "./second-factor/crypto";
 
 /** The chat origin's session cookie. The name is written out where it is set, because src/site/storage.ts lists every cookie by its literal name. */
 export const CHAT_SESSION_COOKIE = "thecord_chat";
@@ -61,7 +61,7 @@ function seal(purpose: keyof typeof SHAPES, fields: unknown[]): string {
 function open(purpose: keyof typeof SHAPES, value: string): unknown[] | null {
   const [body, signature, extra] = value.split(".");
   if (!body || !signature || extra !== undefined) return null;
-  if (!safeEqual(signature, mac(purpose, body))) return null;
+  if (!verifyMac(purpose, body, signature)) return null;
   try {
     const fields = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
     const shape = SHAPES[purpose];

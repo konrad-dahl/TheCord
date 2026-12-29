@@ -47,6 +47,7 @@ import {
   WELCOME_MAX_BYTES,
 } from "@/lib/e2ee-server/limits";
 import { groupFor } from "@/lib/e2ee-server/access";
+import { resetLimits } from "@/lib/limits";
 import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
 import { createHash } from "node:crypto";
 
@@ -149,6 +150,7 @@ describe("devices and certificates", () => {
     for (let i = 0; i < MAX_LIVE_DEVICES; i++) made.push(await register("alice"));
     expect((await call(devices.POST, "alice", { method: "POST", url: `${BASE}/devices`, body: makeDevice() })).status).toBe(409);
     expect((await call(device.DELETE, "alice", { method: "DELETE", url: `${BASE}/devices/${made[0].deviceId}`, params: { deviceId: made[0].deviceId } })).status).toBe(200);
+    resetLimits(); // the day's registrations are used up too, which is a rule of its own
     expect((await call(devices.POST, "alice", { method: "POST", url: `${BASE}/devices`, body: makeDevice() })).status).toBe(201);
   });
 
@@ -445,7 +447,7 @@ describe("groups, commits and the epoch compare-and-swap", () => {
     expect((await addDevice("alice", a, loose, 1, { ...makeDevice() })).status).toBe(400); // a device that does not exist
   });
 
-  it("lets a person remove their own devices, an owner remove anyone's, and refuses a guest removing someone else's", async () => {
+  it("lets an owner remove anyone's device, and refuses a guest removing someone else's or their own", async () => {
     const { a, b, groupId } = await pair();
     const c = await register("carol");
     expect((await addDevice("alice", a, groupId, 1, c)).status).toBe(201);
@@ -454,7 +456,8 @@ describe("groups, commits and the epoch compare-and-swap", () => {
     expect((await remove("bob", b, 2, [c.deviceId])).status).toBe(403);
     expect((await remove("bob", b, 2, [randomUUID()])).status).toBe(400);
     expect((await remove("alice", a, 2, [c.deviceId])).status).toBe(201); // the owner
-    expect((await remove("bob", b, 3, [b.deviceId])).status).toBe(201); // himself
+    expect((await remove("bob", b, 3, [b.deviceId])).status).toBe(403); // himself
+    expect((await remove("alice", a, 3, [b.deviceId])).status).toBe(201);
     expect(db.current.tables.e2eeGroupMember.rows.map((r) => r.deviceId)).toEqual([a.deviceId]);
     // out of the list means out of the group's data
     expect((await call(group.GET, "bob", { url: `${BASE}/groups/${groupId}`, params: { groupId } })).status).toBe(404);

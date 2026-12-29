@@ -4,7 +4,7 @@
 // and does what EncryptedServerWorkspace does with it (readServerGroup, then the open channel and what is unread), and every
 // request it makes is counted. A device that is up to date needs none, however many devices are in the group.
 //
-// The scale run (`pnpm run test:scale`) takes 100 devices: 10 members with 10 each, the most a person may have. It takes
+// The scale run (`pnpm run test:scale`) takes 100 devices: 20 members with 5 each, the most a person may have. It takes
 // minutes, so every other run holds the same count with 20 devices.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
@@ -27,8 +27,8 @@ vi.mock("@/lib/auth", () => ({
 
 import { routeFetch } from "./e2ee-route-fetch";
 
-const MEMBERS = process.env.E2EE_SCALE ? 10 : 2;
-const DEVICES_EACH = 10;
+const MEMBERS = process.env.E2EE_SCALE ? 20 : 4;
+const DEVICES_EACH = 5;
 const MESSAGES = 3;
 const SERVER = "5ca1e100-0000-4000-8000-000000000001";
 const CHANNEL = "5ca1e100-0000-4000-8000-000000000002";

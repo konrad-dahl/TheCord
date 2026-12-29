@@ -49,7 +49,8 @@ export function budgetRefusal(used: Usage, size: number): string | null {
 const globalForBudget = globalThis as unknown as { thecordBudgetLocks?: Map<string, Promise<unknown>> };
 const tails: Map<string, Promise<unknown>> = (globalForBudget.thecordBudgetLocks ??= new Map());
 
-async function withLock<T>(key: string, work: () => Promise<T>): Promise<T> {
+/** Runs `work` after whatever else holds `key` in this process. */
+export async function withLock<T>(key: string, work: () => Promise<T>): Promise<T> {
   const before = tails.get(key) ?? Promise.resolve();
   const run = before.then(work, work);
   const tail = run.catch(() => undefined);

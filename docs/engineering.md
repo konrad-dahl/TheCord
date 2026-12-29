@@ -131,6 +131,14 @@ One person cannot flood the app. Every number is a named constant in `src/lib/li
 | Presses of an invite's join button (a wrong token counts) | 10 per 10 minutes per person, in the database | `JOIN_RATE` |
 | Previews of an invite | 30 per minute per person, in memory | `PREVIEW_RATE` |
 
+The encrypted groups have their own numbers, in `src/lib/e2ee-server/limits.ts`. These are the ones that stop a person wearing a group out, beside [who may commit](architecture.md#private-channels-as-groups):
+
+| Limit | Value | Constant |
+| --- | --- | --- |
+| Live devices of one person (more from before are kept) | 5 | `MAX_LIVE_DEVICES` |
+| Devices one person registers | 5 per 24 hours, in memory | `DEVICE_REGISTRATION_RATE` |
+| Devices in one group | 250; a second or later device of a person only while a seat stays for everyone who has none | `MAX_GROUP_DEVICES` |
+
 A person who types and reacts at a normal pace reaches none of them. A stream the server closes for a newer one is sent one last event, `stream.superseded`, first. The tab that held it keeps the messages it shows, makes no new stream and fetches nothing on a timer, so six tabs open to one server do not take streams from each other in turn. It connects again, and fetches the page, when the tab is shown (`visibilitychange`) or the person acts in it (opens a channel or jumps to a message); that then closes the oldest of the others once, and they wait the same way. The two caps are checked under a lock on the row they count against (the person's, the server's), so two creates at once cannot both pass.
 
 ### Storage limits

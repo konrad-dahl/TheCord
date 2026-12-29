@@ -17,6 +17,9 @@ export class ApiError extends Error {
 /** The group takes nothing more: its channel was made public, or the server's owner restarted it. */
 export const isGroupClosed = (error: unknown): boolean => error instanceof ApiError && error.status === 409 && error.body.code === "group_closed";
 
+/** The group has no seat for what a commit adds: it is at its size, or what is left is kept for people with no device in it. */
+export const isGroupFull = (error: unknown): boolean => error instanceof ApiError && error.status === 409 && error.body.code === "group_full";
+
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface KeyPackageUpload {
@@ -210,11 +213,14 @@ export class E2eeApi {
   async commitsAfter(groupId: string, epoch: number, limit = 100): Promise<{ epoch: number; commits: StoredCommit[]; hasMore: boolean }> {
     return (await this.call<{ epoch: number; commits: StoredCommit[]; hasMore: boolean }>("GET", `/groups/${groupId}/commits?after=${epoch}&limit=${limit}`)).data;
   }
-  /** `{ ok: true, epoch }` when stored, `{ ok: false, epoch }` when the group has moved on (409). A closed group throws (`isGroupClosed`). */
+  /**
+   * `{ ok: true, epoch }` when stored, `{ ok: false, epoch }` when the group has moved on (409). A closed group throws
+   * (`isGroupClosed`), and so does a group with no seat for the devices (`isGroupFull`).
+   */
   async postCommit(groupId: string, body: CommitBody): Promise<{ ok: boolean; epoch: number }> {
     const where = `/groups/${groupId}/commits`;
     const { status, data } = await this.call<{ epoch: number; code?: string }>("POST", where, body, [409]);
-    if (data.code === "group_closed") throw new ApiError(status, data, `POST ${where}`);
+    if (data.code === "group_closed" || data.code === "group_full") throw new ApiError(status, data, `POST ${where}`);
     return { ok: status !== 409, epoch: data.epoch };
   }
 

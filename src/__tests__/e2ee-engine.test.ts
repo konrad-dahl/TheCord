@@ -137,7 +137,8 @@ describe("three people and a lost race", () => {
     const { a, b, groupId } = await twoInAGroup();
     const c = await openTab(newBrowser(), asUser(service, "carol"), { profile: "carol" });
     await provision(c);
-    // Alice and Bob each add Carol's device at once; the group takes one commit per epoch.
+    // Alice and Bob, a moderator, each add Carol's device at once; the group takes one commit per epoch.
+    service.addMember("s1", "bob", "MODERATOR");
     const results = await Promise.allSettled([a.addDevices(groupId, "carol"), b.addDevices(groupId, "carol")]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
     const added = results.map((r) => (r as PromiseFulfilledResult<{ added: string[] }>).value.added.length).sort();

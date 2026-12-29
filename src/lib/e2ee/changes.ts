@@ -18,7 +18,8 @@
  * device last saw count beside the present ones, and once the group has gone on two more things stand:
  *  - an addition the server still lists as made by that very commit: it took it under its own rules;
  *  - in a group of a server, an unlisted addition by somebody who has left: nothing is left to ask about them, and the leaf is
- *    owed a removal, which is made before anything is sent (`settleRemovals` in engine.ts).
+ *    owed a removal, which an owner's or a moderator's device makes; a device that never looked at the leaf sends nothing to the
+ *    group until then (`settleRemovals` in engine.ts).
  */
 import type { GroupState } from "./api";
 import { readFrames, text, toB64u } from "./bytes";

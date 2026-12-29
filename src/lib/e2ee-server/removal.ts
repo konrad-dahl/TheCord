@@ -11,7 +11,8 @@ import { publishToUsers } from "@/lib/realtime/direct";
  * of the group still holds their leaves. Only a device of the group can take them out (the server cannot make a commit), so the
  * server keeps the list of what is owed (`pendingRemovals`) and tells the admins (`announceRemovals`). Any device of the group
  * may make the Remove commit: an admin's when it is told, anyone's before it next sends or when it next reads. The group then
- * moves to the next epoch, which the removed person never gets.
+ * moves to the next epoch, which the removed person never gets. A leaf the server has no row for any more (a revoked device, a
+ * deleted account) is not on that list, and only an admin's device takes it out (the commit route).
  */
 
 type Db = Pick<Prisma.TransactionClient, "member" | "channelMember" | "e2eeGroupMember" | "e2eeGroup" | "e2eePendingJoin">;
@@ -31,7 +32,7 @@ export interface GroupFacts {
  */
 const listedChannel = (group: GroupFacts): string | null => group.channelId ?? (group.restartedAt ? (group.closedChannelId ?? null) : null);
 
-/** The owner and the moderators make the commits that add people to a group of a server, and take other people out of it. */
+/** The owner and the moderators make the commits of a group of a server; anyone else only what the commit route leaves to them. */
 export const isAdminRole = (role: string): boolean => role === "OWNER" || role === "MODERATOR";
 
 /**
@@ -87,6 +88,17 @@ export function readableBy(userId: string): Prisma.E2eeGroupWhereInput {
       { server: inServer, restartedAt: { not: null }, closedChannel: listed },
     ],
   };
+}
+
+/**
+ * How many of the people who qualify for a group of a server have no device among `seated`: the people a seat is kept for, so
+ * that further devices of others do not fill the group before each of them has had their first in.
+ */
+export async function peopleWithoutSeat(db: Db, group: GroupFacts, seated: ReadonlySet<string>): Promise<number> {
+  if (!group.serverId) return 0;
+  const members = await db.member.findMany({ where: { serverId: group.serverId }, select: { userId: true } });
+  const without = members.map((m) => m.userId).filter((id) => !seated.has(id));
+  return (await qualifying(db, group, without)).size;
 }
 
 export interface PendingRemoval {

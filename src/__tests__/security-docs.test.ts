@@ -59,7 +59,7 @@ describe("docs/security", () => {
     expect(wasm).toContain("padding_size(64)");
     expect(wasm).toContain("MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519");
     expect(wasm).toMatch(/MAX_PAST_EPOCHS: usize = 8;/);
-    expect(limits).toContain("MAX_LIVE_DEVICES = 10");
+    expect(limits).toContain("MAX_LIVE_DEVICES = 5");
     expect(limits).toContain("BLOB_MAX_BYTES = 960 * 1024");
     expect(limits).toContain("BLOB_QUOTA_BYTES = 256 * 1024 * 1024");
     expect(limits).toContain("BLOB_QUOTA_COUNT = 1000");

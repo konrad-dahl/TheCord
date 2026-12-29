@@ -33,7 +33,7 @@ import type { MemberRole } from "@prisma/client";
  * runs where the keys are, in the worker.
  *
  *  - Whoever may commit in the group (an owner or a moderator of the server) makes it and adds the members' devices; a member's
- *    device asks to be added and is admitted, or is added by another device of the same person.
+ *    device asks to be added and is admitted by theirs. With no admin's device in the group, another device of the same person adds it.
  *  - A person who joins a server reads nothing from before: the keys of earlier epochs are never given to a joiner.
  *  - Messages are kept on this device only, sealed, one record per server with its search index. Search and mentions are computed
  *    from the decrypted text here; the server never sees a word of either.
@@ -49,7 +49,7 @@ import type { MemberRole } from "@prisma/client";
  */
 
 export class ServerGroupUnavailableError extends Error {
-  constructor(message = "This device is not in the server's group yet: an owner, a moderator or another device of yours has to add it") {
+  constructor(message = "This device is not in the server's group yet: an owner or a moderator has to add it") {
     super(message);
     this.name = "ServerGroupUnavailableError";
   }
@@ -228,6 +228,8 @@ export interface OpenResult {
   made: boolean;
   /** Members this device could not add (no device, a key that changed, a device no signed list stands behind). */
   skipped: string[];
+  /** The devices that had asked to join and were added by this call. */
+  admitted?: string[];
   /** The restarts by the server's owner that this person was there for. */
   restarted?: Restarted[];
   /** The group this device reads from now takes the place of one that was restarted. */
@@ -297,8 +299,10 @@ export class ChannelMessages {
    * else) and adds the members' devices; anyone else is told there is none (`groupId: null`) and opens it again when an admin has
    * made it. A group that was made and never stored (a page closed half way) is finished, or replaced, by a device of the account
    * that made it. With a group this device is not in, it asks to be added (the admins are told; nothing polls) and takes its welcome
-   * when it arrives. A device in the group that may commit adds the devices of members that are not in it yet and makes the commit
-   * for whoever has left; any other device adds only the other devices of its own person. `members` are the server's members' ids
+   * when it arrives. A device in the group that may commit (an owner's or a moderator's) adds the devices of members that are not in
+   * it yet, makes the commit for whoever has left and admits the devices that asked while no page of an admin's was open
+   * (`admitted`); any other device adds nothing, unless no admin has a device in the group: then the other devices of its own
+   * person. `members` are the server's members' ids
    * (the page has the list). Where the group this device read from has been restarted, what it still holds is read first
    * (`closed` as in `receive`), and messages that waited for it go to the new one.
    */
@@ -339,6 +343,16 @@ export class ChannelMessages {
     const state = await this.api.group(groupId);
     if ((state.pendingRemovals?.length ?? 0) > 0 && (state.admins ?? []).includes(me.userId)) await this.engine.applyRemovals(groupId).catch((error) => unlessRefused(error, null));
     const admins = state.admins ?? [];
+    // A request to join that came while no page of an admin's was listening is answered now. Opening does not fail with it
+    let admitted: string[] = [];
+    if (admins.includes(me.userId)) {
+      try {
+        admitted = (await this.engine.admitPending(groupId)).added;
+      } catch (error) {
+        if (!(error instanceof ApiError || error instanceof RefusedChangeError)) throw error;
+        console.error("Failed to admit the devices that asked to join:", error);
+      }
+    }
     // 0, or where the restarted group before this one stopped
     const from = state.firstSeq ?? 0;
     const { previous, followed } = await this.engine.localUpdate<{ previous?: string; followed?: boolean }>(this.record(serverId), (current) => {
@@ -353,7 +367,7 @@ export class ChannelMessages {
     });
     if (followed) await this.engine.names.groupReplaced(serverId);
     if (previous) await this.moveWaiting(serverId, previous, groupId, me.userId, options.closed);
-    return { groupId, joined: true, made, skipped, ...told, ...(from ? { replaced: true as const } : {}) };
+    return { groupId, joined: true, made, skipped, ...told, ...(admitted.length ? { admitted } : {}), ...(from ? { replaced: true as const } : {}) };
   }
 
   /** Whether the group this device reads the server from is no longer the standing one. */
@@ -405,15 +419,17 @@ export class ChannelMessages {
 
   /**
    * Adds the devices of people to the group: for an admin's device, every member named that is not in it (or, with `all`, every one
-   * whose devices may be missing); for another device, this person's own devices only. Answers the people it could not add.
+   * whose devices may be missing) and this person's own; for another device, this person's own, and only when no admin has a
+   * device in the group (with one there, the device asks and is admitted). Answers the people it could not add.
    */
   private async addMissing(groupId: string, myUserId: string, members: string[], all: boolean): Promise<string[]> {
     const state = await this.api.group(groupId);
-    const admin = (state.admins ?? []).includes(myUserId);
+    const admins = state.admins ?? [];
+    const admin = admins.includes(myUserId);
     const have = new Set(state.devices.map((d) => d.userId));
     const wanted = admin ? members.filter((id) => id !== myUserId && (all || !have.has(id))) : [];
     const skipped: string[] = [];
-    for (const userId of [...wanted, myUserId]) {
+    for (const userId of admin || admins.length === 0 ? [...wanted, myUserId] : []) {
       try {
         await this.engine.addDevices(groupId, userId);
       } catch (error) {

@@ -1,4 +1,4 @@
-import { ApiError, isGroupClosed, type CommitBody, type E2eeApi, type GroupState, type StoredCommit } from "./api";
+import { ApiError, isGroupClosed, isGroupFull, type CommitBody, type E2eeApi, type GroupState, type StoredCommit } from "./api";
 import { equalBytes, fromB64u, putFrames, readFrames, text, toB64u, utf8 } from "./bytes";
 import { readChange, refusalOf, type Leaf, type Listing } from "./changes";
 import { decodeRequest, encodeRequest, EnrolmentError, newEphemeral, normalizeCode, openAnswer, REQUEST_NONCE_BYTES, requestCode, requireFresh, sealAnswer } from "./enrol";
@@ -262,7 +262,8 @@ const emptyMeta = (): Meta => ({ v: 1, deviceId: "", pins: {}, logs: {}, verifie
 /** A state written before identities existed has none of the newer fields. */
 const normalize = (m: Meta): Meta => ({ ...emptyMeta(), ...m });
 
-const MAX_DEVICES = 10;
+/** As many devices as the server registers for one person (MAX_LIVE_DEVICES). */
+const MAX_DEVICES = 5;
 
 /**
  * The end-to-end encryption of one device (one profile) in the browser. Everything it does runs under the profile's Web Lock
@@ -653,8 +654,9 @@ export class E2eeEngine {
       }
       s.meta.identitySeed = setup.seed;
       s.meta.pins[userId] = { identityKey: toB64u(identity.publicKey), verified: true, firstSeen: this.deps.now?.() ?? Date.now() };
-      await this.register(s);
+      // First the old devices: they would count against the new one's place
       if (started) await this.revokeOtherDevices(s);
+      await this.register(s);
       s.meta.setup = undefined;
       await this.save(s);
       await this.ensureKeyPackages(s);
@@ -718,8 +720,9 @@ export class E2eeEngine {
     await this.save(s);
     const mine: ListedDevice = { deviceId: s.meta.deviceId, deviceKey: this.deviceKey(s) };
     await this.publishList(s, identity, (current) => [...(options.revokeOthers ? [] : current.filter((d) => d.deviceId !== mine.deviceId)), mine]);
-    await this.register(s);
+    // First the old devices: they would count against this one's place
     if (options.revokeOthers) await this.revokeOtherDevices(s);
+    await this.register(s);
     await this.ensureKeyPackages(s);
     await this.joinWelcomes(s);
     return { deviceId: s.meta.deviceId };
@@ -737,7 +740,8 @@ export class E2eeEngine {
       if (!keys || keys.identityKey !== toB64u(identity.publicKey)) throw new IdentityReplacedError();
       const current = keys.devices.map((d) => ({ deviceId: d.deviceId, deviceKey: fromB64u(d.deviceKey) }));
       const next = change(current);
-      if (next.length > MAX_DEVICES) throw new Error(`A person can have at most ${MAX_DEVICES} devices`);
+      // Only growth is refused: a person who has more from before can still take one away
+      if (next.length > MAX_DEVICES && next.length > current.length) throw new Error(`A person can have at most ${MAX_DEVICES} devices`);
       const entry = await signLogEntry(identity, { kind: LOG_KIND.devices, userId, version: keys.version + 1, devices: next, at: this.deps.now?.() ?? Date.now() });
       const done = await api.appendKeyLog(keys.head, toB64u(entry));
       if (done.ok) return (await this.personKeys(s, userId)) as PersonKeys;
@@ -881,7 +885,8 @@ export class E2eeEngine {
   /**
    * Takes one of the person's other devices out of their signed list, revokes it at the server and takes its key out of the groups
    * this device is in, so what is sent there from now on is not for it. `pending` counts the groups where that last step failed:
-   * they keep the key until a member's device commits the removal (the server tells the admins of a server's groups).
+   * they keep the key until another device commits the removal: in a server's group an owner's or a moderator's, which the server
+   * tells.
    */
   async revokeDevice(deviceId: string): Promise<{ pending: number }> {
     await this.txn("exclusive", async (s) => {
@@ -1144,7 +1149,7 @@ export class E2eeEngine {
     return out;
   }
 
-  /** Asks to be added to a group of a server this person is in; a member admits it with `admitPending`. */
+  /** Asks to be added to a group of a server this person is in; an owner's or a moderator's device admits it with `admitPending`. */
   requestJoin(groupId: string): Promise<void> {
     return this.txn("shared", async (s) => this.deps.api.requestJoin(groupId, s.meta.deviceId));
   }
@@ -1181,8 +1186,10 @@ export class E2eeEngine {
     const { api } = this.deps;
     let added: string[] = [];
     let missing: string[] = [];
+    let most = Number.MAX_SAFE_INTEGER;
+    let tried = 0;
     const keys = await this.contactKeys(s, userId);
-    const epoch = await this.commitLoop(s, groupId, async () => {
+    const build = async () => {
       added = [];
       missing = [];
       const inGroup = new Set((await api.group(groupId)).devices.map((d) => d.deviceId));
@@ -1191,7 +1198,8 @@ export class E2eeEngine {
         const refused = deviceIds.filter((id) => !certificates.has(id));
         if (refused.length > 0) throw new DeviceNotCertifiedError(`The signed device list of the person does not name ${refused.length === 1 ? "a device" : "devices"} the server offered`);
       }
-      const wanted = (deviceIds ?? [...certificates.keys()]).filter((id) => !inGroup.has(id));
+      const wanted = (deviceIds ?? [...certificates.keys()]).filter((id) => !inGroup.has(id)).slice(0, most);
+      tried = wanted.length;
       if (wanted.length === 0) return null;
       const claimed = await api.claim(userId, wanted);
       missing = claimed.missing;
@@ -1204,7 +1212,16 @@ export class E2eeEngine {
       added = claimed.devices.map((d) => d.deviceId);
       // One welcome serves every device the commit adds (RFC 9420): it is sent once, with the devices it is for
       return { commit, welcome: toB64u(welcome), adds: claimed.devices.map((d) => ({ deviceId: d.deviceId })), removes: [] as string[] };
-    });
+    };
+    let epoch: number;
+    try {
+      epoch = await this.commitLoop(s, groupId, build);
+    } catch (error) {
+      // A person with no device in a group that is nearly full gets one in; the further ones are what the seats are kept from
+      if (!isGroupFull(error) || tried < 2) throw error;
+      most = 1;
+      epoch = await this.commitLoop(s, groupId, build);
+    }
     return { epoch, added, missing };
   }
 
@@ -1258,6 +1275,10 @@ export class E2eeEngine {
     return { owed: [...owed], pending };
   }
 
+  /**
+   * Commits what is owed, as far as this device may. In a server's group a member's commit has to name a device the server
+   * lists, so leaves it has no row for (a revoked device, a deleted account) wait for an admin's unless they go along with one.
+   */
   private async removeOwed(s: Session, groupId: string): Promise<{ epoch: number; removed: string[] }> {
     const removed: string[] = [];
     const gid = utf8(groupId);
@@ -1271,11 +1292,13 @@ export class E2eeEngine {
         const { owed } = await this.owedRemovals(s, groupId);
         const inTree = new Set(readFrames(s.mls.members(gid)).map(text));
         const going = owed.filter((id) => inTree.has(id)).slice(0, 100);
-        if (going.length === 0) return null;
+        // A leaf no row of the server's names is out of the tree by the commit and in no list of the server's to leave
+        const removes = going.filter((id) => roster.has(id));
+        const mayNot = !!this.group(s, groupId).serverId && !(state.admins ?? []).includes(this.userId(s)) && removes.length === 0;
+        if (going.length === 0 || mayNot) return null;
         took = going;
         const [commit] = readFrames(s.mls.remove_members(gid, putFrames(going.map(utf8))));
-        // A leaf no row of the server's names is out of the tree by the commit and in no list of the server's to leave
-        return { commit, adds: [], removes: going.filter((id) => roster.has(id)) };
+        return { commit, adds: [], removes };
       });
       if (took.length === 0) break;
       removed.push(...took);
@@ -1315,21 +1338,26 @@ export class E2eeEngine {
     const gm = this.group(s, groupId);
     if (!gm.serverId) return false;
     const { owed, pending } = await this.owedRemovals(s, groupId);
+    let left = owed;
     if (owed.length > 0) {
       try {
-        await this.removeOwed(s, groupId);
-        gm.updatePending = false;
-        return false;
+        const { removed } = await this.removeOwed(s, groupId);
+        left = owed.filter((id) => !removed.includes(id));
+        if (left.length === 0) {
+          gm.updatePending = false;
+          return false;
+        }
       } catch (error) {
         if (!(error instanceof ApiError)) throw error;
       }
     }
-    // A leaf left by a deleted account, which the server no longer lists, does not hold a send
-    gm.updatePending = pending.length > 0;
+    // A leaf left by a deleted account or a revoked device, which the server no longer lists, does not hold a send, unless this
+    // device never looked at it: the check of every leaf would refuse the message, so it waits for an admin's commit instead
+    gm.updatePending = left.some((id) => pending.includes(id) || !s.meta.verified[id]);
     return gm.updatePending;
   }
 
-  /** Renews this device's keys in the group with a commit of its own. */
+  /** Renews this device's keys in the group with a commit of its own. In a server's group only an owner's or a moderator's is taken. */
   commit(groupId: string): Promise<{ epoch: number }> {
     return this.txn("exclusive", async (s) => {
       const gm = this.group(s, groupId);
@@ -1343,17 +1371,40 @@ export class E2eeEngine {
     });
   }
 
-  /** Adds the devices that asked to join (a member of the server only; the routes check it). */
+  /**
+   * Adds the devices that asked to join: what an owner's or a moderator's device does (with no admin in the group, a member's
+   * adds their own; any other adds none). What is owed a removal leaves first, so its seats are free. A person who cannot be
+   * added (no seat, a changed key, a device their signed list does not name) is passed over, not the ones after them.
+   */
   admitPending(groupId: string): Promise<{ added: string[] }> {
     return this.txn("exclusive", async (s) => {
-      this.group(s, groupId);
-      const waiting = await this.deps.api.pendingJoins(groupId);
+      const gm = this.group(s, groupId);
+      const me = this.userId(s);
+      const admins = (await this.deps.api.group(groupId)).admins ?? [];
+      const admin = admins.includes(me);
       const byUser = new Map<string, string[]>();
-      for (const w of waiting) byUser.set(w.userId, [...(byUser.get(w.userId) ?? []), w.deviceId]);
+      if (admin || admins.length === 0) {
+        for (const w of await this.deps.api.pendingJoins(groupId)) {
+          if (admin || w.userId === me) byUser.set(w.userId, [...(byUser.get(w.userId) ?? []), w.deviceId]);
+        }
+      }
       const added: string[] = [];
+      if (byUser.size === 0) return { added };
+      await this.pull(s, groupId);
+      this.alive(gm);
+      await this.removeOwed(s, groupId);
       for (const [userId, ids] of byUser) {
-        const result = await this.addDevicesLocked(s, groupId, userId, ids);
-        added.push(...result.added);
+        try {
+          added.push(...(await this.addDevicesLocked(s, groupId, userId, ids)).added);
+        } catch (error) {
+          const passOver =
+            error instanceof KeyChangedError ||
+            error instanceof DeviceNotCertifiedError ||
+            error instanceof IdentityError ||
+            error instanceof SetupRequiredError ||
+            (error instanceof ApiError && (error.status === 404 || error.status === 409));
+          if (!passOver) throw error;
+        }
       }
       return { added };
     });

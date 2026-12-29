@@ -9,7 +9,7 @@ import { publishToUsers } from "@/lib/realtime/direct";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { encodeBytes } from "@/lib/e2ee-server/bytes";
 import { mayJoinDirect } from "@/lib/e2ee-server/direct";
-import { isAdminRole, qualifying, roleInGroup } from "@/lib/e2ee-server/removal";
+import { groupAdmins, isAdminRole, peopleWithoutSeat, qualifying, roleInGroup } from "@/lib/e2ee-server/removal";
 import { closedAnswer, staleAnswer } from "@/lib/e2ee-server/stale";
 import { commitSchema } from "@/lib/e2ee-server/schemas";
 import { commitPage } from "@/lib/e2ee-server/commit-page";
@@ -19,6 +19,9 @@ import { groupFor, invalid, limited, liveDevice, notFound, num, queryInt, Refuse
 interface RouteContext {
   params: Promise<{ groupId: string }>;
 }
+
+/** No seat for the devices a commit adds. The code tells the client apart from a lost epoch, which it would try again. */
+const full = (error: string) => NextResponse.json({ error, code: "group_full" }, { status: 409 });
 
 /**
  * GET /api/e2ee/groups/[groupId]/commits?after=<epoch>&limit=<n>
@@ -60,14 +63,19 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * must fetch what happened and make its commit again. In the same transaction the devices in `adds` join the group's list
  * (each gets its welcome, and a pending join of its is closed) and the devices in `removes` leave it, with their waiting
  * welcomes. A device may be added only if its person is a member of the group's server (a group with no server takes only
- * the caller's own devices, and one bound to a direct conversation also the devices of the other person of it), and removed only by
- * its own person, by an owner or a moderator of the server, or, when its person no longer qualifies for the group (removal.ts), by
- * anyone in it: the server has cut that person off already, so taking the device out gives nobody anything.
- * In a group of a server the other commits that touch other people are the admins': a device of someone else is added only by an owner or a
- * moderator of the server who is in the group (a person's own new device may be added by the person), and a group of a private
- * channel takes only the devices of people listed on the channel, so an owner or a moderator who is not listed is not in it and
- * cannot be added to it by anyone but the listing itself. A group that was closed (its channel made public, or restarted by the owner) takes nothing:
- * 409 `group_closed`.
+ * the caller's own devices, and one bound to a direct conversation also the devices of the other person of it). A group of a
+ * private channel takes only the devices of people listed on the channel, so an owner or a moderator who is not listed is not
+ * in it and cannot be added to it by anyone but the listing itself.
+ * The server cannot read `commit`, and one that no device can apply stops the group, so in a group of a server who may commit
+ * at all is decided from the person's role at the time of the request (403 otherwise). An owner or a moderator of the server
+ * commits anything the rules above allow. Anyone else commits only a removal that is owed: `adds` empty, `removes` not empty,
+ * and nobody removed still qualifying for the group (removal.ts). A member's new device asks to be added (`pending-joins`) and
+ * an admin's device admits it; only when no admin has a device in the group does a member add their own. In a group with no
+ * server a person adds and removes as the first paragraph says, and removes another person's device only when that person no
+ * longer qualifies.
+ * In a group of a server a second or later device of a person is added only while the group keeps a seat for everyone who
+ * qualifies and has no device in it: 409 `group_full`, as a commit that would pass MAX_GROUP_DEVICES is.
+ * A group that was closed (its channel made public, or restarted by the owner) takes nothing: 409 `group_closed`.
  * A commit made in an epoch the group has left is 409 `epoch_stale` with the commits to apply (see stale.ts).
  * Answers 201 { epoch: <the new epoch> }. When devices were added to the group of a whole server, their people are told on their own
  * stream (`e2ee.join.admitted`, the server's id only) once the commit is stored.
@@ -131,6 +139,12 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
         if (others.some((id) => fit.has(id))) return refuse("Only the owner or a moderator of the server removes someone else's device", 403);
       }
     }
+    if (group.serverId && !admin) {
+      // The two commits left to a member. `removes` holds no device of a person who qualifies but the caller's own, checked above
+      const owed = adds.length === 0 && removes.length > 0 && !(await prisma.e2eeGroupMember.findFirst({ where: { groupId, deviceId: { in: removes }, userId: user.id } }));
+      const ownWithNoAdmin = adds.length > 0 && removes.length === 0 && incoming.every((d) => d.userId === user.id) && (await groupAdmins(group)).length === 0;
+      if (!owed && !ownWithNoAdmin) return refuse("Only the owner or a moderator of the server commits this change", 403);
+    }
 
     try {
       await prisma.$transaction(async (tx) => {
@@ -151,7 +165,19 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
           const already = await tx.e2eeGroupMember.count({ where: { groupId, deviceId: { in: addIds } } });
           if (already > 0) throw new Refused(refuse("A device to add is already in the group", 409));
           const size = await tx.e2eeGroupMember.count({ where: { groupId } });
-          if (size + incoming.length > MAX_GROUP_DEVICES) throw new Refused(refuse(`A group holds at most ${MAX_GROUP_DEVICES} devices`, 409));
+          if (size + incoming.length > MAX_GROUP_DEVICES) throw new Refused(full(`A group holds at most ${MAX_GROUP_DEVICES} devices`));
+          if (group.serverId) {
+            // Read after the removals above, under the same lock
+            const seated = new Set((await tx.e2eeGroupMember.findMany({ where: { groupId }, select: { userId: true } })).map((row) => row.userId));
+            let further = false;
+            for (const device of incoming) {
+              if (seated.has(device.userId)) further = true;
+              seated.add(device.userId);
+            }
+            if (further && size + incoming.length + (await peopleWithoutSeat(tx, group, seated)) > MAX_GROUP_DEVICES) {
+              throw new Refused(full("The seats left in this group are kept for members who have no device in it"));
+            }
+          }
           // A device that joins now can read nothing already stored, so it starts past all of it (the row is locked: none arrives meanwhile)
           const newest = (await tx.e2eeGroup.findUnique({ where: { id: groupId } }))!.nextSeq;
           for (const device of incoming) {

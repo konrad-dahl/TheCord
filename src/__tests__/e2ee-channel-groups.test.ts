@@ -528,7 +528,8 @@ describe("joining a server: a request, an approval, then a place in the groups",
     // a commit that is refused tells nobody: a guest's device may not add someone else's
     await dave.requestJoin(groupId);
     await carol.joinWelcomesNow();
-    expect(status(await carol.admitPending(groupId).catch((e) => e))).toBeDefined();
+    expect(await carol.admitPending(groupId)).toEqual({ added: [] });
+    expect(status(await carol.addDevices(groupId, id("dave")).catch((e) => e))).toBe(403);
     stops.forEach((stop) => stop());
     expect(Object.values(heard).flat().filter((e) => e.type === "e2ee.join.admitted")).toEqual([{ type: "e2ee.join.admitted", serverId: SERVER }]);
     expect(JSON.stringify(heard.carol)).not.toContain(groupId);

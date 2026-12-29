@@ -19,6 +19,8 @@ export function identityMessage(t: Dict, error: unknown, fallback: string): stri
       return s.restoreNoPrf;
     default:
   }
+  // The day's registrations of devices are used up (TOO_MANY_TIMES), which is not the lock of the recovery
+  if (e?.status === 429 && /too many times/.test(e.message ?? "")) return s.devicesTooMany;
   if (e?.status === 429) return s.restoreLocked;
   if (e?.status === 403 && /invalid_proof/.test(e.message ?? "")) return s.restoreWrong;
   return fallback;

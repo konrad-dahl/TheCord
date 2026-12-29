@@ -743,7 +743,7 @@ Keys and rules:
 
 ## E2eeDevice
 
-One browser's device identity (at most 10 live for a person). `id` is a UUID the browser makes and puts inside its certificate (the MLS credential), so a certificate names the device it was made for. `certificate` is opaque to the server. A revoked device (`revokedAt`) is refused everywhere and its key packages, welcomes and pending joins are deleted; the row stays so its id is never reused.
+One browser's device identity (at most 5 live for a person; more from before are kept). `id` is a UUID the browser makes and puts inside its certificate (the MLS credential), so a certificate names the device it was made for. `certificate` is opaque to the server. A revoked device (`revokedAt`) is refused everywhere and its key packages, welcomes and pending joins are deleted; the row stays so its id is never reused.
 
 | Column | Type | Notes |
 | --- | --- | --- |

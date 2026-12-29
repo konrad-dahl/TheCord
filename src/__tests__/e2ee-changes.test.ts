@@ -2,7 +2,8 @@
 // Who may change a group (lib/e2ee/changes.ts): the engine on the real /api/e2ee routes (only the session faked, the in-memory
 // database of the route tests) against a hostile member. The hostile commits are made by the member's own device state with the
 // module's test build, and posted as a browser would post them, saying to the server whatever the attack needs it to hear: the
-// server cannot read a commit, so every one of them is stored.
+// server cannot read a commit, so every one of them is stored. A guest may commit hardly anything in a server's group, so for the
+// length of such a post the server takes its maker for a moderator: the devices judge the commit for themselves all the same.
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -87,16 +88,33 @@ async function moduleOf(p: Person): Promise<HostileMls> {
 }
 
 const gid = () => utf8(groupId);
+/**
+ * Runs `work` while the server takes this person for a moderator: what stands for a server that works with them, and for the
+ * commits of a member that are stored from before only the admins committed.
+ */
+async function letThrough<T>(who: Who, work: () => Promise<T>): Promise<T> {
+  const row = member(who);
+  const role = row.role;
+  if (role === "GUEST") row.role = "MODERATOR";
+  try {
+    return await work();
+  } finally {
+    row.role = role;
+  }
+}
+
 /** Posts a commit as `from`'s browser, telling the server only what `said` says. */
 async function post(from: Person, mls: HostileMls, commit: Uint8Array, said: { adds?: string[]; removes?: string[]; welcome?: Uint8Array } = {}) {
-  const result = await new E2eeApi(routeFetch(from.who)).postCommit(groupId, {
-    deviceId: from.deviceId,
-    epoch: Number(mls.epoch(gid())),
-    commit: toB64u(commit),
-    adds: (said.adds ?? []).map((deviceId) => ({ deviceId })),
-    removes: said.removes ?? [],
-    ...(said.welcome ? { welcome: toB64u(said.welcome) } : {}),
-  });
+  const result = await letThrough(from.who, () =>
+    new E2eeApi(routeFetch(from.who)).postCommit(groupId, {
+      deviceId: from.deviceId,
+      epoch: Number(mls.epoch(gid())),
+      commit: toB64u(commit),
+      adds: (said.adds ?? []).map((deviceId) => ({ deviceId })),
+      removes: said.removes ?? [],
+      ...(said.welcome ? { welcome: toB64u(said.welcome) } : {}),
+    }),
+  );
   expect(result.ok, "the server stores what it cannot read").toBe(true);
 }
 
@@ -142,10 +160,7 @@ describe("a change from somebody who may not make it", () => {
     const dave = await person("dave");
     const mls = await moduleOf(bob);
     const [commit, welcome] = readFrames(mls.add_members(gid(), putFrames([await keyPackage(bob, dave)])));
-    // A server that let it through: for the length of the post it takes the guest for a moderator
-    member("bob").role = "MODERATOR";
     await post(bob, mls, commit, { adds: [dave.deviceId], welcome });
-    member("bob").role = "GUEST";
     await refuses(carol, /may not add that device/);
   });
 
@@ -212,7 +227,7 @@ describe("a change that is followed by another", () => {
   });
 
   // This device cannot tell it from a device that was added and has gone since; either way the server does not list it
-  it("takes an owner's unlisted addition in once the group has gone on, and takes the device out again before anything is sent", async () => {
+  it("takes an owner's unlisted addition in once the group has gone on, and sends nothing to it until an admin's device has taken it out", async () => {
     const dave = await person("dave");
     const mls = await moduleOf(alice);
     const [commit] = readFrames(mls.add_members(gid(), putFrames([await keyPackage(alice, dave)])));
@@ -220,13 +235,21 @@ describe("a change that is followed by another", () => {
     mls.merge_pending(gid());
     const [next] = readFrames(mls.commit(gid()));
     await post(alice, mls, next);
-    // Reading takes the addition in (no refusal) and makes the removal the leaf is owed, in an epoch of its own
+    // Reading takes the addition in (no refusal). The leaf is owed a removal that a guest's commit cannot name, so the message waits
     const before = (await standing(carol)).epoch;
+    await carol.engine.receive(groupId);
+    expect((await standing(carol)).epoch).toBe(before + 2);
+    expect((await standing(carol)).devices).toContain(dave.deviceId);
+    expect(await carol.engine.send(groupId, bytes("not for dave"))).toMatchObject({ queued: true });
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(0);
+    // A moderator's device makes the removal in an epoch of its own, and what waited goes into the one after. (The owner's device
+    // did not merge what was posted in its name here, so it is not the one to read on)
+    member("bob").role = "MODERATOR";
+    await bob.engine.receive(groupId);
     await carol.engine.receive(groupId);
     expect((await standing(carol)).epoch).toBe(before + 3);
     expect((await standing(carol)).devices).not.toContain(dave.deviceId);
-    await carol.engine.send(groupId, bytes("not for dave"));
-    expect((await standing(carol)).devices).not.toContain(dave.deviceId);
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(1);
   });
 });
 
@@ -331,8 +354,8 @@ describe("honest changes, read by a device that was away", () => {
     expect(await standing(p)).toEqual(await standing(epochOf));
   };
 
-  it("renewing keys is anybody's", async () => {
-    await bob.engine.commit(groupId);
+  it("renewing keys", async () => {
+    await letThrough("bob", () => bob.engine.commit(groupId));
     await accepts(carol, bob);
   });
 
@@ -363,14 +386,14 @@ describe("honest changes, read by a device that was away", () => {
     const dave = await person("dave");
     await bob.engine.addDevices(groupId, people.dave.id);
     member("bob").role = "GUEST";
-    await bob.engine.commit(groupId);
+    await letThrough("bob", () => bob.engine.commit(groupId));
     await accepts(carol, bob);
     expect((await standing(carol)).devices).toContain(dave.deviceId);
   });
 
   it("a guest's second device, added before the guest left the server", async () => {
     const second = await secondDevice();
-    await bob.engine.addDevices(groupId, people.bob.id);
+    await letThrough("bob", () => bob.engine.addDevices(groupId, people.bob.id));
     leaves("bob");
     await alice.engine.applyRemovals(groupId);
     await accepts(carol, alice);
@@ -382,7 +405,7 @@ describe("honest changes, read by a device that was away", () => {
     await alice.engine.addDevices(groupId, people.dave.id);
     await dave.engine.joinWelcomesNow();
     const second = await secondDevice("dave", dave);
-    await dave.engine.addDevices(groupId, people.dave.id);
+    await letThrough("dave", () => dave.engine.addDevices(groupId, people.dave.id));
     leaves("dave");
     await alice.engine.applyRemovals(groupId);
     await accepts(carol, alice);
@@ -410,21 +433,24 @@ describe("honest changes, read by a device that was away", () => {
 
   it("a guest's own second device", async () => {
     const second = await secondDevice();
-    await bob.engine.addDevices(groupId, people.bob.id);
+    await letThrough("bob", () => bob.engine.addDevices(groupId, people.bob.id));
     await accepts(carol, bob);
     expect((await standing(carol)).devices).toContain(second.deviceId);
   });
 
   it("a device that was revoked before anything took it out of the group", async () => {
     const second = await secondDevice();
-    await bob.engine.addDevices(groupId, people.bob.id);
+    await letThrough("bob", () => bob.engine.addDevices(groupId, people.bob.id));
     // Off the signed list and gone from the server, with the commit that takes it out still to be made
     const api = new E2eeApi(routeFetch("bob"));
     vi.spyOn(bob.engine, "removeDevices").mockRejectedValueOnce(new Error("offline"));
     await bob.engine.revokeDevice(second.deviceId);
     expect((await api.group(groupId)).devices.map((d) => d.deviceId)).not.toContain(second.deviceId);
-    // Carol takes the addition in, and then the removal it owes is hers to make
+    // Carol takes the addition in; the server has no row left to name, so the removal is an admin's to make
     await carol.engine.receive(groupId);
+    expect((await standing(carol)).devices).toContain(second.deviceId);
+    await alice.engine.receive(groupId);
+    await accepts(carol, alice);
     expect((await standing(carol)).devices).not.toContain(second.deviceId);
     await accepts(bob, carol);
   });

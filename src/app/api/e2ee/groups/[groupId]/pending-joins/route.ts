@@ -19,7 +19,7 @@ interface RouteContext {
 /**
  * GET /api/e2ee/groups/[groupId]/pending-joins
  * The devices that asked to be added and have not been: { pending: [{ deviceId, userId, createdAt }] }, for a person with a
- * device in the group. A member reads it and adds those devices with a commit, which closes each one.
+ * device in the group. An owner's or a moderator's device reads it and adds those devices with a commit, which closes each one.
  */
 export const GET = withStorableParams(async function GET(_req: NextRequest, context: RouteContext) {
   try {

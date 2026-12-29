@@ -6,6 +6,13 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 How each part works is in [the architecture](docs/architecture.md), its rules and limits in [the engineering notes](docs/engineering.md), and what it stores in [privacy and data](docs/privacy-and-data.md). This list only says what changed. Everything about end-to-end encryption sits behind `E2EE_ENABLED`.
 
+### Security
+
+- A member can no longer stop a server's encrypted group with a commit of their own making. In a server's or a private channel's group only the owner and the moderators commit; anyone else only takes out somebody who no longer belongs. A member's new device now waits for an owner's or a moderator's device to let it in, unless none of them has one in the group. Direct conversations are unchanged.
+- A person has at most five devices, down from ten, and registers at most five in a day. Whoever has more keeps them and can remove them.
+- A second device is added to a group only while a seat is left for every member who has none there.
+- A member's stolen or removed device leaves a server's group when an owner or a moderator next has a page open, no longer at any member's next message.
+
 ### Fixed
 
 - Somebody removed from an encrypted group and let in again can read and write in it again: their device joins from the new welcome instead of keeping what it held.

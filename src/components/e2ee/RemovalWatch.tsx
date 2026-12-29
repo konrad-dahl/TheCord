@@ -30,7 +30,8 @@ export default function RemovalWatch({ profile, open }: { profile: string; open?
     };
     return subscribe((signal) => {
       if (signal.type !== "e2ee.removal") return;
-      // A browser that is not in the group leaves it to the others: any member's device commits it before it next sends
+      // A browser that is not in the group leaves it to the others: another admin's, or, for what the server lists, any member's
+      // device before it next sends
       queue = queue.then(() => commit(signal.groupId)).catch(() => undefined);
     });
   }, [subscribe, profile]);

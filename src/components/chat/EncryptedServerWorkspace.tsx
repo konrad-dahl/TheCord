@@ -348,6 +348,19 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     }
   }, [client, serverId, serial, notify, takeNames, checkBuilds, privateChannels, closedChannels, renewNames, rolesNow, sawRefusal]);
 
+  /** Admits the devices that asked into the group: an owner's or a moderator's page. */
+  const admit = useCallback(() => {
+    if (!client) return;
+    // A device admitted into the group reads from its join on: the name key is sent again for it
+    void serial(async () => {
+      const admitted = await client.channels.admit(serverId).catch((error) => void sawRefusal(error));
+      if (admitted && admitted.added.length > 0) {
+        await publishNameKey();
+        await publishBuild();
+      }
+    });
+  }, [client, serverId, serial, sawRefusal, publishNameKey, publishBuild]);
+
   /** Makes the server's group or asks into it, adds the members' devices that are missing, and reads. */
   const openGroup = useCallback(async () => {
     if (!client) return;
@@ -370,6 +383,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
           published.current = result.groupId;
           await serial(publishNameKey);
         }
+        // The devices this page just admitted read from their join on, as after `e2ee.join.requested`
+        if (result.admitted) await serial(publishNameKey);
         await serial(showName);
         await serial(sealNames);
         await serial(() => client.dm.syncDevices().catch(() => undefined));
@@ -418,6 +433,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         void serial(() => client.forgetKeys());
         if (standingRef.current === "ready") {
           void serial(sealNames);
+          // A request to join may have been told while the connection was down
+          if (currentMember.role === "OWNER" || currentMember.role === "MODERATOR") admit();
           // A restart may have passed with the connection down, and the closed group would go on answering
           void serial(() => client.channels.replaced(serverId)).then(
             (replaced) => (replaced ? reopen() : receive()),
@@ -443,16 +460,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       } else if (signal.type === "e2ee.keys.changed") {
         void serial(() => client.forgetKeys(signal.userId));
       } else if (signal.type === "e2ee.join.requested") {
-        if (signal.groupId === groupId.current) {
-          // A device admitted into the group reads from its join on: the name key is sent again for it
-          void serial(async () => {
-            const admitted = await client.channels.admit(serverId).catch((error) => void sawRefusal(error));
-            if (admitted && admitted.added.length > 0) {
-              await publishNameKey();
-              await publishBuild();
-            }
-          });
-        }
+        if (signal.groupId === groupId.current) admit();
       } else if (signal.type === "e2ee.group.restarted") {
         if (signal.serverId === serverId) reopen();
       } else if (signal.type === "e2ee.join.approved") {
@@ -470,7 +478,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         }
       }
     });
-  }, [client, ready, direct, serverId, receive, openGroup, reopen, serial, notify, publishNameKey, publishBuild, renewNames, sealNames, sawRefusal]);
+  }, [client, ready, direct, serverId, receive, openGroup, reopen, serial, notify, admit, currentMember.role, renewNames, sealNames, sawRefusal]);
 
   // The worker pinned a build, or a new one (the person accepted an update): the group is told, and what it holds is compared again
   useEffect(() => {

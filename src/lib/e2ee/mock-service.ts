@@ -6,7 +6,8 @@
  *
  * Not mocked: the blobs. The key log, the recovery blob and the enrolment requests are (their rules are the routes': the chain, the
  * acknowledgement, the lock after ten wrong proofs, one answer to a request); the second factor's ten-minute rule is not, since
- * the mock has no session. Who is calling is the `x-mock-user` header, or the `mock-user` cookie of a browser; the people of a
+ * the mock has no session. Who may commit, the five devices of a person, the five registrations a day and the seats kept in a
+ * group are the routes' rules. Who is calling is the `x-mock-user` header, or the `mock-user` cookie of a browser; the people of a
  * server are set with `addMember`.
  */
 type Json = Record<string, unknown>;
@@ -69,6 +70,11 @@ interface EnrolmentRow {
   expiresAt: number;
 }
 
+/** The numbers of src/lib/e2ee-server/limits.ts, which the mock does not import: it is built into the browser check's page. */
+const LIVE_DEVICES = 5;
+const REGISTRATIONS_A_DAY = 5;
+const GROUP_DEVICES = 250;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const json = (data: Json, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
 const fail = (status: number, error: string, extra: Json = {}) => json({ error, ...extra }, status);
@@ -84,6 +90,8 @@ export class MockE2eeService {
   private enrolments: EnrolmentRow[] = [];
   private servers = new Map<string, Map<string, "OWNER" | "MODERATOR" | "GUEST">>();
   private counter = 0;
+  /** When each person registered their devices of the last day. */
+  private registrations = new Map<string, number[]>();
   /** Every request seen, for tests that check what travelled. */
   readonly log: { method: string; path: string; body: unknown }[] = [];
 
@@ -183,8 +191,11 @@ export class MockE2eeService {
       if (is("POST", 1)) {
         const deviceId = String(body.deviceId ?? "");
         if (!UUID.test(deviceId) || typeof body.certificate !== "string" || !body.certificate) return fail(400, "Invalid input");
-        if ([...this.devices.values()].filter((x) => x.userId === user && !x.revokedAt).length >= 10) return fail(409, "A person can have at most 10 devices");
+        if ([...this.devices.values()].filter((x) => x.userId === user && !x.revokedAt).length >= LIVE_DEVICES) return fail(409, `A person can have at most ${LIVE_DEVICES} devices`);
         if (this.devices.has(deviceId)) return fail(409, "That device id is taken");
+        const today = (this.registrations.get(user) ?? []).filter((at) => Date.now() - at < 86_400_000);
+        if (today.length >= REGISTRATIONS_A_DAY) return fail(429, "You have done that too many times. Try again in a while");
+        this.registrations.set(user, [...today, Date.now()]);
         const device = { id: deviceId, userId: user, certificate: body.certificate, createdAt: new Date().toISOString(), revokedAt: null };
         this.devices.set(deviceId, device);
         return json({ deviceId, createdAt: device.createdAt }, 201);
@@ -271,7 +282,8 @@ export class MockE2eeService {
       if (is("GET", 2) && g) {
         const roles = g.serverId ? this.servers.get(g.serverId) : undefined;
         const admins = [...new Set(g.members.map((m) => m.userId))].filter((id) => ["OWNER", "MODERATOR"].includes(roles?.get(id) ?? ""));
-        return json({ groupId: g.id, serverId: g.serverId, epoch: g.epoch, lastSeq: g.nextSeq - 1, devices: g.members, admins });
+        const pendingRemovals = g.serverId ? g.members.filter((m) => !this.isMember(m.userId, g.serverId!)).map(({ deviceId, userId }) => ({ deviceId, userId })) : [];
+        return json({ groupId: g.id, serverId: g.serverId, epoch: g.epoch, lastSeq: g.nextSeq - 1, devices: g.members, admins, pendingRemovals });
       }
       if (c === "commits" && g) return this.commits(method, g, q, user, body);
       if (c === "messages" && g) return this.messages(method, g, q, user, body);
@@ -400,15 +412,30 @@ export class MockE2eeService {
       if (!allowed) return fail(403, "A device to add belongs to someone who may not join this group");
       if (g.serverId && device.userId !== user && !["OWNER", "MODERATOR"].includes(this.servers.get(g.serverId)?.get(user) ?? "")) return fail(403, "Only the owner or a moderator of the server adds someone else's device");
     }
-    if (removes.length) {
-      const leaving = g.members.filter((m) => removes.includes(m.deviceId));
-      if (leaving.length !== removes.length) return fail(400, "A device to remove is not in the group");
-      if (leaving.some((m) => m.userId !== user)) {
-        const role = g.serverId ? this.servers.get(g.serverId)?.get(user) : undefined;
-        if (!role || role === "GUEST") return fail(403, "Only the owner or a moderator of the server removes someone else's device");
-      }
+    const isAdmin = (id: string) => !!g.serverId && this.isMember(id, g.serverId) && ["OWNER", "MODERATOR"].includes(this.servers.get(g.serverId)?.get(id) ?? "");
+    const leaving = g.members.filter((m) => removes.includes(m.deviceId));
+    if (leaving.length !== removes.length) return fail(400, "A device to remove is not in the group");
+    const qualifies = (id: string) => !g.serverId || this.isMember(id, g.serverId);
+    if (!isAdmin(user) && leaving.some((m) => m.userId !== user && qualifies(m.userId))) return fail(403, "Only the owner or a moderator of the server removes someone else's device");
+    if (g.serverId && !isAdmin(user)) {
+      const owed = adds.length === 0 && removes.length > 0 && leaving.every((m) => !qualifies(m.userId));
+      const ownWithNoAdmin = adds.length > 0 && removes.length === 0 && incoming.every((x) => x.userId === user) && !g.members.some((m) => isAdmin(m.userId));
+      if (!owed && !ownWithNoAdmin) return fail(403, "Only the owner or a moderator of the server commits this change");
     }
     if (incoming.some((x) => g.members.some((m) => m.deviceId === x.id))) return fail(409, "A device to add is already in the group");
+    if (incoming.length) {
+      const stay = g.members.filter((m) => !removes.includes(m.deviceId));
+      const seated = new Set(stay.map((m) => m.userId));
+      let further = false;
+      for (const device of incoming) {
+        if (seated.has(device.userId)) further = true;
+        seated.add(device.userId);
+      }
+      const size = stay.length + incoming.length;
+      if (size > GROUP_DEVICES) return fail(409, `A group holds at most ${GROUP_DEVICES} devices`, { code: "group_full" });
+      const waiting = g.serverId ? [...(this.servers.get(g.serverId)?.keys() ?? [])].filter((id) => !seated.has(id)).length : 0;
+      if (g.serverId && further && size + waiting > GROUP_DEVICES) return fail(409, "The seats left in this group are kept for members who have no device in it", { code: "group_full" });
+    }
     g.commits.push({ epoch, commit: body.commit, createdAt: new Date().toISOString() });
     g.epoch = epoch + 1;
     g.members = g.members.filter((m) => !removes.includes(m.deviceId));

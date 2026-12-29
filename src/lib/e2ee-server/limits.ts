@@ -7,8 +7,8 @@ import type { RateRule } from "@/lib/limits";
  * voice room (D-0417), and a member may hold several devices.
  */
 
-/** Devices one person may have that are not revoked. */
-export const MAX_LIVE_DEVICES = 10;
+/** Devices one person may have that are not revoked. A person who has more from before keeps them and registers no new one. */
+export const MAX_LIVE_DEVICES = 5;
 /** A device certificate (the MLS credential), 4 KiB. */
 export const CERTIFICATE_MAX_BYTES = 4 * 1024;
 
@@ -81,8 +81,10 @@ export const KEY_LOG_PAGE_MAX = 200;
 export const CLAIM_RATE: RateRule = { max: 30, windowMs: 60_000 };
 /** Commits one person sends. */
 export const COMMIT_RATE: RateRule = { max: 30, windowMs: 60_000 };
-/** Devices registered and key packages uploaded. */
+/** Tries to register a device, and uploads of key packages. */
 export const REGISTER_RATE: RateRule = { max: 30, windowMs: 60 * 60_000 };
+/** Devices one person registers, so revoking and registering again cannot churn a group. Kept in the process: a restart forgets it. */
+export const DEVICE_REGISTRATION_RATE: RateRule = { max: 5, windowMs: 24 * 60 * 60_000 };
 /** Cursor reports: one for each group a device has caught up in. */
 export const CURSOR_RATE: RateRule = { max: 240, windowMs: 60_000 };
 /** Other writes (pending joins, key log entries). */

@@ -49,6 +49,13 @@ What a person can do, and the rules they meet. How each works is in [architectur
 - **Your data is yours.** Export or delete it in Settings, and other members never see your email address ([privacy and data](privacy-and-data.md)).
 - **Public texts:** privacy policy, terms, community guidelines, report, notice-and-action, accessibility and licences pages.
 
+## Product rules
+
+A change has to keep both.
+
+- **Every join is approved by a person.** An owner or a moderator accepts each request before the one who asked is a member. The code holds this while `E2EE_ENABLED=true`; with it off, as on a local copy, approval is a setting of each server ([invites](architecture.md#invites)).
+- **There is no public directory of servers.** No page and no route lists servers to people outside them. The way in is an invite link.
+
 ## Quick start
 
 Runs on your machine with the demo login, so you need no accounts and no keys. You need [Node.js](https://nodejs.org) 22, [pnpm](https://pnpm.io) 10 and a PostgreSQL database (production runs PostgreSQL 16).

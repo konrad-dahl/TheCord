@@ -134,14 +134,6 @@ export default function GdprActions() {
           {error}
         </p>
       )}
-      {signInLeft && (
-        <div className="danger-panel" role="alert">
-          <p className="gdpr-text">{t.settings.deleteSignInLeft}</p>
-          <div className="gdpr-actions">
-            <SignOutButton />
-          </div>
-        </div>
-      )}
 
       <section className="settings-section" aria-labelledby="settings-export">
         <h2 id="settings-export" className="settings-heading">{t.settings.yourData}</h2>
@@ -215,6 +207,14 @@ export default function GdprActions() {
               )}
             </div>
           ))}
+          {signInLeft && (
+            <div className="danger-panel" role="alert">
+              <p className="gdpr-text">{t.settings.deleteSignInLeft}</p>
+              <div className="gdpr-actions">
+                <SignOutButton />
+              </div>
+            </div>
+          )}
           {dataDeleted && <SignOutNow />}
         </div>
       </section>

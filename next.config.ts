@@ -15,7 +15,6 @@ const HASHED_CACHE = "public, max-age=31536000, immutable";
 const NAMED_CACHE = "public, max-age=86400";
 const NAMED_SOURCES = [
   "/shots/:path*",
-  "/:file(file|globe|next|vercel|window).svg",
   "/:file(licenses-npm.txt|licenses-wasm.html|JetBrainsMono-OFL.txt|SchibstedGrotesk-OFL.txt)",
 ];
 

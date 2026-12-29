@@ -33,6 +33,9 @@ export default function Footer({ signedIn }: { signedIn: boolean }) {
           <Link className="footer-link" href={pathTo(lang, "codeCheck")}>
             {codeCheckText[lang].footerLink}
           </Link>
+          <Link className="footer-link" href={pathTo(lang, "licences")}>
+            {t.footer.licences}
+          </Link>
         </div>
         <div className="footer-bottom">
           <p className="footer-text">

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isSignInPage, mountsClerk } from "@/site/clerk-scope";
 import { pathTo, routes } from "@/site/routes";
 
-const PUBLIC_PAGES = ["home", "privacy", "terms", "guidelines", "report", "accessibility", "notice", "about"] as const;
+const PUBLIC_PAGES = ["home", "privacy", "terms", "guidelines", "report", "accessibility", "notice", "licences", "about"] as const;
 
 describe("where Clerk is mounted", () => {
   it("is not mounted for a visitor on any public page, in both languages", () => {

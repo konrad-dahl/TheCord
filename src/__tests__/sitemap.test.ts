@@ -22,6 +22,7 @@ describe("sitemap", () => {
       ["/tillganglighet", "/en/accessibility"],
       ["/anmalan", "/en/notice"],
       ["/kodkontroll", "/en/code-check"],
+      ["/licenser", "/en/licences"],
     ];
     expect(entries.map((e) => e.url).sort()).toEqual([SITE, `${SITE}/en`, ...pairs.flatMap(([sv, en]) => [`${SITE}${sv}`, `${SITE}${en}`])].sort());
     for (const [sv, en] of pairs) {

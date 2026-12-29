@@ -169,6 +169,8 @@ describe("otherLang", () => {
     report: undefined,
     accessibility: undefined,
     notice: undefined,
+    codeCheck: undefined,
+    licences: undefined,
   };
   const at = (lang: "en" | "sv", key: RouteKey) =>
     (pathTo as (l: "en" | "sv", k: RouteKey, p?: Record<string, string>) => string)(lang, key, sample[key]);

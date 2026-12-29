@@ -30,6 +30,7 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | `accessibility` | `/tillganglighet` | `/en/accessibility` |
 | `notice` | `/anmalan` | `/en/notice` |
 | `codeCheck` | `/kodkontroll` | `/en/code-check` |
+| `licences` | `/licenser` | `/en/licences` |
 
 ## HTTP routes
 

@@ -30,6 +30,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Added
 
+- The full licence texts and copyright notices of the JavaScript packages and the two typefaces, committed to the repository and listed on a licences page that the footer links to.
 - End-to-end encrypted channel and direct messages, files, replies, reactions, edits and mentions, built on MLS, with search and unread worked out on the device ([design](docs/security/design.md)).
 - A device identity for every person, safety numbers, a recovery key that can be unlocked by passkey, adding a device through an old one, and the history handed to a new device on approval.
 - Private channels as their own encrypted groups, in the server and the engine; the chat pages do not use them yet. No role reads a private channel by rank once encryption is on.

@@ -1149,7 +1149,15 @@ const en = {
     demoSignedOut: "Signed out",
     profile: (name: string) => `Your profile picture, ${name}. Opens settings.`,
   },
-  footer: { builtBy: "Built by", about: "About TheCord", source: "Source on GitHub", privacy: "Privacy policy", terms: "Terms of use", guidelines: "Community guidelines", report: "Report a problem", notice: "Notice and action", accessibility: "Accessibility" },
+  footer: { builtBy: "Built by", about: "About TheCord", source: "Source on GitHub", privacy: "Privacy policy", terms: "Terms of use", guidelines: "Community guidelines", report: "Report a problem", notice: "Notice and action", accessibility: "Accessibility", licences: "Licences" },
+  licences: {
+    title: "Licences",
+    description: "The licence texts of the code and typefaces TheCord is built with.",
+    lead: "TheCord is built with software and typefaces that others have made. Here are the licence texts and copyright notices of the JavaScript packages and the typefaces. The Rust crates in the WebAssembly module are listed by name and licence in the third-party notices.",
+    packages: "JavaScript packages",
+    typeface: (name: string) => `The typeface ${name}`,
+    notices: "Third-party notices, on GitHub",
+  },
   notFound: {
     title: "Page not found",
     text: "The address is wrong, or the page was removed.",
@@ -2251,7 +2259,15 @@ const sv: Dict = {
     demoSignedOut: "Utloggad",
     profile: (name) => `Din profilbild, ${name}. Öppnar inställningarna.`,
   },
-  footer: { builtBy: "Byggd av", about: "Om TheCord", source: "Källkod på GitHub", privacy: "Integritetspolicy", terms: "Användarvillkor", guidelines: "Riktlinjer", report: "Rapportera ett problem", notice: "Anmäl innehåll", accessibility: "Tillgänglighet" },
+  footer: { builtBy: "Byggd av", about: "Om TheCord", source: "Källkod på GitHub", privacy: "Integritetspolicy", terms: "Användarvillkor", guidelines: "Riktlinjer", report: "Rapportera ett problem", notice: "Anmäl innehåll", accessibility: "Tillgänglighet", licences: "Licenser" },
+  licences: {
+    title: "Licenser",
+    description: "Licenstexterna för koden och typsnitten som TheCord är byggt med.",
+    lead: "TheCord är byggt med programvara och typsnitt som andra har gjort. Här finns licenstexterna och upphovsrättsnotiserna för JavaScript-paketen och typsnitten. Rust-paketen i WebAssembly-modulen står med namn och licens i förteckningen över tredjepartsprogramvara.",
+    packages: "JavaScript-paket",
+    typeface: (name) => `Typsnittet ${name}`,
+    notices: "Förteckningen över tredjepartsprogramvara, på GitHub",
+  },
   notFound: {
     title: "Sidan hittades inte",
     text: "Adressen är fel, eller så har sidan tagits bort.",

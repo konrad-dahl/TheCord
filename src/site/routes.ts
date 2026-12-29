@@ -12,7 +12,8 @@ export const SITE = "https://thecord.konradsystems.se"; // the site's public add
 // The privacy policy, the terms, the community guidelines, the report page and the accessibility statement have a slug of
 // their own in each language (/integritet and /en/privacy, /villkor and /en/terms, /riktlinjer and /en/guidelines,
 // /rapportera and /en/report, /tillganglighet and /en/accessibility). The notice-and-action page, where a person tells us of
-// illegal content and says what happens next, is /anmalan and /en/notice.
+// illegal content and says what happens next, is /anmalan and /en/notice. The licence texts of the code and typefaces that are
+// sent to a browser are listed on /licenser and /en/licences.
 // The sign-in page (/logga-in and /en/sign-in) is where a visitor's Sign in button leads: it is one of the two kinds of page that
 // mount Clerk for a person with no session (src/site/clerk-scope.ts), so the public pages load no Clerk script.
 // An invite's secret is in the fragment of the address (/invite#<secret>) and never in a path: a browser does not send a
@@ -49,6 +50,7 @@ const en = {
   accessibility: "/en/accessibility",
   notice: "/en/notice",
   codeCheck: "/en/code-check",
+  licences: "/en/licences",
 } as const;
 
 export type RouteKey = keyof typeof en;
@@ -77,6 +79,7 @@ const sv: Record<RouteKey, string> = {
   accessibility: "/tillganglighet",
   notice: "/anmalan",
   codeCheck: "/kodkontroll",
+  licences: "/licenser",
 };
 
 export const routes = { en, sv };
@@ -86,7 +89,7 @@ type Pair = { en?: string; sv?: string };
 // The pages the sitemap and the alternate links list: the public ones. The app pages (servers, a server, settings,
 // invite, a channel, the messages and a conversation) sit behind the sign-in and carry noindex; /demo is a redirect and holds no content; `about` repeats the
 // home page's text and names the home page as its canonical address, so the home page stands for both. The privacy
-// policy, the terms, the guidelines, the report page, the notice-and-action page and the accessibility statement are public pages of their own.
+// policy, the terms, the guidelines, the report page, the notice-and-action page, the accessibility statement and the licences page are public pages of their own.
 export const pages: Pair[] = [
   { en: en.home, sv: sv.home },
   { en: en.privacy, sv: sv.privacy },
@@ -96,6 +99,7 @@ export const pages: Pair[] = [
   { en: en.accessibility, sv: sv.accessibility },
   { en: en.notice, sv: sv.notice },
   { en: en.codeCheck, sv: sv.codeCheck },
+  { en: en.licences, sv: sv.licences },
 ];
 
 type Params = {

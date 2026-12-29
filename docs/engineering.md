@@ -47,7 +47,7 @@ What a person can do, and the rules they meet. How each works is in [architectur
 - **Made for a phone.** At 768 px and under the server page is three panels you swipe between: drawer, chat and members ([how](architecture.md#the-server-page-and-the-messages-on-a-phone)).
 - **Swedish and English**, one address per language ([routes](routes.md#pages)).
 - **Your data is yours.** Export or delete it in Settings, and other members never see your email address ([privacy and data](privacy-and-data.md)).
-- **Public texts:** privacy policy, terms, community guidelines, report, notice-and-action and accessibility pages.
+- **Public texts:** privacy policy, terms, community guidelines, report, notice-and-action, accessibility and licences pages.
 
 ## Quick start
 

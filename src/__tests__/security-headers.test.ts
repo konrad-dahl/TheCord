@@ -4,6 +4,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { describe, expect, it, vi } from "vitest";
 import nextConfig from "../../next.config";
+import robots from "@/app/robots";
+import { SITE } from "@/site/routes";
 import { PAGE_CSP_HEADER, clerkFrontendOrigin, generateNonce, pageCsp } from "@/lib/csp";
 
 vi.mock("@/lib/session-proxy", () => ({
@@ -151,5 +153,24 @@ describe("what next.config.ts adds to every response", () => {
 
   it("leaves the policy of a page to the proxy, which holds the nonce", async () => {
     expect((await configHeaders("/villkor")).has("content-security-policy")).toBe(false);
+  });
+});
+
+describe("what else is sent", () => {
+  it("does not say what runs the server", () => {
+    expect(nextConfig.poweredByHeader).toBe(false);
+  });
+
+  it("lets a browser keep the chat client's hashed files, and the other public files for a day", async () => {
+    const rules = await nextConfig.headers!();
+    const cache = (source: string) => rules.find((rule) => rule.source === source)?.headers.find((h) => h.key === "Cache-Control")?.value;
+    expect(cache("/chat-app/assets/:path*")).toBe("public, max-age=31536000, immutable");
+    expect(cache("/shots/:path*")).toBe("public, max-age=86400");
+    // The shell has one name for every build, so it is never kept
+    expect(rules.some((rule) => rule.source.includes("chat-shell"))).toBe(false);
+  });
+
+  it("has a robots file that names the sitemap and keeps crawlers out of /api", () => {
+    expect(robots()).toEqual({ rules: { userAgent: "*", disallow: "/api/" }, sitemap: `${SITE}/sitemap.xml` });
   });
 });

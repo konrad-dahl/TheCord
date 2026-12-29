@@ -8,6 +8,17 @@ import { BASE_HEADERS, DATA_CSP } from "./src/lib/csp";
 // nonce for each request, so the proxy sets it (src/proxy.ts); the routes under /api answer data and get the policy
 // that allows nothing, which also reaches the four upload routes that run outside the proxy.
 
+// What is in public/ is sent with max-age=0 unless it says otherwise. The chat client's bundle has its content's hash in every
+// file name, so a browser keeps it; the other files keep their names when they change, so a browser asks again after a day.
+// The chat client's shell and the two workers are left out on purpose: they have to be the newest there are.
+const HASHED_CACHE = "public, max-age=31536000, immutable";
+const NAMED_CACHE = "public, max-age=86400";
+const NAMED_SOURCES = [
+  "/shots/:path*",
+  "/:file(file|globe|next|vercel|window).svg",
+  "/:file(licenses-npm.txt|licenses-wasm.html|JetBrainsMono-OFL.txt|SchibstedGrotesk-OFL.txt)",
+];
+
 // Next draws a random key for each build and salts the names of its server actions with it (the long ids in the client scripts), so
 // two builds of one commit differed in one script. This app has no server action of its own, so the key encrypts nothing of ours; a
 // build given its commit takes a key derived from the commit instead, and rebuilding the commit gives the same files.
@@ -22,6 +33,8 @@ const nextConfig: NextConfig = {
   typescript: { ignoreBuildErrors: Boolean(process.env.THECORD_BUILD_TEST_DIR) },
   // A self-contained server bundle: the production image copies .next/standalone and runs server.js.
   output: "standalone",
+  // No `X-Powered-By`: what runs the server is nobody's to read off each answer
+  poweredByHeader: false,
   // Next names a build with a random string, which is written into the names and the contents of the static files, so two builds
   // of one commit never matched. A build given its commit (SOURCE_COMMIT, as the image build and scripts/reproduce-build.mjs do)
   // is named by it, and rebuilding that commit gives the same files (docs/verify-build.md). Without it Next keeps its own name.
@@ -43,6 +56,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: [...BASE_HEADERS] },
+      { source: "/chat-app/assets/:path*", headers: [{ key: "Cache-Control", value: HASHED_CACHE }] },
+      ...NAMED_SOURCES.map((source) => ({ source, headers: [{ key: "Cache-Control", value: NAMED_CACHE }] })),
       // The chat client's build-pinning worker: never kept by a cache, allowed the whole origin, and itself allowed to reach this origin only
       {
         source: "/chat-sw.js",

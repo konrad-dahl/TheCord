@@ -5819,6 +5819,16 @@ input[type="search"].emoji-picker-search {
   }
 }
 
+// A chip with a refusal has room for it, and the strip wraps so that chip is not left half outside a narrow screen
+.composer-files:has(.composer-file.is-error) {
+  flex-wrap: wrap;
+}
+
+.composer-file.is-error {
+  flex-basis: 20rem;
+  max-width: 100%;
+}
+
 .composer-file-thumb {
   flex: none;
   display: grid;

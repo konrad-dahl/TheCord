@@ -49,6 +49,16 @@ describe("the composer on a phone", () => {
     expect(declared(list, "overflow-x")).toBe("auto");
   });
 
+  it("shows why a file was refused in whole: the text wraps, and its chip takes a row of its own if need be", () => {
+    const state = rule(".composer-file-state");
+    const refused = state.match(/\.composer-file\.is-error &\s*\{([^}]*)\}/)![1];
+    expect(declared(refused, "white-space")).toBe("normal");
+    expect(declared(refused, "overflow")).toBe("visible");
+    expect(declared(refused, "overflow-wrap")).toBe("anywhere");
+    expect(declared(rule(".composer-files:has(.composer-file.is-error)"), "flex-wrap")).toBe("wrap");
+    expect(declared(rule(".composer-file.is-error"), "max-width")).toBe("100%");
+  });
+
   it("never shows the real file input", () => {
     expect(declared(rule(".composer-file-input"), "display")).toBe("none");
   });

@@ -303,7 +303,7 @@ export default function MembersList({
         key={member.id}
         className={`member-item ${isCurrentUser ? "is-current-user" : ""}`}
       >
-        {/* Main Row: Avatar + Email + Chevron */}
+        {/* Main Row: Avatar + Email + Chevron. A press anywhere on the row opens the actions; the chevron is the button for the keyboard. */}
         <div
           className={`member-row ${hasActions ? "clickable" : ""}`}
           onClick={hasActions ? toggleExpand : undefined}
@@ -369,9 +369,19 @@ export default function MembersList({
 
           {/* Chevron (only if has actions) */}
           {hasActions && (
-            <div className={`member-chevron ${isExpanded ? "expanded" : ""}`}>
+            <button
+              type="button"
+              className={`btn btn-ghost btn-icon member-chevron${isExpanded ? " expanded" : ""}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleExpand();
+              }}
+              title={t.members.actionsFor(member.user.name)}
+              aria-label={t.members.actionsFor(member.user.name)}
+              aria-expanded={isExpanded}
+            >
               <Icon name="chevron-down" />
-            </div>
+            </button>
           )}
         </div>
 

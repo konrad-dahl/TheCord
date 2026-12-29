@@ -42,9 +42,11 @@ describe("tap targets at 390 px", () => {
     expect(pixels(".reaction-chip", "min-width")).toBeGreaterThanOrEqual(44);
   });
 
-  it("makes the member list's message button and the switches 44 px", () => {
+  it("makes the member list's message button, its actions button and the switches 44 px", () => {
     expect(pixels(".btn.member-message", "width")).toBeGreaterThanOrEqual(44);
     expect(pixels(".btn.member-message", "height")).toBeGreaterThanOrEqual(44);
+    expect(pixels(".btn.member-chevron", "width")).toBeGreaterThanOrEqual(44);
+    expect(pixels(".btn.member-chevron", "height")).toBeGreaterThanOrEqual(44);
     expect(pixels(".switch", "min-height")).toBeGreaterThanOrEqual(44);
     expect(pixels(".switch", "height")).toBeGreaterThanOrEqual(44);
   });

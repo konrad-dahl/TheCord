@@ -445,13 +445,19 @@ function MessageRowView({
                 </span>
               )}
               {message.status === "FAILED" && (
-                <button
-                  onClick={() => api.retry(message)}
-                  className="btn btn-ghost btn-danger-quiet message-retry"
-                  title={message.error ? err(message.error) : t.chat.sendFailed}
-                >
-                  <Icon name="x" size={12} /> {t.chat.retry}
-                </button>
+                <>
+                  {/* The button shows only "Retry"; what went wrong is said to a screen reader as it happens */}
+                  <span className="sr-only" role="alert">
+                    {message.error ? `${t.chat.sendFailed}: ${err(message.error)}` : t.chat.sendFailed}
+                  </span>
+                  <button
+                    onClick={() => api.retry(message)}
+                    className="btn btn-ghost btn-danger-quiet message-retry"
+                    title={message.error ? err(message.error) : t.chat.sendFailed}
+                  >
+                    <Icon name="x" size={12} /> {t.chat.retry}
+                  </button>
+                </>
               )}
             </div>
             {isEditing ? (
@@ -460,6 +466,7 @@ function MessageRowView({
                   value={editContent}
                   onChange={(e) => api.setEditContent(e.target.value)}
                   className="message-edit-textarea"
+                  aria-label={t.chat.edit}
                   maxLength={2000}
                   autoFocus
                   onKeyDown={(e) => {

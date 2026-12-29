@@ -241,6 +241,14 @@ describe("a refused file", () => {
     expect(sent()).toHaveLength(2);
   });
 
+  it("says the refusal as an alert, and only the refusal", async () => {
+    await pick(file("a.png"));
+    // A file on its way is no alert
+    expect(chips()[0].querySelector("[role=alert]")).toBeNull();
+    await act(async () => sent()[0].reject(new Error("The file is larger than 25 MB")));
+    expect(chips()[0].querySelector("[role=alert]")!.textContent).toBe("Upload failed: The file is larger than 25 MB");
+  });
+
   it("translates the reason on a Swedish page", async () => {
     await mount("sv");
     await pick(file("a.png"));

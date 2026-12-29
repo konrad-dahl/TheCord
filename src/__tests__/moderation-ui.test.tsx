@@ -122,8 +122,28 @@ describe("who the member list offers the actions to (the ladder)", () => {
     expect(clickable()).not.toContain("Carla");
   });
 
+  it("has the chevron as a button that names the member, says whether the actions are open and toggles them once a press", async () => {
+    await render("en", list(alice, "OWNER"));
+    const chevron = () => rowOf("Bob").querySelector<HTMLButtonElement>("button.member-chevron")!;
+    expect(chevron().type).toBe("button");
+    expect(chevron().getAttribute("aria-label")).toBe("Actions for Bob");
+    expect(chevron().getAttribute("aria-expanded")).toBe("false");
+
+    // Were the press to reach the row too, the actions would close again at once
+    await click(chevron());
+    expect(chevron().getAttribute("aria-expanded")).toBe("true");
+    expect(actionsOf("Bob")).toEqual(["Time out", "Ban", "Remove"]);
+    await click(chevron());
+    expect(chevron().getAttribute("aria-expanded")).toBe("false");
+    expect(rowOf("Bob").querySelector(".member-actions")).toBeNull();
+
+    // No button where there is nothing to open
+    expect(rowOf("Alice").querySelector("button.member-chevron")).toBeNull();
+  });
+
   it("speaks Swedish", async () => {
     await render("sv", list(alice, "OWNER"));
+    expect(rowOf("Bob").querySelector("button.member-chevron")!.getAttribute("aria-label")).toBe("Åtgärder för Bob");
     await openRow("Bob");
     expect(actionsOf("Bob")).toEqual(["Tysta", "Bannlys", "Ta bort"]);
   });

@@ -2497,13 +2497,20 @@ input[type="radio"] {
   color: var(--color-text-secondary);
 }
 
-.member-chevron {
-  display: inline-flex;
+// A 24 px target that takes no more of the row than the 16 px arrow in it, so a name is not cut shorter for it
+.btn.member-chevron {
   flex-shrink: 0;
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  width: 24px;
+  height: 24px;
+  margin: 0 -4px;
   color: var(--color-text-secondary);
 
-  &.expanded {
+  // The arrow turns, not the button around it, so the button keeps its own transitions and focus outline
+  svg {
+    transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  &.expanded svg {
     transform: rotate(180deg);
   }
 }
@@ -6460,9 +6467,11 @@ a.attachment-file {
 
   // The message button on a member, and the switches (the debug toggle, the servers list's read-only switch): the track
   // stays 44 × 24 and is drawn by ::before, the button around it is the 44 px tall hit area
-  .btn.member-message {
+  .btn.member-message,
+  .btn.member-chevron {
     width: 44px;
     height: 44px;
+    margin: 0;
   }
 
   .switch {

@@ -430,7 +430,16 @@ function ComposerFileChip({ item, onRemove }: { item: ComposerFile; onRemove: ()
           <span className="file-name-start">{name.start}</span>
           {name.end && <span className="file-name-end">{name.end}</span>}
         </span>
-        <span className="composer-file-state">{state}</span>
+        {/* A refusal is its own element, so it arrives as a new alert and is read out */}
+        {item.status === "error" ? (
+          <span key="refused" className="composer-file-state" role="alert">
+            {state}
+          </span>
+        ) : (
+          <span key="state" className="composer-file-state">
+            {state}
+          </span>
+        )}
       </span>
       <button type="button" className="btn btn-ghost btn-icon composer-file-remove" onClick={onRemove} title={t.chat.removeFile(item.name)} aria-label={t.chat.removeFile(item.name)}>
         <Icon name="x" size={16} />

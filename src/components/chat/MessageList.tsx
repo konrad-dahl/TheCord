@@ -222,7 +222,8 @@ export default function MessageList({
   const scrollToBottom = (instant = false) => {
     const container = scrollContainerRef.current;
     if (!container) return;
-    container.scrollTo({ top: container.scrollHeight, behavior: instant ? "auto" : "smooth" });
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    container.scrollTo({ top: container.scrollHeight, behavior: reduced || instant ? "auto" : "smooth" });
   };
 
   const dividerElement = () => scrollContainerRef.current?.querySelector<HTMLElement>("[data-unread-divider]") ?? null;
@@ -867,7 +868,7 @@ export default function MessageList({
         </div>
       )}
       {pinNote && (
-        <div className="message-list-note message-list-note-warn" role="status">
+        <div className="message-list-note message-list-note-warn" role="alert">
           {pinNote}
         </div>
       )}

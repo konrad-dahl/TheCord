@@ -1,5 +1,5 @@
 // The messages of a channel are rows that redraw one at a time, and a run of messages by one person shares a header.
-import { act, useState } from "react";
+import { act, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClientMessage } from "@/components/chat/ChatContainer";
@@ -69,9 +69,15 @@ describe("continuesRun", () => {
   });
 });
 
+// The list's own setter, for a message that arrives after the list is drawn
+let setList: (next: (prev: ClientMessage[]) => ClientMessage[]) => void = () => {};
+
 function Harness({ initial }: { initial: ClientMessage[] }) {
   const [messages, setMessages] = useState(initial);
   const [more, setMore] = useState(false);
+  useEffect(() => {
+    setList = setMessages;
+  }, []);
   return (
     <MessageList
       serverId="s1"
@@ -92,6 +98,7 @@ function Harness({ initial }: { initial: ClientMessage[] }) {
       onReply={() => {}}
       replyingToId={null}
       onCancelReply={() => {}}
+      canPin
     />
   );
 }
@@ -100,10 +107,10 @@ let container: HTMLDivElement;
 let root: Root;
 const rows = () => [...container.querySelectorAll<HTMLElement>(".message-item")];
 
-async function render(initial: ClientMessage[]) {
+async function render(initial: ClientMessage[], lang: "en" | "sv" = "en") {
   await act(async () =>
     root.render(
-      <I18nProvider lang="en">
+      <I18nProvider lang={lang}>
         <DebugProvider>
           <Harness initial={initial} />
         </DebugProvider>
@@ -173,5 +180,57 @@ describe("the rows of a message list", () => {
       });
     }
     for (const id of ["m1", "m2", "m3"]) expect(drawn.counts.get(`text ${id}`)).toBe(before.get(`text ${id}`));
+  });
+});
+
+describe("what a list tells a screen reader", () => {
+  const hover = (row: HTMLElement) =>
+    act(async () => void row.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, relatedTarget: document.body })));
+  const press = (label: string) => act(async () => rows()[0].querySelector<HTMLButtonElement>(`button[aria-label='${label}']`)!.click());
+
+  it.each([
+    ["en", "Edit message"],
+    ["sv", "Redigera meddelande"],
+  ] as const)("names the edit box in %s", async (lang, label) => {
+    await render([make("m1", bob, 0)], lang);
+    await hover(rows()[0]);
+    await press(label);
+    expect(rows()[0].querySelector("textarea")!.getAttribute("aria-label")).toBe(label);
+  });
+
+  it("says as an alert that a message was not sent, and why", async () => {
+    await render([make("m1", bob, 0, { status: "FAILED", error: "Failed to fetch" })]);
+    const alert = rows()[0].querySelector("[role=alert]")!;
+    expect(alert.textContent).toBe("Failed to send: Failed to fetch");
+    // The button stays a button: the alert stands beside it
+    expect(rows()[0].querySelector("button.message-retry")!.getAttribute("role")).toBeNull();
+  });
+
+  it("raises no alert for a message that was sent", async () => {
+    await render([make("m1", bob, 0)]);
+    expect(container.querySelector("[role=alert]")).toBeNull();
+  });
+
+  it("says as an alert that a message was not pinned", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Failed to pin" }), { status: 500 })));
+    await render([make("m1", bob, 0)]);
+    await hover(rows()[0]);
+    await press("Pin message");
+    expect(container.querySelector("[role=alert]")!.textContent).toBe("Failed to pin");
+  });
+});
+
+describe("following a new message", () => {
+  const lastScroll = () => vi.mocked(HTMLElement.prototype.scrollTo).mock.calls.at(-1)![0] as unknown as ScrollToOptions;
+
+  it.each([
+    [false, "smooth"],
+    [true, "auto"],
+  ])("with reduced motion %s it scrolls %s", async (reduced, behavior) => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: reduced && query === "(prefers-reduced-motion: reduce)" }));
+    await render([make("m1", ann, 0)]);
+    vi.mocked(HTMLElement.prototype.scrollTo).mockClear();
+    await act(async () => setList((prev) => [...prev, make("m2", ann, 1)]));
+    expect(lastScroll().behavior).toBe(behavior);
   });
 });

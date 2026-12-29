@@ -10,6 +10,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 - A keyboard user can open a member's actions, the box for editing a message has a name, and a message, a file or a pin that fails is announced as an alert.
 - The message list no longer scrolls smoothly to a new message when the system asks for less motion.
+- The accessibility statement is more exact about the keyboard, focus marks, text sizes, the header and footer, and which parts of signing in are Clerk's.
 - A deploy under way no longer makes the chat show that a version was refused.
 - Signing a build again, on a commit that is tagged already, no longer fails.
 - A request to join an encrypted group can be declined only by the owner or a moderator, or withdrawn by the person who made it. Any member with a device in the group could remove it before.

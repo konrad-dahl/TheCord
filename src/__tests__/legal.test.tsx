@@ -39,10 +39,11 @@ describe("legal texts", () => {
       expect(shape(dictionary.sv[key])).toEqual(shape(dictionary.en[key]));
     }
   });
-  it("apply from the terms version in both languages, one date for every page but the privacy policy, which has its own", () => {
+  it("apply from the terms version in both languages, one date for every page but the privacy policy and the accessibility statement, which have their own", () => {
     for (const lang of langs) {
       for (const [name, doc] of pages(lang)) {
-        expect(doc.applies, `${lang} ${name}`).toContain(name === "privacy" ? "2026-12-28" : TERMS_VERSION);
+        const own: Record<string, string> = { privacy: "2026-12-28", accessibility: "2026-12-29" };
+        expect(doc.applies, `${lang} ${name}`).toContain(own[name] ?? TERMS_VERSION);
       }
     }
   });

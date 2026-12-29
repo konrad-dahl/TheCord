@@ -23,10 +23,14 @@ describe("TERMS_VERSION", () => {
     expect(dateIn(dictionary[lang].privacy.applies)).toBe("2026-12-28");
   });
 
-  it.each(langs)("equals the date every other %s legal page applies from, so one date holds for all but the privacy policy", (lang) => {
-    for (const key of ["guidelines", "report", "notice", "accessibility"] as const) {
+  it.each(langs)("equals the date every other %s legal page applies from, so one date holds for those", (lang) => {
+    for (const key of ["guidelines", "report", "notice"] as const) {
       expect(dateIn(dictionary[lang][key].applies), key).toBe(TERMS_VERSION);
     }
+  });
+
+  it.each(langs)("is older than the date the %s accessibility statement applies from, which moves with what the site does", (lang) => {
+    expect(dateIn(dictionary[lang].accessibility.applies)).toBe("2026-12-29");
   });
 
   it("is 2026-12-17, and the encrypted service's version is the day after, so turning the switch on asks again", () => {

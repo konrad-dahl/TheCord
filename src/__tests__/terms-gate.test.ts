@@ -64,6 +64,7 @@ vi.mock("@/lib/prisma", () => ({
     channel: { findMany: vi.fn(), findFirst: vi.fn(), count: vi.fn(), aggregate: vi.fn() },
     message: { findMany: vi.fn(async () => []), findFirst: vi.fn() },
     report: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
+    $queryRaw: vi.fn(async () => []),
     $transaction: vi.fn(),
   },
 }));

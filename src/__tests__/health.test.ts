@@ -2,11 +2,12 @@
 // GET /api/health says up or down and nothing else, and asks Clerk at most once in 30 seconds however often it is called.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { health } = vi.hoisted(() => ({ health: vi.fn() }));
+const { health, query } = vi.hoisted(() => ({ health: vi.fn(), query: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ appAuth: { health } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { $queryRaw: query } }));
 
 import { GET } from "@/app/api/health/route";
-import { HEALTH_CACHE_MS, resetHealth } from "@/lib/health";
+import { DATABASE_TIMEOUT_MS, HEALTH_CACHE_MS, resetHealth } from "@/lib/health";
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -14,6 +15,8 @@ beforeEach(() => {
   resetHealth();
   health.mockReset();
   health.mockResolvedValue({ ok: true, ms: 12, mode: "clerk" });
+  query.mockReset();
+  query.mockResolvedValue([{ "?column?": 1 }]);
 });
 afterEach(() => vi.useRealTimers());
 
@@ -36,6 +39,21 @@ describe("GET /api/health", () => {
     const res = await GET();
     expect(res.status).toBe(503);
     expect(JSON.stringify(await res.json())).toBe('{"status":"down"}');
+  });
+
+  it("answers down when the database refuses a query, and does not leak why", async () => {
+    query.mockRejectedValue(new Error("password authentication failed for user thecord"));
+    const res = await GET();
+    expect(res.status).toBe(503);
+    expect(JSON.stringify(await res.json())).toBe('{"status":"down"}');
+  });
+
+  it("answers down when the database does not answer in time", async () => {
+    vi.useFakeTimers();
+    query.mockReturnValue(new Promise(() => {}));
+    const pending = GET();
+    await vi.advanceTimersByTimeAsync(DATABASE_TIMEOUT_MS);
+    expect((await pending).status).toBe(503);
   });
 
   it("calls Clerk once for any number of requests within 30 seconds", async () => {

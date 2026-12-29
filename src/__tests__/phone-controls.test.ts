@@ -32,6 +32,18 @@ describe("tap targets at 390 px", () => {
     expect(pixels(".message-actions .btn-icon", "height")).toBeGreaterThanOrEqual(44);
   });
 
+  // The last value a property is given is the one that holds: the phone's rule has to come after the one that hangs the
+  // toolbar over the row's edge
+  const last = (selector: string, property: string) =>
+    [...bodyOf(selector).matchAll(new RegExp(`(?:^|;|\\s)${property}:\\s*([^;]+)`, "g"))].pop()?.[1].trim();
+
+  it("stands the message toolbar over the row, clear of its text, or under it", () => {
+    expect(last(".message-actions", "top")).toBe("auto");
+    expect(last(".message-actions", "bottom")).toBe("100%");
+    expect(last(".message-actions.is-below", "top")).toBe("100%");
+    expect(last(".message-actions.is-below", "bottom")).toBe("auto");
+  });
+
   it("sets the delete button apart from react and reply", () => {
     const apart = rules.find((r) => r.selector === ".message-actions .message-action-delete");
     expect(apart?.body).toMatch(/margin-left:\s*var\(--space-md\)/);

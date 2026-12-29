@@ -162,6 +162,27 @@ describe("the rows of a message list", () => {
     for (const id of ["m1", "m2", "m4"]) expect(drawn.counts.get(`text ${id}`)).toBe(before.get(`text ${id}`));
   });
 
+  it("marks the toolbar to go under its message when the list has no room above", async () => {
+    await render(list());
+    // The list starts 100 px down the page; each toolbar would stand where the test says
+    let toolbarTop = 60;
+    const measure = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { top: this.classList.contains("message-actions") ? toolbarTop : 100, bottom: 0 } as DOMRect;
+    });
+    const hover = (row: number) =>
+      act(async () => {
+        rows()[row].dispatchEvent(new MouseEvent("mouseover", { bubbles: true, relatedTarget: document.body }));
+      });
+
+    await hover(0);
+    expect(rows()[0].querySelector(".message-actions")?.classList.contains("is-below")).toBe(true);
+
+    toolbarTop = 300;
+    await hover(2);
+    expect(rows()[2].querySelector(".message-actions")?.classList.contains("is-below")).toBe(false);
+    measure.mockRestore();
+  });
+
   it("redraws only the message being edited while the text is typed", async () => {
     await render(list());
     await act(async () => {

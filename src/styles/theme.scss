@@ -9595,6 +9595,20 @@ input.sf-backup-input {
   }
 }
 
+// On a phone the toolbar is 44 px tall and nearly as wide as the screen, so over the row's edge it would hide a short
+// message: it stands clear above the row, or below it where the list has no room above (MessageRow adds is-below)
+@media (max-width: 768px) {
+  .message-actions {
+    top: auto;
+    bottom: 100%;
+
+    &.is-below {
+      top: 100%;
+      bottom: auto;
+    }
+  }
+}
+
 // The channel's messages held in place while the next channel's page is fetched
 .message-list-container.is-stale {
   opacity: 0.4;

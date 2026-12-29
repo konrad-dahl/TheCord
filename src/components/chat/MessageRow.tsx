@@ -118,6 +118,21 @@ function MessageRowView({
   const [hovered, setHovered] = useState(false);
   const [focusWithin, setFocusWithin] = useState(false);
 
+  // On a phone the toolbar stands over the row (theme.scss), and under it when the list has no room above: the top of the
+  // list cuts it off, and the button to the first unread message lies over the list's first rows
+  const placeToolbar = useCallback(
+    (toolbar: HTMLElement | null) => {
+      const list = api.container();
+      if (!toolbar || !list) return;
+      // Measured from above every time: this can run again on a toolbar that has already moved
+      toolbar.classList.remove("is-below");
+      const jump = list.parentElement?.querySelector(".jump-unread");
+      const ceiling = Math.max(list.getBoundingClientRect().top, jump?.getBoundingClientRect().bottom ?? 0);
+      toolbar.classList.toggle("is-below", toolbar.getBoundingClientRect().top < ceiling);
+    },
+    [api],
+  );
+
   // The note of a refusal opens under the toolbar; on the newest messages the list ends there, so it opens above
   const placeRefusal = useCallback(
     (note: HTMLElement | null) => {
@@ -214,9 +229,9 @@ function MessageRowView({
             }
           }}
         >
-          {/* Reply, react, edit and delete float over the top edge of the message */}
+          {/* Reply, react, edit and delete float at the top of the message */}
           {showActions && (
-            <div className="message-actions">
+            <div ref={placeToolbar} className="message-actions">
               {mayPost && (
                 <>
                   <button

@@ -10480,6 +10480,11 @@ input.sf-backup-input {
   letter-spacing: -0.015em;
 }
 
+// The refused-change note links straight here: the heading stops below the sticky header, which is two rows on a phone
+#restart-heading {
+  scroll-margin-top: calc(8rem + env(safe-area-inset-top, 0px));
+}
+
 .settings-body {
   align-items: stretch;
   gap: var(--space-md);

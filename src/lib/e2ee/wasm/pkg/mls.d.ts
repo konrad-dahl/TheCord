@@ -18,6 +18,10 @@ export class Mls {
     create_group(group_id: Uint8Array | number[]): void;
     discard_pending(group_id: Uint8Array | number[]): void;
     /**
+     * Forgets the commit `process` staged, if there is one.
+     */
+    discard_staged(): void;
+    /**
      * Seals one message for the group.
      */
     encrypt(group_id: Uint8Array | number[], plaintext: Uint8Array | number[]): Uint8Array;
@@ -41,9 +45,10 @@ export class Mls {
      */
     inspect_key_package(key_package: Uint8Array | number[]): Uint8Array;
     /**
-     * Joins the group a welcome is for. Answer: the group id.
+     * Joins the group a welcome is for. Answer: the group id. `again` names a group this device still holds from before it was
+     * taken out of it: a welcome to that group replaces what is held. A welcome to any other group that is held is refused.
      */
-    join(welcome: Uint8Array | number[]): Uint8Array;
+    join(welcome: Uint8Array | number[], again?: Uint8Array | number[] | null): Uint8Array;
     /**
      * `count` new key packages, each as two frames: its reference (the hash) and the key package.
      */
@@ -54,13 +59,20 @@ export class Mls {
     members(group_id: Uint8Array | number[]): Uint8Array;
     merge_pending(group_id: Uint8Array | number[]): bigint;
     /**
+     * Applies the commit `process` staged and answers the epoch the group is in then.
+     */
+    merge_staged(): bigint;
+    /**
      * A new, empty module, or one restored from `export_state`.
      */
     constructor(state?: Uint8Array | number[] | null);
     /**
-     * Takes in a message of the group (a commit or an application message). Answer: a kind byte, then
-     * the plaintext for an application message. 0 application, 1 commit merged, 2 commit merged and this device
-     * is out of the group, 3 proposal kept, 4 this device's own message.
+     * Reads a message of the group. Answer: a kind byte, then what the kind carries. 0 application: the plaintext. 1 commit,
+     * 2 commit that takes this device out of the group: three frames of leaves (the committer's, the added, the removed; each
+     * leaf is two frames, identity and signature key). 3 proposal, which is not kept. 4 this device's own message.
+     *
+     * A commit is only staged: the group and `export_state` are as before until `merge_staged`, and `discard_staged` (or the
+     * next `process`) forgets it.
      */
     process(group_id: Uint8Array | number[], message: Uint8Array | number[]): Uint8Array;
     /**
@@ -79,6 +91,7 @@ export interface InitOutput {
     readonly mls_commit: (a: number, b: number, c: number, d: number) => void;
     readonly mls_create_group: (a: number, b: number, c: number, d: number) => void;
     readonly mls_discard_pending: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_discard_staged: (a: number) => void;
     readonly mls_encrypt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly mls_epoch: (a: number, b: number, c: number, d: number) => void;
     readonly mls_export_state: (a: number, b: number) => void;
@@ -87,10 +100,11 @@ export interface InitOutput {
     readonly mls_has_pending: (a: number, b: number, c: number, d: number) => void;
     readonly mls_init_identity: (a: number, b: number, c: number, d: number) => void;
     readonly mls_inspect_key_package: (a: number, b: number, c: number, d: number) => void;
-    readonly mls_join: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_join: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly mls_key_packages: (a: number, b: number, c: number, d: number) => void;
     readonly mls_members: (a: number, b: number, c: number, d: number) => void;
     readonly mls_merge_pending: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_merge_staged: (a: number, b: number) => void;
     readonly mls_new: (a: number, b: number, c: number) => void;
     readonly mls_process: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly mls_remove_members: (a: number, b: number, c: number, d: number, e: number, f: number) => void;

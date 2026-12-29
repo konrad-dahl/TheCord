@@ -1,5 +1,6 @@
-import { ApiError, isGroupClosed, type CommitBody, type E2eeApi, type StoredCommit } from "./api";
+import { ApiError, isGroupClosed, type CommitBody, type E2eeApi, type GroupState, type StoredCommit } from "./api";
 import { equalBytes, fromB64u, putFrames, readFrames, text, toB64u, utf8 } from "./bytes";
+import { readChange, refusalOf, type Leaf, type Listing } from "./changes";
 import { decodeRequest, encodeRequest, EnrolmentError, newEphemeral, normalizeCode, openAnswer, REQUEST_NONCE_BYTES, requestCode, requireFresh, sealAnswer } from "./enrol";
 import {
   DeviceNotCertifiedError,
@@ -7,6 +8,7 @@ import {
   KeyChangedError,
   PostRefusedError,
   RecoveryAcknowledgementRequired,
+  RefusedChangeError,
   RestoreMismatchError,
   SetupRequiredError,
   UnverifiedDeviceError,
@@ -18,6 +20,7 @@ import {
   issueCertificate,
   LOG_KIND,
   LOG_START,
+  parseLogEntry,
   safetyNumber,
   safetyQrPayload,
   sign,
@@ -97,6 +100,8 @@ interface GroupMeta {
   pending?: CommitBody;
   /** The epoch that began with the latest commit this device took in that removed a device from the group. */
   removalEpoch?: number;
+  /** The owners and moderators and whose each device was, as this device last saw them: a commit read later is judged with them. */
+  seen?: { admins: string[]; devices: Record<string, string> };
 }
 interface InboxItem {
   groupId: string;
@@ -532,15 +537,20 @@ export class E2eeEngine {
   signedKeyLog(userId: string): Promise<{ seq: number; prevHash: string; entry: string; hash: string }[]> {
     return this.txn("exclusive", async (s) => {
       await this.contactKeys(s, userId);
-      const rows: { seq: number; prevHash: string; entry: string; hash: string }[] = [];
-      for (;;) {
-        const page = await this.deps.api.keyLog(userId, rows.length ? rows[rows.length - 1].seq : 0);
-        rows.push(...page.entries.map(({ seq, prevHash, entry, hash }) => ({ seq, prevHash, entry, hash })));
-        if (!page.hasMore || page.entries.length === 0) break;
-      }
+      const rows = await this.logRows(userId);
       await foldKeyLog(userId, rows);
       return rows;
     });
+  }
+
+  /** A person's key log from its first entry, as the server gives it (not checked). */
+  private async logRows(userId: string): Promise<{ seq: number; prevHash: string; entry: string; hash: string }[]> {
+    const rows: { seq: number; prevHash: string; entry: string; hash: string }[] = [];
+    for (;;) {
+      const page = await this.deps.api.keyLog(userId, rows.length ? rows[rows.length - 1].seq : 0);
+      rows.push(...page.entries.map(({ seq, prevHash, entry, hash }) => ({ seq, prevHash, entry, hash })));
+      if (!page.hasMore || page.entries.length === 0) return rows;
+    }
   }
 
   /** What the log says of a contact, once their identity key is the one this device first saw (or has been told to accept). */
@@ -1028,13 +1038,20 @@ export class E2eeEngine {
   private async joinWelcomes(s: Session) {
     const { api } = this.deps;
     for (const w of await api.welcomes(s.meta.deviceId)) {
-      if (!s.meta.groups[w.groupId]) {
+      const held = s.meta.groups[w.groupId];
+      // The server welcomes only a device it does not list: one it still holds was taken out and let in again, whether or not
+      // it has heard of the removal yet (then the welcome is for a later epoch than the one it is in)
+      const again = !!held && (held.removed || w.epoch > Number(s.mls.epoch(utf8(w.groupId))));
+      if (!held || again) {
         try {
-          const id = text(s.mls.join(fromB64u(w.welcome)));
+          const id = text(s.mls.join(fromB64u(w.welcome), again ? utf8(w.groupId) : undefined));
           if (id !== w.groupId) throw new Error("The welcome is for another group");
+          // What waited to go out from before the removal does not go out now
+          if (again) s.meta.outbox = s.meta.outbox.filter((o) => o.groupId !== id);
           // The server and the channel the group belongs to are the server's to say (best effort: a failure leaves them unknown, as before)
           const state = await api.group(id).catch(() => null);
           s.meta.groups[id] = { serverId: state?.serverId ?? null, channelId: state?.channelId ?? null, cursor: 0, joinedEpoch: Number(s.mls.epoch(utf8(id))), removed: false };
+          if (state) this.remember(s.meta.groups[id], state);
           await this.save(s);
         } catch (error) {
           // A welcome that cannot be opened never will be; it is not kept waiting.
@@ -1232,6 +1249,7 @@ export class E2eeEngine {
   /** The devices of the group's tree that are owed a removal: the server's list, and the leaves that no row of the server's names. */
   private async owedRemovals(s: Session, groupId: string): Promise<{ owed: string[]; pending: string[] }> {
     const state = await this.deps.api.group(groupId);
+    this.remember(this.group(s, groupId), state);
     const roster = new Set(state.devices.map((d) => d.deviceId));
     const pending = (state.pendingRemovals ?? []).map((r) => r.deviceId).filter((id) => id !== s.meta.deviceId);
     const owed = new Set(pending);
@@ -1356,8 +1374,9 @@ export class E2eeEngine {
   /**
    * The devices in a group that no signed device list stands behind: each device in the group's tree is looked up with its person
    * (the server says whose it is, and the signed list and the certificate decide whether it is), and a device found good is not
-   * looked at again. The tree does not hold a device's key to compare (the wasm module does not give it), so this checks that the
-   * device is certified; the key in a key package is checked, against the certificate, by whoever adds the device.
+   * looked at again. The wasm module gives a leaf's key only for what a commit changes, so this check of the whole tree is that a
+   * device is certified; its key is checked by whoever adds it (against the certificate) and by who takes that commit in
+   * (against the signed list, `applyChange`).
    */
   private async unverifiedMembers(s: Session, groupId: string): Promise<string[]> {
     const members = readFrames(s.mls.members(utf8(groupId))).map(text);
@@ -1388,6 +1407,75 @@ export class E2eeEngine {
     }
     await this.save(s);
     return bad;
+  }
+
+  private remember(gm: GroupMeta, state: GroupState) {
+    gm.seen = { admins: state.admins ?? [], devices: Object.fromEntries(state.devices.map((d) => [d.deviceId, d.userId])) };
+  }
+
+  /**
+   * Reads a commit of the group, and applies it if the device that made it may make it (changes.ts); otherwise the group stays as
+   * it was and `RefusedChangeError` is thrown. Answers the module's kind. `view` gives the group as the server has it after the
+   * commit was stored; a commit that only renews keys needs no look at it.
+   */
+  private async applyChange(s: Session, groupId: string, epoch: number, commit: string, view: () => Promise<GroupState>): Promise<number> {
+    const gid = utf8(groupId);
+    let out: Uint8Array;
+    try {
+      out = s.mls.process(gid, fromB64u(commit));
+    } catch {
+      throw new RefusedChangeError(groupId, "it cannot be read");
+    }
+    const kind = out[0];
+    if (kind !== KIND.commit && kind !== KIND.removed) throw new RefusedChangeError(groupId, "it is not a change to the group");
+    try {
+      const change = readChange(out.subarray(1));
+      if (change.added.length > 0 || change.removed.length > 0) {
+        const state = await view();
+        const rows = new Map(state.devices.map((d) => [d.deviceId, d.userId]));
+        const seen = this.group(s, groupId).seen;
+        const why = await refusalOf(change, {
+          epoch,
+          state,
+          me: s.meta.userId,
+          tree: readFrames(s.mls.members(gid)).map(text),
+          seenAdmins: seen?.admins ?? [],
+          ownerOf: (id) => rows.get(id) ?? seen?.devices[id] ?? s.meta.verified[id]?.userId,
+          listing: (userId, leaf) => this.listing(s, userId, leaf),
+        });
+        if (why) throw new RefusedChangeError(groupId, why);
+      }
+      this.applyCommit(s, groupId, () => s.mls.merge_staged());
+      return kind;
+    } finally {
+      s.mls.discard_staged();
+    }
+  }
+
+  /**
+   * Whether a person's signed key log names this device with this key. A log that does not check names nothing; one the server
+   * does not give (the person shares no server with this one any more) says nothing either way.
+   */
+  private async listing(s: Session, userId: string, leaf: Leaf): Promise<Listing> {
+    try {
+      const keys = await this.personKeys(s, userId);
+      if (!keys) return "never";
+      if (keys.devices.some((d) => d.deviceId === leaf.deviceId && d.deviceKey === leaf.key)) return "now";
+      // Revoked since: an earlier list of the same log, which has to end where this device has checked it to
+      const rows = await this.logRows(userId);
+      const whole = await foldKeyLog(userId, rows.filter((r) => r.seq <= keys.seq));
+      if (whole.head !== keys.head) throw new IdentityError("log_fork", "The key log does not continue from where it was last seen");
+      for (const row of rows) {
+        if (row.seq > keys.seq) break;
+        const entry = await parseLogEntry(fromB64u(row.entry));
+        if (entry.devices.some((d) => d.deviceId === leaf.deviceId && toB64u(d.deviceKey) === leaf.key)) return "before";
+      }
+      return "never";
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return "unreadable";
+      if (error instanceof IdentityError) return "never";
+      throw error;
+    }
   }
 
   private alive(gm: GroupMeta) {
@@ -1478,6 +1566,11 @@ export class E2eeEngine {
     try {
       const out = s.mls.process(utf8(groupId), fromB64u(m.ciphertext));
       if (out[0] === KIND.application) s.meta.inbox.push({ groupId, seq, epoch, data: toB64u(out.subarray(1)) });
+      // A commit is taken from the group's commits only, where the server's rules and this device's are held to it
+      if (out[0] === KIND.commit || out[0] === KIND.removed) {
+        s.mls.discard_staged();
+        throw new Error("A change to the group that came as a message was not applied");
+      }
     } catch (error) {
       s.meta.inbox.push({ groupId, seq, epoch, data: null, error: error instanceof Error ? error.message : String(error) });
     }
@@ -1490,8 +1583,9 @@ export class E2eeEngine {
   }
 
   /**
-   * Takes in the commits and messages of the group this device has not seen, in the order the group made them. With `closed`
-   * (a group that was restarted), a commit that cannot be taken in ends the reading there instead of failing it.
+   * Takes in the commits and messages of the group this device has not seen, in the order the group made them. A commit this
+   * device refuses ends the reading there: what came before it is kept, and `RefusedChangeError` is thrown. With `closed`
+   * (a group that was restarted), a commit that cannot be taken in ends the reading without failing it.
    */
   private async pull(s: Session, groupId: string, { closed = false }: { closed?: boolean } = {}): Promise<void> {
     const { api } = this.deps;
@@ -1506,10 +1600,12 @@ export class E2eeEngine {
     }
     let commits: StoredCommit[] = [];
     let stuck = false;
+    let refused: RefusedChangeError | null = null;
+    let state: GroupState | null = null;
 
     // Applies the commits until the group is in `target` (or the group has no more commits).
     const advanceTo = async (target: number) => {
-      while (!gm.removed && Number(s.mls.epoch(gid)) < target) {
+      while (!gm.removed && !stuck && Number(s.mls.epoch(gid)) < target) {
         const here = Number(s.mls.epoch(gid));
         let next = commits.find((c) => c.epoch === here);
         if (!next) {
@@ -1518,11 +1614,15 @@ export class E2eeEngine {
           if (!next) return;
         }
         try {
-          const kind = this.applyCommit(s, groupId, () => s.mls.process(gid, fromB64u(next.commit)))[0];
+          const kind = await this.applyChange(s, groupId, here, next.commit, async () => {
+            // Read again when it is older than the commit: it has to show what the server was told the commit does
+            if (!state || state.epoch <= here) state = await api.group(groupId);
+            return state;
+          });
           if (kind === KIND.removed) gm.removed = true;
-          else if (kind !== KIND.commit) throw new Error("A stored commit was not a commit this device could take in");
         } catch (error) {
-          if (!closed) throw error;
+          if (!closed && !(error instanceof RefusedChangeError)) throw error;
+          if (!closed) refused = error as RefusedChangeError;
           stuck = true;
           return;
         }
@@ -1552,8 +1652,10 @@ export class E2eeEngine {
     }
     // Commits that no message followed: asked for only when the group says it is past this device
     await advanceTo(now);
+    if (state && !stuck) this.remember(gm, state);
     await this.save(s);
     await this.reportCursor(s, groupId);
+    if (refused) throw refused;
   }
 
   /**
@@ -1643,7 +1745,16 @@ export class E2eeEngine {
       const item: OutboxItem = { groupId, clientId, plaintext: toB64u(plaintext), ...(notify.length ? { notify } : {}) };
       s.meta.outbox.push(item);
       await this.save(s);
-      await this.pull(s, groupId);
+      try {
+        await this.pull(s, groupId);
+      } catch (error) {
+        // The caller is told it failed, so it does not wait to go out later
+        if (error instanceof RefusedChangeError) {
+          s.meta.outbox = s.meta.outbox.filter((o) => o !== item);
+          await this.save(s);
+        }
+        throw error;
+      }
       // A removal that is owed is made first, or the message waits in the outbox. It goes before the check below, which asks
       // about every person in the tree and would be refused for one who has left
       if (await this.settleRemovals(s, groupId)) {

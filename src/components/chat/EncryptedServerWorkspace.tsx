@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ServerWorkspace, { type ServerWorkspaceProps } from "./ServerWorkspace";
 import BuildWarnings, { type NamedBuildWarning } from "./BuildWarnings";
+import RefusedChangeNote from "./RefusedChangeNote";
 import RestartNotes, { type Restarted } from "./RestartNotes";
 import { rememberServerName, SealedServerName } from "./SealedNames";
 import type { ClientMessage } from "./ChatContainer";
@@ -87,6 +88,9 @@ function startOfDay(date: string, plusDays = 0): number {
  *
  * A message the group cannot take yet (a removal is owed that this device could not commit) is drawn as waiting, never as sent.
  *
+ * A change to the group that this device refuses (src/lib/e2ee/changes.ts) leaves it where it was: a note says so and offers the
+ * owner the restart.
+ *
  * When the server's owner restarts the encrypted group (`e2ee.group.restarted`, or found out after a reconnect), the page opens
  * it again: the device reads what the closed group still holds and moves to the new one, and a note says that it happened.
  *
@@ -111,6 +115,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   // The group the name key was sent into when this page opened it
   const published = useRef<string | null>(null);
   const [restarts, setRestarts] = useState<Restarted[]>([]);
+  // The device would not apply a change to the group (lib/e2ee/changes.ts)
+  const [refused, setRefused] = useState(false);
   // The build this client runs, as the service worker pinned it, and the members whose reported build does not match it
   const pin = useBuildPin();
   const pinRef = useRef(pin);
@@ -281,6 +287,13 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     }
   }, [client, serverId, viewerId, userOf]);
 
+  /** Whether the device's work failed on a change it refused, which the page then says. */
+  const sawRefusal = useCallback((error: unknown): boolean => {
+    if ((error as Error)?.name !== "RefusedChangeError") return false;
+    setRefused(true);
+    return true;
+  }, []);
+
   const privateChannels = useCallback(() => people.current.channels.filter((c) => c.isPrivate).map((c) => c.id), []);
 
   /**
@@ -303,10 +316,12 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       await serial(() => readServerGroup({ device: client, serverId, delivered, takeNames, privateChannels, closedChannels, renewNames, checkBuilds, roles: rolesNow }));
       notify();
     } catch (error) {
+      // What came before a refused change was read, and is drawn
+      if (sawRefusal(error)) notify();
       // A page that was left while it read closed the device under it; any other failure is read again with the next event
-      if ((error as Error)?.message !== "closed") console.error("Failed to read the server's encrypted channels:", error);
+      else if ((error as Error)?.message !== "closed") console.error("Failed to read the server's encrypted channels:", error);
     }
-  }, [client, serverId, serial, notify, takeNames, checkBuilds, privateChannels, closedChannels, renewNames, rolesNow]);
+  }, [client, serverId, serial, notify, takeNames, checkBuilds, privateChannels, closedChannels, renewNames, rolesNow, sawRefusal]);
 
   /** Makes the server's group or asks into it, adds the members' devices that are missing, and reads. */
   const openGroup = useCallback(async () => {
@@ -346,6 +361,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   const reopen = useCallback(() => {
     groupId.current = null;
     setStanding("opening");
+    // What was refused was the closed group's
+    setRefused(false);
     void openGroup();
   }, [openGroup]);
 
@@ -402,7 +419,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         if (signal.groupId === groupId.current) {
           // A device admitted into the group reads from its join on: the name key is sent again for it
           void serial(async () => {
-            const admitted = await client.channels.admit(serverId).catch(() => null);
+            const admitted = await client.channels.admit(serverId).catch((error) => void sawRefusal(error));
             if (admitted && admitted.added.length > 0) {
               await publishNameKey();
               await publishBuild();
@@ -420,13 +437,13 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         if (signal.groupId === groupId.current) {
           // Whoever's commit took the person out, this one or another admin's, is taken in here; then the names get a new key
           void serial(async () => {
-            await client.applyRemovals(signal.groupId).catch(() => undefined);
+            await client.applyRemovals(signal.groupId).catch(sawRefusal);
             await renewNames();
           });
         }
       }
     });
-  }, [client, ready, direct, serverId, receive, openGroup, reopen, serial, notify, publishNameKey, publishBuild, renewNames]);
+  }, [client, ready, direct, serverId, receive, openGroup, reopen, serial, notify, publishNameKey, publishBuild, renewNames, sawRefusal]);
 
   // The worker pinned a build, or a new one (the person accepted an update): the group is told, and what it holds is compared again
   useEffect(() => {
@@ -460,27 +477,32 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     const mustHaveGone = (sent: { queued: boolean }) => {
       if (sent.queued) throw new Error(t.sealedChannels.changeWaiting);
     };
+    /** A send, an edit, a delete or a reaction: one that fails on a refused change is said over the messages too. */
+    const write = <T,>(work: () => Promise<T>): Promise<T> =>
+      serial(work).catch((error) => {
+        throw sawRefusal(error) ? new Error(t.sealedChannels.sendFailed) : error;
+      });
     return {
       send: async (channelId, input) => {
         refuseClosed(channelId);
         const files = input.attachments.map((a) => a.sealed?.ref as FileRef).filter(Boolean);
-        const sent = await serial(() => device.send(serverId, channelId, { text: input.content, replyTo: input.replyTo?.id, ...(files.length ? { files } : {}) }));
+        const sent = await write(() => device.send(serverId, channelId, { text: input.content, replyTo: input.replyTo?.id, ...(files.length ? { files } : {}) }));
         if (!sent.message) throw new Error(t.sealedChannels.sendFailed);
         return toClient(sent.message);
       },
       edit: async (channelId, messageId, content) => {
         refuseClosed(channelId);
-        mustHaveGone(await serial(() => device.edit(serverId, channelId, messageId, content)));
+        mustHaveGone(await write(() => device.edit(serverId, channelId, messageId, content)));
         const held = (await device.messages(serverId, channelId, { limit: 200 })).find((m) => m.id === messageId);
         return { content: held?.text ?? content, editedAt: new Date().toISOString() };
       },
       remove: async (channelId, messageId) => {
-        mustHaveGone(await serial(() => device.remove(serverId, channelId, messageId, rolesNow())));
+        mustHaveGone(await write(() => device.remove(serverId, channelId, messageId, rolesNow())));
       },
       react: async (channelId, messageId, emoji, on) => {
         // Taking a reaction back stays possible, as deleting does
         if (on) refuseClosed(channelId);
-        mustHaveGone(await serial(() => device.react(serverId, channelId, messageId, emoji, on)));
+        mustHaveGone(await write(() => device.react(serverId, channelId, messageId, emoji, on)));
       },
       older: async (channelId, beforeId) => (await device.messages(serverId, channelId, { before: beforeId, limit: 50 })).map(toClient),
       upload: (channelId, file, onProgress) => {
@@ -521,7 +543,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         return opened;
       },
     };
-  }, [client, serverId, serial, toClient, rolesNow, t]);
+  }, [client, serverId, serial, toClient, rolesNow, t, sawRefusal]);
 
   const subscribeIdentity = useCallback<Subscribe>((handler) => direct.subscribe((signal) => handler(signal as IdentityEvent)), [direct]);
 
@@ -558,6 +580,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       gate,
       notice: (
         <>
+          {refused && <RefusedChangeNote serverId={serverId} owner={currentMember.role === "OWNER"} />}
           <RestartNotes serverId={serverId} restarts={restarts} />
           {buildWarnings.length > 0 && <BuildWarnings warnings={buildWarnings} />}
         </>
@@ -628,7 +651,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     };
     // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts]);
+  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role]);
 
   return (
     <SealedServerName name={serverName}>

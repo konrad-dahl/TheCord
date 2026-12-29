@@ -19,7 +19,7 @@ import {
 import { SearchIndex, type SearchIndexData } from "./dm-search";
 import type { E2eeEngine } from "./engine";
 import { decryptFile, encryptFile } from "./files";
-import { DeviceNotCertifiedError, IdentityReplacedError, KeyChangedError, SetupRequiredError } from "./errors";
+import { DeviceNotCertifiedError, IdentityReplacedError, KeyChangedError, RefusedChangeError, SetupRequiredError } from "./errors";
 import { IdentityError } from "./identity";
 import { MAX_MENTIONS, tokenIds } from "@/lib/mentions";
 import { outranks } from "@/lib/moderation";
@@ -330,9 +330,14 @@ export class ChannelMessages {
       }
       return { groupId, joined: false, made, skipped: [], ...told };
     }
-    const skipped = await this.addMissing(groupId, me.userId, options.members ?? [], false);
+    // A change this device refuses stops it from committing, not from reading what it holds: `receive` says that it was refused
+    const unlessRefused = <T,>(error: unknown, otherwise: T): T => {
+      if (error instanceof RefusedChangeError) return otherwise;
+      throw error;
+    };
+    const skipped = await this.addMissing(groupId, me.userId, options.members ?? [], false).catch((error) => unlessRefused(error, [] as string[]));
     const state = await this.api.group(groupId);
-    if ((state.pendingRemovals?.length ?? 0) > 0 && (state.admins ?? []).includes(me.userId)) await this.engine.applyRemovals(groupId);
+    if ((state.pendingRemovals?.length ?? 0) > 0 && (state.admins ?? []).includes(me.userId)) await this.engine.applyRemovals(groupId).catch((error) => unlessRefused(error, null));
     const admins = state.admins ?? [];
     // 0, or where the restarted group before this one stopped
     const from = state.firstSeq ?? 0;
@@ -464,7 +469,15 @@ export class ChannelMessages {
     const me = await this.engine.whoami();
     const conv = await this.local(serverId);
     if (!(await this.engine.groups()).some((g) => g.groupId === conv.groupId && !g.removed)) throw new ServerGroupUnavailableError();
-    if (!options.held) await this.engine.receive(conv.groupId);
+    if (!options.held) {
+      try {
+        await this.engine.receive(conv.groupId);
+      } catch (error) {
+        // What came before the refused change is read all the same
+        if (error instanceof RefusedChangeError) await this.fold(serverId, conv, me.userId, options);
+        throw error;
+      }
+    }
     return this.fold(serverId, conv, me.userId, options);
   }
 

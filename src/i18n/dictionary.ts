@@ -1783,6 +1783,9 @@ const en = {
     restartedServer: (when: string) => `The server owner restarted the encryption on ${when}. Messages that nobody could open since it broke stay unreadable. History that is already on your devices stays.`,
     restartedChannel: (when: string) => `The server owner restarted the encryption of a private channel on ${when}. Messages that nobody could open since it broke stay unreadable. History that is already on your devices stays.`,
     restartedDismiss: "Got it",
+    refusedChange: "A change to this server's encrypted group did not pass this device's checks and was not applied. New messages cannot be read or sent here.",
+    refusedOwner: "You can close the group and start a new one.",
+    refusedMember: "The server's owner can restart the encryption.",
   },
   panels: {
     openChannels: "Open the channels and your servers",
@@ -2924,6 +2927,9 @@ const sv: Dict = {
     restartedServer: (when: string) => `Serverns ägare startade om krypteringen ${when}. Meddelanden som ingen har kunnat öppna sedan den gick sönder förblir oläsliga. Historik som redan finns på dina enheter finns kvar.`,
     restartedChannel: (when: string) => `Serverns ägare startade om krypteringen för en privat kanal ${when}. Meddelanden som ingen har kunnat öppna sedan den gick sönder förblir oläsliga. Historik som redan finns på dina enheter finns kvar.`,
     restartedDismiss: "Jag förstår",
+    refusedChange: "En ändring i serverns krypterade grupp klarade inte den här enhetens kontroll och har inte genomförts. Nya meddelanden kan varken läsas eller skickas här.",
+    refusedOwner: "Du kan stänga gruppen och starta en ny.",
+    refusedMember: "Serverns ägare kan starta om krypteringen.",
   },
   panels: {
     openChannels: "Öppna kanalerna och dina servrar",

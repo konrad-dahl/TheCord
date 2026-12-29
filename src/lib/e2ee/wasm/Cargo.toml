@@ -9,7 +9,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [features]
-# Only for the build that runs the RFC 9420 test vectors; the shipped build leaves it off.
+# Only for the build the tests use (the RFC 9420 test vectors, a hostile member); the shipped build leaves it off.
 vectors = ["dep:serde", "dep:serde_json", "dep:hex", "openmls/test-utils"]
 
 [dependencies]

@@ -95,6 +95,41 @@ export class Mls {
         }
     }
     /**
+     * A commit by this device that renames its own leaf to `identity`, keeping its key. Answer: one frame, the commit.
+     * @param {Uint8Array | number[]} group_id
+     * @param {Uint8Array | number[]} identity
+     * @returns {Uint8Array}
+     */
+    commit_renamed(group_id, identity) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            let ptr0, len0, ptr1, len1;
+            try {
+                ptr0 = passArray8ToWasm0(group_id, wasm.__wbindgen_export2);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passArray8ToWasm0(identity, wasm.__wbindgen_export2);
+                len1 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr1) { wasm.__wbindgen_export4(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_export4(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            wasm.mls_commit_renamed(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            if (r3) {
+                throw takeFromExternrefTable0(r2);
+            }
+            var v3 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+            return v3;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * @param {Uint8Array | number[]} group_id
      */
     create_group(group_id) {
@@ -129,6 +164,12 @@ export class Mls {
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
         }
+    }
+    /**
+     * Forgets the commit `process` staged, if there is one.
+     */
+    discard_staged() {
+        wasm.mls_discard_staged(this.__wbg_ptr);
     }
     /**
      * Seals one message for the group.
@@ -300,16 +341,27 @@ export class Mls {
         }
     }
     /**
-     * Joins the group a welcome is for. Answer: the group id.
+     * Joins the group a welcome is for. Answer: the group id. `again` names a group this device still holds from before it was
+     * taken out of it: a welcome to that group replaces what is held. A welcome to any other group that is held is refused.
      * @param {Uint8Array | number[]} welcome
+     * @param {Uint8Array | number[] | null} [again]
      * @returns {Uint8Array}
      */
-    join(welcome) {
+    join(welcome, again) {
         try {
             const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-            const ptr0 = passArray8ToWasm0(welcome, wasm.__wbindgen_export2);
-            const len0 = WASM_VECTOR_LEN;
-            wasm.mls_join(retptr, this.__wbg_ptr, ptr0, len0);
+            let ptr0, len0, ptr1, len1;
+            try {
+                ptr0 = passArray8ToWasm0(welcome, wasm.__wbindgen_export2);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = isLikeNone(again) ? 0 : passArray8ToWasm0(again, wasm.__wbindgen_export2);
+                len1 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr1) { wasm.__wbindgen_export4(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_export4(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            wasm.mls_join(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
             var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -317,9 +369,9 @@ export class Mls {
             if (r3) {
                 throw takeFromExternrefTable0(r2);
             }
-            var v2 = getArrayU8FromWasm0(r0, r1).slice();
+            var v3 = getArrayU8FromWasm0(r0, r1).slice();
             wasm.__wbindgen_export4(r0, r1 * 1, 1);
-            return v2;
+            return v3;
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
         }
@@ -395,6 +447,25 @@ export class Mls {
         }
     }
     /**
+     * Applies the commit `process` staged and answers the epoch the group is in then.
+     * @returns {bigint}
+     */
+    merge_staged() {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            wasm.mls_merge_staged(retptr, this.__wbg_ptr);
+            var r0 = getDataViewMemory0().getBigInt64(retptr + 8 * 0, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            if (r3) {
+                throw takeFromExternrefTable0(r2);
+            }
+            return BigInt.asUintN(64, r0);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * A new, empty module, or one restored from `export_state`.
      * @param {Uint8Array | number[] | null} [state]
      */
@@ -418,9 +489,12 @@ export class Mls {
         }
     }
     /**
-     * Takes in a message of the group (a commit or an application message). Answer: a kind byte, then
-     * the plaintext for an application message. 0 application, 1 commit merged, 2 commit merged and this device
-     * is out of the group, 3 proposal kept, 4 this device's own message.
+     * Reads a message of the group. Answer: a kind byte, then what the kind carries. 0 application: the plaintext. 1 commit,
+     * 2 commit that takes this device out of the group: three frames of leaves (the committer's, the added, the removed; each
+     * leaf is two frames, identity and signature key). 3 proposal, which is not kept. 4 this device's own message.
+     *
+     * A commit is only staged: the group and `export_state` are as before until `merge_staged`, and `discard_staged` (or the
+     * next `process`) forgets it.
      * @param {Uint8Array | number[]} group_id
      * @param {Uint8Array | number[]} message
      * @returns {Uint8Array}
@@ -850,7 +924,7 @@ function __wbg_get_imports() {
                     const a = state0.a;
                     state0.a = 0;
                     try {
-                        return __wasm_bindgen_func_elem_1427(a, state0.b, arg0, arg1);
+                        return __wasm_bindgen_func_elem_1444(a, state0.b, arg0, arg1);
                     } finally {
                         state0.a = a;
                     }
@@ -983,7 +1057,7 @@ function __wbg_get_imports() {
         },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 76, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_1388);
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_1405);
             return ret;
         },
         __wbindgen_generic_0000000000000002: function(arg0) {
@@ -1016,14 +1090,14 @@ function __wbg_get_imports() {
     };
 }
 
-function __wasm_bindgen_func_elem_1427(arg0, arg1, arg2, arg3) {
-    wasm.__wasm_bindgen_func_elem_1427(arg0, arg1, arg2, arg3);
+function __wasm_bindgen_func_elem_1444(arg0, arg1, arg2, arg3) {
+    wasm.__wasm_bindgen_func_elem_1444(arg0, arg1, arg2, arg3);
 }
 
-function __wasm_bindgen_func_elem_1388(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_1405(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_1388(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_1405(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {

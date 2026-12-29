@@ -26,6 +26,20 @@ export class UnverifiedDeviceError extends Error {
 }
 
 /**
+ * A change to a group that this device would not apply: made by someone who may not make it, saying something that is not so, or
+ * not a change at all. The group stays where it was on this device, which follows it no further.
+ */
+export class RefusedChangeError extends Error {
+  constructor(
+    public groupId: string,
+    reason: string,
+  ) {
+    super(`A change to the group was refused: ${reason}`);
+    this.name = "RefusedChangeError";
+  }
+}
+
+/**
  * The server's rules refuse what this person sends to the group: a guest of a read-only server, or a time-out. The message is
  * the server's own word for it, which the page translates.
  */

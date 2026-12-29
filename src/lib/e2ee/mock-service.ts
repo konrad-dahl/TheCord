@@ -268,7 +268,11 @@ export class MockE2eeService {
       }
       const g = b ? this.groupFor(user, b) : null;
       if (b && !g && parts.length >= 2 && !(c === "pending-joins" && method === "POST")) return notFound("Group not found");
-      if (is("GET", 2) && g) return json({ groupId: g.id, serverId: g.serverId, epoch: g.epoch, lastSeq: g.nextSeq - 1, devices: g.members });
+      if (is("GET", 2) && g) {
+        const roles = g.serverId ? this.servers.get(g.serverId) : undefined;
+        const admins = [...new Set(g.members.map((m) => m.userId))].filter((id) => ["OWNER", "MODERATOR"].includes(roles?.get(id) ?? ""));
+        return json({ groupId: g.id, serverId: g.serverId, epoch: g.epoch, lastSeq: g.nextSeq - 1, devices: g.members, admins });
+      }
       if (c === "commits" && g) return this.commits(method, g, q, user, body);
       if (c === "messages" && g) return this.messages(method, g, q, user, body);
       if (c === "pending-joins") return this.pendingJoins(method, parts, b, user, body);
@@ -394,6 +398,7 @@ export class MockE2eeService {
     for (const device of incoming) {
       const allowed = g.serverId ? this.isMember(device.userId, g.serverId) : device.userId === user;
       if (!allowed) return fail(403, "A device to add belongs to someone who may not join this group");
+      if (g.serverId && device.userId !== user && !["OWNER", "MODERATOR"].includes(this.servers.get(g.serverId)?.get(user) ?? "")) return fail(403, "Only the owner or a moderator of the server adds someone else's device");
     }
     if (removes.length) {
       const leaving = g.members.filter((m) => removes.includes(m.deviceId));

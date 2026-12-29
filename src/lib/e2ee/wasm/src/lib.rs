@@ -84,11 +84,35 @@ const KIND_REMOVED: u8 = 2;
 const KIND_PROPOSAL: u8 = 3;
 const KIND_OWN: u8 = 4;
 
+/// A leaf of the tree: who its credential says it is, and the key it signs with. Two frames.
+fn put_leaf(out: &mut Vec<u8>, credential: &Credential, key: &[u8]) -> Result<(), JsError> {
+    put_frame(out, &identity_of(credential)?);
+    put_frame(out, key);
+    Ok(())
+}
+
+fn leaf_at(group: &MlsGroup, index: LeafNodeIndex) -> Result<Member, JsError> {
+    group.members().find(|m| m.index == index).ok_or_else(|| JsError::new("a leaf that is not in the group"))
+}
+
+/// The storage of the provider: everything a group is.
+type Values = HashMap<Vec<u8>, Vec<u8>>;
+
+/// A commit `process` read and has not applied. The storage is left as it was before the commit was read; `after` is what
+/// reading it made of it, and takes its place only when the commit is merged.
+struct Staged {
+    group: MlsGroup,
+    commit: Box<StagedCommit>,
+    before: Values,
+    after: Values,
+}
+
 #[wasm_bindgen]
 pub struct Mls {
     provider: Provider,
     identity: Vec<u8>,
     signer: Option<SignatureKeyPair>,
+    staged: Option<Staged>,
 }
 
 impl Mls {
@@ -109,6 +133,52 @@ impl Mls {
             .map_err(err)?
             .ok_or_else(|| JsError::new("unknown group"))
     }
+
+    fn values(&self) -> Result<Values, JsError> {
+        Ok(self.provider.storage().values.read().map_err(|_| JsError::new("lock"))?.clone())
+    }
+
+    /// Puts `values` in the storage and answers what was there.
+    fn swap_values(&self, values: Values) -> Result<Values, JsError> {
+        let mut held = self.provider.storage().values.write().map_err(|_| JsError::new("lock"))?;
+        Ok(std::mem::replace(&mut *held, values))
+    }
+
+    /// Who made a commit and what it does to the tree, as three frames of leaves (see `put_leaf`): the committer's, the added
+    /// and the removed. A commit that does anything else is refused: this client makes none.
+    fn describe(group: &MlsGroup, sender: &Sender, commit: &StagedCommit) -> Result<Vec<u8>, JsError> {
+        let index = match sender {
+            Sender::Member(index) => *index,
+            _ => return Err(JsError::new("a change made from outside the group")),
+        };
+        if commit.queued_proposals().any(|p| !matches!(p.proposal(), Proposal::Add(_) | Proposal::Remove(_))) {
+            return Err(JsError::new("a kind of change this client does not take"));
+        }
+        let committer = leaf_at(group, index)?;
+        // The committer renews its own leaf; it does not get to become somebody else by doing so
+        if let Some(leaf) = commit.update_path_leaf_node() {
+            if identity_of(leaf.credential())? != identity_of(&committer.credential)? || leaf.signature_key().as_slice() != committer.signature_key.as_slice() {
+                return Err(JsError::new("a change that renames the device that made it"));
+            }
+        }
+        let mut by = Vec::new();
+        put_leaf(&mut by, &committer.credential, &committer.signature_key)?;
+        let mut added = Vec::new();
+        for p in commit.add_proposals() {
+            let leaf = p.add_proposal().key_package().leaf_node();
+            put_leaf(&mut added, leaf.credential(), leaf.signature_key().as_slice())?;
+        }
+        let mut removed = Vec::new();
+        for p in commit.remove_proposals() {
+            let member = leaf_at(group, p.remove_proposal().removed())?;
+            put_leaf(&mut removed, &member.credential, &member.signature_key)?;
+        }
+        let mut out = Vec::new();
+        put_frame(&mut out, &by);
+        put_frame(&mut out, &added);
+        put_frame(&mut out, &removed);
+        Ok(out)
+    }
 }
 
 #[wasm_bindgen]
@@ -116,7 +186,7 @@ impl Mls {
     /// A new, empty module, or one restored from `export_state`.
     #[wasm_bindgen(constructor)]
     pub fn new(state: Option<Vec<u8>>) -> Result<Mls, JsError> {
-        let mut mls = Mls { provider: Provider::new().map_err(err)?, identity: Vec::new(), signer: None };
+        let mut mls = Mls { provider: Provider::new().map_err(err)?, identity: Vec::new(), signer: None, staged: None };
         if let Some(state) = state {
             mls.restore(&state)?;
         }
@@ -328,17 +398,19 @@ impl Mls {
         Ok(())
     }
 
-    /// Joins the group a welcome is for. Answer: the group id.
-    pub fn join(&mut self, welcome: &[u8]) -> Result<Vec<u8>, JsError> {
+    /// Joins the group a welcome is for. Answer: the group id. `again` names a group this device still holds from before it was
+    /// taken out of it: a welcome to that group replaces what is held. A welcome to any other group that is held is refused.
+    pub fn join(&mut self, welcome: &[u8], again: Option<Vec<u8>>) -> Result<Vec<u8>, JsError> {
         let message = MlsMessageIn::tls_deserialize_exact_bytes(welcome).map_err(err)?;
         let welcome = match message.extract() {
             MlsMessageBodyIn::Welcome(w) => w,
             _ => return Err(JsError::new("not a welcome")),
         };
-        let group = StagedWelcome::new_from_welcome(&self.provider, &join_config(), welcome, None)
-            .map_err(err)?
-            .into_group(&self.provider)
-            .map_err(err)?;
+        let mut builder = StagedWelcome::build_from_welcome(&self.provider, &join_config(), welcome).map_err(err)?;
+        if again.as_deref() == Some(builder.processed_welcome().unverified_group_info().group_id().as_slice()) {
+            builder = builder.replace_old_group();
+        }
+        let group = builder.build().map_err(err)?.into_group(&self.provider).map_err(err)?;
         Ok(group.group_id().as_slice().to_vec())
     }
 
@@ -350,31 +422,60 @@ impl Mls {
         out.tls_serialize_detached().map_err(err)
     }
 
-    /// Takes in a message of the group (a commit or an application message). Answer: a kind byte, then
-    /// the plaintext for an application message. 0 application, 1 commit merged, 2 commit merged and this device
-    /// is out of the group, 3 proposal kept, 4 this device's own message.
+    /// Reads a message of the group. Answer: a kind byte, then what the kind carries. 0 application: the plaintext. 1 commit,
+    /// 2 commit that takes this device out of the group: three frames of leaves (the committer's, the added, the removed; each
+    /// leaf is two frames, identity and signature key). 3 proposal, which is not kept. 4 this device's own message.
+    ///
+    /// A commit is only staged: the group and `export_state` are as before until `merge_staged`, and `discard_staged` (or the
+    /// next `process`) forgets it.
     pub fn process(&mut self, group_id: &[u8], message: &[u8]) -> Result<Vec<u8>, JsError> {
+        self.staged = None;
         let mut group = self.load(group_id)?;
         let message = MlsMessageIn::tls_deserialize_exact_bytes(message).map_err(err)?;
         let protocol = message.try_into_protocol_message().map_err(err)?;
-        let processed = group.process_message(&self.provider, protocol).map_err(err)?;
+        // Reading a commit writes to the storage (the key that opened it is spent): it is put back until the commit is merged
+        let before = if protocol.content_type() == ContentType::Commit { Some(self.values()?) } else { None };
+        let processed = group.process_message(&self.provider, protocol);
+        let after = match &before {
+            Some(before) => Some(self.swap_values(before.clone())?),
+            None => None,
+        };
+        let processed = processed.map_err(err)?;
+        let sender = processed.sender().clone();
         match processed.into_content() {
             ProcessedMessageContent::ApplicationMessage(app) => {
                 let mut out = vec![KIND_APPLICATION];
                 out.extend_from_slice(&app.into_bytes());
                 Ok(out)
             }
-            ProcessedMessageContent::StagedCommitMessage(staged) => {
-                let removed = staged.self_removed();
-                group.merge_staged_commit(&self.provider, *staged).map_err(err)?;
-                Ok(vec![if removed { KIND_REMOVED } else { KIND_COMMIT }])
+            ProcessedMessageContent::StagedCommitMessage(commit) => {
+                let (Some(before), Some(after)) = (before, after) else {
+                    return Err(JsError::new("a commit that did not say it was one"));
+                };
+                let mut out = vec![if commit.self_removed() { KIND_REMOVED } else { KIND_COMMIT }];
+                out.extend(Self::describe(&group, &sender, &commit)?);
+                self.staged = Some(Staged { group, commit, before, after });
+                Ok(out)
             }
-            ProcessedMessageContent::ProposalMessage(p) => {
-                group.store_pending_proposal(self.provider.storage(), *p).map_err(err)?;
-                Ok(vec![KIND_PROPOSAL])
-            }
+            ProcessedMessageContent::ProposalMessage(_) => Ok(vec![KIND_PROPOSAL]),
             ProcessedMessageContent::OwnPrivateMessage => Ok(vec![KIND_OWN]),
             _ => Err(JsError::new("a kind of message this client does not take")),
         }
+    }
+
+    /// Applies the commit `process` staged and answers the epoch the group is in then.
+    pub fn merge_staged(&mut self) -> Result<u64, JsError> {
+        let Staged { mut group, commit, before, after } = self.staged.take().ok_or_else(|| JsError::new("no change is staged"))?;
+        if self.values()? != before {
+            return Err(JsError::new("the group moved after the change was read"));
+        }
+        self.swap_values(after)?;
+        group.merge_staged_commit(&self.provider, *commit).map_err(err)?;
+        Ok(group.epoch().as_u64())
+    }
+
+    /// Forgets the commit `process` staged, if there is one.
+    pub fn discard_staged(&mut self) {
+        self.staged = None;
     }
 }

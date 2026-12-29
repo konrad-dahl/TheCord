@@ -41,7 +41,10 @@ describe("a group of 200 members", () => {
       largest = { commit: Math.max(largest.commit, commit.length), welcome: Math.max(largest.welcome, welcome.length) };
       // the members already in the group take the commit in; the new ones join from the welcome
       admin.merge_pending(GROUP);
-      for (const device of devices.slice(1, 1 + welcomed)) expect(device.process(GROUP, commit)[0]).toBe(KIND.commit);
+      for (const device of devices.slice(1, 1 + welcomed)) {
+        expect(device.process(GROUP, commit)[0]).toBe(KIND.commit);
+        device.merge_staged();
+      }
       for (let i = 0; i < batch.length; i++) {
         const device = devices[1 + welcomed + i];
         expect(text(device.join(welcome))).toBe("scale-group");
@@ -72,6 +75,7 @@ describe("a group of 200 members", () => {
     for (const [i, device] of devices.entries()) {
       if (i === 0) continue;
       const kind = device.process(GROUP, removal)[0];
+      device.merge_staged();
       expect(kind, `device ${i}`).toBe(i === going ? KIND.removed : KIND.commit);
     }
     expect(readFrames(admin.members(GROUP))).toHaveLength(MEMBERS - 1);

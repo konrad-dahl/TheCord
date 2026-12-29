@@ -3,17 +3,35 @@
 //!
 //! A passive client gets a key package injected, joins from the welcome, then takes in every proposal and
 //! commit; after each step its epoch authenticator has to equal the vector's.
+//!
+//! This build also holds what the tests need of a hostile member and the shipped build must not be able to do.
 
 use openmls::prelude::{tls_codec::*, *};
 use openmls::schedule::PreSharedKeyId;
 use openmls::treesync::test_utils::write_keys_from_key_store;
 use openmls_traits::types::HpkeKeyPair;
 use openmls_traits::storage::StorageProvider;
+use openmls_basic_credential::SignatureKeyPair;
 use openmls_traits::OpenMlsProvider;
 use serde::Deserialize;
 use wasm_bindgen::prelude::*;
 
-use crate::Provider;
+use crate::{err, put_frame, Mls, Provider};
+
+#[wasm_bindgen]
+impl Mls {
+    /// A commit by this device that renames its own leaf to `identity`, keeping its key. Answer: one frame, the commit.
+    pub fn commit_renamed(&mut self, group_id: &[u8], identity: &[u8]) -> Result<Vec<u8>, JsError> {
+        let mut group = self.load(group_id)?;
+        let signer: &SignatureKeyPair = self.signer()?;
+        let renamed = CredentialWithKey { credential: BasicCredential::new(identity.to_vec()).into(), signature_key: signer.to_public_vec().into() };
+        let leaf = LeafNodeParameters::builder().with_credential_with_key(renamed).build();
+        let (commit, _, _) = group.self_update(&self.provider, signer, leaf).map_err(err)?.into_contents();
+        let mut out = Vec::new();
+        put_frame(&mut out, &commit.tls_serialize_detached().map_err(err)?);
+        Ok(out)
+    }
+}
 
 #[derive(Deserialize)]
 struct ExternalPsk {

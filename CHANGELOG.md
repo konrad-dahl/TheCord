@@ -8,6 +8,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- Somebody removed from an encrypted group and let in again can read and write in it again: their device joins from the new welcome instead of keeping what it held.
 - On a phone a message's toolbar no longer covers the message: it stands above it, or below it at the top of the list.
 - Marking a channel read twice at the same moment no longer answers one of the two with a server error.
 - The same for a direct conversation: two marks at the same moment both pass.
@@ -39,6 +40,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 ### Added
 
 - The full licence texts and copyright notices of the JavaScript packages and the two typefaces, committed to the repository and listed on a licences page that the footer links to.
+- A device checks who made a change to an encrypted group, and what the change really does, before it applies it. A change it refuses leaves the group where it was, and the server's owner is offered a restart ([design](docs/security/design.md)).
 - End-to-end encrypted channel and direct messages, files, replies, reactions, edits and mentions, built on MLS, with search and unread worked out on the device ([design](docs/security/design.md)).
 - A device identity for every person, safety numbers, a recovery key that can be unlocked by passkey, adding a device through an old one, and the history handed to a new device on approval.
 - Private channels as their own encrypted groups, in the server and the engine; the chat pages do not use them yet. No role reads a private channel by rank once encryption is on.

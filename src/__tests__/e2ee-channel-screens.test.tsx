@@ -274,6 +274,12 @@ const focusMessage = async (match: string) => {
 const action = (label: string) => document.querySelector(`.chat-feed button[aria-label="${label}"]`);
 const channelRow = (name: string) => [...document.querySelectorAll(".channel-column li")].find((li) => li.querySelector(".channel-name")?.textContent === name);
 
+/** Until the device has had nothing to do for a while: the stand-in worker goes on after its page is closed, a real one does not. */
+async function idle() {
+  let still = 0;
+  await settle(() => (still = InlineWorker.busy === 0 ? still + 1 : 0) >= 20, "the device to be idle");
+}
+
 /** Each person's first device, made the way a screen leaves it (the identity is set up, the device is ready). */
 async function provisionBoth() {
   for (const person of ["alice", "bob"] as const) {
@@ -753,6 +759,73 @@ describe("a server whose owner restarts its group", () => {
   });
 });
 
+describe("a change to the server's group that the device refuses", () => {
+  /** A commit of random bytes, posted by a device of the group: the server cannot read it, so it stores it. */
+  const spoil = async (person: Who) => {
+    const api = new E2eeApi(routeFetch(person));
+    const { deviceId } = await (await engineFor(person, browsers.get(person)!)).whoami();
+    const [{ groupId }] = await api.serverGroups(S);
+    const { epoch } = await api.group(groupId);
+    const commit = Buffer.from(crypto.getRandomValues(new Uint8Array(400))).toString("base64url");
+    expect((await api.postCommit(groupId, { deviceId, epoch, commit, adds: [], removes: [] })).ok).toBe(true);
+  };
+  const note = () => document.querySelector("[data-refused-change]");
+
+  it("is said to the owner with the restart to hand, keeps what was read, and is gone once the group is restarted", async () => {
+    await provisionBoth();
+    const alice = await mount("alice");
+    await send("kept through the refusal");
+    await settle(() => /kept through the refusal/.test(feed()) && allSent(), "the message, sent");
+    await spoil("alice");
+    expect(note()).toBeNull();
+
+    // The next send finds the change
+    await send("this one cannot go");
+    await settle(() => !!note(), "the note");
+    expect(note()!.textContent).toContain(dictionary.en.sealedChannels.refusedChange);
+    expect(note()!.textContent).toContain(dictionary.en.sealedChannels.refusedOwner);
+    expect(note()!.querySelector("a")!.getAttribute("href")).toBe(`/en/servers/${S}/settings#restart-heading`);
+    expect(feed()).toContain("kept through the refusal");
+    await idle();
+    await alice.unmount();
+
+    // And so does the page when it is opened again, with the history under it
+    const back = await mount("alice");
+    await settle(() => !!note() && /kept through the refusal/.test(feed()), "the note and the history on a new page");
+
+    const [{ groupId }] = await new E2eeApi(routeFetch("alice")).serverGroups(S);
+    db.current.tables.server.rows.push({ id: S, ownerId: A.id, isRestricted: false });
+    await act(async () => {
+      const answer = await call(restartRoute, "alice", { url: `http://localhost/api/servers/${S}/e2ee/restart`, method: "POST", params: { id: S }, headers: { origin: "http://localhost" }, body: JSON.stringify({ acknowledged: true, groupId }) });
+      expect(answer.status).toBe(200);
+    });
+    await settle(() => !note() && !!document.querySelector("[data-restart-note]") && !!composer(), "the new group, and no note of a refusal");
+    await send("after the restart");
+    await settle(() => /after the restart/.test(feed()) && allSent(), "a message of the new group");
+    await idle();
+    await back.unmount();
+  });
+
+  it.each(["en", "sv"] as const)("tells a member who can restart it, and offers them no button (%s)", async (lang) => {
+    await provisionBoth();
+    const alice = await mount("alice");
+    await settle(() => !!composer(), "Alice's composer");
+    const bob = await mount("bob", { lang });
+    await settle(() => bob.container.querySelector("textarea.message-input-field") !== null, "Bob, admitted");
+    await idle();
+    await alice.unmount();
+    await bob.unmount();
+    await spoil("alice");
+
+    const back = await mount("bob", { lang });
+    await settle(() => !!note(), "the note on Bob's page");
+    expect(note()!.textContent).toContain(dictionary[lang].sealedChannels.refusedMember);
+    expect(note()!.querySelector("a")).toBeNull();
+    await idle();
+    await back.unmount();
+  });
+});
+
 describe(`${NAMES[GENERAL]} is not what the server holds`, () => {
   it("keeps every channel name, sender and text out of the rows the server stores", async () => {
     await provisionBoth();
@@ -770,12 +843,6 @@ describe(`${NAMES[GENERAL]} is not what the server holds`, () => {
 describe("a private channel on an encrypted server, while the server's group is the only one", () => {
   const WITH_SECRET = [...CHANNELS, SECRET_CHANNEL];
   const hits = () => [...document.querySelectorAll(".search-hit")].map((h) => h.textContent ?? "");
-  /** Until the device has had nothing to do for a while: the stand-in worker goes on after its page is closed, a real one does not. */
-  async function idle() {
-    let still = 0;
-    await settle(() => (still = InlineWorker.busy === 0 ? still + 1 : 0) >= 20, "the device to be idle");
-  }
-
   /** Alice's screen makes the server's group; then her device, with no screen and so no block, writes what each test needs. */
   async function aliceWrites(messages: [string, string][]) {
     await provisionBoth();

@@ -11,7 +11,7 @@ export const TERMS_VERSION = "2026-12-17";
  * page shows, and what a person is asked to accept, from the day `E2EE_ENABLED=true`: until then TERMS_VERSION stands and nobody
  * is asked again. When the switch is turned on, every account is asked once more, since the texts changed materially.
  */
-export const E2EE_TERMS_VERSION = "2026-12-18";
+export const E2EE_TERMS_VERSION = "2026-12-29";
 
 /** The version in force on this server: the encrypted service's once the switch is on, otherwise TERMS_VERSION. Server only. */
 export function currentTermsVersion(env: Record<string, string | undefined> = process.env): string {

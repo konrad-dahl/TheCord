@@ -33,9 +33,9 @@ describe("TERMS_VERSION", () => {
     expect(dateIn(dictionary[lang].accessibility.applies)).toBe("2026-12-29");
   });
 
-  it("is 2026-12-17, and the encrypted service's version is the day after, so turning the switch on asks again", () => {
+  it("is 2026-12-17, and the encrypted service's version is later, so turning the switch on asks again", () => {
     expect(TERMS_VERSION).toBe("2026-12-17");
-    expect(E2EE_TERMS_VERSION).toBe("2026-12-18");
+    expect(E2EE_TERMS_VERSION).toBe("2026-12-29");
   });
 
   it("matches the minimum age the terms and the acceptance screen name", () => {

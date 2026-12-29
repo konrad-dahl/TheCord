@@ -49,7 +49,7 @@ describe("the encrypted texts", () => {
 
   it("apply from the date of the encrypted service's terms, which is the version a person is asked to accept", () => {
     for (const lang of langs) {
-      for (const key of LEGAL_KEYS) expect(encryptedTexts[lang][key].applies).toContain(key === "privacy" ? "2026-12-28" : E2EE_TERMS_VERSION);
+      for (const key of LEGAL_KEYS) expect(encryptedTexts[lang][key].applies).toContain(key === "privacy" ? "2026-12-29" : E2EE_TERMS_VERSION);
     }
   });
 
@@ -185,6 +185,25 @@ describe("the encrypted texts", () => {
   it("keep no copy of an encrypted message's text on the server, and say so", () => {
     expect(text(encryptedTexts.en.privacy)).toContain("We keep no other copy of the text of an encrypted message.");
     expect(text(encryptedTexts.sv.privacy)).toContain("Någon annan kopia av texten i ett krypterat meddelande sparar vi inte.");
+  });
+
+  it("warn against sending pictures of child abuse wherever they say to send it anyway", () => {
+    const claims = { en: { invite: "Send it anyway", warning: "Never send us a picture" }, sv: { invite: "Skicka den ändå", warning: "Skicka aldrig bilder" } };
+    for (const lang of langs) {
+      for (const [key, places] of [["report", 2], ["notice", 1]] as const) {
+        const { invite, warning } = claims[lang];
+        expect(text(encryptedTexts[lang][key]).split(invite), `${lang} ${key}`).toHaveLength(places + 1);
+        expect(text(encryptedTexts[lang][key]).split(warning), `${lang} ${key}`).toHaveLength(places + 1);
+      }
+    }
+  });
+
+  it("say that the uploader of an encrypted file is stored, as the schema does", () => {
+    expect(readFileSync(join(__dirname, "../..", "prisma/schema.prisma"), "utf8")).toMatch(/model Attachment \{[^}]*uploaderId String/);
+    expect(text(encryptedTexts.en.privacy)).toContain("For a file it keeps the account that uploaded it.");
+    expect(text(encryptedTexts.sv.privacy)).toContain("För en fil sparar den kontot som laddade upp den.");
+    expect(text(encryptedTexts.en.privacy)).not.toContain("It does not hold the text, the sender");
+    expect(text(encryptedTexts.sv.privacy)).not.toContain("Servern har inte texten, avsändaren");
   });
 
   it("are written in Swedish in the Swedish version", () => {

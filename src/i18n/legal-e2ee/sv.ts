@@ -5,9 +5,12 @@ import { blockAt, derive, listAt, pick, sectionOf } from "./derive";
  * De svenska texterna för den krypterade tjänsten (D-0417, D-0423). De visas i stället för dem i dictionary.ts från den dag
  * `E2EE_ENABLED=true` (se ./index.ts) och har samma avsnitt, stycken och listlängder som de engelska i ./en.ts.
  */
-export const APPLIES = "Gäller från 2026-12-18";
-/** The privacy policy has moved on its own since: a change that asks nobody to accept again. */
-export const PRIVACY_APPLIES = "Gäller från 2026-12-28";
+export const APPLIES = "Gäller från 2026-12-29";
+/** The privacy policy has a date of its own: a change to it alone asks nobody to accept again. */
+export const PRIVACY_APPLIES = "Gäller från 2026-12-29";
+
+/** Intill varje uppmaning att skicka oss något: att inneha eller titta på en sådan bild är i sig ett brott. */
+const CHILD_ABUSE_WARNING = "Skicka aldrig bilder, filmer eller filer som visar sexuella övergrepp mot barn, inte heller som skärmbild för att bevisa något. Skriv var de finns. Du kan också tipsa polisen (114 14) eller ECPAT:s hotline (ecpat.se/hotline).";
 
 const base = dictionary.sv;
 const storeList = listAt(sectionOf(base.privacy, "Vilka uppgifter vi sparar").blocks, 0);
@@ -71,7 +74,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           pick(storeList, "**Medlemskap:**"),
           "**Inbjudningar och förfrågningar om att gå med:** en inbjudningslänk har en hemlig kod, servern den öppnar, vem som gjorde den, när den går ut, hur många gånger den får användas och har använts, och om den har dragits tillbaka. Serverns namn på inbjudans kort förseglas på enheten hos den som gjorde länken, under en nyckel som stannar i den del av adressen som kommer efter # och aldrig når oss. Varje ny medlem i en server godkänns av serverns ägare eller moderatorer, så när du går med via en länk sparas din förfrågan om att gå med, med servern, ditt konto och tidpunkten. En godkänd förfrågan raderas när medlemmen läggs till. En avslagen förfrågan sparas, med vem som avslog den och när, och visas fortfarande för dig som väntande, så att samma förfrågan inte kan göras om.",
           pick(storeList, "**Inloggningssätt:**"),
-          "**Meddelanden, svar, redigeringar, reaktioner och filer, som chiffertext:** för varje sådant har servern en krypterad klump bytes, gruppen den hör till, dess nummer i gruppen, tidpunkten då den kom in och dess storlek (avrundad uppåt till ett fast steg, så storleken säger lite). Servern har inte texten, avsändaren, slaget (ett meddelande, en redigering, en radering, en reaktion), en fils namn eller typ, och ingen nyckel. En fil sparas krypterad och utfylld till en av några få standardstorlekar. Vilket konto som skickade ett meddelande känner servern till medan anropet görs, och det sparas inte med meddelandet. Webbserverns logg sparar i högst 24 timmar tid, adress med sista delen borttagen och sida för varje anrop, så under den tiden kan den visa att ett anrop kom från ett nätverk när ett meddelande kom in.",
+          "**Meddelanden, svar, redigeringar, reaktioner och filer, som chiffertext:** för varje sådant har servern en krypterad klump bytes, gruppen den hör till, dess nummer i gruppen, tidpunkten då den kom in och dess storlek (avrundad uppåt till ett fast steg, så storleken säger lite). Servern har inte texten, slaget (ett meddelande, en redigering, en radering, en reaktion), en fils namn eller typ, och ingen nyckel. En fil sparas krypterad och utfylld till en av några få standardstorlekar, och med den sparar vi vilket konto som laddade upp den, vilken konversation eller kanal den lades i, när den laddades upp och när meddelandet med den skickades. Vilket konto som skickade ett meddelande känner servern till medan anropet görs, och det sparas inte med meddelandet. Webbserverns logg sparar i högst 24 timmar tid, adress med sista delen borttagen och sida för varje anrop, så under den tiden kan den visa att ett anrop kom från ett nätverk när ett meddelande kom in.",
           "**Enheter och nycklar:** för var och en av dina enheter dess id, dess certifikat (din identitets publika nyckel och en signatur över enhetens publika nyckel; din identitet är din egen uppsättning nycklar, och det är så de du pratar med vet att det är du), de engångsnycklar den har publicerat så att andra kan lägga till den i en konversation, de commits och välkomstmeddelanden som lägger till och tar bort enheter (krypterade till de enheter de gäller) och en signerad logg över ändringarna i din lista över enheter. Det är publika nycklar och signaturer: ingen privat nyckel lämnar din enhet. För varje enhet och varje konversation den är med i sparar vi också hur långt den har hämtat (numret på det senaste meddelandet och på den senaste ändringen av gruppen), så att vi vet vad som kan raderas. En ny enhets begäran om att få gå med sparas i tio minuter.",
           "**Återställning:** återställningsblobben, som är din identitetsnyckel förseglad i din webbläsare under återställningsnyckeln (den nyckeln har vi aldrig, så blobben kan inte öppnas här), ett hashvärde av ett bevis som släpper den, tidpunkten då du bekräftade varningen om förlorade enheter och nycklar, antalet felaktiga försök och tidpunkten då en spärr upphör.",
           pick(storeList, "**Bilder:**"),
@@ -166,7 +169,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       title: "Dina rättigheter",
       blocks: [
         [
-          "**Tillgång (artikel 15) och dataportabilitet (artikel 20):** exportera dina uppgifter under Inställningar, eller skriv till oss. Det vi har är det som den här policyn listar. Exporten innehåller inte innehållet i dina krypterade konversationer: vi har det bara krypterat och kan inte läsa det; du läser och kopierar det på dina enheter. Exporten innehåller inte allt vi har om dig; skriv till oss om resten.",
+          "**Tillgång (artikel 15) och dataportabilitet (artikel 20):** exportera dina uppgifter under Inställningar, eller skriv till oss. Det vi har är det som den här policyn listar. Exporten innehåller inte innehållet i dina krypterade meddelanden: vi har det bara krypterat och kan inte läsa det; du läser och kopierar det på dina enheter. Exporten innehåller inte allt vi har om dig; skriv till oss om resten.",
           pick(rightsList, "**Rättelse"),
           "**Radering (artikel 17):** radera kontot under Inställningar, eller enskilda meddelanden i appen. Vi kan inte hitta ett enskilt meddelande på begäran, eftersom vi inte kan läsa vilket det är, och artikel 11 i dataskyddsförordningen låter oss då avslå en begäran om ett visst meddelande. Ger du oss ett sätt att hitta det, till exempel servern och tiden, tittar vi på det. Den som skrev det kan radera det för alla i konversationen, och dess chiffertext försvinner som för vilket annat meddelande som helst. För ett meddelande som blir kvar när skribenten raderat kontot finns det ingen som kan radera det ett och ett.",
           pick(rightsList, "**Begränsning"),
@@ -185,6 +188,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           "**Vi har appens uppgifter:** servrar, medlemskap och chiffertext, och kopplingen till din person hos Clerk: Clerks id, som vi sparar med e-postadressen och namnet vi kopierade när ditt konto skapades.",
           "**När du raderar även den gemensamma inloggningen** raderar vi dig hos Clerk. Raderar du bara dina uppgifter på TheCord har Clerk kvar din inloggning. Mer om hur Clerk hanterar uppgifter finns i [Clerks integritetspolicy](clerk).",
         ],
+        "När du loggar in med Google får Google veta att du loggar in i vår inloggningstjänst och lämnar ditt namn och din e-postadress till Clerk. Google hanterar det enligt sin egen integritetspolicy.",
         "Clerk laddas på inloggningssidan, på inbjudningssidan och medan du är inloggad, och inte på sidor du bara läser. Själva chatten körs på en adress utan Clerk-skript (se Cookies och lagring i webbläsaren). Din webbläsare kontaktar Clerks värdar `clerk.konradsystems.se`, `cdn.protect.clerk.com` och `*.client.protect.clerk.com` (inloggning och skydd mot missbruk), och medan du är inloggad också `img.clerk.com` (din profilbild). Clerk får därför din IP-adress och tekniska signaler från din webbläsare på de sidorna. Clerk ser att du loggar in, och aldrig ett meddelande. Den rättsliga grunden för skyddet mot missbruk är berättigat intresse, artikel 6.1 f: att hålla inloggningen säker mot automatiska attacker. Du kan invända, se Dina rättigheter.",
         "Clerk finns i USA. Enligt Clerk bygger överföringen på EU–USA-ramverket för dataskydd (Data Privacy Framework), som Clerk är certifierat enligt, och på EU:s standardavtalsklausuler i dess personuppgiftsbiträdesavtal. Om ramverket slutar gälla finns klausulerna kvar. Du kan få en kopia av klausulerna genom att skriva till [contact@konradsystems.se](mail).",
         "Ett Clerk-konto som raderas och skapas på nytt med samma e-postadress är ett nytt konto i TheCord. Det kopplas aldrig till det gamla, och det som de gamla enheterna hade följer inte med.",
@@ -196,7 +200,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
         "Vi kör TheCord på en server i Tyskland (Nürnberg) hos Hetzner Online GmbH, som är personuppgiftsbiträde enligt ett personuppgiftsbiträdesavtal. Konrad Dahl administrerar servern. Servrar, medlemskap och chiffertext ligger i databasen där och skickas inte till någon annan tjänst.",
         "Som webbtjänster brukar göra loggar vår webbserver varje anrop utom anrop till en inbjudningslänk: tid, IP-adressen med sista delen borttagen (en IPv4-adress behåller sina tre första tal, en IPv6-adress sina tre första grupper), vilket värdnamn som efterfrågades, metod, sidans adress utan frågedel, svarskod, storlek och svarstid. Inga rubriker, cookies eller innehåll loggas. Loggen används för att upptäcka och utreda missbruk och attacker, och den raderas efter högst 24 timmar.",
         "Domänens namnposter, som talar om för en enhet vilken adress tjänsten har, finns hos Cloudflare, Inc. (USA), som är vårt personuppgiftsbiträde för det enligt ett personuppgiftsbiträdesavtal. Anrop från din enhet till TheCord själv går inte via Cloudflare: de går direkt till vår server i Tyskland, så inga meddelanden passerar den. Undantaget är inloggningen: den inloggningsadress som din enhet kontaktar (clerk.konradsystems.se) drivs av Clerk bakom Cloudflares nätverk, så Cloudflare för den trafiken vidare som en del av Clerks tjänst. Cloudflares namnservrar ser namnet som efterfrågades och adressen till den DNS-resolver som frågade, och en resolver kan skicka vidare en förkortad form av din egen adress. Enligt Cloudflare bygger överföringen till USA på EU–USA-ramverket för dataskydd (Data Privacy Framework), som Cloudflare är certifierat enligt, och på EU:s standardavtalsklausuler. Du kan få en kopia av klausulerna genom att skriva till [contact@konradsystems.se](mail).",
-        "Mejl du skickar till [contact@konradsystems.se](mail) tas emot av Cloudflares e-postdirigering (USA) och levereras till en brevlåda hos Google (USA). Överföringen till USA bygger på EU–USA-ramverket för dataskydd (Data Privacy Framework) och standardavtalsklausuler.",
+        "Mejl du skickar till [contact@konradsystems.se](mail) tas emot av Cloudflares e-postdirigering (USA) och levereras till en brevlåda hos Google (USA), som Google driver enligt sin egen integritetspolicy. Google och Cloudflare är certifierade enligt EU–USA-ramverket för dataskydd (Data Privacy Framework).",
         "Servern säkerhetskopieras: databasen varje natt och hela servern varje dag hos Hetzner. Hur länge loggen och kopiorna sparas står under Hur länge vi sparar uppgifterna.",
       ],
     },
@@ -204,6 +208,13 @@ export const privacy: LegalDoc = derive(base.privacy, {
       title: "Cookies och lagring i webbläsaren",
       blocks: [
         ...sectionOf(base.privacy, "Cookies och lagring i webbläsaren").blocks,
+      ],
+    },
+    "Ändringar": {
+      title: "Ändringar",
+      blocks: [
+        ...sectionOf(base.privacy, "Ändringar").blocks,
+        "29 december 2026: vi har rättat policyn så att den stämmer med vad appen gör. Förlorar du alla enheter är din meddelandehistorik borta, även om du har kvar återställningsnyckeln. Dataexporten innehåller inte dina krypterade meddelanden, och det finns ännu ingen knapp som sparar dem till en fil. Appen kan ännu inte skicka oss en signerad kopia av ett krypterat meddelande. Vi har också lagt till uppgifter som saknades om aviseringar till en stängd webbläsare, cookies, filer, gamla direktmeddelanden, mejl till oss och begäranden från myndigheter.",
       ],
     },
   },
@@ -217,7 +228,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
             "**Förlorade enheter, förlorad historik.** Förlorar du alla enheter är din meddelandehistorik borta och vi kan inte få tillbaka den, även om du har kvar återställningsnyckeln. Nyckeln återställer din identitet, så att de du pratar med fortsätter lita på dig; den återställer inte meddelanden. Det bekräftar du när du sätter upp din första enhet.",
             "**Ingen tidigare historik för nya medlemmar.** En person som går med ser bara det som skickas därefter. En enhet du lägger till börjar också tom; för direktmeddelanden kan du be den hämta din historik från en av dina enheter som har den, och bara du kan godkänna det, på den enheten.",
             "**Ingen dold åtkomst.** Ägare, moderatorer och vi har inget extra sätt att läsa. De agerar på det folk rapporterar till dem.",
-            "**De gamla meddelandena är inte alla borta än.** Meddelanden och filer som hade sparats läsbart innan krypteringen slogs på finns kvar läsbara för oss tills de rensas: ägaren till en server växlar den till krypterad och rensar den sedan, och rensningen raderar dem. Inget nytt sparas på det sättet. Databasen och disken kan behålla spår av det som rensats tills utrymmet används igen, och kopiorna som gjordes före en rensning innehåller de gamla meddelandena tills de går ut, inom 14 dagar.",
+            "**De gamla meddelandena är inte alla borta än.** Meddelanden och filer som hade sparats läsbart innan krypteringen slogs på finns kvar läsbara för oss tills de rensas: ägaren till en server växlar den till krypterad och rensar den sedan, och rensningen raderar dem. Inget nytt sparas på det sättet. Databasen och disken kan behålla spår av det som rensats tills utrymmet används igen, och kopiorna som gjordes före en rensning innehåller de gamla meddelandena tills de går ut, inom 14 dagar. Direktmeddelanden har ingen rensning: ett gammalt läsbart meddelande finns kvar tills båda kontona är borta. Skriv till oss om du vill få ett av dina borttaget.",
             "**Storlek.** TheCord är gjort för upp till 100 medlemmar i en server och 10 personer i ett röstrum.",
           ],
           "**Gränsen för en webbklient.** Koden som krypterar levereras till din webbläsare av vår server varje gång du öppnar sidan, så en server som ville kunde skicka dig ändrad kod som ger bort dina nycklar. Vi gör det svårt och lätt att upptäcka: chatten körs på en egen adress (chat.thecord.konradsystems.se) som inte laddar något skript från andra, under en sträng innehållspolicy; varje version publicerar en signerad lista över hashvärdet för varje fil; en service worker håller fast vid den version du har; och vem som helst kan bygga en version på nytt från den publika källkoden och jämföra. Det fångar en ändring för dem som kontrollerar, och hindrar den inte för dem som inte gör det: du litar fortfarande på sidan du får, på ett sätt som du inte skulle lita på ett program du installerat och kontrollerat själv.",
@@ -233,7 +244,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
             "**Namn och bilder:** ditt namn, namn och beskrivningar på servrar och kanaler, kanalämnen, vilka kanaler som är privata och vem som får läsa dem, profilbilder och serverikoner. De är inte krypterade.",
             "**Närvaro och skrivning:** om du är online, inaktiv eller skriver, medan du är ansluten. Bara i minnet.",
             "**Läsmarkörer:** i en server, hur långt du har läst i varje kanal.",
-            "**Tid och storlek:** att ett krypterat meddelande eller en fil av en viss storlek kom in i en viss grupp vid en viss tid, att dina enheter hämtade det och hur långt var och en av dem har kommit. Anropet kommer från ditt inloggade konto, så servern ser vem som skickar i det ögonblick det sker, även om den inte sparar avsändaren med meddelandet.",
+            "**Tid och storlek:** att ett krypterat meddelande eller en fil av en viss storlek kom in i en viss grupp vid en viss tid, att dina enheter hämtade det och hur långt var och en av dem har kommit. Anropet kommer från ditt inloggade konto, så servern ser vem som skickar i det ögonblick det sker, även om den inte sparar avsändaren med meddelandet. För en fil sparar den kontot som laddade upp den.",
             "**Enheter och nyckelbyten:** hur många enheter du har, när du lägger till eller tar bort en och när din nyckellogg ändras.",
             "**Rapporter:** vad en rapport innehåller, som det beskrivs under Vilka uppgifter vi sparar.",
             "**IP-adresser:** webbserverns logg ser dem, och röstservern gör det för ett samtal.",
@@ -302,6 +313,13 @@ export const terms: LegalDoc = derive(base.terms, {
       title: "Tjänsten i befintligt skick",
       blocks: [
         "TheCord är ett personligt projekt och tillhandahålls i befintligt skick, utan garantier för att tjänsten alltid är tillgänglig, felfri eller lämpar sig för ett visst ändamål. Vi kan ändra eller avsluta den, och uppgifter kan gå förlorade. Förlorar du alla enheter går din historik förlorad och vi kan inte återställa den, även om du har återställningsnyckeln. Spara en egen kopia av det som är viktigt för dig; det går ännu inte att exportera krypterade meddelanden till en fil.",
+      ],
+    },
+    "Ändringar": {
+      title: "Ändringar",
+      blocks: [
+        ...sectionOf(base.terms, "Ändringar").blocks,
+        "29 december 2026: vi har rättat villkoren så att de stämmer med vad appen gör. Förlorar du alla enheter går din historik förlorad, även om du har återställningsnyckeln. Det går ännu inte att exportera krypterade meddelanden till en fil, och en rapport innehåller ännu ingen signerad kopia av meddelandet. Riktlinjerna, som är en del av villkoren, säger nu hur vi agerar på en rapport utan en sådan.",
       ],
     },
   },
@@ -374,6 +392,7 @@ export const report: LegalDoc = derive(base.report, {
           "inbjudningslänken till servern, eller personens visningsnamn",
           "en beskrivning av vad som hände och varför du tycker att det bryter mot [riktlinjerna för gemenskapen](guidelines) eller [villkoren](terms)",
         ],
+        CHILD_ABUSE_WARNING,
         "Sidan [Anmäl innehåll](notice) säger vad en anmälan om olagligt innehåll bör innehålla, vad vi gör med den och hur du säger emot ett beslut.",
       ],
     },
@@ -399,6 +418,7 @@ export const report: LegalDoc = derive(base.report, {
           "en beskrivning av vad som hände och varför du tycker att det bryter mot [riktlinjerna för gemenskapen](guidelines) eller [villkoren](terms)",
         ],
         "Vi kan inte läsa konversationerna, så vi kan inte kontrollera en beskrivning eller skärmbild mot själva meddelandet. Skicka den ändå: skriv vem, var och när. Vi väger den tillsammans med annat vi vet.",
+        CHILD_ABUSE_WARNING,
         blockAt(reportBase("Rapportera ett direktmeddelande").blocks, 3, "Du kan också stoppa meddelandena själv."),
       ],
     },
@@ -435,6 +455,7 @@ export const notice: LegalDoc = {
           title: "Vad vi kan se",
           blocks: [
             "Meddelanden och filer är end-to-end-krypterade och vi kan inte läsa dem. Samtal är inte end-to-end-krypterade än. Vi kan se namn, beskrivningar, ämnen, bilder och vem som är medlem i vad. Vi kan inte läsa konversationerna, så vi kan inte kontrollera en beskrivning eller skärmbild mot själva meddelandet. Skicka den ändå: skriv vem, var och när. Vi väger den tillsammans med annat vi vet.",
+            CHILD_ABUSE_WARNING,
             "Det vi då kan göra är att ta bort en person ur en server, stänga av eller radera ett konto eller radera en server. Vi kan inte radera det enskilda meddelandet från de enheter som har det. Vi kan ta bort personen, kontot eller servern som meddelandet hör till, vilket hindrar att det skickas vidare till någon annan. Vi kan inte nå en kopia som redan finns på någons enhet.",
           ],
         }

@@ -6,9 +6,12 @@ import { blockAt, derive, item, listAt, sectionOf } from "./derive";
  * `E2EE_ENABLED=true` (see ./index.ts). They begin from the texts of the service as it runs today and change only what
  * encryption changes. The Swedish texts (./sv.ts) hold the same sections, blocks and list lengths.
  */
-export const APPLIES = "Applies from 2026-12-18";
-/** The privacy policy has moved on its own since: a change that asks nobody to accept again. */
-export const PRIVACY_APPLIES = "Applies from 2026-12-28";
+export const APPLIES = "Applies from 2026-12-29";
+/** The privacy policy has a date of its own: a change to it alone asks nobody to accept again. */
+export const PRIVACY_APPLIES = "Applies from 2026-12-29";
+
+/** Beside every invitation to send us something: holding or viewing such a picture is itself a crime. */
+const CHILD_ABUSE_WARNING = "Never send us a picture, video or file that shows sexual abuse of a child, not even as a screenshot for proof. Tell us where it is. You can also tip off the police (114 14) or ECPAT's hotline (ecpat.se/hotline).";
 
 const base = dictionary.en;
 const storeList = listAt(sectionOf(base.privacy, "What we store").blocks, 0);
@@ -70,7 +73,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           item(storeList, 4, "**Memberships:**"),
           "**Invites and join requests:** an invite link has a secret code, the server it opens, who made it, when it runs out, how many times it may be used and has been used, and whether it was withdrawn. The name of the server on the card of an invite is sealed on the device of whoever made the link, under a key that stays in the part of the address after the # and never reaches us. Every new member of a server is approved by its owner or moderators, so when you join with a link your request to join is stored with the server, your account and the time. An approved request is deleted when the member is added. A refused request is kept, with who refused it and when, and still shows to you as waiting, so that the same request cannot be made again.",
           item(storeList, 6, "**Sign-in methods:**"),
-          "**Messages, replies, edits, reactions and files, as ciphertext:** for each one the server holds an encrypted blob of bytes, the group it belongs to, its number in the group, the time it arrived and its size (padded to a fixed step, so the size says little). It does not hold the text, the sender, the kind (a message, an edit, a deletion, a reaction), the name or the type of a file, or any key. A file is stored encrypted and padded to one of a few standard sizes. Which account sent a message is known to the server while the request is being made, and is not stored with the message. The web server's log keeps, for at most 24 hours, the time, the address with its last part cut off and the page of each request, so for that time it can show that a request came from a network when a message arrived.",
+          "**Messages, replies, edits, reactions and files, as ciphertext:** for each one the server holds an encrypted blob of bytes, the group it belongs to, its number in the group, the time it arrived and its size (padded to a fixed step, so the size says little). It does not hold the text, the kind (a message, an edit, a deletion, a reaction), the name or the type of a file, or any key. A file is stored encrypted and padded to one of a few standard sizes, and with it we keep the account that uploaded it, the conversation or channel it was put in, when it was uploaded and when the message with it was sent. Which account sent a message is known to the server while the request is being made, and is not stored with the message. The web server's log keeps, for at most 24 hours, the time, the address with its last part cut off and the page of each request, so for that time it can show that a request came from a network when a message arrived.",
           "**Devices and keys:** for each of your devices, its id, its certificate (your identity's public key and a signature over the device's public key; your identity is your own set of keys, which is how the people you talk to know it is you), the one-time public keys it has published so that others can add it to a conversation, the commits and welcome messages that add and remove devices (encrypted to the devices they concern), and a signed log of the changes to your list of devices. These are public keys and signatures: no private key leaves your device. For each device and each conversation it is in, we also store how far it has fetched (the number of the last message and of the last change to the group), so that we know what can be deleted. A new device's request to join is kept for ten minutes.",
           "**Recovery:** the recovery blob, which is your identity key sealed in your browser under the recovery key (we never hold that key, so the blob cannot be opened here), a hash of a proof that releases it, the time you confirmed the warning about lost devices and keys, the number of wrong tries and the time a lock ends.",
           item(storeList, 10, "**Pictures:**"),
@@ -165,7 +168,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       title: "Your rights",
       blocks: [
         [
-          "**Access (article 15) and portability (article 20):** export your data under Settings, or write to us. What we hold is what this policy lists. The export does not contain the content of your encrypted conversations: we hold it only encrypted and cannot read it; you read and copy it on your devices. The export does not hold everything we have about you; for the rest, write to us.",
+          "**Access (article 15) and portability (article 20):** export your data under Settings, or write to us. What we hold is what this policy lists. The export does not contain the content of your encrypted messages: we hold it only encrypted and cannot read it; you read and copy it on your devices. The export does not hold everything we have about you; for the rest, write to us.",
           item(rightsList, 1, "**Rectification"),
           "**Erasure (article 17):** delete the account under Settings, or single messages in the app. We cannot find one message on request, as we cannot read which it is, and article 11 of the GDPR then lets us decline a request about one particular message. If you give us a way to find it, such as the server and the time, we look into it. The person who wrote it can delete it for everyone in the conversation, and its ciphertext goes like that of any other message. For a message that remains after the writer deleted the account, there is nobody who can delete it one by one.",
           item(rightsList, 3, "**Restriction"),
@@ -184,6 +187,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           "**We hold the app data:** servers, memberships and ciphertext, and the link to your person at Clerk: Clerk's id, which we store with the email address and name we copied when your account was created.",
           "**When you delete the shared sign-in too** we delete you at Clerk. If you delete only your data on TheCord, Clerk keeps your sign-in. More about how Clerk handles data is in [Clerk's privacy policy](clerk).",
         ],
+        "When you sign in with Google, Google learns that you are signing in to our sign-in service and passes your name and email address to Clerk. Google handles that under its own privacy policy.",
         "Clerk loads on the sign-in page, on the invite page and while you are signed in, and not on the pages you only read. The chat itself runs on an address with no Clerk script (see Cookies and browser storage). Your browser contacts Clerk's hosts `clerk.konradsystems.se`, `cdn.protect.clerk.com` and `*.client.protect.clerk.com` (sign-in and protection against abuse), and while you are signed in also `img.clerk.com` (your profile picture). Clerk therefore receives your IP address and technical signals from your browser on those pages. Clerk sees that you sign in, and never a message. The legal basis for the protection against abuse is legitimate interest, article 6.1(f): keeping the sign-in safe from automated attacks. You can object, see Your rights.",
         "Clerk is in the USA. According to Clerk, the transfer rests on the EU-US Data Privacy Framework, to which it is certified, and on the EU standard contractual clauses in its data processing agreement. If the Framework stops being valid, the clauses remain. You can get a copy of the clauses by writing to [contact@konradsystems.se](mail).",
         "A Clerk account that is deleted and made again with the same email address is a new account in TheCord. It is never linked to the old one, and what the old devices held does not follow it.",
@@ -195,7 +199,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
         "We run TheCord on a server in Germany (Nuremberg) at Hetzner Online GmbH, which is a processor under a data processing agreement. Konrad Dahl administers the server. Servers, memberships and ciphertext sit in the database there and are not sent to any other service.",
         "As web services usually do, our web server logs every request except those to an invite link: time, the IP address with its last part cut off (an IPv4 address keeps its first three numbers, an IPv6 address its first three groups), the host name asked for, method, the address of the page without its query string, status code, size and response time. No headers, cookies or content are logged. The log is used to detect and investigate abuse and attacks, and it is deleted after at most 24 hours.",
         "The domain's name records, which tell a device which address the service has, are held by Cloudflare, Inc. (USA), which is our processor for that under its data processing agreement. Requests from your device to TheCord itself do not pass through Cloudflare: they go straight to our server in Germany, so no message passes through it. The one exception is signing in: the sign-in address that your device contacts (clerk.konradsystems.se) is run by Clerk behind Cloudflare's network, so Cloudflare carries that traffic as a part of Clerk's service. Its name servers see the name that was asked for and the address of the resolver that asked, and a resolver may pass on a shortened form of your own address. According to Cloudflare, the transfer to the USA rests on the EU-US Data Privacy Framework, to which it is certified, and on the EU standard contractual clauses. You can get a copy of the clauses by writing to [contact@konradsystems.se](mail).",
-        "Mail you send to [contact@konradsystems.se](mail) is received by Cloudflare's mail routing (USA) and delivered to a Google mailbox (USA). The transfer to the USA rests on the EU-US Data Privacy Framework and standard contractual clauses.",
+        "Mail you send to [contact@konradsystems.se](mail) is received by Cloudflare's mail routing (USA) and delivered to a Google mailbox (USA), which Google runs under its own privacy policy. Google and Cloudflare are certified under the EU-US Data Privacy Framework.",
         "The server is backed up: the database every night, and the whole server every day at Hetzner. How long the log and the copies are kept is stated under How long we keep the data.",
       ],
     },
@@ -203,6 +207,13 @@ export const privacy: LegalDoc = derive(base.privacy, {
       title: "Cookies and browser storage",
       blocks: [
         ...sectionOf(base.privacy, "Cookies and browser storage").blocks,
+      ],
+    },
+    Changes: {
+      title: "Changes",
+      blocks: [
+        ...sectionOf(base.privacy, "Changes").blocks,
+        "29 December 2026: we corrected this policy to match what the app does. If you lose every device, your message history is gone, even if you have your recovery key. The data export does not contain your encrypted messages, and no button saves them to a file yet. The app cannot yet send us a signed copy of an encrypted message. We also added facts that were missing about notifications to a closed browser, cookies, files, old direct messages, mail to us and requests from authorities.",
       ],
     },
   },
@@ -216,7 +227,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
             "**Lost devices, lost history.** If you lose every device, your message history is gone and we cannot bring it back, even if you still have your recovery key. The key restores your identity, so the people you talk to keep trusting you; it does not restore messages. You confirm that when you set up your first device.",
             "**No earlier history for new members.** A person who joins sees only what is sent from then on. A device you add later also starts empty; for direct messages you can ask it to fetch your history from a device of yours that has it, and only you can approve that, on that device.",
             "**No hidden access.** Owners, moderators and we have no extra way to read. They act on what people report to them.",
-            "**The old messages are not all gone yet.** Messages and files that had been stored readably before encryption was switched on stay readable to us until they are purged: the owner of a server switches it to encrypted and then purges it, and the purge deletes them. Nothing new is stored that way. The database and the disk can keep traces of what was purged until the space is reused, and the copies made before a purge hold the old messages until they run out, within 14 days.",
+            "**The old messages are not all gone yet.** Messages and files that had been stored readably before encryption was switched on stay readable to us until they are purged: the owner of a server switches it to encrypted and then purges it, and the purge deletes them. Nothing new is stored that way. The database and the disk can keep traces of what was purged until the space is reused, and the copies made before a purge hold the old messages until they run out, within 14 days. Direct messages have no purge: an old readable one stays until both accounts are gone. Write to us if you want one of yours removed.",
             "**Scale.** TheCord is designed for up to 100 members in a server and 10 people in a voice room.",
           ],
           "**The limit of a web client.** The code that encrypts is delivered to your browser by our server each time you open the page, so a server that wanted to could send you changed code that gives away your keys. We make that hard and easy to detect: the chat runs on its own address (chat.thecord.konradsystems.se) that loads no third-party script, under a strict content policy; each build publishes a signed list of the hash of every file; a service worker pins the build you have; and anyone can rebuild a build from the public source and compare. This catches a change for people who check, and does not prevent it for people who do not: you are still trusting the page you are served, in a way you would not be trusting a program you installed and checked yourself.",
@@ -232,7 +243,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
             "**Names and pictures:** your name, the names and descriptions of servers and channels, channel topics, which channels are private and who may read them, profile pictures and server icons. They are not encrypted.",
             "**Presence and typing:** whether you are online, idle or typing, while you are connected. Only in memory.",
             "**Read markers:** in a server, how far you have read in each channel.",
-            "**Timing and size:** that an encrypted message or file of some size arrived in some group at some time, that your devices fetched it, and how far each of them has come. The request comes from your signed-in account, so the server sees who sends at the moment it happens, even though it does not keep the sender with the message.",
+            "**Timing and size:** that an encrypted message or file of some size arrived in some group at some time, that your devices fetched it, and how far each of them has come. The request comes from your signed-in account, so the server sees who sends at the moment it happens, even though it does not keep the sender with the message. For a file it keeps the account that uploaded it.",
             "**Devices and key changes:** how many devices you have, when you add or remove one, and when your key log changes.",
             "**Reports:** what a report holds, as described under What we store.",
             "**IP addresses:** the web server's log sees them, and so does the voice server for a call.",
@@ -306,6 +317,13 @@ export const terms: LegalDoc = derive(base.terms, {
         "TheCord is a personal project and is provided as it is, with no guarantee that it is always available, free of faults or fit for a particular purpose. We can change or end it, and data can be lost. If you lose every device, your history is lost and we cannot restore it, even with the recovery key. Keep your own copy of anything that matters to you; there is no export of encrypted messages to a file yet.",
       ],
     },
+    Changes: {
+      title: "Changes",
+      blocks: [
+        ...sectionOf(base.terms, "Changes").blocks,
+        "29 December 2026: we corrected these terms to match what the app does. If you lose every device, your history is lost, even if you have the recovery key. There is no export of encrypted messages to a file yet, and a report does not yet carry a signed copy of the message. The community guidelines, which are part of these terms, now say how we act on a report without one.",
+      ],
+    },
   },
 });
 
@@ -376,6 +394,7 @@ export const report: LegalDoc = derive(base.report, {
           "the invite link to the server, or the display name of the person",
           "a description of what happened and why you think it breaks the [community guidelines](guidelines) or the [terms](terms)",
         ],
+        CHILD_ABUSE_WARNING,
         "The page [Notice and action](notice) says what a notice about illegal content should hold, what we do with it and how to disagree with what we decide.",
       ],
     },
@@ -401,6 +420,7 @@ export const report: LegalDoc = derive(base.report, {
           "a description of what happened and why you think it breaks the [community guidelines](guidelines) or the [terms](terms)",
         ],
         "We cannot read the conversations, so we cannot check a description or a screenshot against the message itself. Send it anyway: say who, where and when. We weigh it together with what else we know.",
+        CHILD_ABUSE_WARNING,
         blockAt(reportBase("Report a direct message").blocks, 3, "You can also stop the messages yourself."),
       ],
     },
@@ -437,6 +457,7 @@ export const notice: LegalDoc = {
           title: "What we can see",
           blocks: [
             "Messages and files are end-to-end encrypted and we cannot read them. Calls are not end-to-end encrypted yet. We can see names, descriptions, topics, pictures and who is a member of what. We cannot read the conversations, so we cannot check a description or a screenshot against the message itself. Send it anyway: say who, where and when. We weigh it together with what else we know.",
+            CHILD_ABUSE_WARNING,
             "What we can then do is remove a person from a server, suspend or delete an account, or delete a server. We cannot delete the one message from the devices that hold it. We can remove the person, the account or the server the message belongs to, which stops it from being sent on to anyone else. We cannot reach a copy that is already on someone's device.",
           ],
         }

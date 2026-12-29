@@ -416,6 +416,7 @@ export default function MembersList({
                         handleRoleChange(member.id, e.target.value as MemberRole);
                       }}
                       className="member-role-select"
+                      aria-label={t.members.changeRoleOf(member.user.name)}
                       title={isDebug && !canManageRole ? t.members.blocked : t.members.changeRole}
                     >
                       {isDebug && <option value="OWNER">{t.common.roles.OWNER}</option>}

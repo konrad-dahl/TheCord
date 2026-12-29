@@ -141,6 +141,15 @@ describe("who the member list offers the actions to (the ladder)", () => {
     expect(rowOf("Alice").querySelector("button.member-chevron")).toBeNull();
   });
 
+  it.each([
+    ["en", "Change the role of Bob"],
+    ["sv", "Ändra rollen för Bob"],
+  ] as const)("names the role menu after the member, not by its title alone (%s)", async (lang, name) => {
+    await render(lang, list(alice, "OWNER"));
+    await openRow("Bob");
+    expect(rowOf("Bob").querySelector("select.member-role-select")!.getAttribute("aria-label")).toBe(name);
+  });
+
   it("speaks Swedish", async () => {
     await render("sv", list(alice, "OWNER"));
     expect(rowOf("Bob").querySelector("button.member-chevron")!.getAttribute("aria-label")).toBe("Åtgärder för Bob");

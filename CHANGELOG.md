@@ -15,6 +15,14 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- An edit of an encrypted message that is sent again no longer takes a newer edit back.
+- An encrypted message shows the server's time, not the clock of the sender's device.
+- A device is let into a new encrypted group even when many old welcomes it can no longer use are waiting.
+- Deleting the shared sign-in removes the data here first and the sign-in last, so a failure never leaves data that no sign-in reaches. When only the sign-in is left, the page says so.
+- A request with no session to a closed plaintext route is answered 401, not 409.
+- `/api/health` answers down when the database does not answer.
+- The chat client's hashed files and the other public files are no longer sent with `max-age=0`, `X-Powered-By` is no longer sent, and there is a robots file.
+- Every page starts with a link that skips to its content, and a screen reader reads out a message that arrives in the open chat.
 - Somebody removed from an encrypted group and let in again can read and write in it again: their device joins from the new welcome instead of keeping what it held.
 - On a phone a message's toolbar no longer covers the message: it stands above it, or below it at the top of the list.
 - Marking a channel read twice at the same moment no longer answers one of the two with a server error.

@@ -8,7 +8,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Security
 
-- Adding a passkey to an account that already has a second step asks for one shown in the last ten minutes, as removing one does.
+- Adding a passkey or an authenticator app to an account that already has a second step asks for one shown in the last ten minutes, as removing a passkey does.
 - `TWO_FACTOR_KEY` can be changed without signing anybody out or breaking their authenticator app, by listing the old value in `TWO_FACTOR_KEY_PREVIOUS` ([how](docs/engineering.md#changing-the-application-key)).
 - A member can no longer stop a server's encrypted group with a commit of their own making. In a server's or a private channel's group only the owner and the moderators commit; anyone else only takes out somebody who no longer belongs. A member's new device now waits for an owner's or a moderator's device to let it in, unless none of them has one in the group. Direct conversations are unchanged.
 - A person has at most five devices, down from ten, and registers at most five in a day. Whoever has more keeps them and can remove them.

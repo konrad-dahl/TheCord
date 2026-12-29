@@ -349,6 +349,23 @@ describe("the settings section", () => {
     expect(router.refresh).toHaveBeenCalled();
   });
 
+  it("asks for a fresh second step before an authenticator app is set up, then asks for the secret again", async () => {
+    show(
+      <>
+        <ReverificationHost totp={false} passkeys={1} />
+        <TwoStepSettings totp={false} backupCodesLeft={0} passkeys={[key]} />
+      </>,
+    );
+    answers(stale);
+    await click(buttonByText("Set up an authenticator app"));
+    await flush();
+    expect(document.querySelector("dialog")?.textContent).toContain("Use a passkey");
+    await click(document.querySelector("dialog .sf-cancel"));
+    await flush();
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(["/api/user/second-factor/totp/setup"]);
+    expect(container.querySelector(".inline-error")).not.toBeNull();
+  });
+
   it("shows the authenticator app as on with its backup codes left, and asks for a code to make new ones or turn it off", async () => {
     show(<TwoStepSettings totp backupCodesLeft={7} passkeys={[]} />);
     expect(container.textContent).toContain("On");

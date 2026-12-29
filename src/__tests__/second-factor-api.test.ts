@@ -383,6 +383,36 @@ describe("adding a passkey to an account that has a factor", () => {
   });
 });
 
+describe("adding an authenticator app to an account whose only factor is a passkey", () => {
+  const stale = { status: 403, body: { error: "reverification_required" } };
+  async function showPasskey(device: FakeAuthenticator) {
+    const options = await call(ASSERT_OPTIONS);
+    expect((await call(VERIFY, { method: "passkey", credential: device.get(options.body.challenge) })).status).toBe(200);
+  }
+
+  it("needs a proof younger than ten minutes, and makes no secret without one", async () => {
+    const { device } = await registerPasskey();
+    advance(10 * 60_000);
+    expect(await call(SETUP)).toMatchObject(stale);
+    expect(db.twoFactor.rows).toHaveLength(0);
+    await showPasskey(device);
+    expect((await call(SETUP)).status).toBe(200);
+  });
+
+  it("is refused at the code too, without counting an attempt, and goes through after a new proof", async () => {
+    const { device } = await registerPasskey();
+    advance(9 * 60_000);
+    const setup = await call(SETUP);
+    expect(setup.status).toBe(200);
+    advance(60_000);
+    expect(await call(CONFIRM, { code: codeFor(setup.body.secret) })).toMatchObject(stale);
+    expect(db.twoFactor.rows[0]).toMatchObject({ confirmedAt: null, failedAttempts: 0 });
+    expect(db.twoFactorBackupCode.rows).toHaveLength(0);
+    await showPasskey(device);
+    expect((await call(CONFIRM, { code: codeFor(setup.body.secret) })).status).toBe(200);
+  });
+});
+
 describe("a passkey as the second factor", () => {
   async function withPasskey(device = new FakeAuthenticator()) {
     await registerPasskey(device);

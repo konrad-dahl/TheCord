@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
+import { fetchWithReverification } from "@/lib/reverify-client";
 import { post } from "@/lib/second-factor-client";
 import BackupCodes from "./BackupCodes";
 import CodeForm from "./CodeForm";
@@ -16,7 +17,8 @@ const STEPS = 2;
  * Enrolling an authenticator app in two steps: ask for a secret and show it as a QR code and as a key to type, with the
  * field for the first code from the app beside it (step 1), then show the ten backup codes once (step 2). `onDone` runs
  * after the person says the codes are saved, and `onStarted` when the secret has been made (the page can then drop whatever
- * offered another way in).
+ * offered another way in). A person who already has a second step and showed it
+ * more than ten minutes ago is asked for it first.
  */
 export default function TotpSetup({ onDone, onCancel, onStarted }: { onDone: () => void; onCancel?: () => void; onStarted?: () => void }) {
   const { t } = useI18n();
@@ -30,7 +32,7 @@ export default function TotpSetup({ onDone, onCancel, onStarted }: { onDone: () 
   const start = async () => {
     setBusy(true);
     setError(null);
-    const reply = await post<Setup>("/totp/setup");
+    const reply = await post<Setup>("/totp/setup", {}, fetchWithReverification);
     setBusy(false);
     if (!reply.ok) return setError(factorMessage(t, reply));
     setSetup(reply.data);
@@ -97,7 +99,7 @@ export default function TotpSetup({ onDone, onCancel, onStarted }: { onDone: () 
             allowBackup={false}
             submitLabel={s.confirm}
             onSubmit={async (code) => {
-              const reply = await post<{ backupCodes: string[] }>("/totp/confirm", { code });
+              const reply = await post<{ backupCodes: string[] }>("/totp/confirm", { code }, fetchWithReverification);
               if (!reply.ok) return factorMessage(t, reply);
               setCodes(reply.data.backupCodes);
               return null;

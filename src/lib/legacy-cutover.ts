@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
 import { writeAudit } from "./moderation-db";
 import { removeStoredFiles } from "./uploads";
+import { hasHistory } from "./server-names";
 import type { SwitchNames } from "./sealed-names";
 
 /**
@@ -12,6 +13,8 @@ import type { SwitchNames } from "./sealed-names";
  *   transaction the plain names go: the owner's device sends the server's name and every channel's name sealed under a key the
  *   server does not have, and each `name` column is overwritten with the row's id (src/lib/sealed-names.ts), as is the
  *   channel name in the moderation log's entries about who reads a channel. A dump of the database then holds no readable name.
+ *   For a server with no history (`hasHistory` in src/lib/server-names.ts) the owner's device makes the switch by itself when the
+ *   owner opens the server; one with history is switched by the owner's own hand.
  * - **The freeze** follows from it. The plaintext history of the server stays readable, labelled as not encrypted, and no route
  *   writes to it any more: no new message, no edit, no new reaction, no file for a plaintext message, no new pin. Taking
  *   something away stays possible (deleting a message, taking a reaction back, lifting a pin), since that only shrinks what
@@ -109,18 +112,21 @@ export async function frozenRefusal(serverId: string): Promise<NextResponse | nu
   return NextResponse.json({ error: "legacy_frozen" }, { status: 409 });
 }
 
-export type SwitchResult = { ok: true; enabledAt: Date } | { ok: false; reason: "not_owner" | "already_switched" | "names_mismatch" };
+export type SwitchResult = { ok: true; enabledAt: Date } | { ok: false; reason: "not_owner" | "already_switched" | "names_mismatch" | "has_history" };
 
 /** Thrown inside the switch when the sealed names do not match the server's channels, so nothing is written. */
 class NamesMismatchError extends Error {}
+/** Thrown inside a switch that was only for a server with no history, so nothing is written. */
+class HasHistoryError extends Error {}
 
 /**
  * Switches the server, once, and writes one audit entry in the same transaction. The update names what it expects (the caller
  * is the owner, the switch is unset), so two requests, or an ownership change in between, switch it once at most. `names` must
  * hold a sealed name for every channel the server has and for none that it has not (a channel made or removed since the owner's
- * device read the list is `names_mismatch`, and nothing is written): then each plain name is replaced by the row's id.
+ * device read the list is `names_mismatch`, and nothing is written): then each plain name is replaced by the row's id. With
+ * `emptyOnly` a server with history is `has_history`, counted in the same transaction, and nothing is written either.
  */
-export async function switchServer(serverId: string, actorId: string, names: SwitchNames, now: Date = new Date()): Promise<SwitchResult> {
+export async function switchServer(serverId: string, actorId: string, names: SwitchNames, { emptyOnly = false, now = new Date() }: { emptyOnly?: boolean; now?: Date } = {}): Promise<SwitchResult> {
   try {
     return await prisma.$transaction(async (tx) => {
       const done = await tx.server.updateMany({ where: { id: serverId, ownerId: actorId, e2eeEnabledAt: null }, data: { e2eeEnabledAt: now, name: serverId, nameSealed: names.server } });
@@ -128,6 +134,7 @@ export async function switchServer(serverId: string, actorId: string, names: Swi
         const server = await tx.server.findUnique({ where: { id: serverId }, select: { ownerId: true, e2eeEnabledAt: true } });
         return { ok: false as const, reason: server && server.ownerId === actorId && server.e2eeEnabledAt ? ("already_switched" as const) : ("not_owner" as const) };
       }
+      if (emptyOnly && hasHistory(await countLegacy(serverId, tx))) throw new HasHistoryError();
       const channels = await tx.channel.findMany({ where: { serverId }, select: { id: true } });
       const named = Object.keys(names.channels);
       if (channels.length !== named.length || channels.some((c) => !(c.id in names.channels))) throw new NamesMismatchError();
@@ -139,6 +146,7 @@ export async function switchServer(serverId: string, actorId: string, names: Swi
     });
   } catch (error) {
     if (error instanceof NamesMismatchError) return { ok: false, reason: "names_mismatch" };
+    if (error instanceof HasHistoryError) return { ok: false, reason: "has_history" };
     throw error;
   }
 }

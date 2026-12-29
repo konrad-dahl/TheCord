@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import ServerWorkspace, { type ServerWorkspaceProps } from "./ServerWorkspace";
 import BuildWarnings, { type NamedBuildWarning } from "./BuildWarnings";
 import RefusedChangeNote from "./RefusedChangeNote";
@@ -21,7 +22,7 @@ import type { ChannelMessageView } from "@/lib/e2ee/channels";
 import type { Delivered } from "@/lib/e2ee/engine";
 import type { FileRef } from "@/lib/e2ee/dm-protocol";
 import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
-import { renewServerNames } from "@/lib/server-names";
+import { renewServerNames, sealNewServer } from "@/lib/server-names";
 import { readServerGroup } from "@/lib/server-read";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
@@ -86,6 +87,10 @@ function startOfDay(date: string, plusDays = 0): number {
  * The server's group reaches every member, so for now a private channel takes nothing from here: no message, edit, new reaction
  * or file is sent in one, what arrives for one is dropped, and search and unread answer from the channels the person may read.
  *
+ * A server made while the encryption is on has its names readable until its owner's device seals them: once that device is in the
+ * group, the page switches a server with no history by itself (`sealNewServer`, lib/server-names.ts), and tries again at the next
+ * open or reconnect if it could not.
+ *
  * A message the group cannot take yet (a removal is owed that this device could not commit) is drawn as waiting, never as sent.
  *
  * A change to the group that this device refuses (src/lib/e2ee/changes.ts) leaves it where it was: a note says so and offers the
@@ -103,8 +108,9 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   /** The server's name sealed on a member's device (base64url), present once the owner switched the server; the name the header shows is this, opened here. */
   serverNameSealed?: string | null;
 }) {
-  const { serverId, currentMember, initialMembers, initialRoles = {}, initialChannels } = props;
+  const { serverId, currentMember, initialMembers, initialRoles = {}, initialChannels, legacyFrozen = false } = props;
   const { t } = useI18n();
+  const router = useRouter();
   const direct = useDirect();
   const phase = useE2ee();
   const client = phase?.kind === "open" ? phase.client : null;
@@ -261,6 +267,25 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     }
   }, [client, serverId, serverNameSealed, currentMember.role]);
 
+  /** Set once there is nothing more to seal from this page: it switched the server, or the server is one the owner switches by hand. */
+  const nothingToSeal = useRef(false);
+
+  /** The owner's device seals the names of a server that has no history (lib/server-names.ts). A try that fails is made again. */
+  const sealNames = useCallback(async () => {
+    if (!client || !groupId.current || nothingToSeal.current || serverNameSealed || legacyFrozen || currentMember.role !== "OWNER") return;
+    try {
+      const sealed = await sealNewServer({ serverId, groupId: groupId.current, names: client.names });
+      nothingToSeal.current = true;
+      if (!sealed) return;
+      // The header keeps the name while the page reads its data again, which now holds only the sealed one
+      rememberServerName(serverId, sealed.sealedName, sealed.name);
+      setServerName(sealed.name);
+      router.refresh();
+    } catch (error) {
+      if ((error as Error)?.message !== "closed") console.error("Failed to seal the server's names:", error);
+    }
+  }, [client, serverId, serverNameSealed, legacyFrozen, currentMember.role, router]);
+
   /** Sends this client's pinned build into the group (nothing while there is no pin), for the other members' clients to compare. */
   const publishBuild = useCallback(async () => {
     const mine = pinRef.current;
@@ -346,6 +371,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
           await serial(publishNameKey);
         }
         await serial(showName);
+        await serial(sealNames);
         await serial(() => client.dm.syncDevices().catch(() => undefined));
         await serial(publishBuild);
         await receive();
@@ -355,7 +381,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       if (!(error as { name?: string })?.name?.includes("SetupRequired")) console.error("Failed to open the server's encrypted channels:", error);
       setStanding("failed");
     }
-  }, [client, serverId, serial, receive, takeKey, showName, publishNameKey, publishBuild, closedChannels, currentMember.role]);
+  }, [client, serverId, serial, receive, takeKey, showName, publishNameKey, sealNames, publishBuild, closedChannels, currentMember.role]);
 
   /** The group this page reads was restarted: the chat waits behind the gate while the device moves to the new one. */
   const reopen = useCallback(() => {
@@ -391,6 +417,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         // What was stored while the connection was down, a changed key log among it
         void serial(() => client.forgetKeys());
         if (standingRef.current === "ready") {
+          void serial(sealNames);
           // A restart may have passed with the connection down, and the closed group would go on answering
           void serial(() => client.channels.replaced(serverId)).then(
             (replaced) => (replaced ? reopen() : receive()),
@@ -443,7 +470,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         }
       }
     });
-  }, [client, ready, direct, serverId, receive, openGroup, reopen, serial, notify, publishNameKey, publishBuild, renewNames, sawRefusal]);
+  }, [client, ready, direct, serverId, receive, openGroup, reopen, serial, notify, publishNameKey, publishBuild, renewNames, sealNames, sawRefusal]);
 
   // The worker pinned a build, or a new one (the person accepted an update): the group is told, and what it holds is compared again
   useEffect(() => {

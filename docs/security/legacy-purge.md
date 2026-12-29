@@ -10,6 +10,12 @@ Before end-to-end encryption, TheCord stored every message, file and name readab
 
 Both acts write one entry in the moderation log (`E2EE_SWITCH`, `LEGACY_PURGE`), shown to the owners and moderators.
 
+## A server with nothing to freeze
+
+A server made while the encryption is on has had no readable message, so there is nothing for its owner to acknowledge, freeze or delete; what is readable is its name and its first channel's, which the create request carries and the database holds. The owner's device makes the switch by itself: each time the owner opens the server's page and the device is in the server's group, `sealNewServer` (`src/lib/server-names.ts`) asks `GET /api/servers/<id>/e2ee`, and where the counts hold no message, readable file or copy of a reported text (`hasHistory`) it makes the name key, sends it into the group, seals the names and sends `{ "emptyOnly": true, "names": … }` to the switch route. The route counts again inside the switch's transaction and answers 409 `has_history`, writing nothing, when there is something, so this request can never freeze a history; for the same reason it needs no `acknowledged` and no fresh second-factor proof. The same goes for an older server that never held anything.
+
+Until that has happened the names are readable to the server: from the create request until the owner's device has its identity set up and is in the group. A try that is cut off (the page closed, no network) is made again at the owner's next open or when the stream reconnects.
+
 ## The window
 
 Deleting a row does not delete it from a backup. A nightly dump is kept 7 days, and the daily image of the whole server, which holds the dumps too, is kept 7 days more, so the old rows are in some copy for up to 14 days (`LEGACY_BACKUP_WINDOW_DAYS` in `src/lib/legacy-cutover.ts`; the privacy text names the same 14 days). So the claim "the operator cannot read this server's history" is **false on the day of the purge and true 14 days after it**. The status the owner reads (`GET /api/servers/[id]/e2ee`) carries `purgedAt`, `backupsRollAt` (the purge plus 14 days) and `backupsRolled`, and the settings page says which of the three it is. The date is computed from `Server.legacyPurgedAt`; no job runs for it, because nothing has to happen at that moment.

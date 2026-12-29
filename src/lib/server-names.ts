@@ -1,5 +1,5 @@
 import type { Fetch } from "@/lib/e2ee/api";
-import type { Resealed, SealedList } from "@/lib/e2ee/names";
+import type { Resealed, SealedList, SwitchNames } from "@/lib/e2ee/names";
 
 /**
  * What the owner's page does for the names of a server on end-to-end encryption when its group or its keys changed: takes a key
@@ -40,4 +40,49 @@ export async function renewServerNames({ serverId, groupId, names, held, fetch: 
   if (next.server) await patch(`/api/servers/${serverId}`, next.server);
   for (const channel of next.channels) await patch(`/api/servers/${serverId}/channels/${channel.id}`, channel.sealedName);
   await names.markResealed(serverId, next.version);
+}
+
+/**
+ * Whether a server holds something written before encryption that a switch would freeze: a message, a readable file or the copy of a
+ * reported text. A server with none has only its names to protect, so the owner's device switches it by itself (`sealNewServer`);
+ * one with any is switched by its owner, by hand.
+ */
+export const hasHistory = (legacy: { messages: number; files: number; reportCopies: number }): boolean => legacy.messages > 0 || legacy.files > 0 || legacy.reportCopies > 0;
+
+/** The part of the device's `names` that switching a server uses. */
+export interface SealingDevice {
+  createKey(serverId: string): Promise<unknown>;
+  publishKey(groupId: string, serverId: string): Promise<unknown>;
+  switchNames(server: { id: string; name: string }, channels: { id: string; name: string }[]): Promise<SwitchNames>;
+}
+
+/**
+ * Switches a server with no history, on the owner's device, with nothing to press: the name key is made and sent into the server's
+ * group, then the names the server holds now are sealed under it and sent to the switch route with `emptyOnly`, which the route
+ * refuses for a server with history. The owner's page calls it each time it opens a server that is not switched, so a try that was
+ * cut off is made again. Answers the server's name, plain and as sealed, when this call switched it; null when there was nothing
+ * to do (switched already, or a server its owner switches by hand). A failure that may pass is thrown.
+ */
+export async function sealNewServer({ serverId, groupId, names, fetch: request = (input, init) => fetch(input, init) }: { serverId: string; groupId: string; names: SealingDevice; fetch?: Fetch }): Promise<{ name: string; sealedName: string } | null> {
+  // A channel made or removed while the names were being sealed is refused once; the second read has it
+  for (let attempt = 1; ; attempt++) {
+    const read = await request(`/api/servers/${serverId}/e2ee`, { credentials: "include", cache: "no-store" });
+    if (!read.ok) throw new Error(`The names to seal could not be read: ${read.status}`);
+    const { names: plain, legacy } = (await read.json()) as { names?: { server: { id: string; name: string }; channels: { id: string; name: string }[] }; legacy?: Parameters<typeof hasHistory>[0] };
+    if (!plain || !legacy || hasHistory(legacy)) return null;
+
+    // The key is in the group before anything is sealed under it for good, so it never exists on this device alone
+    await names.createKey(serverId);
+    await names.publishKey(groupId, serverId);
+    const sealed = await names.switchNames(plain.server, plain.channels);
+    const res = await request(`/api/servers/${serverId}/e2ee/switch`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ emptyOnly: true, names: sealed }) });
+    if (res.ok) {
+      // Once more, for a device that read the first one before it knew the server was sealed. The first stands if this fails
+      await names.publishKey(groupId, serverId).catch((error) => console.error("Failed to send the server's name key after sealing:", error));
+      return { name: plain.server.name, sealedName: sealed.server };
+    }
+    const refused = ((await res.json().catch(() => ({}))) as { error?: string }).error;
+    if (refused === "already_switched" || refused === "has_history") return null;
+    if (refused !== "names_mismatch" || attempt > 1) throw new Error(`The names could not be sealed: ${res.status}`);
+  }
 }

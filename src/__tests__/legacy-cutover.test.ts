@@ -180,6 +180,51 @@ describe("the switch", () => {
   });
 });
 
+describe("the switch the owner's device makes by itself (emptyOnly)", () => {
+  const bySelf = (userId: string | null, body: Record<string, unknown> = {}) => switchIt(userId, { emptyOnly: true, names: namesOf(), ...body });
+
+  it("switches a server with no history with no acknowledgement and no fresh proof, and only for the owner", async () => {
+    gate.stale = true;
+    expect((await bySelf("mona")).status).toBe(403);
+    expect((await bySelf("stranger")).status).toBe(403);
+    expect((await bySelf(null)).status).toBe(401);
+    expect(db.state.servers[0].e2eeEnabledAt).toBeNull();
+
+    expect((await bySelf("owen")).status).toBe(200);
+    expect(db.state.servers[0].name).toBe("s1");
+    expect(db.state.channels.filter((c) => c.serverId === "s1").map((c) => c.name)).toEqual(["s1-general", "s1-second"]);
+    expect(db.state.audit.map((a) => a.action)).toEqual(["E2EE_SWITCH"]);
+    expect((await bySelf("owen")).body.error).toBe("already_switched");
+  });
+
+  it.each([
+    ["a message", () => db.addMessage("s1", "s1-general", "said before")],
+    ["a file that was never sent", () => db.addPendingFile("s1-general", ID(9), 10)],
+    ["a copy of a reported text", () => db.addReport("s1", "said before")],
+  ])("is refused with nothing written for a server that holds %s", async (_what, add) => {
+    add();
+    const refused = await bySelf("owen");
+    expect(refused.status).toBe(409);
+    expect(refused.body.error).toBe("has_history");
+    expect(db.state.servers[0]).toMatchObject({ name: "Secret server s1", e2eeEnabledAt: null, nameSealed: null });
+    expect(db.state.audit).toEqual([]);
+
+    // That server is still its owner's to switch by hand, with a fresh proof
+    gate.stale = true;
+    expect((await switchIt("owen")).body.error).toBe("reverification_required");
+    gate.stale = false;
+    expect((await switchIt("owen")).status).toBe(200);
+  });
+
+  it("is one or the other: a body that names both, or neither, is refused", async () => {
+    gate.stale = true;
+    expect((await bySelf("owen", { acknowledged: true })).status).toBe(400);
+    expect((await switchIt("owen", { names: namesOf() })).status).toBe(400);
+    expect((await bySelf("owen", { emptyOnly: false })).status).toBe(400);
+    expect(db.state.servers[0].e2eeEnabledAt).toBeNull();
+  });
+});
+
 describe("the names at the switch", () => {
   const dump = () => JSON.stringify({ servers: db.state.servers, channels: db.state.channels, audit: db.state.audit }, (_k, v) => (v && v.type === "Buffer" ? "<bytes>" : v));
 

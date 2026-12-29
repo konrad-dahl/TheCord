@@ -2,6 +2,7 @@ import { dictionary, type Lang } from "@/i18n/dictionary";
 
 /** The files under public/ that hold the licence texts of what is sent to a browser, and the list of all third-party software. */
 export const NPM_LICENCES = "/licenses-npm.txt";
+export const WASM_LICENCES = "/licenses-wasm.html";
 export const FONT_LICENCES = [
   { name: "Schibsted Grotesk", file: "/SchibstedGrotesk-OFL.txt" },
   { name: "JetBrains Mono", file: "/JetBrainsMono-OFL.txt" },
@@ -22,6 +23,9 @@ export default function LicencesPage({ lang }: { lang: Lang }) {
         <ul>
           <li>
             <a href={NPM_LICENCES} hrefLang="en">{doc.packages}</a>
+          </li>
+          <li>
+            <a href={WASM_LICENCES} hrefLang="en">{doc.crates}</a>
           </li>
           {FONT_LICENCES.map(({ name, file }) => (
             <li key={file}>

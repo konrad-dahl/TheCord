@@ -6,7 +6,7 @@ The typefaces under `src/fonts` are licensed under the SIL Open Font License 1.1
 
 ## WebAssembly module (Rust crates)
 
-The MLS engine is OpenMLS 0.9.2 (MIT) with its RustCrypto back end (`openmls_rust_crypto`), built to WebAssembly with `wasm-bindgen` (MIT OR Apache-2.0). The list is every crate in `Cargo.lock`; some of them (build-time macros, platform crates for targets other than the browser) are not in the shipped `.wasm` file, so the list is a superset of what is bundled. 220 crates.
+The MLS engine is OpenMLS 0.9.2 (MIT) with its libcrux back end (`openmls_libcrux_crypto`), built to WebAssembly with `wasm-bindgen` (MIT OR Apache-2.0). The list is every crate in `Cargo.lock`; some of them (build-time macros, platform crates for targets other than the browser) are not in the shipped `.wasm` file, so the list is a superset of what is bundled. 220 crates.
 
 The WebAssembly module includes hpke-rs, hpke-rs-crypto and hpke-rs-libcrux 0.7.0, unmodified, under the Mozilla Public License 2.0. Their source code is at https://docs.rs/crate/hpke-rs/0.7.0/source/ and at the same address under each of the other two names.
 

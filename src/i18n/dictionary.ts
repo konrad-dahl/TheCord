@@ -1153,8 +1153,9 @@ const en = {
   licences: {
     title: "Licences",
     description: "The licence texts of the code and typefaces TheCord is built with.",
-    lead: "TheCord is built with software and typefaces that others have made. Here are the licence texts and copyright notices of the JavaScript packages and the typefaces. The Rust crates in the WebAssembly module are listed by name and licence in the third-party notices.",
+    lead: "TheCord is built with software and typefaces that others have made. Here are the licence texts and copyright notices of the JavaScript packages, the Rust crates in the WebAssembly module and the typefaces.",
     packages: "JavaScript packages",
+    crates: "Rust crates in the WebAssembly module",
     typeface: (name: string) => `The typeface ${name}`,
     notices: "Third-party notices, on GitHub",
   },
@@ -2263,8 +2264,9 @@ const sv: Dict = {
   licences: {
     title: "Licenser",
     description: "Licenstexterna för koden och typsnitten som TheCord är byggt med.",
-    lead: "TheCord är byggt med programvara och typsnitt som andra har gjort. Här finns licenstexterna och upphovsrättsnotiserna för JavaScript-paketen och typsnitten. Rust-paketen i WebAssembly-modulen står med namn och licens i förteckningen över tredjepartsprogramvara.",
+    lead: "TheCord är byggt med programvara och typsnitt som andra har gjort. Här finns licenstexterna och upphovsrättsnotiserna för JavaScript-paketen, Rust-paketen i WebAssembly-modulen och typsnitten.",
     packages: "JavaScript-paket",
+    crates: "Rust-paket i WebAssembly-modulen",
     typeface: (name) => `Typsnittet ${name}`,
     notices: "Förteckningen över tredjepartsprogramvara, på GitHub",
   },

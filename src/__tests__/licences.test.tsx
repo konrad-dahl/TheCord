@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import Footer from "@/components/Footer";
 import { I18nProvider } from "@/i18n/I18nProvider";
-import LicencesPage, { FONT_LICENCES, NPM_LICENCES } from "@/site/pages/LicencesPage";
+import LicencesPage, { FONT_LICENCES, NPM_LICENCES, WASM_LICENCES } from "@/site/pages/LicencesPage";
 import { pathTo } from "@/site/routes";
 import pkg from "../../package.json";
 
@@ -32,6 +32,17 @@ describe("the committed licence texts", () => {
     expect(empty).toEqual(["@img/sharp-libvips-linux-x64 1.3.4"]);
   });
 
+  it("holds the texts of the Rust crates in the WebAssembly module, the same file beside the module and among the public files", () => {
+    const html = read(`public${WASM_LICENCES}`);
+    expect(read("src/lib/e2ee/wasm/THIRD_PARTY_LICENSES.html")).toBe(html);
+    // The sentence the Mozilla Public License asks for is the one the notices hold
+    const sentence = read("THIRD_PARTY_NOTICES.md").split("\n").find((line) => line.startsWith("The WebAssembly module includes hpke-rs"));
+    expect(sentence).toBeDefined();
+    expect(html).toContain(sentence);
+    for (const crate of ["hpke-rs", "hpke-rs-crypto", "hpke-rs-libcrux"]) expect(html).toContain(`>${crate} 0.7.0<`);
+    expect(html).toContain("Mozilla Public License Version 2.0");
+  });
+
   it.each(["SchibstedGrotesk", "JetBrainsMono"])("has the licence of %s beside the typeface and among the public files", (font) => {
     expect(existsSync(path.join(root, `src/fonts/${font}.woff2`))).toBe(true);
     const text = read(`src/fonts/${font}-OFL.txt`);
@@ -44,7 +55,7 @@ describe("the committed licence texts", () => {
 describe("the way to them", () => {
   it.each(langs)("lists only files that are served, in %s", (lang) => {
     const html = renderToStaticMarkup(<LicencesPage lang={lang} />);
-    for (const file of [NPM_LICENCES, ...FONT_LICENCES.map((font) => font.file)]) {
+    for (const file of [NPM_LICENCES, WASM_LICENCES, ...FONT_LICENCES.map((font) => font.file)]) {
       expect(html).toContain(`href="${file}"`);
       expect(existsSync(path.join(root, `public${file}`)), file).toBe(true);
     }

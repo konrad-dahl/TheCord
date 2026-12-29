@@ -93,6 +93,15 @@ node scripts/third-party-licenses.mjs . public/licenses-npm.txt
 
 The script prints what it could not find. For a shipped package that carries no licence file, save its text as `scripts/license-texts/<name, with + for />.txt` and run the script again.
 
+The texts for the Rust crates in the WebAssembly module are in [`public/licenses-wasm.html`](public/licenses-wasm.html), with a copy beside the module. Whenever `Cargo.lock` changes, install [cargo-about](https://github.com/EmbarkStudios/cargo-about) (`cargo install --locked --features cli cargo-about`), run this in `src/lib/e2ee/wasm` and commit both files:
+
+```bash
+cargo about generate --locked --fail about.hbs -o THIRD_PARTY_LICENSES.html
+cp THIRD_PARTY_LICENSES.html ../../../../public/licenses-wasm.html
+```
+
+Read the result: a `<year>` or `<copyright holders>` in it means a crate came without its licence text, and `about.toml` needs a clarification for it. Append any `NOTICE` file a crate carries.
+
 ### Input validation
 
 Input to the API is validated with the Zod schemas in `src/lib/validations`. Add or extend a schema when an endpoint takes new input.

@@ -1,0 +1,64 @@
+# What cargo-about reads for THIRD_PARTY_LICENSES.html (see CONTRIBUTING.md, "Licence texts").
+# Only what goes into the module the browser loads: the wasm target, without build and test dependencies, and without this crate.
+targets = ["wasm32-unknown-unknown"]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+private = { ignore = true }
+# The licences THIRD_PARTY_NOTICES.md names for the crates. Where a crate offers a choice, the first one here is taken.
+accepted = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "ISC",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+    "Unlicense",
+    "0BSD",
+]
+
+# Without these, the text has "<year> <holder>" where the copyright line belongs. The checksums stop the build of the list
+# when a text changes. The OpenMLS crates are published without their LICENSE file: it is read from their repository, at
+# the commit each crate was published from.
+[curve25519-dalek.clarify]
+license = "BSD-3-Clause"
+[[curve25519-dalek.clarify.files]]
+path = "LICENSE"
+checksum = "cca0bd3c4fcdba74145ef9d49c62337e2c9fbf9368288f11d0547f1b0273219f"
+
+[openmls.clarify]
+license = "MIT"
+[[openmls.clarify.git]]
+path = "LICENSE"
+checksum = "43e5e3c4b5cca67f9ea912f7e1929702a848aa765d3b3e14f25d3838a5a5565d"
+
+[openmls_basic_credential.clarify]
+license = "MIT"
+[[openmls_basic_credential.clarify.git]]
+path = "LICENSE"
+checksum = "43e5e3c4b5cca67f9ea912f7e1929702a848aa765d3b3e14f25d3838a5a5565d"
+
+[openmls_libcrux_crypto.clarify]
+license = "MIT"
+[[openmls_libcrux_crypto.clarify.git]]
+path = "LICENSE"
+checksum = "43e5e3c4b5cca67f9ea912f7e1929702a848aa765d3b3e14f25d3838a5a5565d"
+
+[openmls_memory_storage.clarify]
+license = "MIT"
+[[openmls_memory_storage.clarify.git]]
+path = "LICENSE"
+checksum = "43e5e3c4b5cca67f9ea912f7e1929702a848aa765d3b3e14f25d3838a5a5565d"
+
+[openmls_serialization_helpers.clarify]
+license = "MIT"
+[[openmls_serialization_helpers.clarify.git]]
+path = "LICENSE"
+checksum = "43e5e3c4b5cca67f9ea912f7e1929702a848aa765d3b3e14f25d3838a5a5565d"
+
+[openmls_traits.clarify]
+license = "MIT"
+[[openmls_traits.clarify.git]]
+path = "LICENSE"
+checksum = "43e5e3c4b5cca67f9ea912f7e1929702a848aa765d3b3e14f25d3838a5a5565d"

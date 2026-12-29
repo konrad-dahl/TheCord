@@ -189,10 +189,11 @@ export default function MessageList({
   const instantRef = useRef(anchor !== null);
   const [finding, setFinding] = useState(false);
   const [notFoundNote, setNotFoundNote] = useState(false);
-  // Pin and Copy link: the message a pin is being sent for, the one whose link was just copied, and a note for a refusal
+  // Pin and Copy link: the message a pin is being sent for, the one whose link was just copied, and the note for a refusal
+  // of either, shown on the message whose button was pressed (the top of the list is usually scrolled out of sight)
   const [pinningId, setPinningId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [pinNote, setPinNote] = useState<string | null>(null);
+  const [refusal, setRefusal] = useState<{ messageId: string; text: string } | null>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
   const jumpingRef = useRef(false);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -397,25 +398,32 @@ export default function MessageList({
     }
   };
 
+  /** Say on a message why what was asked of it did not happen, for a few seconds. */
+  const showRefusal = (messageId: string, text: string) => {
+    const note = { messageId, text };
+    setRefusal(note);
+    // Its own note only: a later refusal keeps its full time
+    timersRef.current.push(setTimeout(() => setRefusal((current) => (current === note ? null : current)), 4000));
+  };
+
   /** Pin a message to the channel or take its pin off. The stream carries the change to everyone; the answer puts it in this list at once. */
   const handlePin = async (message: ClientMessage) => {
     const pin = !message.pinnedAt;
     const path = `${messagesPath}/${encodeURIComponent(message.id)}/pin`;
     setPinningId(message.id);
+    setRefusal(null);
     try {
       const res = await fetch(path, { method: pin ? "PUT" : "DELETE", credentials: "include" });
       const data = await res.json().catch(() => ({}));
       if (isDebug) logAction(pin ? "PUT" : "DELETE", path, res.status, res.ok ? (pin ? t.pins.pinned : t.pins.unpinned) : err(data.error || "Failed to pin"));
       if (!res.ok) {
-        setPinNote(data.error === "pin_limit" ? t.pins.limitReached(typeof data.limit === "number" ? data.limit : 50) : err(data.error || "Failed to pin"));
-        timersRef.current.push(setTimeout(() => setPinNote(null), 4000));
+        showRefusal(message.id, data.error === "pin_limit" ? t.pins.limitReached(typeof data.limit === "number" ? data.limit : 50) : err(data.error || "Failed to pin"));
         return;
       }
       if (data.message) setMessages((prev) => applyRealtimeEvent(prev, { type: pin ? "message.pinned" : "message.unpinned", message: data.message }));
     } catch (error) {
       console.error("Failed to pin the message:", error);
-      setPinNote(err("Failed to pin"));
-      timersRef.current.push(setTimeout(() => setPinNote(null), 4000));
+      showRefusal(message.id, err("Failed to pin"));
     } finally {
       setPinningId(null);
     }
@@ -431,8 +439,7 @@ export default function MessageList({
         timersRef.current.push(setTimeout(() => setCopiedId((id) => (id === message.id ? null : id)), 2000));
       })
       .catch(() => {
-        setPinNote(t.pins.copyFailed);
-        timersRef.current.push(setTimeout(() => setPinNote(null), 4000));
+        showRefusal(message.id, t.pins.copyFailed);
       });
   };
 
@@ -867,11 +874,6 @@ export default function MessageList({
           {t.chat.originalNotFound}
         </div>
       )}
-      {pinNote && (
-        <div className="message-list-note message-list-note-warn" role="alert">
-          {pinNote}
-        </div>
-      )}
 
       {messages.map((message, index) => {
         const id = message.id;
@@ -909,6 +911,7 @@ export default function MessageList({
               safety={safetyFor?.messageId === id ? safetyFor.mode : null}
               copied={copiedId === id}
               pinning={pinningId === id}
+              refusal={refusal?.messageId === id ? refusal.text : null}
               revealed={revealedIds.has(id)}
               replying={replyingToId !== null}
               canPost={canPost}

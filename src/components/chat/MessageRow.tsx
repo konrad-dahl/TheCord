@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState, type ReactNode } from "react";
+import { memo, useCallback, useState, type ReactNode } from "react";
 import { MemberRole } from "@prisma/client";
 import type { ClientMessage } from "./ChatContainer";
 import type { SealedChannels } from "./sealed";
@@ -71,6 +71,8 @@ export interface MessageRowProps {
   safety: "block" | "report" | null;
   copied: boolean;
   pinning: boolean;
+  /** Why a pin or a copied link was just refused on this message, else null. */
+  refusal: string | null;
   revealed: boolean;
   /** The composer is answering a message: Escape on a row cancels it. */
   replying: boolean;
@@ -101,6 +103,7 @@ function MessageRowView({
   safety,
   copied,
   pinning,
+  refusal,
   revealed,
   replying,
   canPost,
@@ -114,6 +117,18 @@ function MessageRowView({
   // The pointer and the keyboard focus belong to the row itself: moving over a message redraws that message alone
   const [hovered, setHovered] = useState(false);
   const [focusWithin, setFocusWithin] = useState(false);
+
+  // The note of a refusal opens under the toolbar; on the newest messages the list ends there, so it opens above
+  const placeRefusal = useCallback(
+    (note: HTMLElement | null) => {
+      const list = api.container();
+      if (!note || !list) return;
+      // Measured from below every time: this can run again on a note that has already moved
+      note.classList.remove("is-above");
+      note.classList.toggle("is-above", note.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom);
+    },
+    [api],
+  );
 
   const author = message.member;
   const person = messageAuthor(message);
@@ -155,7 +170,7 @@ function MessageRowView({
 
   // Replying and reacting are posting, so the same rule applies; debug mode shows them to try the refusal
   const mayPost = !isDirect && (canPost || isDebug);
-  const showActions = isSent && !isEditing && !hidden && (hovered || focusWithin || pickerOpen || safety !== null);
+  const showActions = isSent && !isEditing && !hidden && (hovered || focusWithin || pickerOpen || safety !== null || refusal !== null);
   // The buttons are tab stops only while the message has the focus or the pointer
   const buttonTab = showActions ? 0 : -1;
   const quote = message.replyTo;
@@ -336,6 +351,12 @@ function MessageRowView({
                 >
                   <Icon name="x" />
                 </button>
+              )}
+              {/* Hung from the buttons, so it is where the press was, however long the message is */}
+              {refusal && (
+                <p key={refusal} ref={placeRefusal} className="message-refusal" role="alert">
+                  {refusal}
+                </p>
               )}
             </div>
           )}

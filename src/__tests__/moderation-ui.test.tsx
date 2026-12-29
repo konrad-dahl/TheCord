@@ -316,7 +316,7 @@ const messages: ClientMessage[] = [
   message("from-nobody", null, 4),
 ];
 
-function Harness({ viewer, role }: { viewer: { id: string; name: string }; role: Role }) {
+function Harness({ viewer, role, canPin }: { viewer: { id: string; name: string }; role: Role; canPin?: boolean }) {
   const [list, setList] = useState(messages);
   const [more, setMore] = useState(false);
   return (
@@ -336,6 +336,7 @@ function Harness({ viewer, role }: { viewer: { id: string; name: string }; role:
       names={new Map()}
       onAtBottomChange={() => {}}
       canPost
+      canPin={canPin}
       onReply={() => {}}
       replyingToId={null}
       onCancelReply={() => {}}
@@ -369,6 +370,55 @@ describe("who is offered the removal of a message (the ladder)", () => {
     expect(await canDelete("from-bob")).toBe(true);
     expect(await canDelete("from-carla")).toBe(false);
     expect(await canDelete("from-nobody")).toBe(false);
+  });
+});
+
+describe("a refused pin", () => {
+  const pinButton = (id: string) => item(id)!.querySelector<HTMLButtonElement>("button[aria-label='Pin message']")!;
+  const limit = { ok: false, status: 409, json: async () => ({ error: "pin_limit", limit: 50 }) };
+  const pressPin = async (id: string) => {
+    await hover(id);
+    await click(pinButton(id));
+    await flush();
+  };
+  // React makes its mouseleave out of mouseout
+  const leave = (id: string) => act(async () => void item(id)!.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body })));
+
+  it("says why under the buttons of the message that was pressed, not at the top of the list", async () => {
+    fetchMock.mockResolvedValue(limit);
+    await render("en", <Harness viewer={carla} role="MODERATOR" canPin />);
+    await pressPin("from-bob");
+
+    const alerts = [...container.querySelectorAll("[role=alert]")];
+    expect(alerts.map((a) => a.textContent)).toEqual([dictionary.en.pins.limitReached(50)]);
+    expect(alerts[0].closest(".message-actions")).not.toBeNull();
+    expect(alerts[0].closest("[data-message-id]")).toBe(item("from-bob"));
+  });
+
+  it("stays while the pointer is elsewhere and goes after a few seconds, the buttons with it", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValue(refused("Forbidden: Only the owner and moderators pin messages"));
+    await render("en", <Harness viewer={carla} role="MODERATOR" canPin />);
+    await hover("from-bob");
+    await click(pinButton("from-bob"));
+    await leave("from-bob");
+    expect(item("from-bob")!.querySelector("[role=alert]")!.textContent).toBe("Forbidden: Only the owner and moderators pin messages");
+
+    await act(async () => void vi.advanceTimersByTime(4000));
+    expect(container.querySelector("[role=alert]")).toBeNull();
+    expect(item("from-bob")!.querySelector(".message-actions")).toBeNull();
+  });
+
+  it("opens above the buttons when the list ends before the note would", async () => {
+    // jsdom lays nothing out: the note reaches below the list's end
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return { top: 0, bottom: this.classList.contains("message-refusal") ? 640 : 600 } as DOMRect;
+    });
+    fetchMock.mockResolvedValue(limit);
+    await render("en", <Harness viewer={carla} role="MODERATOR" canPin />);
+    await pressPin("from-bob");
+    expect(container.querySelector(".message-refusal")!.classList.contains("is-above")).toBe(true);
+    vi.restoreAllMocks();
   });
 });
 

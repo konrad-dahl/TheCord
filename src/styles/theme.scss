@@ -5854,7 +5854,11 @@ input[type="search"].emoji-picker-search {
   white-space: nowrap;
   color: var(--color-text-tertiary);
 
+  // A refusal says why, so it is never cut off: it takes the lines it needs
   .composer-file.is-error & {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: normal;
     color: var(--color-error);
   }
 }
@@ -6765,8 +6769,28 @@ a.attachment-file {
   color: var(--color-accent);
 }
 
-.message-list-note-warn {
+// A refused pin or a link that could not be copied: under the toolbar, over the text, so it moves nothing
+.message-actions .message-refusal {
+  position: absolute;
+  top: calc(100% + var(--space-xs));
+  right: 0;
+  width: max-content;
+  max-width: min(18rem, 75vw);
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
   color: var(--color-warning);
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-edge);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+
+  // No room left in the list under the toolbar
+  &.is-above {
+    top: auto;
+    bottom: calc(100% + var(--space-xs));
+  }
 }
 
 @media (max-width: 768px) {

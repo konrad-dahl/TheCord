@@ -8,6 +8,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- A refused pin, or a link that could not be copied, is said beside the button that was pressed, not at the top of the message list.
 - A keyboard user can open a member's actions, the box for editing a message has a name, and a message, a file or a pin that fails is announced as an alert.
 - The message list no longer scrolls smoothly to a new message when the system asks for less motion.
 - The accessibility statement is more exact about the keyboard, focus marks, text sizes, the header and footer, and which parts of signing in are Clerk's.

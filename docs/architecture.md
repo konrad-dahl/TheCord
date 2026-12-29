@@ -81,7 +81,7 @@ The root layouts also set the viewport (`src/site/viewport.ts`): `interactive-wi
 
 ## Data model
 
-Every table, column, key and database rule is in [data-model.md](data-model.md), written from `prisma/schema.prisma` and the migrations. Migrations are applied with `prisma migrate deploy`, before the new container takes over (see [Deploy flow](#deploy-flow)), so the running version has to carry on against the migrated database: a migration adds and leaves what exists alone (the one exception so far, `e2ee_delete_with_place`, replaced a foreign key and deleted rows no route could reach, neither of which the running version relies on), and one that has to lock a busy table gives up after five seconds (`lock_timeout`) and is run again.
+Every table, column, key and database rule is in [data-model.md](data-model.md), written from `prisma/schema.prisma` and the migrations. Migrations are applied with `prisma migrate deploy`, before the new container takes over (see [Deploy flow](#deploy-flow)), so the running version has to carry on against the migrated database: a migration adds and leaves what exists alone (the two exceptions so far: `e2ee_delete_with_place` replaced a foreign key and deleted rows no route could reach, and `drop_repeated_indexes` dropped indexes that a unique key already covers, none of which the running version relies on), and one that has to lock a busy table gives up after five seconds (`lock_timeout`) and is run again.
 
 ## Invites
 

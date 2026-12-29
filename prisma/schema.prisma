@@ -391,7 +391,6 @@ model Member {
 
   // A person is a member of a server once: two overlapping presses of the invite card cannot add them twice
   @@unique([userId, serverId])
-  @@index([userId])
   @@index([serverId])
 }
 
@@ -560,7 +559,6 @@ model Message {
   @@index([channelId, sequence])
   @@index([channelId, createdAt])
   @@index([channelId, pinnedAt])
-  @@index([clientId])
   @@index([replyToId])
   @@index([searchVector], type: Gin)
 }
@@ -600,7 +598,6 @@ model Reaction {
   createdAt DateTime @default(now())
 
   @@unique([messageId, userId, emoji])
-  @@index([messageId])
   @@index([userId])
 }
 
@@ -942,7 +939,6 @@ model TwoFactorBackupCode {
   createdAt DateTime @default(now())
 
   @@unique([userId, hash])
-  @@index([userId])
 }
 
 // A WebAuthn credential of TheCord's own, kept apart from Clerk's. It stores what a later sign-in check and the

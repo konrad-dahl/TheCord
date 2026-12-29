@@ -184,7 +184,6 @@ Relations:
 Keys and rules:
 
 - unique (`userId`, `serverId`)
-- index (`userId`)
 - index (`serverId`)
 
 ## ChannelMember
@@ -331,7 +330,6 @@ Keys and rules:
 - index (`channelId`, `sequence`)
 - index (`channelId`, `createdAt`)
 - index (`channelId`, `pinnedAt`)
-- index (`clientId`)
 - index (`replyToId`)
 - index (`searchVector`)
 - trigger `Message_author_from_member`, before insert
@@ -375,7 +373,6 @@ Relations:
 Keys and rules:
 
 - unique (`messageId`, `userId`, `emoji`)
-- index (`messageId`)
 - index (`userId`)
 
 ## Conversation
@@ -692,7 +689,6 @@ Relations:
 Keys and rules:
 
 - unique (`userId`, `hash`)
-- index (`userId`)
 
 ## Passkey
 

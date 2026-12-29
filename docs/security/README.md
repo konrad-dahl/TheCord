@@ -39,7 +39,7 @@ If a page and the code disagree, the code is right and the page is a bug: please
 
 ## What is promised, in four plain statements
 
-1. **Against everyone who can read the database, a disk, a backup, a log or the network, the content of messages and files is unreadable.** Calls are not covered yet: the voice server can hear them until voice keys come from the group (card #1083, parked). The protection holds against the person who runs the server, as long as the client code they serve is the code published here. [The web client's limit](web-client-limit.md) is about the exception.
+1. **Messages and files sent encrypted cannot be read from the database, a disk, a backup, a log or the network.** This does not cover calls, messages stored readably before encryption was switched on (until purged) or text copied into a report. It holds against the person who runs the server only while the code they serve is the code published here, and for a new contact once you have compared safety numbers.
 2. **Removing someone stops them reading what comes after.** A person removed from a group gets no key for anything sent after their removal. What they already received stays on their device. Nothing can take readable text back from a device.
-3. **The server still knows who is in which group and when things happen.** It does not know what was said. [The list](server-visible-data.md) is exact.
-4. **A lost key is final.** With every device and the recovery key gone, the history is gone. There is no master key and no hidden access for anyone. [The decision](lost-keys.md).
+3. **The server still knows who is in which group and when things happen.** It does not know what was said in encrypted messages. What it sees is listed in [server-visible-data.md](server-visible-data.md); anything missing there is a bug.
+4. **A lost key is final.** Lose every device and the message history is gone; lose the recovery key too and the identity is gone. There is no master key and no back door built in. [The decision](lost-keys.md).

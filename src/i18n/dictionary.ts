@@ -222,6 +222,7 @@ const privacyEn: LegalDoc = {
         "**While you are signed in,** this is stored as well:",
         [
           "`__session` (Clerk) is your session while you are signed in.",
+          "__cf_bm and _cfuvid (Cloudflare, as part of Clerk's service, on clerk.konradsystems.se) tell people from automated traffic; __cf_bm lasts 30 minutes, _cfuvid until you close the browser.",
           "`tc_browser` (TheCord) is a random number we set in your browser when you are signed in. It lets us tell a sign-in from a browser your account has been used in before from one it has not, for your security log and the email about a new device. A hash of it is stored in your security log. It is shared by the main site and the chat address and lasts 400 days, scripts cannot read it and it is sent nowhere else.",
           "`thecord_2fa` is the proof that this sign-in has shown your second step. It is set only after you have entered a code or used a passkey, it is signed, the browser's scripts cannot read it, it is tied to this one sign-in session, and it runs out twelve hours after you last used TheCord.",
           "On the chat's own address, chat.thecord.konradsystems.se, and only when you open the chat, TheCord sets two cookies. `thecord_enter` (TheCord) is a random number that lasts ten minutes and makes sure the sign-in that is handed to the chat address is handed to this browser and no other; it is removed when it has been used. `thecord_chat` (TheCord) is your sign-in on the chat address, which loads nothing from Clerk and cannot read Clerk's cookies: it is signed, scripts cannot read it, it names you and the Clerk session you signed in with, it stops working as soon as that session ends, and it runs out after seven days at the latest. When it is given, the chat address also sets its own copy of the proof cookie described above, made from the proof of your second step that you showed on the main address (the same person, the same session and the time you showed it), so that you are asked for the step once and not again on the chat address. A browser keeps the two addresses' cookies apart, so the one on the main address never reaches the chat address.",
@@ -772,6 +773,7 @@ const privacySv: LegalDoc = {
         "**Medan du är inloggad** sparas dessutom detta:",
         [
           "`__session` (Clerk) är din session medan du är inloggad.",
+          "__cf_bm och _cfuvid (Cloudflare, som en del av Clerks tjänst, på clerk.konradsystems.se) skiljer människor från automatisk trafik; __cf_bm gäller i 30 minuter, _cfuvid tills du stänger webbläsaren.",
           "`tc_browser` (TheCord) är ett slumpmässigt tal som vi sätter i din webbläsare när du är inloggad. Det gör att vi kan skilja en inloggning från en webbläsare där ditt konto använts förut från en där det inte gjort det, för din säkerhetslogg och mejlet om en ny enhet. En hash av det sparas i din säkerhetslogg. Den delas av huvudsajten och chattadressen, gäller i 400 dagar, kan inte läsas av skript och skickas ingen annanstans.",
           "`thecord_2fa` är beviset för att den här inloggningen har visat ditt andra steg. Den sätts först när du har skrivit en kod eller använt en passkey, den är signerad, webbläsarens skript kan inte läsa den, den hör till just den här inloggningssessionen och går ut tolv timmar efter att du senast använde TheCord.",
           "På chattens egen adress, chat.thecord.konradsystems.se, och bara när du öppnar chatten, sätter TheCord två cookies. `thecord_enter` (TheCord) är ett slumpmässigt tal som gäller i tio minuter och ser till att inloggningen som lämnas över till chattadressen lämnas till den här webbläsaren och ingen annan; den tas bort när den har använts. `thecord_chat` (TheCord) är din inloggning på chattadressen, som inte laddar något från Clerk och inte kan läsa Clerks cookies: den är signerad, skript kan inte läsa den, den anger dig och den Clerk-session du loggade in med, den slutar gälla så fort sessionen tar slut och den går ut efter sju dagar som mest. När den ges sätter chattadressen också sin egen kopia av bevis-cookien ovan, gjord av beviset för ditt andra steg som du visade på huvudadressen (samma person, samma session och tidpunkten då du visade det), så att du bara tillfrågas om steget en gång och inte igen på chattadressen. Webbläsaren håller de två adressernas cookies isär, så den på huvudadressen når aldrig chattadressen.",
@@ -1170,7 +1172,7 @@ const en = {
     google: "Continue with Google",
     refused: "You are signed in, but the sign-in could not be connected to an account here. Sign out and try again, or write to contact@konradsystems.se if it keeps happening.",
     signOut: "Sign out",
-    note: "We built this as a showcase project. You can export or delete everything you create from Settings.",
+    note: "This is a personal project. Under Settings you can download a file with your profile, memberships, the older messages you wrote that we can still read and other records. You can also delete your account there. For anything else we hold about you, write to contact@konradsystems.se.",
     consent: "By signing in you accept the [terms](terms). The [privacy policy](privacy) says what we store.",
     signInLead: "Continue with Google to open your servers and messages.",
     beta: {
@@ -1308,7 +1310,7 @@ const en = {
     } as Record<string, string>,
     securityPurposes: { export: "data download", "at-clerk": "at Clerk" } as Record<string, string>,
     yourData: "Your data",
-    exportText: "Download your profile, memberships, owned servers and every message you have written, also in servers you have left, as one JSON file.",
+    exportText: "Download a JSON file with your profile, memberships, the servers you own, the older messages you wrote that we can still read, your reactions, mentions of you, read markers, notification settings, details of the files you uploaded, the people you blocked, the reports you made, moderation that concerns you, your security log for the last 12 months and, for encrypted direct conversations, a list of the stored messages without their text. For anything else we hold about you, write to contact@konradsystems.se.",
     exporting: "Exporting...",
     exportButton: "Download my data",
     exportFailed: "The export failed. Try again.",
@@ -1397,6 +1399,7 @@ const en = {
     cardLead: "You are invited to join",
     cardText: "You join as a guest. Nothing happens until you press the button.",
     join: "Join server",
+    operator: "TheCord is run by Konrad Dahl (contact@konradsystems.se). What you write in a server can be read by its members.",
   },
   secondFactor: {
     enrolTitle: "Set up two-step sign-in",
@@ -2268,7 +2271,7 @@ const sv: Dict = {
     google: "Fortsätt med Google",
     refused: "Du är inloggad, men inloggningen kunde inte kopplas till ett konto här. Logga ut och försök igen, eller skriv till contact@konradsystems.se om det fortsätter.",
     signOut: "Logga ut",
-    note: "Vi har byggt det här som ett portföljprojekt. Du kan exportera eller radera allt du skapar under Inställningar.",
+    note: "Det här är ett personligt projekt. Under Inställningar kan du ladda ned en fil med bland annat din profil, dina medlemskap och de äldre meddelanden du har skrivit som vi fortfarande kan läsa. Där kan du också radera ditt konto. Vill du ha något annat vi har om dig, skriv till contact@konradsystems.se.",
     consent: "Genom att logga in godkänner du [villkoren](terms). [Integritetspolicyn](privacy) säger vad vi sparar.",
     signInLead: "Fortsätt med Google för att öppna dina servrar och meddelanden.",
     beta: {
@@ -2406,7 +2409,7 @@ const sv: Dict = {
     } as Record<string, string>,
     securityPurposes: { export: "nedladdning av uppgifter", "at-clerk": "hos Clerk" } as Record<string, string>,
     yourData: "Dina uppgifter",
-    exportText: "Ladda ned din profil, dina medlemskap, dina egna servrar och varje meddelande du har skrivit, också i servrar du har lämnat, som en JSON-fil.",
+    exportText: "Ladda ned en JSON-fil med din profil, dina medlemskap, servrarna du äger, de äldre meddelanden du har skrivit som vi fortfarande kan läsa, dina reaktioner, omnämnanden av dig, läsmarkörer, aviseringsinställningar, uppgifter om filerna du har laddat upp, personerna du har blockerat, rapporterna du har gjort, moderering som rör dig, din säkerhetslogg för de senaste 12 månaderna och, för krypterade direktkonversationer, en förteckning över de sparade meddelandena utan deras text. Vill du ha något annat vi har om dig, skriv till contact@konradsystems.se.",
     exporting: "Exporterar...",
     exportButton: "Ladda ned mina uppgifter",
     exportFailed: "Exporten misslyckades. Försök igen.",
@@ -2495,6 +2498,7 @@ const sv: Dict = {
     cardLead: "Du är inbjuden till",
     cardText: "Du går med som gäst. Ingenting händer förrän du trycker på knappen.",
     join: "Gå med i servern",
+    operator: "TheCord drivs av Konrad Dahl (contact@konradsystems.se). Det du skriver i en server kan läsas av dess medlemmar.",
   },
   secondFactor: {
     enrolTitle: "Ställ in tvåstegsinloggning",

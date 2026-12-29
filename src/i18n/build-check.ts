@@ -91,7 +91,7 @@ const en: CodeCheckText = {
       title: "What is checked",
       paragraphs: [
         "Every version of the chat has a list of all its files, with a fingerprint for each one. A fingerprint is a short code that changes if even one byte of the file changes.",
-        "The list is signed with the owner's private key, which is never kept on our server. The signature is also written into a public log run by Sigstore, which nobody can edit afterwards.",
+        "The list is signed with the owner's private key, which is never kept on our server. The signature is also written into a public log run by Sigstore, where later changes show.",
       ],
     },
     {
@@ -128,7 +128,7 @@ const en: CodeCheckText = {
     {
       title: "What this cannot do",
       paragraphs: [
-        "Someone who has full control of our server can switch off the server's own stop. Then only the check at GitHub is left, and it looks every few minutes.",
+        "Someone who has full control of our server can switch off the server's own stop. Then only the check at GitHub is left, which runs on a schedule, meant every five minutes; GitHub can delay or skip runs.",
         "Someone who has full control of the server can also send one person altered code between two checks, or send it only to visitors who are not GitHub's computer. The check asks the way different browsers do, but it cannot copy everything a real person's browser shows, so a server that works hard to hide can stay out of sight.",
         "The check shows that the code you get is the code the owner signed, and that this code is in a public log. It does not show that the code is free of mistakes. The code is open at GitHub so that others can read it.",
         "Your browser trusts our server the first time it opens the chat. The checks here protect the visits after that.",
@@ -200,7 +200,7 @@ const sv: CodeCheckText = {
       title: "Vad som kontrolleras",
       paragraphs: [
         "Varje version av chatten har en lista över alla sina filer, med ett fingeravtryck för varje fil. Ett fingeravtryck är en kort kod som ändras om så lite som en enda byte i filen ändras.",
-        "Listan är signerad med ägarens privata nyckel, som aldrig finns på vår server. Signaturen skrivs också in i en öppen logg som Sigstore driver och som ingen kan ändra i efteråt.",
+        "Listan är signerad med ägarens privata nyckel, som aldrig finns på vår server. Signaturen skrivs också in i en öppen logg som Sigstore driver och där ändringar i efterhand syns.",
       ],
     },
     {
@@ -237,7 +237,7 @@ const sv: CodeCheckText = {
     {
       title: "Vad det här inte kan göra",
       paragraphs: [
-        "Den som har full kontroll över vår server kan stänga av serverns egen stoppfunktion. Då återstår kontrollen hos GitHub, som tittar med några minuters mellanrum.",
+        "Den som har full kontroll över vår server kan stänga av serverns egen stoppfunktion. Då återstår kontrollen hos GitHub, som körs enligt schema, tänkt var femte minut; GitHub kan försena eller hoppa över körningar.",
         "Den som har full kontroll över servern kan också skicka ändrad kod till en enda person mellan två kontroller, eller skicka den bara till besökare som inte är GitHubs dator. Kontrollen frågar på olika webbläsares sätt men kan inte kopiera allt en riktig webbläsare visar, så en server som anstränger sig för att gömma sig kan förbli osynlig.",
         "Kontrollen visar att koden du får är den ägaren har signerat och att koden finns i en öppen logg. Den visar inte att koden är fri från fel. Koden är öppen hos GitHub så att andra kan läsa den.",
         "Din webbläsare litar på vår server första gången den öppnar chatten. Kontrollerna här skyddar besöken efter det.",

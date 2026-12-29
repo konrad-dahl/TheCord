@@ -112,6 +112,7 @@ describe("the states", () => {
     fetchMock.mockResolvedValueOnce(reply({ outcome: "pending", serverName: "Crew" }));
     await show();
     expect(container.textContent).toContain(dictionary.en.invite.needsApprovalText);
+    expect(container.textContent).toContain("TheCord is run by Konrad Dahl (contact@konradsystems.se)");
     await press();
     expect(container.querySelector("h1")?.textContent).toBe(dictionary.en.invite.pendingTitle);
     expect(router.push).not.toHaveBeenCalled();

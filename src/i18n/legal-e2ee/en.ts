@@ -19,8 +19,14 @@ const rightsBase = sectionOf(base.privacy, "Your rights").blocks;
 const rightsList = listAt(rightsBase, 0);
 
 /** The blocks of Why we process the data: today's, with the item on reports widened to the evidence that comes with one. */
+const contract = blockAt(whyBase, 0, "We process the data").replace(
+  "and your request to join a server.",
+  "and your request to join a server, your devices and keys, your recovery blob, presence and typing, invite links and the history your own devices send each other.",
+);
 const whyBlocks = whyBase.map((block, index) =>
-  index === 2
+  index === 0
+    ? contract
+    : index === 2
     ? [
         ...interests.slice(0, 4),
         "**Looking after reports:** a report is read to decide whether a message or a person breaks the guidelines or the law. The evidence that comes with a report (the signed message and the key log, kept for 90 days) and its commitment rest on the same interest: being able to act on a report and to show afterwards what was reported and what was done. Our interest, and that of the people who use the server, is a place that is safe to be in. Where the law obliges us to act on a notice of illegal content (the act on responsibility for electronic bulletin boards), or an authority has a legal basis to order us to hand something over, the basis is legal obligation under article 6.1(c), and what we can hand over is what this policy says we hold.",
@@ -37,7 +43,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       blocks: [
         [
           "TheCord is end-to-end encrypted. Messages and files are encrypted on your device, and only the people in a conversation can read them. Konrad Dahl cannot, and nor can anyone who gets hold of the server or its backups. The page that holds the keys is delivered by our server each time; see The limit of a web client under What encryption protects, and what it does not.",
-          "The keys are on your devices. If you lose every device and your recovery key, your history is gone and we cannot bring it back.",
+          "The keys are on your devices. If you lose every device, your history is gone and we cannot bring it back, even if you still have your recovery key.",
           "The server still sees who is in which conversation, when something is sent and about how large it is, your name and picture, and the names of servers and channels. It does not see what you write.",
           "Your sign-in goes through Clerk (USA), and the domain's name records are held by Cloudflare (USA). Security emails are sent by Brevo (France). The server is in Germany.",
           "You can download your data and delete your account under Settings. You can complain to the Swedish Authority for Privacy Protection (IMY) at [imy.se](imy).",
@@ -66,14 +72,15 @@ export const privacy: LegalDoc = derive(base.privacy, {
           item(storeList, 6, "**Sign-in methods:**"),
           "**Messages, replies, edits, reactions and files, as ciphertext:** for each one the server holds an encrypted blob of bytes, the group it belongs to, its number in the group, the time it arrived and its size (padded to a fixed step, so the size says little). It does not hold the text, the sender, the kind (a message, an edit, a deletion, a reaction), the name or the type of a file, or any key. A file is stored encrypted and padded to one of a few standard sizes. Which account sent a message is known to the server while the request is being made, and is not stored with the message. The web server's log keeps, for at most 24 hours, the time, the address with its last part cut off and the page of each request, so for that time it can show that a request came from a network when a message arrived.",
           "**Devices and keys:** for each of your devices, its id, its certificate (your identity's public key and a signature over the device's public key; your identity is your own set of keys, which is how the people you talk to know it is you), the one-time public keys it has published so that others can add it to a conversation, the commits and welcome messages that add and remove devices (encrypted to the devices they concern), and a signed log of the changes to your list of devices. These are public keys and signatures: no private key leaves your device. For each device and each conversation it is in, we also store how far it has fetched (the number of the last message and of the last change to the group), so that we know what can be deleted. A new device's request to join is kept for ten minutes.",
-          "**Recovery:** the recovery blob, which is your identity key sealed in your browser under the recovery key (we never hold that key, so the blob cannot be opened here), a hash of a proof that releases it, the time you confirmed that losing every device and the key loses the history, the number of wrong tries and the time a lock ends.",
+          "**Recovery:** the recovery blob, which is your identity key sealed in your browser under the recovery key (we never hold that key, so the blob cannot be opened here), a hash of a proof that releases it, the time you confirmed the warning about lost devices and keys, the number of wrong tries and the time a lock ends.",
           item(storeList, 10, "**Pictures:**"),
           "**Read markers and presence:** in a server, for each channel you have read, the time you have read up to; we keep it to show what is new to you. In a direct conversation your read marker is sent as an encrypted message to your own devices, and the server sees only that one arrived. Whether you are online, idle or typing is kept in the memory of the running server while you are connected and is never written to the database or the backups.",
           "**Voice:** which voice room you are in, for as long as you are in it. The sound is not stored. Calls are not end-to-end encrypted yet, so the voice server handles the audio while a call lasts.",
           "**Moderation:** when an owner or a moderator bans or times out a member, removes a member, or the owner changes a member's role, hands the server to another member or makes a new invite code, the server writes one entry in its moderation log: what was done, who did it, who it was about, the reason they gave and the time (and, for a time-out, how long it lasts, and for a change of role, the role). A ban also keeps the role the person had, so it can be lifted under the same rules, and a time-out keeps the time it ends. The log holds no message text.",
           "**Blocks:** when you block someone we store the two accounts and the time.",
-          "**Reports:** when you report a message in an encrypted conversation, your device sends us that one message as its author signed it (its bytes and their signature) with the author's signed key log, and we check both. We keep that evidence for 90 days from the report and then delete it. We keep, for as long as the report exists, who reported, who was reported, the server it concerns if any, for a report of a message the group and its number in the group, the reason you picked from the list, your own line if you wrote one (up to 300 characters), the time, who handled it and when, and a commitment: a hash of the signed message and the head of the key log, which says nothing of the message but lets anyone who still holds it show that it is the one reported. A report of a person holds no message. We keep no other copy of the text of an encrypted message.",
+          "**Reports:** the app has no button yet that sends us a signed copy of an encrypted message. If one reaches us, we check its signature and keep that evidence for 90 days. We keep, for as long as the report exists, who reported, who was reported, the server it concerns if any, for a report of a message the group and its number in the group, the reason you picked from the list, your own line if you wrote one (up to 300 characters), the time, who handled it and when, and a commitment: a hash of the signed message and the head of the key log, which says nothing of the message but lets anyone who still holds it show that it is the one reported. A report of a person holds no message. We keep no other copy of the text of an encrypted message. A report of an older message that we can still read holds a copy of its text. In a server the copy is deleted when the server's old messages are purged; otherwise it stays as long as the report exists.",
           item(storeList, 15, "**Notification settings:**"),
+          "If you turn on notifications to a closed browser, we keep your browser's push address, its two keys and your language until you turn them off or delete your account. When a message arrives we send an encrypted signal with no sender and no text through your browser maker's push service (for example Google, Mozilla, Apple or Microsoft), which sees that a signal went to your browser and when, and may process that outside the EU.",
           item(storeList, 16, "**Limits:**"),
         ],
         "We store no password. The app and its database hold no location data and no readable IP addresses. So that nobody can flood the newsletter sign-up, we count the sign-ups of each caller under a hash of the caller's network address, made with a secret key. We treat that hash as personal data, and it is removed once a day has passed since its hour ended; the clean-up runs when someone next signs up, so on a quiet day it can take longer. The security log keeps a one-way hash of each browser's own id. The web server's log and the voice server do see addresses, as described under Hosting and logs and Voice and LiveKit. What the server can still see of how you use TheCord is listed under What the server still sees.",
@@ -95,9 +102,10 @@ export const privacy: LegalDoc = derive(base.privacy, {
           "**Presence and typing:** while you are connected, the members of your servers see whether you are online, idle or offline, and when you are typing in a channel. None of it is stored.",
           "**Your email address** is shown to no other user, neither in the interface nor in the data the server sends to members' browsers. Other members see your name. If you have no name, they see the part of the address before the @.",
           "**Blocks:** a block is seen by you alone, in Settings. The person you blocked is not told, and cannot see it.",
-          "**Reports:** a report of a message in a server, or of a member of it, is read by the owner and the moderators of that server, who see who reported it, the reason, your line and the message as its author signed it, with any key to a file attached to it. A report of a direct message, or of a person you met only in a conversation, is read only by the person who runs TheCord, since only the two people in a conversation can read it. The person who is reported is not shown a report about them as a matter of course and is not told who made it. Nobody besides those who read the report is told your name. A report discloses the message you report, and only that message, to those who read it: the rest of the conversation stays unreadable to us.",
+          "**Reports:** a report of a message in a server, or of a member of it, is read by the owner and the moderators of that server, who see who reported it, the reason, your line and, where one has reached us, the message as its author signed it, with any key to a file attached to it. A report of a direct message, or of a person you met only in a conversation, is read only by the person who runs TheCord, since only the two people in a conversation can read it. The person who is reported is not shown a report about them as a matter of course and is not told who made it. Nobody besides those who read the report is told your name. A report discloses the message you report, and only that message, to those who read it: the rest of the conversation stays unreadable to us.",
         ],
         "We do not sell the data and do not use it for advertising.",
+        "We hold no key to your messages. If an authority with a legal basis asks, we hand over only what we hold, which this policy lists, and we cannot decrypt it.",
       ],
     },
     "How long we keep the data": {
@@ -132,12 +140,13 @@ export const privacy: LegalDoc = derive(base.privacy, {
           item(keepList, 23, "**Database log:**"),
           item(keepList, 24, "**Backups:**"),
         ],
+        "If an authority with a legal basis orders us to keep something, we keep it as long as the order says, even past the times above.",
       ],
     },
     "Export and deletion": {
       title: "Export and deletion",
       blocks: [
-        "Under Settings you download your data in two parts. The server's part is a JSON file: your profile (with the version of the terms you accepted and when), your memberships, your notification settings, the servers you own, the reports you made (the reason, your line, the server, the time and whether it is handled; the person or message you reported is not named), the people you have blocked, your security log of the last 12 months, your devices and the moderation that concerns you, and, for each encrypted conversation, an index of the ciphertexts we still hold of it: the number, the time it was stored, the size and a hash. It cannot hold what the server cannot read. The other part is made on your device: one JSON file with the messages that device can read, with the names, types and sizes of files and no key. A message sent before a device joined a conversation is not on it. A report about you is in neither part as a matter of course, and nor is the evidence that comes with it, because they hold other people's data and a report can be part of an open matter. You can ask us for them under article 15 by writing to [contact@konradsystems.se](mail). We then send you what they hold about you, with the name of whoever reported and anything else that would show who it was removed, and where we leave something out we tell you what and why. You can download the file five times in an hour.",
+        "Under Settings you download a JSON file: your profile (with the version of the terms you accepted and when), your memberships, your notification settings, the servers you own, the older messages you wrote that we can still read, your reactions, mentions of you, read markers, details of the files you uploaded, the reports you made (the reason, your line, the server, the time and whether it is handled; the person or message you reported is not named), the people you have blocked, your security log of the last 12 months and the moderation that concerns you, and, for each encrypted direct conversation, an index of the ciphertexts we still hold of it: the number, the time it was stored, the size and a hash, for up to 5,000 per conversation, oldest first. It cannot hold what the server cannot read. Your encrypted messages are on your devices, where you can read and copy them; there is no button yet that saves them to a file. A report about you is not in the file as a matter of course, and nor is the evidence that comes with it, because they hold other people's data and a report can be part of an open matter. You can ask us for them under article 15 by writing to [contact@konradsystems.se](mail). We then send you what they hold about you, with the name of whoever reported and anything else that would show who it was removed, and where we leave something out we tell you what and why. You can download the file five times in an hour.",
         "There you can also delete your data on TheCord and keep the sign-in, or delete the shared sign-in too. This happens in this order:",
         [
           "If you delete the shared sign-in too, we first delete you at Clerk. If that fails the deletion stops and nothing has been removed here, so you can try again.",
@@ -156,7 +165,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       title: "Your rights",
       blocks: [
         [
-          "**Access (article 15) and portability (article 20):** export your data under Settings, or write to us. What we hold is what this policy lists. The content of your conversations is not among it: it is on your devices, and the export made on your device is how you get it. The export leaves out what Export and deletion says it leaves out; for that, write to us and we assess each request.",
+          "**Access (article 15) and portability (article 20):** export your data under Settings, or write to us. What we hold is what this policy lists. The export does not contain the content of your encrypted conversations: we hold it only encrypted and cannot read it; you read and copy it on your devices. The export does not hold everything we have about you; for the rest, write to us.",
           item(rightsList, 1, "**Rectification"),
           "**Erasure (article 17):** delete the account under Settings, or single messages in the app. We cannot find one message on request, as we cannot read which it is, and article 11 of the GDPR then lets us decline a request about one particular message. If you give us a way to find it, such as the server and the time, we look into it. The person who wrote it can delete it for everyone in the conversation, and its ciphertext goes like that of any other message. For a message that remains after the writer deleted the account, there is nobody who can delete it one by one.",
           item(rightsList, 3, "**Restriction"),
@@ -186,6 +195,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
         "We run TheCord on a server in Germany (Nuremberg) at Hetzner Online GmbH, which is a processor under a data processing agreement. Konrad Dahl administers the server. Servers, memberships and ciphertext sit in the database there and are not sent to any other service.",
         "As web services usually do, our web server logs every request except those to an invite link: time, the IP address with its last part cut off (an IPv4 address keeps its first three numbers, an IPv6 address its first three groups), the host name asked for, method, the address of the page without its query string, status code, size and response time. No headers, cookies or content are logged. The log is used to detect and investigate abuse and attacks, and it is deleted after at most 24 hours.",
         "The domain's name records, which tell a device which address the service has, are held by Cloudflare, Inc. (USA), which is our processor for that under its data processing agreement. Requests from your device to TheCord itself do not pass through Cloudflare: they go straight to our server in Germany, so no message passes through it. The one exception is signing in: the sign-in address that your device contacts (clerk.konradsystems.se) is run by Clerk behind Cloudflare's network, so Cloudflare carries that traffic as a part of Clerk's service. Its name servers see the name that was asked for and the address of the resolver that asked, and a resolver may pass on a shortened form of your own address. According to Cloudflare, the transfer to the USA rests on the EU-US Data Privacy Framework, to which it is certified, and on the EU standard contractual clauses. You can get a copy of the clauses by writing to [contact@konradsystems.se](mail).",
+        "Mail you send to [contact@konradsystems.se](mail) is received by Cloudflare's mail routing (USA) and delivered to a Google mailbox (USA). The transfer to the USA rests on the EU-US Data Privacy Framework and standard contractual clauses.",
         "The server is backed up: the database every night, and the whole server every day at Hetzner. How long the log and the copies are kept is stated under How long we keep the data.",
       ],
     },
@@ -203,8 +213,8 @@ export const privacy: LegalDoc = derive(base.privacy, {
         blocks: [
           "TheCord is end-to-end encrypted. Text messages, replies, edits, reactions, deletions and files are encrypted on your device before they leave it, with MLS (RFC 9420, in a library that runs in your browser). The keys live on the devices of the people in a conversation. We hold no master key, and nobody, Konrad Dahl included, can read a message or open a file from the server or its backups. Voice is the exception for now: calls are not end-to-end encrypted yet (see Voice and LiveKit).",
           [
-            "**Lost devices, lost history.** If you lose every device and your recovery key, your history is gone and we cannot bring it back. The recovery key restores your identity, so the people you talk to keep trusting you, and does not restore messages: they lived on your devices. You confirm that when you set up your first device.",
-            "**No earlier history for new members.** A person or a device that joins sees only what is sent from then on. A device you add later does not receive the old messages.",
+            "**Lost devices, lost history.** If you lose every device, your message history is gone and we cannot bring it back, even if you still have your recovery key. The key restores your identity, so the people you talk to keep trusting you; it does not restore messages. You confirm that when you set up your first device.",
+            "**No earlier history for new members.** A person who joins sees only what is sent from then on. A device you add later also starts empty; for direct messages you can ask it to fetch your history from a device of yours that has it, and only you can approve that, on that device.",
             "**No hidden access.** Owners, moderators and we have no extra way to read. They act on what people report to them.",
             "**The old messages are not all gone yet.** Messages and files that had been stored readably before encryption was switched on stay readable to us until they are purged: the owner of a server switches it to encrypted and then purges it, and the purge deletes them. Nothing new is stored that way. The database and the disk can keep traces of what was purged until the space is reused, and the copies made before a purge hold the old messages until they run out, within 14 days.",
             "**Scale.** TheCord is designed for up to 100 members in a server and 10 people in a voice room.",
@@ -256,7 +266,7 @@ export const terms: LegalDoc = derive(base.terms, {
       title: "Account and sign-in",
       blocks: [
         ...sectionOf(base.terms, "Account and sign-in").blocks.slice(0, 2),
-        "TheCord is end-to-end encrypted: your devices hold the keys to your conversations, and we hold none. You are responsible for your devices and for your recovery key. If you lose every device and the recovery key, your history is lost and we cannot restore it.",
+        "TheCord is end-to-end encrypted: your devices hold the keys to your conversations, and we hold none. You are responsible for your devices and for your recovery key. If you lose every device, your history is lost and we cannot restore it, even with the recovery key.",
         ...sectionOf(base.terms, "Account and sign-in").blocks.slice(2),
       ],
     },
@@ -265,14 +275,14 @@ export const terms: LegalDoc = derive(base.terms, {
       blocks: [
         "You may not post illegal content, threaten or harass other people, send spam or try to get into accounts, servers or systems that are not yours. The [community guidelines](guidelines) are part of these terms and say more about what is not allowed.",
         "Servers are moderated by their owners and moderators. They can remove, ban and time out members according to their role, approve who joins, and the owner can delete the server. They cannot read what is not theirs: a conversation is readable only to the people in it. They act on what people report to them and on what they see themselves as members. Someone who breaks the terms can be removed or banned from a server, and we can suspend or delete accounts that abuse the service.",
-        "Because we cannot read the conversations, we act on reports and notices: on a report that comes with the message as its author signed it, or on a notice about content that is not encrypted, such as a name or a picture. What we can do is remove a person from a server, suspend or delete an account and delete a server. We cannot remove a single message from the devices of the people who have it. We can remove the person, the account or the server the message belongs to, which stops it from being sent on to anyone else. We cannot reach a copy that is already on someone's device.",
+        "Because we cannot read the conversations, we act on what people report or tell us and on what we can see, such as names and pictures. What we can do is remove a person from a server, suspend or delete an account and delete a server. We cannot remove a single message from the devices of the people who have it. We can remove the person, the account or the server the message belongs to, which stops it from being sent on to anyone else. We cannot reach a copy that is already on someone's device.",
       ],
     },
     "Content we may remove, and how we decide": {
       title: "Content we may remove, and how we decide",
       blocks: [
         removalBase[0],
-        "**Who decides.** In a server, its owners and moderators decide, according to their roles, and the person who runs TheCord decides for the whole service. Messages and files are end-to-end encrypted and we cannot read them. Calls are not end-to-end encrypted yet. We can see names, descriptions, topics, pictures and who is a member of what, and we read a message that someone reports, as its author signed it, and only that message. We act on a report that comes with the message as its author signed it, or on a notice about content that is not encrypted.",
+        "**Who decides.** In a server, its owners and moderators decide, according to their roles, and the person who runs TheCord decides for the whole service. Messages and files are end-to-end encrypted and we cannot read them. Calls are not end-to-end encrypted yet. We can see names, descriptions, topics, pictures and who is a member of what. Because we cannot read the conversations, we act on what people report or tell us and on what we can see, such as names and pictures.",
         `${removalBase[2]} We cannot remove a single message from the devices of the people who have it. We can remove the person, the account or the server the message belongs to, which stops it from being sent on to anyone else. We cannot reach a copy that is already on someone's device.`,
         removalBase[3],
       ],
@@ -281,7 +291,7 @@ export const terms: LegalDoc = derive(base.terms, {
       title: "Your content",
       blocks: [
         "What you write is yours. Because it is encrypted on your device, we cannot read it, and you give us no right to. You give us the right we need to store it as ciphertext and pass it to the members of the conversation where you wrote it, so that they can read it on their devices. You are responsible for being allowed to post what you write. The right lasts as long as the ciphertext exists. If you delete a message it ends for that message. If you delete your account, your messages stay without any link to you, and the right applies to them until the conversation or the server is deleted.",
-        "When you report a message, you let us read that message, and only it, and keep it for 90 days, as the [privacy policy](privacy) describes. When someone reports a message of yours, the copy they send us is a copy of what you signed, and we read it for the report.",
+        "When you report, you let us read what you put in the report and keep it with the report, as the [privacy policy](privacy) describes. A report of a message we can still read also keeps a copy of its text. When someone reports you, what they tell or quote to us may include what you wrote, and we read it for the report.",
       ],
     },
     "Removal and ending your account": {
@@ -293,7 +303,7 @@ export const terms: LegalDoc = derive(base.terms, {
     "The service as it is": {
       title: "The service as it is",
       blocks: [
-        "TheCord is a personal project and is provided as it is, with no guarantee that it is always available, free of faults or fit for a particular purpose. We can change or end it, and data can be lost. Because the keys are only on your devices, a lost device or key can lose your history for good, and no one can get it back for you. Export what matters to you under Settings, from your device.",
+        "TheCord is a personal project and is provided as it is, with no guarantee that it is always available, free of faults or fit for a particular purpose. We can change or end it, and data can be lost. If you lose every device, your history is lost and we cannot restore it, even with the recovery key. Keep your own copy of anything that matters to you; there is no export of encrypted messages to a file yet.",
       ],
     },
   },
@@ -311,7 +321,7 @@ export const guidelines: LegalDoc = derive(base.guidelines, {
           item(guidelineList, 0, "**Illegal content:**"),
           item(guidelineList, 1, "**Threats and harassment:**"),
           item(guidelineList, 2, "**Hate:**"),
-          "**Sexual content involving minors:** any such content, in any form. We cannot see inside an encrypted conversation to remove it, so we act when it is reported to us with the message as its author signed it, or when a notice tells us where it is: we then remove the account and the server it belongs to and can report it to the police.",
+          "**Sexual content involving minors:** any such content, in any form. We cannot see inside an encrypted conversation to remove it, so we act on reports and notices. We weigh them with what else we know, and when we conclude that the content is there we remove the account and the server it belongs to and can report it to the police.",
           item(guidelineList, 4, "**Spam and scams:**"),
           item(guidelineList, 5, "**Doxxing:**"),
           item(guidelineList, 6, "**Impersonation:**"),
@@ -344,7 +354,7 @@ export const guidelines: LegalDoc = derive(base.guidelines, {
     "See something that breaks the rules": {
       title: "See something that breaks the rules",
       blocks: [
-        "Report it from the app: press the flag on the message. Your device then sends us that message, and only it, as its author signed it, which is the proof we need to act on something we cannot otherwise read. Read what that sends, and for how long we keep it, on the page [Report a problem](report). Content you think is illegal can also be reported on [Notice and action](notice).",
+        "Report it from the app: press the three dots on the member, in the member list or in the bar of the conversation, pick a reason and say in your line what happened. You can also write to [contact@konradsystems.se](mail) and quote the message. The app cannot yet send us a signed copy of an encrypted message. Read what a report sends, and for how long we keep it, on the page [Report a problem](report). Content you think is illegal can also be reported on [Notice and action](notice).",
       ],
     },
   },
@@ -360,7 +370,7 @@ export const report: LegalDoc = derive(base.report, {
       title: "Report abuse or illegal content",
       blocks: [
         "For an ordinary rule break in a server, the server's owner or moderators can often act fastest. Write to us when the content is illegal, when it involves threats or minors, when the moderators do not act, or when the owner is the problem.",
-        "We cannot read the conversations, so a description or a screenshot is not enough for us to act on a message: anyone can write one. The report button in the app is what gives us proof, as described below. Writing to us is how you tell us about a server, a person or a picture or a name, which are not encrypted. Write to [contact@konradsystems.se](mail) and include:",
+        "We cannot read the conversations, so we cannot check a description or a screenshot against the message itself. Send it anyway: say who, where and when. We weigh it together with what else we know. Writing to us is how you tell us about a server, a person or a picture or a name, which are not encrypted. Write to [contact@konradsystems.se](mail) and include:",
         [
           "the name of the server",
           "the invite link to the server, or the display name of the person",
@@ -372,11 +382,10 @@ export const report: LegalDoc = derive(base.report, {
     "Report inside TheCord": {
       title: "Report inside TheCord",
       blocks: [
-        "You can report a message, or a member, without leaving the app. Press the flag on a message, or the three dots on a member in the member list or in the bar of a conversation, pick a reason from the list and add a line if you like.",
+        "You can report a message, or a member, without leaving the app. Press the three dots on a member in the member list or in the bar of a conversation. In a channel that is not encrypted yet you can also press the flag on a message.",
         [
-          "**What it sends.** For a message, your device sends us that message as its author signed it, with the key log that shows the signature is theirs, and your reason and line. It sends nothing else of the conversation. We check the signature and the log against what we hold: a message that was changed, or that the author never signed, does not pass. A message the author has deleted since still passes, because what we check is the signed message and not the conversation.",
-          "**Who reads it.** A report of a message or a member in a server goes to the owner and the moderators of that server, on a page of their own. They see who reported, the reason, your line and the message. A report of a direct message goes to the person who runs TheCord, and to nobody else.",
-          "**What it shows.** The message as it was signed includes the keys to any file attached to it, so whoever reads the report can open those files, and the keys to nothing else.",
+          "**What it sends.** A report of a person sends us who you report, the server if you report from one, your reason and your line. It takes nothing from the conversation by itself. A report made with the flag also names the message, and we keep a copy of its text.",
+          "**Who reads it.** A report of a message or a member in a server goes to the owner and the moderators of that server, on a page of their own. They see who reported, the reason, your line and, for a flagged message, its text. A report of a direct message, or of a person you met only in a conversation, goes to the person who runs TheCord, and to nobody else.",
           "**The person you report** is not shown your report and is not told who made it. If an owner or a moderator bans or times out the person, the person reads the reason. A report about a moderator or an owner is not shown to that person.",
         ],
         "Writing to us is still the way when the content is illegal, when it involves threats or minors, when the moderators do not act, or when the owner is the problem.",
@@ -385,20 +394,20 @@ export const report: LegalDoc = derive(base.report, {
     "Report a direct message": {
       title: "Report a direct message",
       blocks: [
-        "Only the two people in a direct message can read it, so the owners and moderators of a server cannot act on one, and neither can we without your help. Report it with the flag on the message, or report the person with the three dots in the bar of the conversation: the report goes to the person who runs TheCord and to nobody else, with the message you reported as its author signed it. We never look at the rest of a conversation. If you want to tell us more, write to [contact@konradsystems.se](mail) and include:",
+        "Only the two people in a direct message can read it, so the owners and moderators of a server cannot act on one, and neither can we without your help. Report the person with the three dots in the bar of the conversation and say what happened, or write to [contact@konradsystems.se](mail) and quote the message. We never look at the rest of a conversation. If you want to tell us more, write to [contact@konradsystems.se](mail) and include:",
         [
           "the display name of the other person, and the name of a server you both belong to",
           "roughly when the message was sent",
           "a description of what happened and why you think it breaks the [community guidelines](guidelines) or the [terms](terms)",
         ],
-        "A screenshot alone does not prove who wrote a message, so we cannot act on one by itself.",
+        "We cannot read the conversations, so we cannot check a description or a screenshot against the message itself. Send it anyway: say who, where and when. We weigh it together with what else we know.",
         blockAt(reportBase("Report a direct message").blocks, 3, "You can also stop the messages yourself."),
       ],
     },
     "What we do with a report": {
       title: "What we do with a report",
       blocks: [
-        "We read every report, look at the message it carries, the server and the person it points to, and decide what to do under the [terms](terms) and the [guidelines](guidelines): remove a member from a server, suspend or delete an account, or delete a server. We may write back to ask for more details. We cannot delete the one message from the devices that hold it.",
+        "We read every report, look at the person and the server it points to and at any message text it holds, and decide what to do under the [terms](terms) and the [guidelines](guidelines): remove a member from a server, suspend or delete an account, or delete a server. We may write back to ask for more details. We cannot delete the one message from the devices that hold it.",
         "TheCord is run by one person, so we cannot promise how fast we answer.",
       ],
     },
@@ -409,9 +418,7 @@ export const report: LegalDoc = derive(base.report, {
         title: "How long we keep a report",
         blocks: [
           [
-            "**The evidence** (the message as it was signed, and the key log) is kept for 90 days from the report, and then deleted, whether or not the report has been handled.",
-            "**The report itself** (who reported, who was reported, the reason, your line, the time, who handled it) is kept as long as the server exists; a report outside any server until the person who runs TheCord has handled it and removes it.",
-            "**The commitment,** a hash of the signed message and the key log, stays with the report after the evidence is gone. It shows nothing of the message. It lets anyone who still holds the message show that it is the one that was reported.",
+            "**The report itself** (who reported, who was reported, the reason, your line, the time, who handled it and, for a flagged message, the copy of its text) is kept as long as the server exists; a report outside any server until the person who runs TheCord has handled it and removes it. The copy of the text is deleted earlier if the server's old messages are purged.",
           ],
           "Where the law requires us to keep or hand over something longer, we do what it requires. Questions about a report go to [contact@konradsystems.se](mail).",
         ],
@@ -429,7 +436,7 @@ export const notice: LegalDoc = {
       ? {
           title: "What we can see",
           blocks: [
-            "Messages and files are end-to-end encrypted and we cannot read them. Calls are not end-to-end encrypted yet. We can see names, descriptions, topics, pictures and who is a member of what. A notice about content in a conversation therefore needs the message itself: report it with the flag in the app, which sends us that one message as its author signed it, and which we check and keep for 90 days (see [Report a problem](report)). Without it we have a description and no way to tell whether it is true.",
+            "Messages and files are end-to-end encrypted and we cannot read them. Calls are not end-to-end encrypted yet. We can see names, descriptions, topics, pictures and who is a member of what. We cannot read the conversations, so we cannot check a description or a screenshot against the message itself. Send it anyway: say who, where and when. We weigh it together with what else we know.",
             "What we can then do is remove a person from a server, suspend or delete an account, or delete a server. We cannot delete the one message from the devices that hold it. We can remove the person, the account or the server the message belongs to, which stops it from being sent on to anyone else. We cannot reach a copy that is already on someone's device.",
           ],
         }

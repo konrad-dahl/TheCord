@@ -231,10 +231,10 @@ describe("the recovery key", () => {
   });
 
   it("says, in both languages, that losing every device and the key loses the history", () => {
-    expect(RECOVERY_LOSS_WARNING.en).toMatch(/lose every device and this key/i);
-    expect(RECOVERY_LOSS_WARNING.en).toMatch(/message history are gone/i);
-    expect(RECOVERY_LOSS_WARNING.sv).toMatch(/förlorar alla dina enheter och den här nyckeln/i);
-    expect(RECOVERY_LOSS_WARNING.sv).toMatch(/meddelandehistorik borta/i);
+    expect(RECOVERY_LOSS_WARNING.en).toMatch(/lose every device, your message history is gone\. If you lose this key as well/i);
+    expect(RECOVERY_LOSS_WARNING.en).toMatch(/your identity is gone too/i);
+    expect(RECOVERY_LOSS_WARNING.sv).toMatch(/förlorar du alla enheter är din meddelandehistorik borta/i);
+    expect(RECOVERY_LOSS_WARNING.sv).toMatch(/förlorar du dessutom den här nyckeln är även din identitet borta/i);
   });
 });
 

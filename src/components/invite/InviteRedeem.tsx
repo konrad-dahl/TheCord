@@ -216,6 +216,7 @@ export default function InviteRedeem() {
         <h1 className="state-title">{nameOf(shown.serverName)}</h1>
         {!shown.sealed && <p className="state-text">{t.servers.members(shown.memberCount)}</p>}
         <p className="state-text">{shown.needsApproval ? t.invite.needsApprovalText : t.invite.cardText}</p>
+        <p className="state-text">{t.invite.operator}</p>
         <button type="button" className="btn" onClick={() => void join()} disabled={joining}>
           {t.invite.join}
         </button>

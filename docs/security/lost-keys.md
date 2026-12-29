@@ -10,12 +10,12 @@ A recovery path that lets the server help (a copy of the key, a reset the operat
 
 | | After losing every device **and** the recovery key | After losing a device but keeping another, or the recovery key |
 |---|---|---|
-| Message history | Gone. It was stored on the lost devices, sealed, and no copy exists anywhere else | Kept on the devices that remain; a new device sees only what is sent after it is added |
+| Message history | Gone. It was stored on the lost devices, sealed, and no copy exists anywhere else | Kept on the devices that remain. With the recovery key and no device left it is gone too: the key restores your identity, not your messages |
 | Identity (the key that proves who you are to your contacts) | Gone. You can start over with a new one; every contact is warned that your key changed and has to accept it | Restored with the recovery key: same identity, same safety numbers, no warning to contacts |
 | Account, memberships, roles | Kept. They belong to your sign-in, not to the keys | Kept |
 | Messages others sent you | Others still have theirs; yours cannot be re-sent to you | Kept on the devices that remain |
 
-A new device never receives earlier history, even from your other devices; the history on a device stays on that device.
+A new device starts empty. For direct messages you can ask it to fetch your history from a device of yours that has it, and only you can approve that, on that device.
 
 ## How the product makes it plain
 

@@ -26,6 +26,19 @@ The text of messages, file contents and file names, the type of a message, repli
 | **The key log and device lists** | Each person's signed list of devices and identity public key, in `E2eeKeyLogEntry` and `E2eeDevice`. Public by design: readers need them to check each other | Signed and chained, so a change cannot be hidden from the reader's own device |
 | **The recovery blob and its use** | The sealed blob, a hash of a value derived from the recovery key, when it was acknowledged and the count of wrong tries. It cannot be opened without the recovery key, which the server never sees | Fresh second-step proof, rate limit, lock |
 | **Invite links** | An invite's secret travels in the fragment of the address (`/invite#<token>`), which a browser never sends to a server, and in the body of a POST. No access log holds it | By design |
+| **Reports and evidence**: who reported whom, the reason, the line written and who handled it; for a report of an older readable message a copy of its text; for a signed report that reaches the server, the signed message and the key log | The `Report` table | The signed evidence is deleted after 90 days; the report itself stays |
+| **Bans and the moderation log**: who was banned, timed out, removed or given another role, by whom, when, and the reason | `Ban`, `Timeout` and `AuditEntry` | The log holds no message text |
+| **Join requests**: who asked to join which server, when, and who refused | `JoinRequest` | An approved request is deleted when the member is added |
+| **Blocks**: who has blocked whom, and when | `UserBlock` | Kept until the block is taken back or an account is deleted |
+| **Notification settings**: what a person has muted or chosen per server and channel | `NotificationSetting` | None yet |
+| **Security log**: sign-ins from a new browser, second-step changes and ended sessions, with a short line and the time | `SecurityEvent` | Holds 12 months |
+| **Acceptance of the terms**: which version and when | `User` | None |
+| **Limit counters**: how many times a person, or a caller of the newsletter form (under a keyed hash of the address), has done a limited thing in a time window | `RateCounter` and `CallerRateCounter` | One row per kind and window |
+| **Newsletter sign-up**: the address, the language, the time and the version of the consent text | `WaitlistSignup` | Not tied to an account |
+| **Push**: a browser's push address, its two keys and the language, if notifications to a closed browser are on | `PushSubscription` | The signal sent holds no sender and no text; the browser maker's push service sees that it was sent |
+| **Channel topics and server descriptions** | Stored readable | Not encrypted |
+| **Database log**: each statement sent to the database, with the database account and program | The database server's log | Holds no values passed along with a statement; files older than 31 days are removed |
+| **History pieces**: the encrypted history a person's own device passes to a new one | `E2eeBlob` | The server cannot open them |
 | **Voice** | The room, who joins, when, and the size and timing of packets. Today also the audio, because calls are not end-to-end encrypted yet | Planned (card #1083, parked): voice keys from the MLS group, so the media server relays packets it cannot decode |
 
 ## What it means

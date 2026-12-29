@@ -33,7 +33,7 @@ export async function encryptedConversationsExport(userId: string) {
     });
   }
   return {
-    note: "These conversations are end-to-end encrypted: the server holds ciphertext it cannot read, and this is its index. The readable text is made on your device (Export in the chat), which is the only place that can open it.",
+    note: "These conversations are end-to-end encrypted: the server holds ciphertext it cannot read, and this is its index. The readable text is on your devices. Only direct conversations are listed; for anything else we hold about you, write to contact@konradsystems.se.",
     conversations,
   };
 }

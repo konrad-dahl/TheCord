@@ -18,8 +18,14 @@ const rightsBase = sectionOf(base.privacy, "Dina rättigheter").blocks;
 const rightsList = listAt(rightsBase, 0);
 
 /** Blocken i Varför vi behandlar uppgifterna: dagens, med intresset för rapporter utvidgat till beviset som följer med en. */
+const contract = blockAt(whyBase, 0, "Vi behandlar uppgifterna").replace(
+  "och din förfrågan om att gå med i en server.",
+  "och din förfrågan om att gå med i en server, dina enheter och nycklar, din återställningsblobb, närvaro och skrivindikator, inbjudningslänkar och den historik dina egna enheter skickar varandra.",
+);
 const whyBlocks = whyBase.map((block, index) =>
-  index === 2
+  index === 0
+    ? contract
+    : index === 2
     ? [
         ...interests.slice(0, 4),
         "**Att ta hand om rapporter:** en rapport läses för att avgöra om ett meddelande eller en person bryter mot riktlinjerna eller lagen. Beviset som följer med en rapport (det signerade meddelandet och nyckelloggen, som sparas i 90 dagar) och dess åtagande bygger på samma intresse: att kunna agera på en rapport och efteråt visa vad som rapporterades och vad som gjordes. Vårt intresse, och de människors som använder servern, är en plats som är trygg att vara på. Där lagen förpliktar oss att agera på en anmälan om olagligt innehåll (lagen om ansvar för elektroniska anslagstavlor), eller en myndighet har rättslig grund att besluta att vi ska lämna ut något, är grunden rättslig förpliktelse enligt artikel 6.1 c, och det vi kan lämna ut är det den här policyn säger att vi har.",
@@ -38,7 +44,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       blocks: [
         [
           "TheCord är end-to-end-krypterat. Meddelanden och filer krypteras på din enhet, och bara personerna i en konversation kan läsa dem. Det kan inte Konrad Dahl, och inte heller den som kommer över servern eller dess säkerhetskopior. Sidan som håller nycklarna levereras av vår server varje gång; se Gränsen för en webbklient under Vad krypteringen skyddar, och vad den inte gör.",
-          "Nycklarna finns på dina enheter. Förlorar du alla enheter och din återställningsnyckel är din historik borta och vi kan inte få tillbaka den.",
+          "Nycklarna finns på dina enheter. Förlorar du alla enheter är din historik borta och vi kan inte få tillbaka den, även om du har kvar återställningsnyckeln.",
           "Servern ser fortfarande vem som är med i vilken konversation, när något skickas och ungefär hur stort det är, ditt namn och din bild, och namnen på servrar och kanaler. Den ser inte vad du skriver.",
           "Inloggningen går via Clerk (USA), och domänens namnposter finns hos Cloudflare (USA). Säkerhetsmejl skickas av Brevo (Frankrike). Servern står i Tyskland.",
           "Du kan ladda ner dina uppgifter och radera ditt konto under Inställningar. Du kan klaga hos Integritetsskyddsmyndigheten (IMY) på [imy.se](imy).",
@@ -67,14 +73,15 @@ export const privacy: LegalDoc = derive(base.privacy, {
           pick(storeList, "**Inloggningssätt:**"),
           "**Meddelanden, svar, redigeringar, reaktioner och filer, som chiffertext:** för varje sådant har servern en krypterad klump bytes, gruppen den hör till, dess nummer i gruppen, tidpunkten då den kom in och dess storlek (avrundad uppåt till ett fast steg, så storleken säger lite). Servern har inte texten, avsändaren, slaget (ett meddelande, en redigering, en radering, en reaktion), en fils namn eller typ, och ingen nyckel. En fil sparas krypterad och utfylld till en av några få standardstorlekar. Vilket konto som skickade ett meddelande känner servern till medan anropet görs, och det sparas inte med meddelandet. Webbserverns logg sparar i högst 24 timmar tid, adress med sista delen borttagen och sida för varje anrop, så under den tiden kan den visa att ett anrop kom från ett nätverk när ett meddelande kom in.",
           "**Enheter och nycklar:** för var och en av dina enheter dess id, dess certifikat (din identitets publika nyckel och en signatur över enhetens publika nyckel; din identitet är din egen uppsättning nycklar, och det är så de du pratar med vet att det är du), de engångsnycklar den har publicerat så att andra kan lägga till den i en konversation, de commits och välkomstmeddelanden som lägger till och tar bort enheter (krypterade till de enheter de gäller) och en signerad logg över ändringarna i din lista över enheter. Det är publika nycklar och signaturer: ingen privat nyckel lämnar din enhet. För varje enhet och varje konversation den är med i sparar vi också hur långt den har hämtat (numret på det senaste meddelandet och på den senaste ändringen av gruppen), så att vi vet vad som kan raderas. En ny enhets begäran om att få gå med sparas i tio minuter.",
-          "**Återställning:** återställningsblobben, som är din identitetsnyckel förseglad i din webbläsare under återställningsnyckeln (den nyckeln har vi aldrig, så blobben kan inte öppnas här), ett hashvärde av ett bevis som släpper den, tidpunkten då du bekräftade att historiken går förlorad om du förlorar alla enheter och nyckeln, antalet felaktiga försök och tidpunkten då en spärr upphör.",
+          "**Återställning:** återställningsblobben, som är din identitetsnyckel förseglad i din webbläsare under återställningsnyckeln (den nyckeln har vi aldrig, så blobben kan inte öppnas här), ett hashvärde av ett bevis som släpper den, tidpunkten då du bekräftade varningen om förlorade enheter och nycklar, antalet felaktiga försök och tidpunkten då en spärr upphör.",
           pick(storeList, "**Bilder:**"),
           "**Läsmarkörer och närvaro:** i en server, för varje kanal du har läst i, tidpunkten du har läst fram till; vi sparar den för att visa vad som är nytt för dig. I en direktkonversation skickas din läsmarkör som ett krypterat meddelande till dina egna enheter, och servern ser bara att något kom in. Om du är online, inaktiv eller skriver hålls i den körande serverns minne medan du är ansluten och skrivs aldrig till databasen eller säkerhetskopiorna.",
           "**Röst:** vilket röstrum du är i, så länge du är i det. Ljudet sparas inte. Samtal är inte end-to-end-krypterade än, så röstservern hanterar ljudet medan ett samtal pågår.",
           "**Moderering:** när en ägare eller moderator bannlyser eller tystar en medlem, tar bort en medlem, eller ägaren ändrar en medlems roll, lämnar över servern till en annan medlem eller gör en ny inbjudningskod, skriver servern en post i sin modereringslogg: vad som gjordes, vem som gjorde det, vem det gällde, orsaken som angavs och tidpunkten (och, för en tystning, hur länge den varar, och för en ändrad roll, vilken roll). En bannlysning sparar också vilken roll personen hade, så att den kan hävas enligt samma regler, och en tystning sparar när den upphör. Loggen innehåller ingen meddelandetext.",
           "**Blockeringar:** när du blockerar någon sparar vi de två kontona och tidpunkten.",
-          "**Rapporter:** när du rapporterar ett meddelande i en krypterad konversation skickar din enhet oss just det meddelandet så som dess författare signerade det (dess bytes och deras signatur) tillsammans med författarens signerade nyckellogg, och vi kontrollerar båda. Beviset sparar vi i 90 dagar från rapporten och raderar det sedan. Så länge rapporten finns sparar vi vem som rapporterade, vem som rapporterades, servern det gäller om det finns någon, för en rapport om ett meddelande gruppen och dess nummer i gruppen, orsaken du valde i listan, din egen rad om du skrev en (högst 300 tecken), tidpunkten, vem som hanterade den och när, och ett åtagande (commitment): ett hashvärde av det signerade meddelandet och nyckelloggens topp, som inte säger något om meddelandet men låter den som ännu har det visa att det är det som rapporterades. En rapport om en person innehåller inget meddelande. Någon annan kopia av texten i ett krypterat meddelande sparar vi inte.",
+          "**Rapporter:** appen har ännu ingen knapp som skickar oss en signerad kopia av ett krypterat meddelande. Kommer en sådan till oss kontrollerar vi signaturen och sparar bevisningen i 90 dagar. Så länge rapporten finns sparar vi vem som rapporterade, vem som rapporterades, servern det gäller om det finns någon, för en rapport om ett meddelande gruppen och dess nummer i gruppen, orsaken du valde i listan, din egen rad om du skrev en (högst 300 tecken), tidpunkten, vem som hanterade den och när, och ett åtagande (commitment): ett hashvärde av det signerade meddelandet och nyckelloggens topp, som inte säger något om meddelandet men låter den som ännu har det visa att det är det som rapporterades. En rapport om en person innehåller inget meddelande. Någon annan kopia av texten i ett krypterat meddelande sparar vi inte. En rapport om ett äldre meddelande som vi fortfarande kan läsa innehåller en kopia av texten. I en server raderas kopian när serverns gamla meddelanden rensas; annars finns den kvar så länge rapporten finns.",
           pick(storeList, "**Aviseringsinställningar:**"),
+          "Slår du på aviseringar till en stängd webbläsare sparar vi webbläsarens pushadress, dess två nycklar och ditt språk tills du stänger av dem eller raderar kontot. När ett meddelande kommer skickar vi en krypterad signal utan avsändare och utan text via webbläsartillverkarens pushtjänst (till exempel Google, Mozilla, Apple eller Microsoft), som ser att en signal gick till din webbläsare och när, och som kan behandla det utanför EU.",
           pick(storeList, "**Gränser:**"),
         ],
         "Vi sparar inget lösenord. Appen och dess databas innehåller inga positionsuppgifter och inga läsbara IP-adresser. För att ingen ska kunna översvämma nyhetsbrevsanmälan räknar vi varje anropares anmälningar under en hash av anroparens nätverksadress, gjord med en hemlig nyckel. Vi behandlar den hashen som en personuppgift, och den tas bort när ett dygn har gått sedan dess timme tog slut; städningen körs när någon nästa gång anmäler sig, så en lugn dag kan det dröja längre. Säkerhetsloggen sparar en enkelriktad hash av varje webbläsares eget id. Webbserverns logg och röstservern ser adresser, som det beskrivs under Drift och loggar och Röst och LiveKit. Vad servern ändå kan se av hur du använder TheCord står under Vad servern fortfarande ser.",
@@ -96,9 +103,10 @@ export const privacy: LegalDoc = derive(base.privacy, {
           "**Närvaro och skrivning:** medan du är ansluten ser medlemmarna i dina servrar om du är online, inaktiv eller offline, och när du skriver i en kanal. Inget av det sparas.",
           "**Din e-postadress** visas för ingen annan användare, varken i gränssnittet eller i uppgifterna som servern skickar till medlemmarnas webbläsare. Andra medlemmar ser ditt namn. Har du inget namn ser de delen av adressen före @.",
           "**Blockeringar:** en blockering ser bara du, under Inställningar. Den du blockerade får inget besked och kan inte se den.",
-          "**Rapporter:** en rapport om ett meddelande i en server, eller om en medlem i den, läses av den serverns ägare och moderatorer, som ser vem som rapporterade, orsaken, din rad och meddelandet så som författaren signerade det, med nycklarna till eventuella filer som hör till det. En rapport om ett direktmeddelande, eller om en person du bara mött i en konversation, läses bara av den som driver TheCord, eftersom bara de två personerna i en konversation kan läsa den. Den som rapporteras visas inte en rapport om sig som en självklarhet och får inte veta vem som gjorde den. Ingen utom de som läser rapporten får veta ditt namn. En rapport lämnar ut meddelandet du rapporterar, och bara det, till dem som läser den: resten av konversationen förblir oläsbar för oss.",
+          "**Rapporter:** en rapport om ett meddelande i en server, eller om en medlem i den, läses av den serverns ägare och moderatorer, som ser vem som rapporterade, orsaken, din rad och, om en sådan har kommit in till oss, meddelandet så som författaren signerade det, med nycklarna till eventuella filer som hör till det. En rapport om ett direktmeddelande, eller om en person du bara mött i en konversation, läses bara av den som driver TheCord, eftersom bara de två personerna i en konversation kan läsa den. Den som rapporteras visas inte en rapport om sig som en självklarhet och får inte veta vem som gjorde den. Ingen utom de som läser rapporten får veta ditt namn. En rapport lämnar ut meddelandet du rapporterar, och bara det, till dem som läser den: resten av konversationen förblir oläsbar för oss.",
         ],
         "Vi säljer inte uppgifterna och använder dem inte till reklam.",
+        "Vi har ingen nyckel till dina meddelanden. Begär en myndighet med rättslig grund något lämnar vi bara ut det vi har, det som den här policyn listar, och vi kan inte dekryptera det.",
       ],
     },
     "Hur länge vi sparar uppgifterna": {
@@ -133,12 +141,13 @@ export const privacy: LegalDoc = derive(base.privacy, {
           pick(keepList, "**Databasloggen:**"),
           pick(keepList, "**Säkerhetskopior:**"),
         ],
+        "Om en myndighet med rättslig grund förelägger oss att bevara något sparar vi det så länge föreläggandet gäller, även längre än tiderna ovan.",
       ],
     },
     "Exportera och radera": {
       title: "Exportera och radera",
       blocks: [
-        "Under Inställningar laddar du ner dina uppgifter i två delar. Serverns del är en JSON-fil: din profil (med vilken version av villkoren du godkände och när), dina medlemskap, dina aviseringsinställningar, servrarna du äger, rapporterna du gjort (orsaken, din rad, servern, tiden och om den är hanterad; personen eller meddelandet du rapporterade nämns inte), de personer du har blockerat, din säkerhetslogg för de senaste 12 månaderna, dina enheter och moderering som rör dig, och, för varje krypterad konversation, en förteckning över de chiffertexter av den som vi fortfarande har: numret, tiden den sparades, storleken och ett hashvärde. Den kan inte innehålla det servern inte kan läsa. Den andra delen görs på din enhet: en JSON-fil med de meddelanden enheten kan läsa, med filernas namn, typer och storlekar och ingen nyckel. Ett meddelande som skickades innan en enhet gick med i en konversation finns inte i den. En rapport om dig finns som en självklarhet i ingen av delarna, och inte heller beviset som följer med den, eftersom de innehåller andra människors uppgifter och en rapport kan vara en del av ett pågående ärende. Du kan begära dem enligt artikel 15 genom att skriva till [contact@konradsystems.se](mail). Vi skickar då det de innehåller om dig, med namnet på den som rapporterade och sådant annat som skulle visa vem det var struket, och där vi utelämnar något säger vi vad och varför. Du kan ladda ner filen fem gånger i timmen.",
+        "Under Inställningar laddar du ned en JSON-fil: din profil (med vilken version av villkoren du godkände och när), dina medlemskap, dina aviseringsinställningar, servrarna du äger, de äldre meddelanden du har skrivit som vi fortfarande kan läsa, dina reaktioner, omnämnanden av dig, läsmarkörer, uppgifter om filerna du har laddat upp, rapporterna du gjort (orsaken, din rad, servern, tiden och om den är hanterad; personen eller meddelandet du rapporterade nämns inte), de personer du har blockerat, din säkerhetslogg för de senaste 12 månaderna och moderering som rör dig, och, för varje krypterad direktkonversation, en förteckning över de chiffertexter av den som vi fortfarande har: numret, tiden den sparades, storleken och ett hashvärde, för upp till 5 000 per konversation, de äldsta först. Den kan inte innehålla det servern inte kan läsa. Dina krypterade meddelanden finns på dina enheter, där du kan läsa och kopiera dem; det finns ännu ingen knapp som sparar dem till en fil. En rapport om dig finns inte med i filen som en självklarhet, och inte heller beviset som följer med den, eftersom de innehåller andra människors uppgifter och en rapport kan vara en del av ett pågående ärende. Du kan begära dem enligt artikel 15 genom att skriva till [contact@konradsystems.se](mail). Vi skickar då det de innehåller om dig, med namnet på den som rapporterade och sådant annat som skulle visa vem det var struket, och där vi utelämnar något säger vi vad och varför. Du kan ladda ner filen fem gånger i timmen.",
         "Där kan du också radera dina uppgifter på TheCord och behålla inloggningen, eller radera även den gemensamma inloggningen. Det går till i den här ordningen:",
         [
           "Raderar du även den gemensamma inloggningen raderar vi dig först hos Clerk. Misslyckas det stoppas raderingen och inget har tagits bort här, så du kan försöka igen.",
@@ -157,7 +166,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       title: "Dina rättigheter",
       blocks: [
         [
-          "**Tillgång (artikel 15) och dataportabilitet (artikel 20):** exportera dina uppgifter under Inställningar, eller skriv till oss. Det vi har är det som den här policyn listar. Innehållet i dina konversationer är inte med: det finns på dina enheter, och exporten som görs på din enhet är hur du får det. Exporten utelämnar det som Exportera och radera säger att den utelämnar; skriv till oss om det, så prövar vi varje begäran.",
+          "**Tillgång (artikel 15) och dataportabilitet (artikel 20):** exportera dina uppgifter under Inställningar, eller skriv till oss. Det vi har är det som den här policyn listar. Exporten innehåller inte innehållet i dina krypterade konversationer: vi har det bara krypterat och kan inte läsa det; du läser och kopierar det på dina enheter. Exporten innehåller inte allt vi har om dig; skriv till oss om resten.",
           pick(rightsList, "**Rättelse"),
           "**Radering (artikel 17):** radera kontot under Inställningar, eller enskilda meddelanden i appen. Vi kan inte hitta ett enskilt meddelande på begäran, eftersom vi inte kan läsa vilket det är, och artikel 11 i dataskyddsförordningen låter oss då avslå en begäran om ett visst meddelande. Ger du oss ett sätt att hitta det, till exempel servern och tiden, tittar vi på det. Den som skrev det kan radera det för alla i konversationen, och dess chiffertext försvinner som för vilket annat meddelande som helst. För ett meddelande som blir kvar när skribenten raderat kontot finns det ingen som kan radera det ett och ett.",
           pick(rightsList, "**Begränsning"),
@@ -187,6 +196,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
         "Vi kör TheCord på en server i Tyskland (Nürnberg) hos Hetzner Online GmbH, som är personuppgiftsbiträde enligt ett personuppgiftsbiträdesavtal. Konrad Dahl administrerar servern. Servrar, medlemskap och chiffertext ligger i databasen där och skickas inte till någon annan tjänst.",
         "Som webbtjänster brukar göra loggar vår webbserver varje anrop utom anrop till en inbjudningslänk: tid, IP-adressen med sista delen borttagen (en IPv4-adress behåller sina tre första tal, en IPv6-adress sina tre första grupper), vilket värdnamn som efterfrågades, metod, sidans adress utan frågedel, svarskod, storlek och svarstid. Inga rubriker, cookies eller innehåll loggas. Loggen används för att upptäcka och utreda missbruk och attacker, och den raderas efter högst 24 timmar.",
         "Domänens namnposter, som talar om för en enhet vilken adress tjänsten har, finns hos Cloudflare, Inc. (USA), som är vårt personuppgiftsbiträde för det enligt ett personuppgiftsbiträdesavtal. Anrop från din enhet till TheCord själv går inte via Cloudflare: de går direkt till vår server i Tyskland, så inga meddelanden passerar den. Undantaget är inloggningen: den inloggningsadress som din enhet kontaktar (clerk.konradsystems.se) drivs av Clerk bakom Cloudflares nätverk, så Cloudflare för den trafiken vidare som en del av Clerks tjänst. Cloudflares namnservrar ser namnet som efterfrågades och adressen till den DNS-resolver som frågade, och en resolver kan skicka vidare en förkortad form av din egen adress. Enligt Cloudflare bygger överföringen till USA på EU–USA-ramverket för dataskydd (Data Privacy Framework), som Cloudflare är certifierat enligt, och på EU:s standardavtalsklausuler. Du kan få en kopia av klausulerna genom att skriva till [contact@konradsystems.se](mail).",
+        "Mejl du skickar till [contact@konradsystems.se](mail) tas emot av Cloudflares e-postdirigering (USA) och levereras till en brevlåda hos Google (USA). Överföringen till USA bygger på EU–USA-ramverket för dataskydd (Data Privacy Framework) och standardavtalsklausuler.",
         "Servern säkerhetskopieras: databasen varje natt och hela servern varje dag hos Hetzner. Hur länge loggen och kopiorna sparas står under Hur länge vi sparar uppgifterna.",
       ],
     },
@@ -204,8 +214,8 @@ export const privacy: LegalDoc = derive(base.privacy, {
         blocks: [
           "TheCord är end-to-end-krypterat. Textmeddelanden, svar, redigeringar, reaktioner, raderingar och filer krypteras på din enhet innan de lämnar den, med MLS (RFC 9420, i ett bibliotek som körs i din webbläsare). Nycklarna finns på enheterna hos personerna i en konversation. Vi har ingen huvudnyckel, och ingen, Konrad Dahl inte heller, kan läsa ett meddelande eller öppna en fil från servern eller dess säkerhetskopior. Röst är undantaget tills vidare: samtal är inte end-to-end-krypterade än (se Röst och LiveKit).",
           [
-            "**Förlorade enheter, förlorad historik.** Förlorar du alla enheter och din återställningsnyckel är din historik borta och vi kan inte få tillbaka den. Återställningsnyckeln återställer din identitet, så att de du pratar med fortsätter lita på dig, och inte meddelandena: de fanns på dina enheter. Det bekräftar du när du sätter upp din första enhet.",
-            "**Ingen tidigare historik för nya medlemmar.** En person eller en enhet som går med ser bara det som skickas från och med då. En enhet du lägger till senare får inte de gamla meddelandena.",
+            "**Förlorade enheter, förlorad historik.** Förlorar du alla enheter är din meddelandehistorik borta och vi kan inte få tillbaka den, även om du har kvar återställningsnyckeln. Nyckeln återställer din identitet, så att de du pratar med fortsätter lita på dig; den återställer inte meddelanden. Det bekräftar du när du sätter upp din första enhet.",
+            "**Ingen tidigare historik för nya medlemmar.** En person som går med ser bara det som skickas därefter. En enhet du lägger till börjar också tom; för direktmeddelanden kan du be den hämta din historik från en av dina enheter som har den, och bara du kan godkänna det, på den enheten.",
             "**Ingen dold åtkomst.** Ägare, moderatorer och vi har inget extra sätt att läsa. De agerar på det folk rapporterar till dem.",
             "**De gamla meddelandena är inte alla borta än.** Meddelanden och filer som hade sparats läsbart innan krypteringen slogs på finns kvar läsbara för oss tills de rensas: ägaren till en server växlar den till krypterad och rensar den sedan, och rensningen raderar dem. Inget nytt sparas på det sättet. Databasen och disken kan behålla spår av det som rensats tills utrymmet används igen, och kopiorna som gjordes före en rensning innehåller de gamla meddelandena tills de går ut, inom 14 dagar.",
             "**Storlek.** TheCord är gjort för upp till 100 medlemmar i en server och 10 personer i ett röstrum.",
@@ -254,7 +264,7 @@ export const terms: LegalDoc = derive(base.terms, {
       title: "Konto och inloggning",
       blocks: [
         ...sectionOf(base.terms, "Konto och inloggning").blocks.slice(0, 2),
-        "TheCord är end-to-end-krypterat: dina enheter har nycklarna till dina konversationer, och vi har inga. Du ansvarar för dina enheter och för din återställningsnyckel. Förlorar du alla enheter och återställningsnyckeln går din historik förlorad och vi kan inte återställa den.",
+        "TheCord är end-to-end-krypterat: dina enheter har nycklarna till dina konversationer, och vi har inga. Du ansvarar för dina enheter och för din återställningsnyckel. Förlorar du alla enheter går din historik förlorad och vi kan inte återställa den, även om du har återställningsnyckeln.",
         ...sectionOf(base.terms, "Konto och inloggning").blocks.slice(2),
       ],
     },
@@ -263,14 +273,14 @@ export const terms: LegalDoc = derive(base.terms, {
       blocks: [
         "Du får inte lägga ut olagligt innehåll, hota eller trakassera andra, skicka skräppost eller försöka ta dig in i konton, servrar eller system som inte är dina. [Riktlinjerna för gemenskapen](guidelines) är en del av de här villkoren och säger mer om vad som inte är tillåtet.",
         "Servrarna modereras av sina ägare och moderatorer. De kan ta bort, bannlysa och tysta medlemmar efter sin roll, godkänna vem som går med, och ägaren kan radera servern. De kan inte läsa det som inte är deras: en konversation går bara att läsa för personerna i den. De agerar på det folk rapporterar till dem och på det de själva ser som medlemmar. Den som bryter mot villkoren kan tas bort eller bannlysas från en server, och vi kan stänga av eller radera konton som missbrukar tjänsten.",
-        "Eftersom vi inte kan läsa konversationerna agerar vi på rapporter och anmälningar: på en rapport som kommer med meddelandet så som dess författare signerade det, eller på en anmälan om innehåll som inte är krypterat, som ett namn eller en bild. Vi kan ta bort en person ur en server, stänga av eller radera ett konto och radera en server. Vi kan inte ta bort ett enskilt meddelande från enheterna hos dem som har det. Vi kan ta bort personen, kontot eller servern som meddelandet hör till, vilket hindrar att det skickas vidare till någon annan. Vi kan inte nå en kopia som redan finns på någons enhet.",
+        "Eftersom vi inte kan läsa konversationerna agerar vi på det som rapporteras eller anmäls till oss och på det vi kan se, såsom namn och bilder. Vi kan ta bort en person ur en server, stänga av eller radera ett konto och radera en server. Vi kan inte ta bort ett enskilt meddelande från enheterna hos dem som har det. Vi kan ta bort personen, kontot eller servern som meddelandet hör till, vilket hindrar att det skickas vidare till någon annan. Vi kan inte nå en kopia som redan finns på någons enhet.",
       ],
     },
     "Innehåll vi kan ta bort, och hur vi beslutar": {
       title: "Innehåll vi kan ta bort, och hur vi beslutar",
       blocks: [
         removalBase[0],
-        "**Vem som beslutar.** I en server beslutar dess ägare och moderatorer, enligt sina roller, och den som driver TheCord beslutar för hela tjänsten. Meddelanden och filer är end-to-end-krypterade och vi kan inte läsa dem. Samtal är inte end-to-end-krypterade än. Vi kan se namn, beskrivningar, ämnen, bilder och vem som är medlem i vad, och vi läser ett meddelande som någon rapporterar, så som dess författare signerade det, och bara det. Vi agerar på en rapport som kommer med meddelandet så som dess författare signerade det, eller på en anmälan om innehåll som inte är krypterat.",
+        "**Vem som beslutar.** I en server beslutar dess ägare och moderatorer, enligt sina roller, och den som driver TheCord beslutar för hela tjänsten. Meddelanden och filer är end-to-end-krypterade och vi kan inte läsa dem. Samtal är inte end-to-end-krypterade än. Vi kan se namn, beskrivningar, ämnen, bilder och vem som är medlem i vad. Eftersom vi inte kan läsa konversationerna agerar vi på det som rapporteras eller anmäls till oss och på det vi kan se, såsom namn och bilder.",
         `${removalBase[2]} Vi kan inte ta bort ett enskilt meddelande från enheterna hos dem som har det. Vi kan ta bort personen, kontot eller servern som meddelandet hör till, vilket hindrar att det skickas vidare till någon annan. Vi kan inte nå en kopia som redan finns på någons enhet.`,
         removalBase[3],
       ],
@@ -279,7 +289,7 @@ export const terms: LegalDoc = derive(base.terms, {
       title: "Ditt innehåll",
       blocks: [
         "Det du skriver är ditt. Eftersom det krypteras på din enhet kan vi inte läsa det, och du ger oss ingen rätt att göra det. Du ger oss den rätt vi behöver för att spara det som chiffertext och lämna det vidare till medlemmarna i den konversation där du skrev det, så att de kan läsa det på sina enheter. Du ansvarar för att du får lägga ut det du skriver. Rätten gäller så länge chiffertexten finns. Raderar du ett meddelande upphör den för det meddelandet. Raderar du ditt konto ligger dina meddelanden kvar utan koppling till dig, och rätten gäller för dem tills konversationen eller servern raderas.",
-        "När du rapporterar ett meddelande låter du oss läsa just det meddelandet, och bara det, och spara det i 90 dagar, som [integritetspolicyn](privacy) beskriver. När någon rapporterar ett meddelande av dig är kopian de skickar oss en kopia av det du signerade, och vi läser den för rapporten.",
+        "När du rapporterar låter du oss läsa det du skriver i rapporten och spara det med den, som [integritetspolicyn](privacy) beskriver. En rapport om ett meddelande som vi fortfarande kan läsa sparar också en kopia av texten. När någon rapporterar dig kan det de berättar eller citerar för oss innehålla det du har skrivit, och vi läser det för rapporten.",
       ],
     },
     "Borttagning och avslut": {
@@ -291,7 +301,7 @@ export const terms: LegalDoc = derive(base.terms, {
     "Tjänsten i befintligt skick": {
       title: "Tjänsten i befintligt skick",
       blocks: [
-        "TheCord är ett personligt projekt och tillhandahålls i befintligt skick, utan garantier för att tjänsten alltid är tillgänglig, felfri eller lämpar sig för ett visst ändamål. Vi kan ändra eller avsluta den, och uppgifter kan gå förlorade. Eftersom nycklarna bara finns på dina enheter kan en förlorad enhet eller nyckel göra att din historik försvinner för gott, och ingen kan få tillbaka den åt dig. Exportera det som är viktigt för dig under Inställningar, från din enhet.",
+        "TheCord är ett personligt projekt och tillhandahålls i befintligt skick, utan garantier för att tjänsten alltid är tillgänglig, felfri eller lämpar sig för ett visst ändamål. Vi kan ändra eller avsluta den, och uppgifter kan gå förlorade. Förlorar du alla enheter går din historik förlorad och vi kan inte återställa den, även om du har återställningsnyckeln. Spara en egen kopia av det som är viktigt för dig; det går ännu inte att exportera krypterade meddelanden till en fil.",
       ],
     },
   },
@@ -309,7 +319,7 @@ export const guidelines: LegalDoc = derive(base.guidelines, {
           pick(guidelineList, "**Olagligt innehåll:**"),
           pick(guidelineList, "**Hot och trakasserier:**"),
           pick(guidelineList, "**Hat:**"),
-          "**Sexuellt innehåll som rör barn:** allt sådant innehåll, i vilken form det än är. Vi kan inte se in i en krypterad konversation för att ta bort det, så vi agerar när det rapporteras till oss med meddelandet så som dess författare signerade det, eller när en anmälan talar om var det finns: då tar vi bort kontot och servern det hör till och kan polisanmäla det.",
+          "**Sexuellt innehåll som rör barn:** allt sådant innehåll, i vilken form det än är. Vi kan inte se in i en krypterad konversation för att ta bort det, så vi agerar på rapporter och anmälningar. Vi väger dem tillsammans med annat vi vet, och kommer vi fram till att innehållet finns där tar vi bort kontot och servern det hör till och kan polisanmäla det.",
           pick(guidelineList, "**Skräppost och bedrägerier:**"),
           pick(guidelineList, "**Spridning av privata uppgifter (doxxning):**"),
           pick(guidelineList, "**Att utge sig för någon annan:**"),
@@ -342,7 +352,7 @@ export const guidelines: LegalDoc = derive(base.guidelines, {
     "Ser du något som bryter mot reglerna": {
       title: "Ser du något som bryter mot reglerna",
       blocks: [
-        "Rapportera det från appen: tryck på flaggan på meddelandet. Din enhet skickar då oss just det meddelandet, och bara det, så som dess författare signerade det, vilket är beviset vi behöver för att agera på något vi annars inte kan läsa. Läs vad det skickar, och hur länge vi sparar det, på sidan [Rapportera ett problem](report). Innehåll som du tycker är olagligt kan du också anmäla på [Anmäl innehåll](notice).",
+        "Rapportera det från appen: tryck på de tre prickarna vid medlemmen, i medlemslistan eller i fältet överst i konversationen, välj en orsak och skriv i din rad vad som hänt. Du kan också skriva till [contact@konradsystems.se](mail) och citera meddelandet. Appen kan ännu inte skicka oss en signerad kopia av ett krypterat meddelande. Läs vad en rapport skickar, och hur länge vi sparar den, på sidan [Rapportera ett problem](report). Innehåll som du tycker är olagligt kan du också anmäla på [Anmäl innehåll](notice).",
       ],
     },
   },
@@ -358,7 +368,7 @@ export const report: LegalDoc = derive(base.report, {
       title: "Rapportera missbruk eller olagligt innehåll",
       blocks: [
         "Vid en vanlig regelöverträdelse i en server kan serverns ägare eller moderatorer ofta agera snabbast. Skriv till oss när innehållet är olagligt, när det rör hot eller barn, när moderatorerna inte agerar eller när det är ägaren som är problemet.",
-        "Vi kan inte läsa konversationerna, så en beskrivning eller en skärmbild räcker inte för att vi ska agera på ett meddelande: vem som helst kan skriva en. Rapportknappen i appen är det som ger oss ett bevis, som det beskrivs nedan. Att skriva till oss är sättet att berätta om en server, en person eller en bild eller ett namn, som inte är krypterade. Skriv till [contact@konradsystems.se](mail) och ta med:",
+        "Vi kan inte läsa konversationerna, så vi kan inte kontrollera en beskrivning eller skärmbild mot själva meddelandet. Skicka den ändå: skriv vem, var och när. Vi väger den tillsammans med annat vi vet. Att skriva till oss är sättet att berätta om en server, en person eller en bild eller ett namn, som inte är krypterade. Skriv till [contact@konradsystems.se](mail) och ta med:",
         [
           "serverns namn",
           "inbjudningslänken till servern, eller personens visningsnamn",
@@ -370,11 +380,10 @@ export const report: LegalDoc = derive(base.report, {
     "Rapportera i TheCord": {
       title: "Rapportera i TheCord",
       blocks: [
-        "Du kan rapportera ett meddelande, eller en medlem, utan att lämna appen. Tryck på flaggan på ett meddelande, eller på de tre prickarna vid en medlem i medlemslistan eller i fältet överst i en konversation, välj en orsak i listan och skriv gärna en rad.",
+        "Du kan rapportera ett meddelande, eller en medlem, utan att lämna appen. Tryck på de tre prickarna vid en medlem i medlemslistan eller i fältet överst i en konversation. I en kanal som ännu inte är krypterad kan du också trycka på flaggan på ett meddelande.",
         [
-          "**Vad den skickar.** För ett meddelande skickar din enhet oss just det meddelandet så som dess författare signerade det, med nyckelloggen som visar att signaturen är deras, och din orsak och rad. Den skickar inget annat av konversationen. Vi kontrollerar signaturen och loggen mot det vi har: ett meddelande som ändrats, eller som författaren aldrig signerade, godkänns inte. Ett meddelande som författaren har raderat sedan dess godkänns ändå, eftersom det vi kontrollerar är det signerade meddelandet och inte konversationen.",
-          "**Vem som läser den.** En rapport om ett meddelande eller en medlem i en server går till den serverns ägare och moderatorer, på en egen sida. De ser vem som rapporterade, orsaken, din rad och meddelandet. En rapport om ett direktmeddelande går till den som driver TheCord och till ingen annan.",
-          "**Vad den visar.** Meddelandet så som det signerades innehåller nycklarna till eventuella filer som hör till det, så den som läser rapporten kan öppna de filerna, och nycklarna till inget annat.",
+          "**Vad den skickar.** En rapport om en person skickar oss vem du rapporterar, servern om du rapporterar från en, din orsak och din rad. Den tar inget ur konversationen på egen hand. En rapport som görs med flaggan anger också meddelandet, och vi sparar en kopia av texten.",
+          "**Vem som läser den.** En rapport om ett meddelande eller en medlem i en server går till den serverns ägare och moderatorer, på en egen sida. De ser vem som rapporterade, orsaken, din rad och, för ett flaggat meddelande, dess text. En rapport om ett direktmeddelande, eller om en person du bara mött i en konversation, går till den som driver TheCord och till ingen annan.",
           "**Den du rapporterar** får inte se din rapport och får inte veta vem som gjorde den. Om en ägare eller en moderator bannlyser eller tystar personen läser personen orsaken. En rapport om en moderator eller en ägare visas inte för den personen.",
         ],
         "Att skriva till oss är fortfarande vägen när innehållet är olagligt, när det handlar om hot eller barn, när moderatorerna inte agerar eller när ägaren är problemet.",
@@ -383,20 +392,20 @@ export const report: LegalDoc = derive(base.report, {
     "Rapportera ett direktmeddelande": {
       title: "Rapportera ett direktmeddelande",
       blocks: [
-        "Bara de två personerna i ett direktmeddelande kan läsa det, så en servers ägare och moderatorer kan inte agera på ett, och inte vi heller utan din hjälp. Rapportera det med flaggan på meddelandet, eller rapportera personen med de tre prickarna överst i konversationen: rapporten går till den som driver TheCord och till ingen annan, med meddelandet du rapporterade så som dess författare signerade det. Vi tittar aldrig på resten av en konversation. Vill du berätta mer, skriv till [contact@konradsystems.se](mail) och ta med:",
+        "Bara de två personerna i ett direktmeddelande kan läsa det, så en servers ägare och moderatorer kan inte agera på ett, och inte vi heller utan din hjälp. Rapportera personen med de tre prickarna i fältet överst i konversationen och skriv vad som hänt, eller skriv till [contact@konradsystems.se](mail) och citera meddelandet. Vi tittar aldrig på resten av en konversation. Vill du berätta mer, skriv till [contact@konradsystems.se](mail) och ta med:",
         [
           "den andra personens visningsnamn, och namnet på en server ni båda tillhör",
           "ungefär när meddelandet skickades",
           "en beskrivning av vad som hände och varför du tycker att det bryter mot [riktlinjerna för gemenskapen](guidelines) eller [villkoren](terms)",
         ],
-        "En skärmbild ensam bevisar inte vem som skrev ett meddelande, så vi kan inte agera på en sådan i sig.",
+        "Vi kan inte läsa konversationerna, så vi kan inte kontrollera en beskrivning eller skärmbild mot själva meddelandet. Skicka den ändå: skriv vem, var och när. Vi väger den tillsammans med annat vi vet.",
         blockAt(reportBase("Rapportera ett direktmeddelande").blocks, 3, "Du kan också stoppa meddelandena själv."),
       ],
     },
     "Vad vi gör med en rapport": {
       title: "Vad vi gör med en rapport",
       blocks: [
-        "Vi läser varje rapport, tittar på meddelandet den bär med sig, servern och personen den pekar på och beslutar vad som ska göras enligt [villkoren](terms) och [riktlinjerna](guidelines): ta bort en medlem ur en server, stänga av eller radera ett konto eller radera en server. Vi kan skriva tillbaka och be om fler uppgifter. Vi kan inte radera det enskilda meddelandet från de enheter som har det.",
+        "Vi läser varje rapport, tittar på personen och servern den pekar på och på den text ur ett meddelande som den kan innehålla, och beslutar vad som ska göras enligt [villkoren](terms) och [riktlinjerna](guidelines): ta bort en medlem ur en server, stänga av eller radera ett konto eller radera en server. Vi kan skriva tillbaka och be om fler uppgifter. Vi kan inte radera det enskilda meddelandet från de enheter som har det.",
         "TheCord drivs av en person, så vi kan inte lova hur snabbt vi svarar.",
       ],
     },
@@ -407,9 +416,7 @@ export const report: LegalDoc = derive(base.report, {
         title: "Hur länge vi sparar en rapport",
         blocks: [
           [
-            "**Beviset** (meddelandet så som det signerades, och nyckelloggen) sparas i 90 dagar från rapporten och raderas sedan, oavsett om rapporten har hanterats.",
-            "**Själva rapporten** (vem som rapporterade, vem som rapporterades, orsaken, din rad, tiden, vem som hanterade den) sparas så länge servern finns; en rapport utanför en server tills den som driver TheCord har hanterat den och tar bort den.",
-            "**Åtagandet (commitment),** ett hashvärde av det signerade meddelandet och nyckelloggen, finns kvar med rapporten när beviset är borta. Det visar inget av meddelandet. Det låter den som ännu har meddelandet visa att det är det som rapporterades.",
+            "**Själva rapporten** (vem som rapporterade, vem som rapporterades, orsaken, din rad, tiden, vem som hanterade den och, för ett flaggat meddelande, kopian av texten) sparas så länge servern finns; en rapport utanför en server tills den som driver TheCord har hanterat den och tar bort den. Kopian av texten raderas tidigare om serverns gamla meddelanden rensas.",
           ],
           "Där lagen kräver att vi sparar eller lämnar ut något längre gör vi det lagen kräver. Frågor om en rapport går till [contact@konradsystems.se](mail).",
         ],
@@ -427,7 +434,7 @@ export const notice: LegalDoc = {
       ? {
           title: "Vad vi kan se",
           blocks: [
-            "Meddelanden och filer är end-to-end-krypterade och vi kan inte läsa dem. Samtal är inte end-to-end-krypterade än. Vi kan se namn, beskrivningar, ämnen, bilder och vem som är medlem i vad. En anmälan om innehåll i en konversation behöver därför själva meddelandet: rapportera det med flaggan i appen, som skickar oss just det meddelandet så som dess författare signerade det, och som vi kontrollerar och sparar i 90 dagar (se [Rapportera ett problem](report)). Utan det har vi en beskrivning och inget sätt att avgöra om den stämmer.",
+            "Meddelanden och filer är end-to-end-krypterade och vi kan inte läsa dem. Samtal är inte end-to-end-krypterade än. Vi kan se namn, beskrivningar, ämnen, bilder och vem som är medlem i vad. Vi kan inte läsa konversationerna, så vi kan inte kontrollera en beskrivning eller skärmbild mot själva meddelandet. Skicka den ändå: skriv vem, var och när. Vi väger den tillsammans med annat vi vet.",
             "Det vi då kan göra är att ta bort en person ur en server, stänga av eller radera ett konto eller radera en server. Vi kan inte radera det enskilda meddelandet från de enheter som har det. Vi kan ta bort personen, kontot eller servern som meddelandet hör till, vilket hindrar att det skickas vidare till någon annan. Vi kan inte nå en kopia som redan finns på någons enhet.",
           ],
         }

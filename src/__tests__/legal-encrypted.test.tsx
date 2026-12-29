@@ -55,11 +55,11 @@ describe("the encrypted texts", () => {
 
   it("describe the encryption and what it does not protect, in both languages", () => {
     const en = text(encryptedTexts.en.privacy);
-    for (const phrase of ["end-to-end encrypted", "MLS (RFC 9420", "We hold no master key", "your history is gone", "the limit of a web client", "chat.thecord.konradsystems.se", "100 members", "10 people in a voice room"]) {
+    for (const phrase of ["end-to-end encrypted", "MLS (RFC 9420", "We hold no master key", "your history is gone", "even if you still have your recovery key", "the limit of a web client", "chat.thecord.konradsystems.se", "100 members", "10 people in a voice room"]) {
       expect(en.toLowerCase(), phrase).toContain(phrase.toLowerCase());
     }
     const sv = text(encryptedTexts.sv.privacy);
-    for (const phrase of ["end-to-end-krypterat", "MLS (RFC 9420", "Vi har ingen huvudnyckel", "din historik borta", "gränsen för en webbklient", "chat.thecord.konradsystems.se", "100 medlemmar", "10 personer i ett röstrum"]) {
+    for (const phrase of ["end-to-end-krypterat", "MLS (RFC 9420", "Vi har ingen huvudnyckel", "din historik borta", "även om du har kvar återställningsnyckeln", "gränsen för en webbklient", "chat.thecord.konradsystems.se", "100 medlemmar", "10 personer i ett röstrum"]) {
       expect(sv.toLowerCase(), phrase).toContain(phrase.toLowerCase());
     }
   });
@@ -72,13 +72,15 @@ describe("the encrypted texts", () => {
     for (const word of ["medlemskap", "närvaro och skrivning", "läsmarkörer", "tid och storlek", "ip-adresser"]) expect(sv, word).toContain(word);
   });
 
-  it("name the 90 days of evidence and the commitment that stays, in the privacy policy and on the report page", () => {
+  it("name the 90 days of evidence and the commitment in the privacy policy, and offer no signed copy on the report page", () => {
     expect(REPORT_EVIDENCE_DAYS).toBe(90);
-    for (const lang of langs) {
-      for (const key of ["privacy", "report"] as const) expect(text(encryptedTexts[lang][key]), `${lang} ${key}`).toContain("90");
-    }
-    expect(text(encryptedTexts.en.report)).toMatch(/commitment/i);
-    expect(text(encryptedTexts.sv.report)).toMatch(/åtagande/i);
+    for (const lang of langs) expect(text(encryptedTexts[lang].privacy), lang).toContain("90");
+    expect(text(encryptedTexts.en.privacy)).toMatch(/commitment/i);
+    expect(text(encryptedTexts.sv.privacy)).toMatch(/åtagande/i);
+    // No screen sends a signed copy, so the report page says what the two report buttons send
+    expect(text(encryptedTexts.en.report)).toContain("A report made with the flag also names the message, and we keep a copy of its text.");
+    expect(text(encryptedTexts.sv.report)).toContain("En rapport som görs med flaggan anger också meddelandet, och vi sparar en kopia av texten.");
+    for (const lang of langs) expect(text(encryptedTexts[lang].report), lang).not.toMatch(/signed it|signerade|commitment|åtagande|90/i);
   });
 
   it("say how long ciphertext is kept, what deletes it sooner and what deleting a public channel does not", () => {
@@ -129,8 +131,8 @@ describe("the encrypted texts", () => {
   });
 
   it("say that a lost key is a lost history, in the terms as well", () => {
-    expect(text(encryptedTexts.en.terms)).toMatch(/history is lost and we cannot restore it/);
-    expect(text(encryptedTexts.sv.terms)).toMatch(/går din historik förlorad och vi kan inte återställa den/);
+    expect(text(encryptedTexts.en.terms)).toMatch(/history is lost and we cannot restore it, even with the recovery key/);
+    expect(text(encryptedTexts.sv.terms)).toMatch(/går din historik förlorad och vi kan inte återställa den, även om du har återställningsnyckeln/);
   });
 
   it("carry none of the claims that stop being true once the service is encrypted", () => {

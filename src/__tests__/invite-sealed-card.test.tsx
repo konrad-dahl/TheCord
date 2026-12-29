@@ -62,7 +62,7 @@ describe("the invite card of a server on end-to-end encryption", () => {
     await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toBe(NAME));
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ token: TOKEN });
     // The sealed server has no member count anyone with only the link may read, so none is drawn
-    expect(container.textContent).not.toMatch(/\b0 members?\b|\bmember/i);
+    expect(container.textContent!.replace(dictionary.en.invite.operator, "")).not.toMatch(/\b0 members?\b|\bmember/i);
     expect(container.textContent).toContain(dictionary.en.invite.needsApprovalText);
     expect(container.textContent).not.toContain(SERVER_ID);
 

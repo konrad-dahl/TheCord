@@ -17,6 +17,7 @@
 - [ ] New page addresses come from `src/site/routes.ts`
 - [ ] New styling is in `src/styles/theme.scss`
 - [ ] A new or changed RBAC rule has a test in `src/__tests__/rbac.test.ts`
+- [ ] I accept [Contributions and licensing](https://github.com/konrad-dahl/TheCord/blob/main/CONTRIBUTING.md#contributions-and-licensing), including the maintainer's right to change and relicense my contribution
 
 ## Screenshots
 

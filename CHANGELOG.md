@@ -21,6 +21,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Changed
 
+- A contribution now gives the maintainer the right to change it, sublicense it and distribute it under other terms, and the pull request template asks for that to be accepted ([contributing](CONTRIBUTING.md#contributions-and-licensing)).
 - A release is built twice, signed and recorded in the public log before the server is asked to run it ([build verification](docs/build-verification.md)).
 - Deleting says that the sign-in is shared with Volonto, Dial-In and Drone Delights, and offers two choices: delete your data on TheCord and keep the sign-in, or delete the sign-in too.
 - A signed-in visitor who only reads has no account row; it is created when they start setting up the second step.

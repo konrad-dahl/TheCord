@@ -8,6 +8,8 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Security
 
+- Adding a passkey to an account that already has a second step asks for one shown in the last ten minutes, as removing one does.
+- `TWO_FACTOR_KEY` can be changed without signing anybody out or breaking their authenticator app, by listing the old value in `TWO_FACTOR_KEY_PREVIOUS` ([how](docs/engineering.md#changing-the-application-key)).
 - A member can no longer stop a server's encrypted group with a commit of their own making. In a server's or a private channel's group only the owner and the moderators commit; anyone else only takes out somebody who no longer belongs. A member's new device now waits for an owner's or a moderator's device to let it in, unless none of them has one in the group. Direct conversations are unchanged.
 - A person has at most five devices, down from ten, and registers at most five in a day. Whoever has more keeps them and can remove them.
 - A second device is added to a group only while a seat is left for every member who has none there.
@@ -15,6 +17,8 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- The data export also holds your devices, the names of your passkeys, the addresses push alerts go to and the invites you made.
+- The five starter pictures are no longer served or part of the signed build, four database indexes that repeated a unique key are gone, and a live event is written once however many connections it goes to.
 - An edit of an encrypted message that is sent again no longer takes a newer edit back.
 - An encrypted message shows the server's time, not the clock of the sender's device.
 - A device is let into a new encrypted group even when many old welcomes it can no longer use are waiting.

@@ -95,13 +95,12 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
     if (refusal) return refusal;
-    // From the cut-over no plaintext message is stored: the encrypted route takes the message as ciphertext
-    const frozen = plaintextRefused();
-    if (frozen) return frozen;
-
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    // From the cut-over no plaintext message is stored: the encrypted route takes the message as ciphertext
+    const frozen = plaintextRefused();
+    if (frozen) return frozen;
 
     // The same count as the messages of a server: a conversation is no way round the limit
     const tooFast = rateRefusal("message", user.id, MESSAGE_RATE);

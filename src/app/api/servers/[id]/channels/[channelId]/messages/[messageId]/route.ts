@@ -35,16 +35,15 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
     // Step 1: Authenticate user
     const { user, refusal } = await getAcceptedUser(request.headers);
     if (refusal) return refusal;
-    // From the cut-over no plaintext is written, edits included
-    const frozen = plaintextRefused();
-    if (frozen) return frozen;
-
     if (!user) {
       return NextResponse.json(
         { error: "Unauthorized: No valid session" },
         { status: 401 }
       );
     }
+    // From the cut-over no plaintext is written, edits included
+    const frozen = plaintextRefused();
+    if (frozen) return frozen;
 
     // Step 1b: A private channel is a missing one to whoever may not read it
     if (!(await findReadableChannel(user.id, serverId, channelId))) {

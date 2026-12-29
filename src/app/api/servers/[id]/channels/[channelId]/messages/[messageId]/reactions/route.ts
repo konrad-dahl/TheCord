@@ -35,13 +35,12 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
   try {
     const { user, refusal } = await getAcceptedUser(req.headers);
     if (refusal) return refusal;
-    // From the cut-over a reaction is an encrypted message of the server's group: this route stores none (taking one back still works)
-    const frozen = plaintextRefused();
-    if (frozen) return frozen;
-
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    // From the cut-over a reaction is an encrypted message of the server's group: this route stores none (taking one back still works)
+    const frozen = plaintextRefused();
+    if (frozen) return frozen;
 
     // Reacting is quick, so the limit is wide; more than REACTION_RATE answers 429 with Retry-After
     const tooFast = rateRefusal("reaction", user.id, REACTION_RATE);

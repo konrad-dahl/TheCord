@@ -25,13 +25,12 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
 
     const { user, refusal } = await getAcceptedUser(request.headers);
     if (refusal) return refusal;
-    // From the cut-over no plaintext is written, edits included
-    const frozen = plaintextRefused();
-    if (frozen) return frozen;
-
     if (!user) {
       return NextResponse.json({ error: "Unauthorized: No valid session" }, { status: 401 });
     }
+    // From the cut-over no plaintext is written, edits included
+    const frozen = plaintextRefused();
+    if (frozen) return frozen;
 
     const conversation = await findConversationFor(user.id, conversationId);
     if (!conversation) {

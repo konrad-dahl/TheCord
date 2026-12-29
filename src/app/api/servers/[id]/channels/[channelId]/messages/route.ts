@@ -207,18 +207,17 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     const headersList = await headers();
     const { user, refusal } = await getAcceptedUser(headersList);
     if (refusal) return refusal;
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
     // A private channel takes nothing for now, as ciphertext either: its readers are told that, and not to send it encrypted
-    if (user && privateChannelsBlocked()) {
+    if (privateChannelsBlocked()) {
       const { id, channelId } = await context.params;
       if ((await findReadableChannel(user.id, id, channelId))?.isPrivate) return privateChannelRefusal(PRIVATE_CHANNEL_CLOSED);
     }
     // From the cut-over no plaintext message is stored: the encrypted route takes the message as ciphertext
     const frozen = plaintextRefused();
     if (frozen) return frozen;
-
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
 
     // More than MESSAGE_RATE messages in a short while answers 429 with Retry-After
     const tooFast = rateRefusal("message", user.id, MESSAGE_RATE);

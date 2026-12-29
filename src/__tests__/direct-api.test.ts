@@ -345,6 +345,18 @@ describe("unread and read", () => {
     expect(backward.body.lastReadAt).toBe(forward.body.lastReadAt);
   });
 
+  it("answers 200 to two marks of the same conversation made at once, and keeps the later one", async () => {
+    const first = (await send("alice", id, "one")).body;
+    const second = (await send("alice", id, "two")).body;
+
+    // Neither finds a marker: this is the first time bob reads the conversation
+    const both = await Promise.all([read("bob", id, first.id), read("bob", id, second.id)]);
+
+    expect(both.map((res) => res.status)).toEqual([200, 200]);
+    expect(db.reads).toHaveLength(1);
+    expect(db.reads[0].lastReadAt.toISOString()).toBe(second.createdAt);
+  });
+
   it("keeps each person's marker to themselves", async () => {
     const sent = await send("alice", id, "hi");
     await send("bob", id, "hello");

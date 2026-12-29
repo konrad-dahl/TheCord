@@ -10,6 +10,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 - On a phone a message's toolbar no longer covers the message: it stands above it, or below it at the top of the list.
 - Marking a channel read twice at the same moment no longer answers one of the two with a server error.
+- The same for a direct conversation: two marks at the same moment both pass.
 - A refused pin, or a link that could not be copied, is said beside the button that was pressed, not at the top of the message list.
 - The reason a file was refused is shown in whole on a narrow screen.
 - The menu that changes a member's role is named after the member for screen readers.

@@ -52,13 +52,13 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     }
 
     // Forward only, and safe against two reads at once: the row is made if it is missing, then moved only when the
-    // stored time is earlier than the new one.
+    // stored time is earlier than the new one. The insert is one ON CONFLICT DO NOTHING statement: an upsert with an
+    // empty update looks first and inserts after, and the second of two reads then fails on the unique index.
     const to = message.createdAt;
     const where = { conversationId_userId: { conversationId, userId: user.id } };
-    await prisma.conversationRead.upsert({
-      where,
-      create: { conversationId, userId: user.id, lastReadAt: to },
-      update: {},
+    await prisma.conversationRead.createMany({
+      data: [{ conversationId, userId: user.id, lastReadAt: to }],
+      skipDuplicates: true,
     });
     await prisma.conversationRead.updateMany({
       where: { conversationId, userId: user.id, lastReadAt: { lt: to } },

@@ -192,10 +192,27 @@ export function createFakeDirectDb() {
       }),
     },
     conversationRead: {
+      // As Prisma runs an upsert with an empty update: it looks first and inserts after, so two at once can both find
+      // nothing and the second insert meets the unique index
       upsert: vi.fn(async ({ create }: { create: { conversationId: string; userId: string; lastReadAt: Date } }) => {
-        if (!reads.some((r) => r.conversationId === create.conversationId && r.userId === create.userId)) {
-          reads.push({ id: `read-${nextId++}`, ...create });
+        const taken = () => reads.some((r) => r.conversationId === create.conversationId && r.userId === create.userId);
+        if (taken()) return;
+        await Promise.resolve();
+        if (taken()) throw await uniqueViolation();
+        reads.push({ id: `read-${nextId++}`, ...create });
+      }),
+      // One INSERT ... ON CONFLICT DO NOTHING: a row that is already there is skipped, however many ask at once
+      createMany: vi.fn(async ({ data, skipDuplicates }: { data: { conversationId: string; userId: string; lastReadAt: Date }[]; skipDuplicates?: boolean }) => {
+        let count = 0;
+        for (const row of data) {
+          if (reads.some((r) => r.conversationId === row.conversationId && r.userId === row.userId)) {
+            if (skipDuplicates) continue;
+            throw await uniqueViolation();
+          }
+          reads.push({ id: `read-${nextId++}`, ...row });
+          count++;
         }
+        return { count };
       }),
       updateMany: vi.fn(async ({ where, data }: { where: { conversationId: string; userId: string; lastReadAt: { lt: Date } }; data: { lastReadAt: Date } }) => {
         const row = reads.find((r) => r.conversationId === where.conversationId && r.userId === where.userId && r.lastReadAt < where.lastReadAt.lt);

@@ -3,6 +3,7 @@
 // pair and its CHECK on Conversation, a unique clientId, SET NULL on a deleted account and CASCADE from a deleted
 // conversation, so a test of a route checks the rule and not the fake.
 import { vi } from "vitest";
+import { createAccountRecords } from "./fake-account-records";
 import { createFakeModeration } from "./fake-moderation-db";
 
 type Row = Record<string, unknown>;
@@ -78,6 +79,7 @@ export function createFakeDirectDb() {
     // The account delete reads the icons of the servers the person owned; this database holds none
     server: { findMany: vi.fn(async () => []) },
     ...moderation.models,
+    ...createAccountRecords().models,
     user: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => user(where.id)),
       delete: vi.fn(async ({ where }: { where: { id: string } }) => {

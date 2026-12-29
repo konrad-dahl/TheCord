@@ -25,8 +25,9 @@ vi.mock("@/lib/rbac", () => ({
 }));
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels(["c1", "c2"]));
 vi.mock("@/lib/security-events", async () => (await import("./no-security-events")).noSecurityEvents());
-vi.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", async () => ({
   prisma: {
+    ...(await import("./fake-account-records")).createAccountRecords().models,
     channel: { findMany: vi.fn(), findFirst: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn(), delete: vi.fn() },
     message: { findMany: vi.fn(), findFirst: vi.fn() },
     server: { create: vi.fn(), count: vi.fn(), findUnique: vi.fn(async () => ({ e2eeEnabledAt: null })) },

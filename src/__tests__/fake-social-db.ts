@@ -3,6 +3,7 @@
 // as the app runs them), and it keeps the database's own rules: a deleted message takes its reactions with it and sets
 // its replies' replyToId to null, and (messageId, userId, emoji) is unique.
 import { vi } from "vitest";
+import { createAccountRecords } from "./fake-account-records";
 import { createFakeModeration } from "./fake-moderation-db";
 import { createChannelAccessModels, whereMatches, type ChannelMemberRow } from "./fake-channel-access";
 
@@ -46,6 +47,7 @@ export function createFakeSocialDb() {
     // A member who has read nothing yet has no marker row
     channelRead: { findUnique: vi.fn(async () => null) },
     ...moderation.models,
+    ...createAccountRecords().models,
     member: {
       findFirst: vi.fn(async ({ where }: { where: { userId: string; serverId: string } }) => {
         const member = members.find((m) => m.userId === where.userId && m.serverId === where.serverId);

@@ -7,6 +7,7 @@
 import { readFileSync } from "node:fs";
 import { Prisma } from "@prisma/client";
 import { expect, vi } from "vitest";
+import { createAccountRecords } from "./fake-account-records";
 import { createFakeModeration } from "./fake-moderation-db";
 import { createChannelAccessModels, type ChannelMemberRow } from "./fake-channel-access";
 
@@ -195,6 +196,7 @@ export function createFakeFilesDb() {
     // A member who has read nothing yet has no marker row
     channelRead: { findUnique: vi.fn(async () => null) },
     ...moderation.models,
+    ...createAccountRecords().models,
     member: {
       findFirst: vi.fn(async ({ where }: { where: Row }) => {
         const member = find("member", members, where)[0];

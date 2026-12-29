@@ -38,7 +38,10 @@ import { encryptedConversationsExport } from "@/lib/e2ee-server/export";
  * of thing was reported, the server and the time, and whether it is handled; never who or what was reported, and never a
  * report about the person, which they do not read), the person's own security log (the kind, a short line and the time of each
  * event of the last 12 months: a sign-in from a new browser, a second factor or a passkey added or removed, backup codes made, a
- * session ended, a step-up used; no id of a browser and no address), and stays open to a person who has not accepted the current terms: it reads the user with getVerifiedUser (the second factor still applies).
+ * session ended, a step-up used; no id of a browser and no address), the person's devices for end-to-end encryption (the id, when
+ * it was added and when it was removed), their passkeys (the name and when it was added and last used; no key), the addresses
+ * push alerts are sent to (not the keys that encrypt them) and the invites the person made (the server, the times and the uses;
+ * not the token, which still lets people in while the invite lasts), and stays open to a person who has not accepted the current terms: it reads the user with getVerifiedUser (the second factor still applies).
  *
  * The file holds everything the person wrote, so it asks what the deletions ask: a proof of the second factor younger than
  * ten minutes (403 `reverification_required`, which the client answers with its prompt and a retry), and no impersonated
@@ -103,16 +106,7 @@ export async function GET(request: NextRequest) {
             message: { select: { sentAt: true, channelId: true, channel: { select: { name: true, nameSealed: true } }, server: { select: { id: true, name: true, nameSealed: true } } } },
           },
         },
-        servers: {
-          include: {
-            members: {
-              select: { id: true },
-            },
-            messages: {
-              select: { id: true },
-            },
-          },
-        },
+        servers: { include: { _count: { select: { members: true, messages: true } } } },
       },
     });
 
@@ -248,6 +242,34 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
+    // What the account holds beside its words: the devices, passkeys and push addresses of the person, and the invites they made
+    const [devices, passkeys, pushSubscriptions, invites] = await Promise.all([
+      prisma.e2eeDevice.findMany({
+        where: { userId: user.id },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, createdAt: true, revokedAt: true },
+      }),
+      prisma.passkey.findMany({
+        where: { userId: user.id },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { name: true, createdAt: true, lastUsedAt: true },
+      }),
+      prisma.pushSubscription.findMany({
+        where: { userId: user.id },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { endpoint: true, language: true, createdAt: true },
+      }),
+      prisma.invite.findMany({
+        where: { createdById: user.id },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { createdAt: true, expiresAt: true, maxUses: true, uses: true, revokedAt: true, server: { select: { id: true, name: true, nameSealed: true } } },
+      }),
+    ]);
+
+    // How many of their own messages are in each server, counted in one pass
+    const ownMessages = new Map<string, number>();
+    for (const message of authored) ownMessages.set(message.serverId, (ownMessages.get(message.serverId) ?? 0) + 1);
+
     const securityLog = await listSecurityEvents(user.id);
     const encrypted = await encryptedConversationsExport(user.id);
 
@@ -273,7 +295,7 @@ export async function GET(request: NextRequest) {
         serverName: serverText(m.server),
         role: m.role,
         joinedAt: m.createdAt,
-        messageCount: authored.filter((message) => message.serverId === m.server.id).length,
+        messageCount: ownMessages.get(m.server.id) ?? 0,
       })),
       ownedServers: userData.servers.map((s) => ({
         id: s.id,
@@ -285,8 +307,8 @@ export async function GET(request: NextRequest) {
             ? { id: s.iconId, contentType: s.iconType, size: s.iconSize, downloadPath: pictureUrl(s.iconId) }
             : null,
         createdAt: s.createdAt,
-        memberCount: s.members.length,
-        messageCount: s.messages.length,
+        memberCount: s._count.members,
+        messageCount: s._count.messages,
       })),
       // How far the person has read each channel; it is what shows a channel as new or read
       readMarkers: userData.memberships.flatMap((m) =>
@@ -385,6 +407,18 @@ export async function GET(request: NextRequest) {
       },
       // What happened to the account itself, newest first; the same list Settings shows, without its limit
       securityLog: securityLog.map((event) => ({ kind: event.kind, detail: event.detail, at: event.at })),
+      devices: devices.map((device) => ({ id: device.id, addedAt: device.createdAt, removedAt: device.revokedAt })),
+      passkeys: passkeys.map((key) => ({ name: key.name, addedAt: key.createdAt, lastUsedAt: key.lastUsedAt })),
+      pushAddresses: pushSubscriptions.map((push) => ({ address: push.endpoint, language: push.language, addedAt: push.createdAt })),
+      invites: invites.map((invite) => ({
+        serverId: invite.server.id,
+        serverName: serverText(invite.server),
+        createdAt: invite.createdAt,
+        expiresAt: invite.expiresAt,
+        maxUses: invite.maxUses,
+        uses: invite.uses,
+        revokedAt: invite.revokedAt,
+      })),
       // Only while end-to-end encryption is on: the server's index of the ciphertexts, the readable part is exported on the device
       ...(encrypted ? { encryptedConversations: encrypted } : {}),
       blocks: blocksMade.map((block) => ({ name: block.blocked.name, blockedAt: block.createdAt })),

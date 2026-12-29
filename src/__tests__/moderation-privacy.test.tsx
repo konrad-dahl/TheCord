@@ -17,8 +17,9 @@ vi.mock("@/lib/auth", async () => {
   return { getAuthenticatedUser, getVerifiedUser: async (headers: Headers) => ({ user: await getAuthenticatedUser(headers), refusal: null }) };
 });
 vi.mock("@/lib/security-events", async () => (await import("./no-security-events")).noSecurityEvents());
-vi.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", async () => ({
   prisma: {
+    ...(await import("./fake-account-records")).createAccountRecords().models,
     user: { findUnique: vi.fn() },
     message: { findMany: vi.fn(async () => []) },
     directMessage: { findMany: vi.fn() },

@@ -47,7 +47,7 @@ vi.mock("@/lib/prisma", () => {
             mentions: [],
             servers: db.servers
               .filter((s) => s.ownerId === where.id)
-              .map((s) => ({ ...s, members: db.members.filter((m) => m.serverId === s.id), messages: db.messages.filter((m) => m.serverId === s.id) })),
+              .map((s) => ({ ...s, _count: { members: db.members.filter((m) => m.serverId === s.id).length, messages: db.messages.filter((m) => m.serverId === s.id).length } })),
           };
         },
       },

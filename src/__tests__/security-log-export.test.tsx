@@ -25,10 +25,11 @@ vi.mock("@/lib/auth", () => {
   return { getAuthenticatedUser: me, getVerifiedUser: async () => ({ user: await me(), refusal: null }) };
 });
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
-vi.mock("@/lib/prisma", () => {
+vi.mock("@/lib/prisma", async () => {
   const empty = { findMany: vi.fn(async () => []) };
   return {
     prisma: {
+      ...(await import("./fake-account-records")).createAccountRecords().models,
       user: {
         findUnique: vi.fn(async () => ({ id: "u-me", email: "me@example.test", name: "Me", createdAt: new Date("2026-01-01T00:00:00Z"), termsVersion: null, termsAcceptedAt: null, avatarId: null, memberships: [], reactions: [], mentions: [], servers: [] })),
       },

@@ -19,8 +19,9 @@ vi.mock("@/lib/auth", () => {
 });
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels(["c-general", "c-gear"]));
 vi.mock("@/lib/security-events", async () => (await import("./no-security-events")).noSecurityEvents());
-vi.mock("@/lib/prisma", () => ({
+vi.mock("@/lib/prisma", async () => ({
   prisma: {
+    ...(await import("./fake-account-records")).createAccountRecords().models,
     user: { findUnique: vi.fn() },
     server: { findUnique: vi.fn(async () => ({ e2eeEnabledAt: null })) },
     directMessage: { findMany: vi.fn(async () => []) },

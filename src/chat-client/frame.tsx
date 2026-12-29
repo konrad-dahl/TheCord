@@ -3,6 +3,7 @@
 // terms. What the server's frame reads from the session, this one reads from /api/chat/me.
 import type { ReactNode } from "react";
 import ConditionalFooter from "@/components/ConditionalFooter";
+import SkipLink from "@/components/SkipLink";
 import ReverificationHost from "@/components/auth/ReverificationHost";
 import BuildGuard from "@/components/chat/BuildGuard";
 import BuildInfo from "@/components/chat/BuildInfo";
@@ -12,6 +13,7 @@ import NotificationBridge from "@/components/notifications/NotificationBridge";
 import { ChatOriginProvider } from "@/contexts/ChatOriginContext";
 import { DebugProvider } from "@/contexts/DebugContext";
 import type { Lang } from "@/i18n/dictionary";
+import { MAIN_ID } from "@/lib/main-content";
 import type { ChatMe } from "@/lib/chat-page-data/types";
 import ChatClientHeader from "./header";
 import type { OpenDevice } from "./screens";
@@ -21,9 +23,10 @@ export default function ChatFrame({ lang, me, openDevice, children }: { lang: La
   const factors = me.secondFactor.step === "ok" ? me.factors : null;
   const frame = (
     <DebugProvider>
+      <SkipLink />
       <ChatClientHeader lang={lang} me={me} />
       {factors && <ReverificationHost totp={factors.totp} passkeys={factors.passkeys} />}
-      <main className="layout-main">{children}</main>
+      <main id={MAIN_ID} className="layout-main" tabIndex={-1}>{children}</main>
       <ConditionalFooter signedIn />
     </DebugProvider>
   );

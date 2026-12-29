@@ -13,6 +13,7 @@ import { toEditable, toTokens, type MentionPick } from "@/lib/mentions";
 import { hasReacted } from "@/lib/reactions";
 import { excerpt as excerptOf, type ReplyQuote } from "@/lib/reply";
 import MessageRow, { type MessageRowApi } from "./MessageRow";
+import NewMessageAnnouncer from "./NewMessageAnnouncer";
 import EmojiPicker from "./EmojiPicker";
 import ImageViewer from "./ImageViewer";
 import { isImageAttachment } from "@/lib/attachments";
@@ -753,10 +754,16 @@ export default function MessageList({
     </div>
   ) : null;
 
+  // The first child of every state below, so that it is in the page before there is anything to say
+  const announcer = (
+    <NewMessageAnnouncer messages={messages} ready={loaded && !stale} me={currentMember.user.id} blocked={blocked} names={names} />
+  );
+
   // Show loading state during initial fetch
   if (!loaded && messages.length === 0) {
     return (
       <div className="relative h-full">
+        {announcer}
         {reconnectingNote}
         {/* Rows the size of real messages, so the page does not move when they arrive */}
         <div className="message-list-container message-skeleton" role="status" aria-busy="true">
@@ -781,6 +788,7 @@ export default function MessageList({
   if (messages.length === 0) {
     return (
       <div className="relative h-full">
+        {announcer}
         {reconnectingNote}
         <div className="chat-state">
           <span className="state-icon">
@@ -845,6 +853,7 @@ export default function MessageList({
 
   return (
     <div className="relative h-full">
+      {announcer}
       {reconnectingNote}
       <div
         ref={scrollContainerRef}

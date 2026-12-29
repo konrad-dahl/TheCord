@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
+import { oncePerEvent } from "@/lib/realtime/frame";
 import { registerGuardedStream } from "@/lib/realtime/stream-guard";
 import { readSession } from "@/lib/second-factor/session";
 import { BROWSER_HEADER, hashBrowserId } from "@/lib/browser-id";
@@ -23,9 +24,7 @@ const MAX_UNREAD_UNITS = 256;
 const UNREAD_UNIT_BYTES = 16 * 1024;
 
 /** One server-sent event: the type is the event name, the whole event is the data. */
-function frame(event: DirectEvent): string {
-  return `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
-}
+const frame = oncePerEvent((event: DirectEvent) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
 
 /**
  * GET /api/me/stream

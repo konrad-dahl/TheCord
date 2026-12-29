@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { getServerMember } from "@/lib/rbac";
 import { isFor, subscribe, toWire, type RealtimeEvent } from "@/lib/realtime/bus";
+import { oncePerEvent } from "@/lib/realtime/frame";
 import { memberUserIds, presence } from "@/lib/realtime/presence";
 import { TAB_ID_PATTERN } from "@/lib/realtime/tab";
 import { registerGuardedStream } from "@/lib/realtime/stream-guard";
@@ -31,10 +32,10 @@ interface RouteContext {
 }
 
 /** One server-sent event: the type is the event name, the whole event is the data. */
-function frame(event: RealtimeEvent): string {
+const frame = oncePerEvent((event: RealtimeEvent) => {
   const wire = toWire(event);
   return `event: ${wire.type}\ndata: ${JSON.stringify(wire)}\n\n`;
-}
+});
 
 /**
  * GET /api/servers/[id]/stream

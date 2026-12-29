@@ -14,6 +14,7 @@ import { dictionary, type Lang } from "@/i18n/dictionary";
 import type { ServerSettingsOk } from "@/lib/chat-page-data/types";
 import type { E2eeClient } from "@/lib/e2ee/client";
 import type { DeviceState } from "@/lib/e2ee/engine";
+import { pathTo } from "@/site/routes";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -346,6 +347,44 @@ describe("which settings pages open the device", () => {
     expect(text()).toContain(tr(lang).encryption.needsEncryptedApp);
     expect(text()).not.toContain(tr(lang).sealedChannels.starting);
     expect(requests).toEqual([]);
+  });
+});
+
+describe("the settings of a server with no history", () => {
+  const NONE = { messages: 0, files: 0, fileBytes: 0, editTrails: 0, reactions: 0, reportCopies: 0 };
+  const switched = { ...STATUS, enabledAt: "2026-12-25T10:00:00.000Z", frozen: true };
+  const empty = (status = STATUS) => settings({ cutover: { status, legacy: NONE, backupWindowDays: 7 } });
+  const section = () => host.querySelector(".server-encryption")!;
+
+  it.each(["en", "sv"] as const)("offers no switch before the names are sealed, in %s: it says they are sealed when the server is opened", async (lang) => {
+    for (const chat of [true, false]) {
+      act(() => root.unmount());
+      root = createRoot(host);
+      const open = vi.fn(async () => makeDevice().client);
+      view(empty(), chat ? open : undefined, lang);
+      await settle();
+      expect(section().querySelector("button, input")).toBeNull();
+      expect(section().textContent).toContain(tr(lang).encryption.namesPending);
+      expect(section().querySelector("a")?.getAttribute("href")).toBe(pathTo(lang, "server", { id: "s1" }));
+      expect(open).not.toHaveBeenCalled();
+    }
+  });
+
+  it("offers neither the switch nor a deletion once they are sealed", async () => {
+    view(empty(switched), async () => makeDevice().client);
+    await settle();
+    expect(section().querySelector("button, input")).toBeNull();
+    expect(section().textContent).toContain(tr("en").encryption.namesSealed);
+    expect(section().textContent).not.toContain(tr("en").encryption.frozenTitle);
+  });
+
+  it.each([
+    ["a readable file", { files: 1 }],
+    ["a copy of a reported text", { reportCopies: 1 }],
+  ])("keeps the switch for a server that holds %s and no message", async (_what, held) => {
+    view(settings({ cutover: { status: STATUS, legacy: { ...NONE, ...held }, backupWindowDays: 7 } }), async () => makeDevice().client);
+    await settle();
+    expect(button().textContent).toBe(tr("en").encryption.switchButton);
   });
 });
 

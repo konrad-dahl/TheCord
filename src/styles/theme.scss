@@ -10505,6 +10505,14 @@ input.sf-backup-input {
   color: var(--color-text-secondary);
 }
 
+// A server with no history: two short paragraphs, or one and a link, apart as the rest of the card is
+.encryption-settled {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-md);
+}
+
 .settings-subheading {
   margin: var(--space-xs) 0 0;
   font-size: var(--font-size-base);

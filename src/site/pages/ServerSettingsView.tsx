@@ -14,6 +14,7 @@ import ServerEncryptionPanel from "@/components/settings/ServerEncryptionPanel";
 import RestartEncryption from "@/components/settings/RestartEncryption";
 import { getT, type Lang } from "@/i18n/dictionary";
 import type { ServerSettingsOk } from "@/lib/chat-page-data/types";
+import { hasHistory } from "@/lib/server-names";
 import { pathTo } from "@/site/routes";
 
 /** What a person who may not open a server's settings reads: the same page whether the server exists or not. */
@@ -39,7 +40,7 @@ export function ServerSettingsNoAccess({ lang }: { lang: Lang }) {
 /**
  * A server's settings, drawn from its data (lib/chat-page-data/settings): the old page and the chat client draw this one body.
  * The moderation log pages by link (`?before=`), so the address of each page is the page's own. `openDevice` is given by the chat client
- * only, the page that runs the encryption: the owner's switch of a server that is not switched yet opens the person's device through it.
+ * only, the page that runs the encryption: the owner's switch of a server with history that is not switched yet opens the person's device through it.
  * The main origin's page gives none, and its switch button stays off.
  */
 export default function ServerSettingsView({ lang, data, openDevice }: { lang: Lang; data: ServerSettingsOk; openDevice?: OpenDevice }) {
@@ -109,7 +110,7 @@ export default function ServerSettingsView({ lang, data, openDevice }: { lang: L
             {t.encryption.title}
           </h2>
           <div className="settings-body">
-            {openDevice && !cutover.status.frozen ? (
+            {openDevice && !cutover.status.frozen && hasHistory(cutover.legacy) ? (
               <DeviceEncryptionPanel serverId={serverId} status={cutover.status} legacy={cutover.legacy} backupWindowDays={cutover.backupWindowDays} profile={data.viewerId} openDevice={openDevice} />
             ) : (
               <ServerEncryptionPanel serverId={serverId} status={cutover.status} legacy={cutover.legacy} backupWindowDays={cutover.backupWindowDays} />

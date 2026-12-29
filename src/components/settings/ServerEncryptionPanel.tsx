@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/i18n/I18nProvider";
 import { pathTo } from "@/site/routes";
 import { fetchWithReverification } from "@/lib/reverify-client";
+import { hasHistory } from "@/lib/server-names";
 import type { CutoverStatus, LegacyCounts } from "@/lib/legacy-cutover";
 import type { SwitchNamesOnWire } from "@/lib/sealed-names";
 
@@ -49,7 +50,9 @@ function sizeText(bytes: number): string {
  * The owner's two acts for the cut-over of a server to end-to-end encryption (POST /api/servers/[id]/e2ee/switch and .../purge).
  * Before the switch the panel says what it does and what will disappear, with the counts the page was made with, and the
  * button stays off until the owner has ticked that they understood. After the switch it says the earlier messages are frozen and
- * offers the deletion with the same confirmation; after the deletion it says when the backups roll over.
+ * offers the deletion with the same confirmation; after the deletion it says when the backups roll over. A server with no
+ * history has neither act: the owner's device seals its names when the server is opened (`sealNewServer`), and the panel says
+ * whether that has happened.
  */
 export default function ServerEncryptionPanel({ serverId, status, legacy, backupWindowDays, sealNames, afterSwitch, device }: ServerEncryptionPanelProps) {
   const router = useRouter();
@@ -132,6 +135,27 @@ export default function ServerEncryptionPanel({ serverId, status, legacy, backup
       </p>
     </div>
   );
+
+  // Nothing was written before the encryption, so there is nothing to switch by hand, freeze or delete
+  if (!status.purgedAt && !hasHistory(legacy)) {
+    return (
+      <div className="server-encryption encryption-settled">
+        {status.frozen ? (
+          <>
+            <p className="settings-lead">{status.enabledAt && e.switchedOn(when(status.enabledAt))}</p>
+            <p className="settings-lead">{e.namesSealed}</p>
+          </>
+        ) : (
+          <>
+            <p className="settings-lead">{e.namesPending}</p>
+            <Link href={pathTo(lang, "server", { id: serverId })} className="btn btn-secondary btn-sm">
+              {e.openToSeal}
+            </Link>
+          </>
+        )}
+      </div>
+    );
+  }
 
   if (!status.frozen) {
     return (

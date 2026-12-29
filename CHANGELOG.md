@@ -29,6 +29,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Changed
 
+- A server made on the encrypted service has its name and its channel's name sealed the first time its owner opens it, with nothing to press. So has an older server that holds no earlier messages, and the settings offer neither a switch. A server with earlier messages is switched by its owner as before.
 - The legal pages of the encrypted service apply from 29 December 2026, and every account is asked to accept the terms again. They now say that somebody under 18 needs a parent's or guardian's agreement, warn against sending pictures of child abuse, and are more exact about files, old direct messages, mail to the contact address and signing in with Google.
 - A contribution now gives the maintainer the right to change it, sublicense it and distribute it under other terms, and the pull request template asks for that to be accepted ([contributing](CONTRIBUTING.md#contributions-and-licensing)).
 - A release is built twice, signed and recorded in the public log before the server is asked to run it ([build verification](docs/build-verification.md)).

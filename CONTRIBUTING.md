@@ -83,6 +83,16 @@ To add a rule:
 3. Add a test per rule in `src/__tests__/rbac.test.ts`: one case that is allowed and the cases that are refused, written in the same BDD style as the tests there.
 4. Update the permission matrix in [docs/architecture.md](docs/architecture.md).
 
+### Licence texts
+
+The licence texts of the npm packages the app runs on are in [`public/licenses-npm.txt`](public/licenses-npm.txt), committed so that every build of a version holds the same one. Whenever dependencies change, update the list in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), run `pnpm install` and then this on Linux x64, the platform of the production image (the script reads the packages installed for your platform), and commit the file:
+
+```bash
+node scripts/third-party-licenses.mjs . public/licenses-npm.txt
+```
+
+The script prints what it could not find. For a shipped package that carries no licence file, save its text as `scripts/license-texts/<name, with + for />.txt` and run the script again.
+
 ### Input validation
 
 Input to the API is validated with the Zod schemas in `src/lib/validations`. Add or extend a schema when an endpoint takes new input.

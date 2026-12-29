@@ -306,6 +306,19 @@ describe("groups, commits and the epoch compare-and-swap", () => {
     expect((await call(welcomes.GET, "bob", { url: `${BASE}/welcomes?deviceId=${b.deviceId}` })).data.welcomes).toEqual([]);
   });
 
+  it("hands out a new welcome past any number of older ones for groups that were closed", async () => {
+    const { b, groupId } = await pair();
+    const { e2eeGroup, e2eeGroupMember, e2eeWelcome } = db.current.tables;
+    for (let i = 0; i < 60; i++) {
+      const stale = randomUUID();
+      e2eeGroup.rows.push({ id: stale, serverId: "s1", channelId: null, closedAt: new Date(), closedChannelId: null, restartedAt: null });
+      e2eeGroupMember.rows.push({ groupId: stale, deviceId: b.deviceId, userId: people.bob.id });
+      e2eeWelcome.rows.push({ id: randomUUID(), groupId: stale, deviceId: b.deviceId, epoch: BigInt(1), welcome: Buffer.from("old"), createdAt: new Date("2026-01-01T00:00:00Z") });
+    }
+    const waiting = await call(welcomes.GET, "bob", { url: `${BASE}/welcomes?deviceId=${b.deviceId}` });
+    expect(waiting.data.welcomes.map((w: { groupId: string }) => w.groupId)).toEqual([groupId]);
+  });
+
   it("lets exactly one of two commits made in the same epoch through, whatever order they arrive in", async () => {
     const { a, b, groupId } = await pair();
     // Adding someone else's device is for the admins of the server (see the rules of the commit route): both who commit here are

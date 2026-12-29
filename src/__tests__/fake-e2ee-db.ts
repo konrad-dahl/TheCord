@@ -18,7 +18,7 @@ const same = (a: unknown, b: unknown): boolean => {
 const order = (a: any, b: any) => (a instanceof Date ? a.getTime() - b.getTime() : Buffer.isBuffer(a) ? Buffer.compare(a, b) : a < b ? -1 : a > b ? 1 : 0); // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /** The relations to one row that a filter may go through (see `join`). */
-const RELATIONS = ["server", "channel", "closedChannel", "member"];
+const RELATIONS = ["server", "channel", "closedChannel", "member", "group"];
 
 function matches(row: Row, where: Row | undefined): boolean {
   if (!where) return true;
@@ -145,28 +145,37 @@ const now = () => new Date();
 
 export function createFakeE2eeDb() {
   let seq = 0;
+  /** A group with its devices, its server's members and its channel's list. */
+  const groupWithRelations = (group: Row): Row => {
+    const members: Row[] = tables.member.rows;
+    const listOf = (channelId: string) => ({ members: tables.channelMember.rows.filter((l) => l.channelId === channelId).map((l) => ({ ...l, member: members.find((m) => m.id === l.memberId) ?? null })) });
+    return {
+      ...group,
+      members: tables.e2eeGroupMember.rows.filter((m) => m.groupId === group.id),
+      server: group.serverId ? { members: members.filter((m) => m.serverId === group.serverId) } : null,
+      channel: group.channelId ? listOf(group.channelId) : null,
+      closedChannel: group.closedChannelId ? listOf(group.closedChannelId) : null,
+    };
+  };
   const tables = {
     e2eeDevice: table({ unique: [["id"]], defaults: () => ({ createdAt: now(), revokedAt: null }) }),
     e2eeKeyPackage: table({ unique: [["id"], ["ref"]], defaults: () => ({ id: randomUUID(), lastResort: false, claimedAt: null, createdAt: now() }) }),
     e2eeGroup: table({
       unique: [["id"]],
       defaults: () => ({ id: randomUUID(), serverId: null, channelId: null, closedAt: null, closedChannelId: null, restartedAt: null, firstSeq: BigInt(0), unstoredById: null, epoch: BigInt(0), nextSeq: BigInt(0), createdAt: now() }),
-      // What `groupFor` asks through: the group's devices, its server's members and its channel's list
-      join: (group): Row => {
-        const members: Row[] = tables.member.rows;
-        const listOf = (channelId: string) => ({ members: tables.channelMember.rows.filter((l) => l.channelId === channelId).map((l) => ({ ...l, member: members.find((m) => m.id === l.memberId) ?? null })) });
-        return {
-          ...group,
-          members: tables.e2eeGroupMember.rows.filter((m) => m.groupId === group.id),
-          server: group.serverId ? { members: members.filter((m) => m.serverId === group.serverId) } : null,
-          channel: group.channelId ? listOf(group.channelId) : null,
-          closedChannel: group.closedChannelId ? listOf(group.closedChannelId) : null,
-        };
-      },
+      // What `groupFor` asks through (`groupWithRelations`)
+      join: (group) => groupWithRelations(group),
     }),
     e2eeGroupMember: table({ unique: [["groupId", "deviceId"]], defaults: () => ({ cursorSeq: BigInt(0), cursorEpoch: BigInt(0), createdAt: now() }) }),
     e2eeCommit: table({ unique: [["groupId", "epoch"]], defaults: () => ({ createdAt: now() }) }),
-    e2eeWelcome: table({ unique: [["id"], ["groupId", "deviceId", "epoch"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
+    e2eeWelcome: table({
+      unique: [["id"], ["groupId", "deviceId", "epoch"]],
+      defaults: () => ({ id: randomUUID(), createdAt: now() }),
+      join: (welcome): Row => {
+        const group = tables.e2eeGroup.rows.find((g) => g.id === welcome.groupId);
+        return { ...welcome, group: group ? groupWithRelations(group) : null };
+      },
+    }),
     e2eeMessage: table({ unique: [["id"], ["groupId", "seq"], ["groupId", "clientId"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
     e2eeBlob: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
     e2eePendingJoin: table({ unique: [["id"], ["groupId", "deviceId"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),

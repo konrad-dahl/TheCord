@@ -35,11 +35,12 @@ export const POST = guardMutation(async function POST(req: NextRequest) {
     if (!validation.success) return NextResponse.json({ error: validation.error.issues[0].message }, { status: 400 });
     const { email, lang } = validation.data;
 
-    // One row per address: a repeat is not an error and does not touch the first
-    await prisma.waitlistSignup.upsert({
-      where: { email },
-      update: {},
-      create: { email, lang, consentVersion: WAITLIST_CONSENT_VERSION },
+    // One row per address: a repeat is not an error and does not touch the first. The insert is one ON CONFLICT DO
+    // NOTHING statement: an upsert with an empty update looks first and inserts after, and the second of two sign-ups
+    // then fails on the unique index.
+    await prisma.waitlistSignup.createMany({
+      data: [{ email, lang, consentVersion: WAITLIST_CONSENT_VERSION }],
+      skipDuplicates: true,
     });
     return NextResponse.json({ ok: true });
   } catch (error) {

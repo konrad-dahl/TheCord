@@ -12,14 +12,35 @@ const { counters, rows } = await vi.hoisted(async () => {
 
 vi.mock("@/lib/prisma", async () => {
   const { withRateCounters } = await import("./fake-rate-counters");
+  type Signup = { email: string; lang: string; consentVersion: string };
+  const taken = () => Object.assign(new Error("Unique constraint failed on the fields: (`email`)"), { code: "P2002" });
+  const insert = (create: Signup) => {
+    const made = { id: `w${rows.length + 1}`, ...create, createdAt: new Date() };
+    rows.push(made);
+    return made;
+  };
   const waitlistSignup = {
-    // The real table has a unique key on the address: an upsert with an empty update leaves the first row as it was
-    upsert: vi.fn(async ({ where, create }: { where: { email: string }; create: { email: string; lang: string; consentVersion: string } }) => {
+    // As Prisma runs an upsert with an empty update: it looks first and inserts after, so two at once can both find
+    // nothing and the second insert meets the unique index on the address
+    upsert: vi.fn(async ({ where, create }: { where: { email: string }; create: Signup }) => {
       const found = rows.find((r) => r.email === where.email);
       if (found) return found;
-      const made = { id: `w${rows.length + 1}`, ...create, createdAt: new Date() };
-      rows.push(made);
-      return made;
+      await Promise.resolve();
+      if (rows.some((r) => r.email === where.email)) throw taken();
+      return insert(create);
+    }),
+    // One INSERT ... ON CONFLICT DO NOTHING: a row that is already there is skipped, however many ask at once
+    createMany: vi.fn(async ({ data, skipDuplicates }: { data: Signup[]; skipDuplicates?: boolean }) => {
+      let count = 0;
+      for (const row of data) {
+        if (rows.some((r) => r.email === row.email)) {
+          if (skipDuplicates) continue;
+          throw taken();
+        }
+        insert(row);
+        count++;
+      }
+      return { count };
     }),
   };
   return { prisma: withRateCounters({ waitlistSignup }, counters) };
@@ -67,6 +88,15 @@ describe("a sign-up", () => {
     expect(await again.json()).toEqual(await first.json());
     expect(rows).toHaveLength(1);
     expect(rows[0].lang).toBe("sv");
+  });
+
+  it("answers 200 to the same sign-up sent several times at once, and stores one row", async () => {
+    // None of them finds a row: this is the first time the address signs up
+    const all = await Promise.all([post(good), post(good), post(good)]);
+
+    expect(all.map((res) => res.status)).toEqual([200, 200, 200]);
+    for (const res of all) expect(await res.json()).toEqual({ ok: true });
+    expect(rows).toHaveLength(1);
   });
 
   it("sets no cookie, and sends no mail", async () => {
@@ -121,7 +151,7 @@ describe("the honeypot", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     expect(rows).toHaveLength(0);
-    expect(prisma.waitlistSignup.upsert).not.toHaveBeenCalled();
+    expect(prisma.waitlistSignup.createMany).not.toHaveBeenCalled();
   });
 
   it("an empty hidden field is what a person sends, and is stored", async () => {

@@ -123,6 +123,7 @@ interface ChatContainerProps {
     empty: { title: string; text: string };
     hint: string;
     blockedNote: string | null;
+    blockedAlert?: boolean;
     /** Set for an encrypted conversation: send, edit and delete go through the device, and no files are attached. */
     sealed?: SealedDirect;
   };
@@ -422,6 +423,7 @@ export default function ChatContainer({
           hint={direct?.hint ?? sealedHint}
           draftScope={draftScopeOf(currentMember.user.id, channelId, !!direct)}
           blockedNote={direct?.blockedNote ?? closedNote ?? timeoutNote ?? legacyNote}
+          blockedAlert={direct?.blockedAlert}
         />
       </div>
 

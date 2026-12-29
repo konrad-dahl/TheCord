@@ -541,9 +541,10 @@ function ConversationPane({
       empty: { title: t.direct.chatEmptyTitle, text: t.direct.chatEmptyText(otherName) },
       hint: t.direct.sealedHint,
       blockedNote: canSend ? null : blockedNote,
+      blockedAlert: !canSend && status === "failed",
       sealed,
     }),
-    [conversationId, otherName, canSend, blockedNote, sealed, t],
+    [conversationId, otherName, canSend, blockedNote, status, sealed, t],
   );
   const viewerMember = useMemo(() => ({ id: viewer.id, role: "GUEST" as const, user: viewer }), [viewer]);
 

@@ -346,3 +346,23 @@ describe("taking a file out", () => {
     root = createRoot(container);
   });
 });
+
+describe("a note in place of the composer", () => {
+  const note = async (alert: boolean) => {
+    await act(async () =>
+      root.render(
+        <I18nProvider lang="en">
+          <DebugProvider>
+            <MessageInput userRole="GUEST" isRestricted={false} onSendMessage={async () => {}} blockedNote="Could not open it" blockedAlert={alert} />
+          </DebugProvider>
+        </I18nProvider>,
+      ),
+    );
+    return container.querySelector(".notice p")!;
+  };
+
+  it("is an alert when it reports a failure, and plain text otherwise", async () => {
+    expect((await note(true)).getAttribute("role")).toBe("alert");
+    expect((await note(false)).getAttribute("role")).toBeNull();
+  });
+});

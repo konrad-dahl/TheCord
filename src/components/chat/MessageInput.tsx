@@ -41,6 +41,8 @@ interface MessageInputProps {
   draftScope?: string;
   /** When set, the composer is replaced by this note: the person cannot send here now. */
   blockedNote?: string | null;
+  /** The note reports a failure, so a screen reader announces it */
+  blockedAlert?: boolean;
 }
 
 /** The "@" the caret is in the middle of, and where it starts. */
@@ -68,6 +70,7 @@ export default function MessageInput({
   onCancelReply,
   hint,
   blockedNote = null,
+  blockedAlert = false,
   draftScope,
 }: MessageInputProps) {
   const [content, setContent] = useState("");
@@ -203,7 +206,7 @@ export default function MessageInput({
     return (
       <div className="notice">
         <Icon name="lock" />
-        <p>{blockedNote}</p>
+        <p role={blockedAlert ? "alert" : undefined}>{blockedNote}</p>
       </div>
     );
   }

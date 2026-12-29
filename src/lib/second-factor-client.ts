@@ -7,8 +7,8 @@ const BASE = "/api/user/second-factor";
 
 export type Reply<T = Record<string, unknown>> = { ok: true; status: number; data: T } | { ok: false; status: number; error: string; data: Record<string, unknown> };
 
-export async function post<T = Record<string, unknown>>(path: string, body: unknown = {}): Promise<Reply<T>> {
-  const response = await fetch(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+export async function post<T = Record<string, unknown>>(path: string, body: unknown = {}, send: typeof fetch = fetch): Promise<Reply<T>> {
+  const response = await send(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (response.ok) return { ok: true, status: response.status, data: data as T };
   return { ok: false, status: response.status, error: typeof data.error === "string" ? data.error : "failed", data };

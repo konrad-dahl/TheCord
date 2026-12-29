@@ -350,6 +350,39 @@ describe("registering a passkey", () => {
   });
 });
 
+describe("adding a passkey to an account that has a factor", () => {
+  const device = () => new FakeAuthenticator();
+  const registration = (challenge: string) => ({ name: "Another", credential: device().create(challenge) });
+  const stale = { status: 403, body: { error: "reverification_required" } };
+
+  it.each([
+    ["an authenticator app", async () => void (await enrolTotp())],
+    ["a passkey", async () => void (await registerPasskey())],
+  ])("needs a proof younger than ten minutes when the factor is %s", async (_name, enrol) => {
+    await enrol();
+    const before = db.passkey.rows.length;
+    advance(10 * 60_000);
+    expect(await call(REGISTER_OPTIONS)).toMatchObject(stale);
+    expect(db.webauthnChallenge.rows.filter((row: { purpose: string }) => row.purpose === "register")).toHaveLength(0);
+    expect(await call(REGISTER_VERIFY, registration("x"))).toMatchObject(stale);
+    expect(db.passkey.rows).toHaveLength(before);
+  });
+
+  it("is refused at the second step too, and keeps the challenge for the retry", async () => {
+    const { secret } = await enrolTotp();
+    // The proof runs out of its ten minutes while the browser's dialog is open; the challenge has its own two
+    advance(9 * 60_000);
+    const options = await call(REGISTER_OPTIONS);
+    expect(options.status).toBe(200);
+    const late = registration(options.body.challenge);
+    advance(61_000);
+    expect(await call(REGISTER_VERIFY, late)).toMatchObject(stale);
+    expect(db.passkey.rows).toHaveLength(0);
+    expect((await call(VERIFY, { method: "code", code: codeFor(secret) })).status).toBe(200);
+    expect((await call(REGISTER_VERIFY, late)).status).toBe(201);
+  });
+});
+
 describe("a passkey as the second factor", () => {
   async function withPasskey(device = new FakeAuthenticator()) {
     await registerPasskey(device);

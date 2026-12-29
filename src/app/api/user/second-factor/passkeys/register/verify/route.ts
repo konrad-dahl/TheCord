@@ -4,7 +4,7 @@ import { getFactorUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { MAX_PASSKEYS, PASSKEY_NAME_MAX, relyingParty } from "@/lib/second-factor/config";
 import { recordFactorChange, requestOrigin } from "@/lib/second-factor/events";
-import { grantProof } from "@/lib/second-factor/gate";
+import { grantProof, requireFreshProof } from "@/lib/second-factor/gate";
 import { consumeChallenge } from "@/lib/second-factor/store";
 import { WebAuthnError, verifyRegistration } from "@/lib/second-factor/webauthn";
 import { b64urlField, readBody, unauthorized, withKeyCheck } from "@/lib/second-factor/route-helpers";
@@ -27,6 +27,8 @@ const bodySchema = z.object({
  * the origin and the relying party id have to be TheCord's) and stores the passkey: credential id, public key, signature
  * counter, transports, the two backup flags, and whether the PRF extension was offered. Up to ten per person. For a
  * person with no factor yet the session gets its proof now: a passkey is made with user verification, which is a factor shown.
+ * A person who already has one needs a proof younger than ten minutes here too (403 `reverification_required`), asked
+ * before the challenge is used up, so the same answer can be sent again with the new proof.
  * 400 for a challenge that is gone or expired, 403 for a response that does not check out, 409 for a passkey that is
  * already registered or the tenth+1. Writes PASSKEY_ADDED (with the passkey's name) once it is stored; the first factor of a
  * person is collected with what follows it into one mail.
@@ -35,6 +37,8 @@ export const POST = guardMutation(withKeyCheck(async function POST(request: Next
   const { user, session, hasFactor, refusal } = await getFactorUser(request.headers);
   if (refusal) return refusal;
   if (!user) return unauthorized();
+  const stale = hasFactor ? await requireFreshProof(user, request.headers) : null;
+  if (stale) return stale;
   const body = await readBody(request, bodySchema);
   if (!body.ok) return body.response;
 

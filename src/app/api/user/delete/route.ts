@@ -14,11 +14,10 @@ import { ownerRefusal, removeUserData } from "@/lib/account-delete";
  * the refusal (409 `owner_has_members`) for an owner of a server with other members, which is checked before anything
  * is deleted, Clerk's identity included.
  *
- * The Clerk-side delete fires first so a transient Clerk failure doesn't
- * leave the user in a state where their DB record is gone but Clerk still
- * lets them sign in. If Clerk delete fails (logged, 502), DB delete is skipped and the
- * caller can retry. (Direction 2: Clerk → DB via webhook on `user.deleted`,
- * not yet implemented.)
+ * TheCord's data goes first and the Clerk user last, so no failure leaves data here that no sign-in reaches. If the database
+ * delete fails, Clerk is not asked and nothing has changed (500): the person can try again. If Clerk fails after it (logged,
+ * 502 `sign_in_not_deleted`), the data is gone and only the sign-in is left: the person signs in again and deletes it once
+ * more. (Direction 2: Clerk → DB via webhook on `user.deleted`, not yet implemented.)
  *
  * Open to a person who has not accepted the current terms: it reads the user with getVerifiedUser. It needs a proof of the
  * second factor younger than ten minutes (403 `reverification_required`, which the client answers with its prompt and a
@@ -40,22 +39,19 @@ export const DELETE = guardMutation(async function DELETE(request: NextRequest) 
     const blocked = await ownerRefusal(user.id);
     if (blocked) return blocked;
 
-    // 1. Delete Clerk identity first
+    // 1. Delete the local data
+    await removeUserData(user);
+
+    // 2. Delete the Clerk identity
     // user.clerkId is the Clerk user id; demo users carry a mock- id and have no Clerk identity
     if (user.clerkId && user.clerkId.startsWith("user_")) {
       try {
         await deleteClerkUser(user.clerkId, { secretKey: process.env.CLERK_SECRET_KEY });
       } catch (clerkErr) {
-        console.error("Clerk delete failed:", clerkErr);
-        return NextResponse.json(
-          { error: "Failed to delete authentication identity" },
-          { status: 502 }
-        );
+        console.error("Data deleted, but the Clerk delete failed:", clerkErr);
+        return NextResponse.json({ error: "sign_in_not_deleted" }, { status: 502 });
       }
     }
-
-    // 2. Delete the local data
-    await removeUserData(user);
 
     return NextResponse.json({
       success: true,

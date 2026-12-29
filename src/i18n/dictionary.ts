@@ -17,7 +17,7 @@ export type LegalDoc = {
 const privacyEn: LegalDoc = {
   title: "Privacy policy",
   description: "What TheCord stores about you, why, for how long, and how to export or delete it.",
-  applies: "Applies from 2026-12-28",
+  applies: "Applies from 2026-12-29",
   sections: [
     {
       title: "In short",
@@ -154,7 +154,7 @@ const privacyEn: LegalDoc = {
         "The file also holds your security log: what happened to your account in the last 12 months (a sign-in from a new browser, a second step or a passkey added or removed, backup codes made, a backup code used, the second step locked after wrong codes, a session that ended), each with the kind, a short line such as the name of the browser or of a passkey, and the time. You read the same list under Settings. Nobody else reads it.",
         "There you can also delete your data on TheCord and keep the sign-in, or delete the shared sign-in too. This happens in this order:",
         [
-          "If you delete the shared sign-in too, we first delete you at Clerk. If that fails the deletion stops and nothing has been removed here, so you can try again.",
+          "If you delete the shared sign-in too, everything below happens first and we delete you at Clerk last. If Clerk fails, your data here is already deleted and only the sign-in is left: sign in again and delete it once more, or write to [contact@konradsystems.se](mail).",
           "We delete your account, your memberships, your notification settings, your limit counters, your read markers, your reactions, the bans and time-outs you are under and the links that record who a message mentions, and every file you uploaded, from the database and from the server's disk.",
           "A server you own is deleted with its messages, files and icon when you are the only member in it. While it has other members the deletion stops, with a list of those servers and a link to each one's settings: hand the server over to another member, or delete it there, and then delete the account. Your profile picture is deleted with your account.",
           "Your messages in other servers stay with their text but without any link to you, and show as Deleted user; the files you attached to them are deleted with the account. After that you can no longer delete them yourself. The owner and the moderators of the server still can, one by one. Ask them, or write to us, and we assess each request. They go at the latest when the server is deleted. If you want any of them gone, delete it first.",
@@ -568,7 +568,7 @@ const noticeEn: LegalDoc = {
 const privacySv: LegalDoc = {
   title: "Integritetspolicy",
   description: "Vad TheCord sparar om dig, varför, hur länge och hur du exporterar eller raderar det.",
-  applies: "Gäller från 2026-12-28",
+  applies: "Gäller från 2026-12-29",
   sections: [
     {
       title: "I korthet",
@@ -705,7 +705,7 @@ const privacySv: LegalDoc = {
         "Filen innehåller också din säkerhetslogg: vad som hänt med ditt konto de senaste 12 månaderna (en inloggning från en ny webbläsare, ett andra steg eller en passkey som lagts till eller tagits bort, reservkoder som skapats, en reservkod som använts, andra steget som låsts efter felaktiga koder, en session som tagit slut), var och en med slag, en kort rad som webbläsarens eller en passkeys namn och tidpunkt. Samma lista läser du under Inställningar. Ingen annan läser den.",
         "Där kan du också radera dina uppgifter på TheCord och behålla inloggningen, eller radera även den gemensamma inloggningen. Det sker i den här ordningen:",
         [
-          "Raderar du även den gemensamma inloggningen raderar vi dig först hos Clerk. Misslyckas det stoppas raderingen och inget har tagits bort hos oss, så du kan försöka igen.",
+          "Raderar du även den gemensamma inloggningen sker allt nedan först och vi raderar dig hos Clerk sist. Misslyckas det hos Clerk är dina uppgifter här redan raderade och bara inloggningen finns kvar: logga in igen och radera den en gång till, eller skriv till [contact@konradsystems.se](mail).",
           "Vi raderar ditt konto, dina medlemskap, dina aviseringsinställningar, dina gränsräknare, dina läsmarkörer, dina reaktioner, de bannlysningar och tystningar du står under och kopplingarna som visar vem ett meddelande nämner, och varje fil du har laddat upp, ur databasen och från serverns disk.",
           "En server du äger raderas med sina meddelanden, filer och sin ikon när du är den enda medlemmen i den. Har servern andra medlemmar stoppas raderingen, med en lista över de servrarna och en länk till var och ens inställningar: lämna över servern till en annan medlem, eller radera den där, och radera sedan kontot. Din profilbild raderas med kontot.",
           "Dina meddelanden i andra servrar blir kvar med sin text men utan koppling till dig, och visas som Raderad användare; filerna du bifogade till dem raderas med kontot. Därefter kan du inte längre radera dem själv. Serverns ägare och moderatorer kan det fortfarande, ett och ett. Be dem, eller skriv till oss, så prövar vi varje begäran. De försvinner senast när servern raderas. Vill du bli av med något av dem, radera det först.",
@@ -1340,6 +1340,7 @@ const en = {
     deleteSignInWarning: "You are signed out of TheCord, Volonto, Dial-In and Drone Delights.",
     irreversible: "This cannot be undone",
     keepAccount: "Keep account",
+    deleteSignInLeft: "Your data on TheCord is deleted, but the shared sign-in is not. Sign out, sign in again and delete the shared sign-in once more, or write to contact@konradsystems.se.",
     deleting: "Deleting...",
     deleteEverything: "Delete everything",
     deleteFailed: "The account was not deleted. Try again.",
@@ -2492,6 +2493,7 @@ const sv: Dict = {
     deleteEverything: "Radera allt",
     deleteFailed: "Kontot raderades inte. Försök igen.",
     deleteBlockedTitle: "Lämna över eller radera de här servrarna först",
+    deleteSignInLeft: "Dina uppgifter på TheCord är raderade, men inte den delade inloggningen. Logga ut, logga in igen och radera den delade inloggningen en gång till, eller skriv till contact@konradsystems.se.",
     deleteBlockedText: "Du äger servrar med andra medlemmar, och de skulle raderas tillsammans med ditt konto. Lämna över var och en till en annan medlem, eller radera den, och radera sedan ditt konto.",
     deleteBlockedMembers: (count) => (count === 1 ? "1 annan medlem" : `${count} andra medlemmar`),
     deleteBlockedOpen: (name) => `Öppna inställningarna för ${name}`,

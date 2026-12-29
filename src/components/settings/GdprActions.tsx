@@ -6,7 +6,7 @@ import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
 import { pathTo } from "@/site/routes";
 import { fetchWithReverification } from "@/lib/reverify-client";
-import { SignOutNow } from "@/components/auth/SignOutButton";
+import SignOutButton, { SignOutNow } from "@/components/auth/SignOutButton";
 
 /** The two deletions: `data` removes what TheCord holds and keeps the shared sign-in, `signIn` deletes that too. */
 type Choice = "data" | "signIn";
@@ -18,6 +18,8 @@ export default function GdprActions() {
   // Which deletion is being confirmed, one at a time
   const [confirming, setConfirming] = useState<Choice | null>(null);
   const [dataDeleted, setDataDeleted] = useState(false);
+  // Deleting the sign-in too got as far as the data: what is left is the sign-in, and nothing more can be asked from this session
+  const [signInLeft, setSignInLeft] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The servers the account owns that have other members: it is not deleted until each is handed over or deleted
   const [blocking, setBlocking] = useState<{ id: string; name: string; otherMembers: number }[]>([]);
@@ -80,6 +82,15 @@ export default function GdprActions() {
           return;
         }
       }
+      if (response.status === 502) {
+        const data = await response.json().catch(() => ({}));
+        if (data.error === "sign_in_not_deleted") {
+          // The buttons stay off: the rows that would answer them are gone
+          setSignInLeft(true);
+          setConfirming(null);
+          return;
+        }
+      }
       if (!response.ok) {
         throw new Error("Deletion failed");
       }
@@ -123,6 +134,14 @@ export default function GdprActions() {
           {error}
         </p>
       )}
+      {signInLeft && (
+        <div className="danger-panel" role="alert">
+          <p className="gdpr-text">{t.settings.deleteSignInLeft}</p>
+          <div className="gdpr-actions">
+            <SignOutButton />
+          </div>
+        </div>
+      )}
 
       <section className="settings-section" aria-labelledby="settings-export">
         <h2 id="settings-export" className="settings-heading">{t.settings.yourData}</h2>
@@ -130,7 +149,7 @@ export default function GdprActions() {
           <p className="gdpr-text">
             {t.settings.exportText}
           </p>
-          <button onClick={handleExportData} disabled={isExporting} className="btn btn-secondary">
+          <button onClick={handleExportData} disabled={isExporting || signInLeft} className="btn btn-secondary">
             {isExporting ? t.settings.exporting : t.settings.exportButton}
           </button>
         </div>

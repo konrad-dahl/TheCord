@@ -68,7 +68,7 @@ describe("DELETE /api/user/delete", () => {
     expect(listStreams().map((s) => s.personId)).toEqual(["bob"]);
   });
 
-  it("closes nothing when Clerk refuses the deletion and the person is still here", async () => {
+  it("closes the streams all the same when Clerk refuses the deletion, since the data is gone", async () => {
     vi.mocked(deleteClerkUser).mockRejectedValueOnce(new Error("down"));
     vi.spyOn(console, "error").mockImplementation(() => {});
     const closed: string[] = [];
@@ -76,6 +76,6 @@ describe("DELETE /api/user/delete", () => {
     db.users.find((u) => u.id === "alice")!.clerkId = "user_alice";
     const res = await DELETE_ACCOUNT(new NextRequest("http://localhost/api/user/delete", { method: "DELETE" }));
     expect(res.status).toBe(502);
-    expect(closed).toEqual([]);
+    expect(closed).toEqual(["alice:s1:server"]);
   });
 });

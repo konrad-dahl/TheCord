@@ -98,5 +98,8 @@ export async function removeUserData(user: Pick<User, "id" | "avatarId" | "email
     if (member.userId !== user.id) endStreams(member.userId, { serverId: member.serverId });
   }
   endStreams(user.id);
-  if (e2eeGroupIds.length > 0) await announceRemovals({ groupIds: e2eeGroupIds });
+  // The rows are gone by now: a failure to tell the admins must not stop what the caller still has to do (the sign-in)
+  if (e2eeGroupIds.length > 0) {
+    await announceRemovals({ groupIds: e2eeGroupIds }).catch((error) => console.error("Failed to announce the removals of a deleted account:", error));
+  }
 }

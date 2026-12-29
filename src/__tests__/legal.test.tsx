@@ -42,7 +42,7 @@ describe("legal texts", () => {
   it("apply from the terms version in both languages, one date for every page but the privacy policy and the accessibility statement, which have their own", () => {
     for (const lang of langs) {
       for (const [name, doc] of pages(lang)) {
-        const own: Record<string, string> = { privacy: "2026-12-28", accessibility: "2026-12-29" };
+        const own: Record<string, string> = { privacy: "2026-12-29", accessibility: "2026-12-29" };
         expect(doc.applies, `${lang} ${name}`).toContain(own[name] ?? TERMS_VERSION);
       }
     }

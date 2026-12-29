@@ -85,4 +85,16 @@ describe.each(["en", "sv"] as const)("the deletion section (%s)", (lang) => {
     expect(container.textContent).toContain(t.deleteFailed);
     expect(clerk.signOut).not.toHaveBeenCalled();
   });
+
+  it("says what is left when the data is gone and the sign-in is not, and takes no further press", async () => {
+    request.mockResolvedValue(new Response(JSON.stringify({ error: "sign_in_not_deleted" }), { status: 502 }));
+    render(lang);
+    await press(t.deleteButton);
+    await press(t.deleteEverything);
+    expect(container.textContent).toContain(t.deleteSignInLeft);
+    expect(container.textContent).not.toContain(t.deleteFailed);
+    expect(button(t.deleteButton)!.disabled).toBe(true);
+    expect(button(t.exportButton)!.disabled).toBe(true);
+    expect(button(dictionary[lang].termsGate.signOut)).toBeDefined();
+  });
 });

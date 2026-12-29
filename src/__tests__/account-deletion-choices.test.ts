@@ -165,4 +165,31 @@ describe("delete the shared sign-in too", () => {
     expect(left()).toEqual(REMOVED_BY_BOTH);
     expect(deleteClerkUser).toHaveBeenCalledWith("user_alice", { secretKey: "sk_test" });
   });
+
+  it("asks Clerk only after the data is gone", async () => {
+    vi.mocked(deleteClerkUser).mockImplementationOnce(async () => {
+      expect(left()).toEqual(REMOVED_BY_BOTH);
+    });
+    expect(await deleteSignIn()).toBe(200);
+    expect(deleteClerkUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the sign-in and the data as they were when the database fails, so it can be tried again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const before = left();
+    db.prisma.member.findMany.mockRejectedValueOnce(new Error("the database is gone"));
+    expect(await deleteSignIn()).toBe(500);
+    expect(left()).toEqual(before);
+    expect(deleteClerkUser).not.toHaveBeenCalled();
+  });
+
+  it("says that only the sign-in is left when Clerk fails after the data", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(deleteClerkUser).mockRejectedValueOnce(new Error("Clerk is down"));
+    session.userId = "alice";
+    const res = await DELETE_SIGN_IN(new NextRequest("http://localhost/api/user/delete", { method: "DELETE" }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: "sign_in_not_deleted" });
+    expect(left()).toEqual(REMOVED_BY_BOTH);
+  });
 });

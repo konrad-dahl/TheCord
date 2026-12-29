@@ -20,7 +20,7 @@ describe("TERMS_VERSION", () => {
   });
 
   it.each(langs)("is older than the date the %s privacy policy applies from, which moved without asking anyone again", (lang) => {
-    expect(dateIn(dictionary[lang].privacy.applies)).toBe("2026-12-28");
+    expect(dateIn(dictionary[lang].privacy.applies)).toBe("2026-12-29");
   });
 
   it.each(langs)("equals the date every other %s legal page applies from, so one date holds for those", (lang) => {

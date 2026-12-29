@@ -1,4 +1,3 @@
-import "./tmp-look-shim";
 import { E2eeApi } from "./api";
 import { HttpFileTransport } from "./dm-http";
 import { E2eeEngine } from "./engine";

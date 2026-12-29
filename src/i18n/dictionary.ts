@@ -254,7 +254,7 @@ const termsEn: LegalDoc = {
     {
       title: "Account and sign-in",
       blocks: [
-        "To use TheCord you sign in through Clerk, with Google. Your account in TheCord is created at the first thing you save, when you start setting up your second step. The account is personal, and you are responsible for the details being your own and for your sign-in. You must be at least 13 years old to use TheCord.",
+        "To use TheCord you sign in through Clerk, with Google. Your account in TheCord is created at the first thing you save, when you start setting up your second step. The account is personal, and you are responsible for the details being your own and for your sign-in. You must be at least 13 years old to use TheCord. If you are under 18, your parent or guardian must have agreed to these terms before you accept them.",
         "After Clerk has signed you in, TheCord asks for its own second step, an authenticator app or a passkey, before the app opens. It protects your account in TheCord alone, and you are responsible for keeping it, and your backup codes, to yourself.",
         "You accept these terms on the screen that comes after your first sign-in: you tick the box for the terms, confirm your age and press Accept and continue. We ask you again when the terms change in a way that matters. How we handle personal data is described in the [privacy policy](privacy).",
       ],
@@ -805,7 +805,7 @@ const termsSv: LegalDoc = {
     {
       title: "Konto och inloggning",
       blocks: [
-        "För att använda TheCord loggar du in via Clerk, med Google. Ditt konto i TheCord skapas vid det första du sparar, när du börjar lägga upp ditt andra steg. Kontot är personligt, och du ansvarar för att uppgifterna är dina egna och för din inloggning. Du måste ha fyllt 13 år för att använda TheCord.",
+        "För att använda TheCord loggar du in via Clerk, med Google. Ditt konto i TheCord skapas vid det första du sparar, när du börjar lägga upp ditt andra steg. Kontot är personligt, och du ansvarar för att uppgifterna är dina egna och för din inloggning. Du måste ha fyllt 13 år för att använda TheCord. Är du under 18 år måste din vårdnadshavare ha godkänt de här villkoren innan du godkänner dem.",
         "När Clerk har loggat in dig ber TheCord om sitt eget andra steg, en autentiseringsapp eller en passkey, innan appen öppnas. Det skyddar ditt konto i TheCord och bara där, och du ansvarar för att hålla det, och dina reservkoder, för dig själv.",
         "Du godkänner de här villkoren på skärmen som kommer efter din första inloggning: du kryssar i rutan för villkoren, bekräftar din ålder och trycker på Godkänn och fortsätt. Vi frågar dig igen när villkoren ändras på ett sätt som spelar roll. Hur vi behandlar personuppgifter beskrivs i [integritetspolicyn](privacy).",
       ],
@@ -1608,7 +1608,7 @@ const en = {
     termsBetween: " and I have read the ",
     privacyLink: "privacy policy",
     opensInNewTab: "(opens in a new tab)",
-    age: "I am at least 13 years old",
+    age: "I am at least 13, and if I am under 18 my parent or guardian has agreed",
     accept: "Accept and continue",
     saving: "Saving...",
     signOut: "Sign out",
@@ -2717,7 +2717,7 @@ const sv: Dict = {
     termsBetween: " och har läst ",
     privacyLink: "integritetspolicyn",
     opensInNewTab: "(öppnas i en ny flik)",
-    age: "Jag har fyllt 13 år",
+    age: "Jag har fyllt 13 år, och är jag under 18 har min vårdnadshavare sagt ja",
     accept: "Godkänn och fortsätt",
     saving: "Sparar...",
     signOut: "Logga ut",
@@ -3509,7 +3509,7 @@ const svErrors: Record<string, string> = {
   "Failed to remove reaction": "Reaktionen kunde inte tas bort",
   "Unknown error": "Okänt fel",
   "You must accept the terms": "Du måste godkänna användarvillkoren",
-  "You must confirm that you are at least 13 years old": "Du måste bekräfta att du har fyllt 13 år",
+  "You must confirm that you are at least 13, and if you are under 18 that your parent or guardian has agreed": "Du måste bekräfta att du har fyllt 13 år, och är du under 18 att din vårdnadshavare har sagt ja",
   "Terms version is required": "Villkorens version saknas",
   "The terms have changed. Reload to read the current version.": "Villkoren har ändrats. Ladda om sidan för att läsa den nya versionen.",
   "Failed to record acceptance": "Godkännandet kunde inte sparas",

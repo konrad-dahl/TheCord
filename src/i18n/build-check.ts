@@ -222,7 +222,7 @@ const sv: CodeCheckText = {
     {
       title: "Strax efter en ny version",
       paragraphs: [
-        "Innan vår server ombeds köra en ny version bygger datorer hos GitHub den två gånger från den öppna källkoden. Den signeras bara om båda byggena blir likadana. Signaturen kan nå servern en kort stund efter den nya versionen. Under tiden fortsätter chatten att köra och ingen larmas.",
+        "Innan vår server ombeds köra en ny version bygger datorer hos GitHub den två gånger från den offentliga källkoden. Den signeras bara om båda byggena blir likadana. Signaturen kan nå servern en kort stund efter den nya versionen. Under tiden fortsätter chatten att köra och ingen larmas.",
         "Gränsen är 15 minuter. Har signaturen inte kommit då stoppar servern chatten och kontrollen utifrån slår larm.",
       ],
     },

@@ -191,15 +191,28 @@ async function mount(person: Who, options: { browser?: string; active?: boolean;
   };
 }
 
-/** Lets what the page started finish: the worker, the routes, the stream. */
+/** Aborts when the running test is out of time. */
+let timeUp: AbortSignal;
+
+/**
+ * Lets what the page started finish: the worker, the routes, the stream. It waits for the condition itself, not for a number
+ * of rounds, since a loaded machine takes longer for the same work. The test's time limit is the only limit, and reaching it
+ * says what never came.
+ */
 async function settle(until: () => boolean | Promise<boolean>, what: string) {
-  for (let i = 0; i < 400; i++) {
-    if (await until()) return;
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 25));
-    });
+  const signal = timeUp;
+  const report = () => console.error(`Never reached: ${what}\n${document.body.textContent}`);
+  signal.addEventListener("abort", report, { once: true });
+  try {
+    while (!(await until())) {
+      signal.throwIfAborted();
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 25));
+      });
+    }
+  } finally {
+    signal.removeEventListener("abort", report);
   }
-  throw new Error(`Never reached: ${what}\n${document.body.textContent}`);
 }
 const text = () => document.body.textContent ?? "";
 const button = (label: string | RegExp) => [...document.querySelectorAll("button")].find((b) => (typeof label === "string" ? b.textContent?.includes(label) : label.test(b.textContent ?? "")));
@@ -237,7 +250,8 @@ async function setUp(person: Who) {
   return key;
 }
 
-beforeEach(() => {
+beforeEach(({ signal }) => {
+  timeUp = signal;
   // jsdom has no Web Crypto of its own; the device wants the real one
   vi.stubGlobal("crypto", webcrypto);
   db.current = createFakeE2eeDb();

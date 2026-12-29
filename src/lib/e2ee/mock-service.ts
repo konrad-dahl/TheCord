@@ -460,11 +460,11 @@ export class MockE2eeService {
     if (!UUID.test(String(deviceId)) || !UUID.test(String(clientId)) || !Number.isInteger(epoch) || typeof ciphertext !== "string" || !ciphertext) return fail(400, "Invalid input");
     if (!this.live(user, deviceId) || !g.members.some((m) => m.deviceId === deviceId)) return fail(403, "That device is not in the group");
     const again = g.messages.find((m) => m.clientId === clientId);
-    if (again) return json({ id: again.id, seq: again.seq, epoch: again.epoch });
+    if (again) return json({ id: again.id, seq: again.seq, epoch: again.epoch, createdAt: again.createdAt });
     if (epoch !== g.epoch) return fail(409, "The group has moved on", { epoch: g.epoch });
     const m = { id: this.id(), seq: g.nextSeq++, epoch, clientId, ciphertext, createdAt: new Date().toISOString() };
     g.messages.push(m);
-    return json({ id: m.id, seq: m.seq, epoch: m.epoch }, 201);
+    return json({ id: m.id, seq: m.seq, epoch: m.epoch, createdAt: m.createdAt }, 201);
   }
 
   private pendingJoins(method: string, parts: string[], groupId: string, user: string, body: Json): Response {

@@ -61,7 +61,8 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * POST /api/e2ee/groups/[groupId]/messages { deviceId, epoch, clientId, ciphertext }
  * Stores one encrypted message and gives it the next number in the group. `epoch` is the epoch it was encrypted in: when the
  * group has moved on, 409 `epoch_stale` { epoch, commits } and the sender encrypts again in the new one. `clientId` makes sending idempotent: the
- * same id again answers 200 with the stored message and stores nothing. Answers 201 { id, seq, epoch }.
+ * same id again answers 200 with the stored message and stores nothing. Answers 201 { id, seq, epoch, createdAt }; `createdAt` is the time
+ * every device shows for the message.
  * A group of a server is under the rules of a plaintext send: a guest of a read-only server gets 403, and so does a person who
  * is timed out (`error: "timed_out"` with `until` and `reason`). The server cannot tell what a ciphertext is, so this holds for
  * everything sent to the group: an edit, a delete, a reaction and the messages a client sends by itself (its build, a name key).
@@ -94,7 +95,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     if (!(await mayMessageInGroup(groupId, user.id))) return refuse("You cannot message this person", 403);
     const answerWithStored = async () => {
       const stored = await prisma.e2eeMessage.findFirst({ where: { groupId, clientId } });
-      return stored ? NextResponse.json({ id: stored.id, seq: num(stored.seq), epoch: num(stored.epoch) }) : null;
+      return stored ? NextResponse.json({ id: stored.id, seq: num(stored.seq), epoch: num(stored.epoch), createdAt: stored.createdAt.toISOString() }) : null;
     };
     const again = await answerWithStored();
     if (again) return again;
@@ -122,10 +123,10 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
       const people = await prisma.e2eeGroupMember.findMany({ where: { groupId }, select: { userId: true } });
       const fit = await qualifying(prisma, group, people.map((p) => p.userId));
       const readers = people.map((p) => p.userId).filter((id) => fit.has(id));
-      publishToUsers(readers, { type: "e2ee.message", groupId, seq: num(stored.seq), epoch: num(stored.epoch), ciphertext: encodeBytes(stored.ciphertext) });
+      publishToUsers(readers, { type: "e2ee.message", groupId, seq: num(stored.seq), epoch: num(stored.epoch), ciphertext: encodeBytes(stored.ciphertext), createdAt: stored.createdAt.toISOString() });
       // A person with TheCord closed is told by Web Push, the same two words for everyone; only the people the sender's device named
       announceToClosedBrowsers({ group, senderId: user.id, notify: notify ?? [], readers: new Set(readers) });
-      return NextResponse.json({ id: stored.id, seq: num(stored.seq), epoch: num(stored.epoch) }, { status: 201 });
+      return NextResponse.json({ id: stored.id, seq: num(stored.seq), epoch: num(stored.epoch), createdAt: stored.createdAt.toISOString() }, { status: 201 });
     } catch (error) {
       if (error instanceof Refused) return error.response;
       if (isUniqueViolation(error)) {

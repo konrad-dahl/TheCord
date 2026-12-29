@@ -110,6 +110,19 @@ async function pair() {
   return { a, b, recoveryKey: first.recoveryKey!, joined };
 }
 
+describe("the time of a message", () => {
+  it("is the server's, on the sender's device and on the other person's", async () => {
+    const { a, b } = await pair();
+    const stored = new Date("2026-01-02T03:04:05.000Z");
+    const create = db.current.tables.e2eeMessage.create;
+    db.current.tables.e2eeMessage.create = (query) => create({ data: { ...query.data, createdAt: stored } });
+    const sent = await a.dm.send(CONVERSATION, { text: "what time is it" });
+    expect(sent.at).toBe(stored.getTime());
+    const received = await b.dm.receive(CONVERSATION);
+    expect(received.messages.map((m) => m.at)).toEqual([stored.getTime()]);
+  });
+});
+
 describe("opening a conversation", () => {
   it("makes a group, binds it, adds the other person, and the other person joins it from the welcome", async () => {
     const { a, joined } = await pair();

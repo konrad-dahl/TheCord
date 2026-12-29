@@ -251,6 +251,48 @@ describe("a channel's messages", () => {
     expect(texts(await c.channels.messages(S, GENERAL))).toEqual(["Thursday works for me"]);
   });
 
+  it("are not taken back to an older edit sent again, and a device whose clock is behind still edits", async () => {
+    const { a, b, c } = await world();
+    const groupId = (await c.groups())[0].groupId;
+    const sent = (await a.channels.send(S, GENERAL, { text: "first" })).message!;
+    // Signed by Alice's device with a clock an hour ahead of the one that edits next
+    const older: Body = { k: "edit", id: sent.id, ts: Date.now() + 3_600_000, ch: GENERAL, text: "second" };
+    const bytes = encodeBody(older);
+    const signed = await a.attest(groupId, bytes);
+    const envelope = sealEnvelope(signed.userId, bytes, signed.signature);
+    await a.send(groupId, envelope);
+    await a.channels.receive(S);
+    await b.channels.receive(S);
+    await c.channels.receive(S);
+    // Alice's own device did not take her raw send in (the group gives nothing back of its own), so Bob's view is the one to edit from
+    expect(texts(await b.channels.messages(S, GENERAL))).toEqual(["second"]);
+    // Carol sends Alice's signed edit again after a newer one has arrived
+    await raw(a, groupId, { k: "edit", id: sent.id, ts: Date.now() + 7_200_000, ch: GENERAL, text: "third" });
+    await c.send(groupId, envelope);
+    await b.channels.receive(S);
+    expect(texts(await b.channels.messages(S, GENERAL))).toEqual(["third"]);
+
+    // An edit made after one from a clock that runs ahead is still newer than it
+    const mine = (await a.channels.send(S, GENERAL, { text: "one" })).message!;
+    const clock = vi.spyOn(Date, "now").mockReturnValueOnce(Date.now() + 3_600_000);
+    await a.channels.edit(S, GENERAL, mine.id, "two");
+    clock.mockRestore();
+    await a.channels.edit(S, GENERAL, mine.id, "three");
+    await b.channels.receive(S);
+    expect(texts(await b.channels.messages(S, GENERAL))).toEqual(["third", "three"]);
+  });
+
+  it("are shown with the server's time, on the sender's device and on the others", async () => {
+    const { a, b } = await world();
+    const stored = new Date("2026-01-02T03:04:05.000Z");
+    const create = db.current.tables.e2eeMessage.create;
+    db.current.tables.e2eeMessage.create = (query) => create({ data: { ...query.data, createdAt: stored } });
+    const sent = (await a.channels.send(S, GENERAL, { text: "what time is it" })).message!;
+    expect(sent.at).toBe(stored.getTime());
+    await b.channels.receive(S);
+    expect((await b.channels.messages(S, GENERAL))[0].at).toBe(stored.getTime());
+  });
+
   it("keep each channel apart, and a message of one channel is not changed through another", async () => {
     const { a, b } = await world();
     const one = (await a.channels.send(S, GENERAL, { text: "in general" })).message!;

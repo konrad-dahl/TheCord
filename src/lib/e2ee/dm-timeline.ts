@@ -13,7 +13,7 @@ export interface StoredMessage {
   from: string;
   /** The number the server gave it in the group: the order. */
   seq: number;
-  /** The sender's clock, shown when the order is not enough; never used to decide anything. */
+  /** When the server stored it, shown when the order is not enough; never used to decide anything. */
   ts: number;
   text: string;
   reply?: Quote;
@@ -59,21 +59,26 @@ export const newConversation = (conversationId: string, groupId: string, partici
 
 export type Effect = "message" | "edit" | "delete" | "reaction" | "ignored";
 
-/** Applies one signed, parsed message of the conversation. `from` is the person whose signature was checked. */
-export function apply(state: ConversationState, from: string, seq: number, body: Body, index: SearchIndex, proof?: { content: string; signature: string }): Effect {
+/**
+ * Applies one signed, parsed message of the conversation. `from` is the person whose signature was checked, `at` when the
+ * server stored it: a new message is shown with that time, not with the sender's clock.
+ */
+export function apply(state: ConversationState, from: string, seq: number, body: Body, index: SearchIndex, proof?: { content: string; signature: string }, at?: number): Effect {
   if (!state.participants.includes(from)) return "ignored";
   // A body that names a channel is for a server's group (channels.ts), never for a conversation
   if ("ch" in body && body.ch !== undefined) return "ignored";
   switch (body.k) {
     case "msg": {
       if (state.messages[body.id] || state.deleted.includes(body.id)) return "ignored";
-      state.messages[body.id] = { id: body.id, from, seq, ts: body.ts, text: body.text, ...(body.reply ? { reply: body.reply } : {}), ...(body.files ? { files: body.files } : {}), ...(proof ? { proof } : {}), reactions: {} };
+      state.messages[body.id] = { id: body.id, from, seq, ts: at ?? body.ts, text: body.text, ...(body.reply ? { reply: body.reply } : {}), ...(body.files ? { files: body.files } : {}), ...(proof ? { proof } : {}), reactions: {} };
       index.add(body.id, body.text);
       return "message";
     }
     case "edit": {
       const target = state.messages[body.id];
       if (!target || target.from !== from) return "ignored";
+      // An edit no newer than the one the message has is an old one sent again: it does not take the text back
+      if (target.editedAt !== undefined && body.ts <= target.editedAt) return "ignored";
       index.remove(target.id, target.text);
       target.text = body.text;
       target.editedAt = body.ts;

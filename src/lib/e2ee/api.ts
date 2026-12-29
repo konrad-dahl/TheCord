@@ -228,11 +228,11 @@ export class E2eeApi {
   async messagesAfter(groupId: string, seq: number, limit = 100): Promise<{ epoch: number; messages: StoredMessage[]; hasMore: boolean }> {
     return (await this.call<{ epoch: number; messages: StoredMessage[]; hasMore: boolean }>("GET", `/groups/${groupId}/messages?after=${seq}&limit=${limit}`)).data;
   }
-  async postMessage(groupId: string, body: { deviceId: string; epoch: number; clientId: string; ciphertext: string; notify?: string[] }): Promise<{ ok: true; seq: number; epoch: number } | { ok: false; epoch: number }> {
+  async postMessage(groupId: string, body: { deviceId: string; epoch: number; clientId: string; ciphertext: string; notify?: string[] }): Promise<{ ok: true; seq: number; epoch: number; createdAt: string } | { ok: false; epoch: number }> {
     const where = `/groups/${groupId}/messages`;
-    const { status, data } = await this.call<{ seq: number; epoch: number; code?: string }>("POST", where, body, [409]);
+    const { status, data } = await this.call<{ seq: number; epoch: number; createdAt: string; code?: string }>("POST", where, body, [409]);
     if (data.code === "group_closed") throw new ApiError(status, data, `POST ${where}`);
-    return status === 409 ? { ok: false, epoch: data.epoch } : { ok: true, seq: data.seq, epoch: data.epoch };
+    return status === 409 ? { ok: false, epoch: data.epoch } : { ok: true, seq: data.seq, epoch: data.epoch, createdAt: data.createdAt };
   }
 
   /** Says how far this device has come in the group: the last message it has gone through and the epoch it is in. */

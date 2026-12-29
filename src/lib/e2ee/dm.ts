@@ -327,7 +327,7 @@ export class DirectMessages {
     // not pass a message that was not read here
     const cursor = (await this.engine.groups()).find((g) => g.groupId === conv.groupId)?.cursor ?? 0;
     const received = await this.engine.held(conv.groupId);
-    const parsed: { seq: number; from: string; content: Uint8Array; signature: Uint8Array; body: Body | null }[] = [];
+    const parsed: { seq: number; at?: number; from: string; content: Uint8Array; signature: Uint8Array; body: Body | null }[] = [];
     let top = 0;
     let rejected = 0;
     for (const r of received) {
@@ -338,18 +338,18 @@ export class DirectMessages {
       }
       try {
         const env = openEnvelope(r.plaintext);
-        parsed.push({ seq: r.seq, from: env.userId, content: env.body, signature: env.signature, body: null });
+        parsed.push({ seq: r.seq, at: r.at, from: env.userId, content: env.body, signature: env.signature, body: null });
       } catch (error) {
         if (!(error instanceof ProtocolError)) throw error;
         rejected++;
       }
     }
     const verdicts = parsed.length ? await this.engine.checkAttestations(conv.groupId, parsed.map((p) => ({ userId: p.from, content: p.content, signature: p.signature }))) : [];
-    const valid: { seq: number; from: string; body: Body; proof: { content: string; signature: string } }[] = [];
+    const valid: { seq: number; at?: number; from: string; body: Body; proof: { content: string; signature: string } }[] = [];
     parsed.forEach((p, i) => {
       if (!verdicts[i]) return void rejected++;
       try {
-        valid.push({ seq: p.seq, from: p.from, body: decodeBody(p.content), proof: { content: toB64u(p.content), signature: toB64u(p.signature) } });
+        valid.push({ seq: p.seq, at: p.at, from: p.from, body: decodeBody(p.content), proof: { content: toB64u(p.content), signature: toB64u(p.signature) } });
       } catch (error) {
         if (!(error instanceof ProtocolError)) throw error;
         rejected++;
@@ -360,7 +360,7 @@ export class DirectMessages {
       for (const v of valid) {
         if (v.seq <= state.applied) continue;
         // Only the other person's messages keep their signed bytes: they are what a report of one carries
-        if (apply(state, v.from, v.seq, v.body, index, v.from === me.userId ? undefined : v.proof) !== "ignored") n++;
+        if (apply(state, v.from, v.seq, v.body, index, v.from === me.userId ? undefined : v.proof, v.at) !== "ignored") n++;
       }
       state.applied = Math.max(state.applied, cursor, top);
       state.lastSeq = Math.max(state.lastSeq, state.applied);
@@ -620,13 +620,14 @@ export class DirectMessages {
     if ((await this.engine.contact(other)).status === "changed") throw new KeyChangedError(other);
   }
 
-  /** Signs, pads and sends a body to a group; answers its number. */
-  private async post(groupId: string, body: Body, notify: string[] = []): Promise<number> {
+  /** Signs, pads and sends a body to a group; answers its number and when the server stored it. */
+  private async post(groupId: string, body: Body, notify: string[] = []): Promise<{ seq: number; at?: number }> {
     // The same checks a receiver makes: a body this device would not take is never sent
     const checked = parseBody(JSON.parse(JSON.stringify(body)));
     const bytes = encodeBody(checked);
     const { userId, signature } = await this.engine.attest(groupId, bytes);
-    return (await this.engine.send(groupId, sealEnvelope(userId, bytes, signature), notify)).seq;
+    const { seq, at } = await this.engine.send(groupId, sealEnvelope(userId, bytes, signature), notify);
+    return { seq, at };
   }
 
   /** Sends a message; `files` are the references `attach` made. Answers the message as it now reads. */
@@ -649,10 +650,10 @@ export class DirectMessages {
     };
     // A new message alerts the other person's closed browsers (Web Push, content-free); an edit, a reaction or a delete alerts nobody
     const other = (await this.index()).conversations[conversationId]?.otherUserId;
-    const seq = await this.post(conv.groupId, body, other && other !== me.userId ? [other] : []);
+    const { seq, at } = await this.post(conv.groupId, body, other && other !== me.userId ? [other] : []);
     for (const f of files) await this.files?.sent(f.id);
     await this.updateLocal(conversationId, (state, index) => {
-      apply(state, me.userId, seq, body, index);
+      apply(state, me.userId, seq, body, index, undefined, at);
       state.own = [...(state.own ?? []), seq];
     });
     await this.markRead(conversationId, seq);
@@ -663,10 +664,13 @@ export class DirectMessages {
   async edit(conversationId: string, messageId: string, newText: string): Promise<void> {
     const me = await this.engine.whoami();
     const conv = await this.local(conversationId);
-    if (conv.messages[messageId]?.from !== me.userId) throw new DirectMessageError("Only the sender edits a message");
+    const message = conv.messages[messageId];
+    if (message?.from !== me.userId) throw new DirectMessageError("Only the sender edits a message");
     await this.requireKey(conversationId);
-    const body: Body = { k: "edit", id: messageId, ts: this.now(), text: cleanText(newText) };
-    const seq = await this.post(conv.groupId, body);
+    // Newer than the edit it replaces, even where this device's clock is behind the one that made that edit
+    const ts = Math.max(this.now(), (message.editedAt ?? 0) + 1);
+    const body: Body = { k: "edit", id: messageId, ts, text: cleanText(newText) };
+    const { seq } = await this.post(conv.groupId, body);
     await this.updateLocal(conversationId, (state, index) => {
       apply(state, me.userId, seq, body, index);
       state.own = [...(state.own ?? []), seq];
@@ -681,7 +685,7 @@ export class DirectMessages {
     if (message?.from !== me.userId) throw new DirectMessageError("Only the sender deletes a message");
     await this.requireKey(conversationId);
     const body: Body = { k: "del", id: messageId, ts: this.now() };
-    const seq = await this.post(conv.groupId, body);
+    const { seq } = await this.post(conv.groupId, body);
     await this.updateLocal(conversationId, (state, index) => {
       apply(state, me.userId, seq, body, index);
       state.own = [...(state.own ?? []), seq];
@@ -696,7 +700,7 @@ export class DirectMessages {
     if (!conv.messages[messageId]) throw new DirectMessageError("That message is not in this conversation");
     await this.requireKey(conversationId);
     const body: Body = { k: "react", id: messageId, ts: this.now(), emoji, on };
-    const seq = await this.post(conv.groupId, body);
+    const { seq } = await this.post(conv.groupId, body);
     await this.updateLocal(conversationId, (state, index) => {
       apply(state, me.userId, seq, body, index);
       state.own = [...(state.own ?? []), seq];

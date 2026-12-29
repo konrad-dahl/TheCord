@@ -73,6 +73,12 @@ const TRIES = 4;
 /** The words the message route refuses a guest of a read-only server with. */
 const NO_POSTING = "You do not have permission to post in this server";
 
+/** A time the server gave, in milliseconds; undefined when it gave none. */
+function serverTime(createdAt: string | undefined): number | undefined {
+  const at = Date.parse(createdAt ?? "");
+  return Number.isNaN(at) ? undefined : at;
+}
+
 /** The server's rules refusing a message (not a fault, and not the group having moved on), or null for any other failure. */
 function postRefusal(error: unknown): PostRefusedError | null {
   if (!(error instanceof ApiError) || error.status !== 403) return null;
@@ -109,6 +115,8 @@ interface InboxItem {
   epoch: number;
   /** The plaintext, base64url; null when the message could not be opened. */
   data: string | null;
+  /** When the server stored it, in milliseconds: the time it is shown with. */
+  at?: number;
   error?: string;
 }
 interface OutboxItem {
@@ -127,6 +135,7 @@ interface LateItem {
   groupId: string;
   clientId: string;
   seq: number;
+  at?: number;
   plaintext: string;
 }
 /** What this device first saw of a person's identity key, and whether the person compared safety numbers for it. */
@@ -202,11 +211,14 @@ export interface Delivered {
   seq: number;
   epoch: number;
   ciphertext: string;
+  createdAt?: string;
 }
 
 export interface Received {
   seq: number;
   epoch: number;
+  /** When the server stored it, in milliseconds. */
+  at?: number;
   /** The message, or null when it could not be opened (see `error`). */
   plaintext: Uint8Array | null;
   error?: string;
@@ -1612,11 +1624,12 @@ export class E2eeEngine {
   }
 
   /** Opens one message of the group in the device's epoch, into the inbox; a commit's epoch is taken before this. */
-  private take(s: Session, m: { groupId: string; seq: number; epoch: number; ciphertext: string }): void {
+  private take(s: Session, m: { groupId: string; seq: number; epoch: number; ciphertext: string; createdAt?: string }): void {
     const { groupId, seq, epoch } = m;
+    const at = serverTime(m.createdAt);
     try {
       const out = s.mls.process(utf8(groupId), fromB64u(m.ciphertext));
-      if (out[0] === KIND.application) s.meta.inbox.push({ groupId, seq, epoch, data: toB64u(out.subarray(1)) });
+      if (out[0] === KIND.application) s.meta.inbox.push({ groupId, seq, epoch, at, data: toB64u(out.subarray(1)) });
       // A commit is taken from the group's commits only, where the server's rules and this device's are held to it
       if (out[0] === KIND.commit || out[0] === KIND.removed) {
         s.mls.discard_staged();
@@ -1630,7 +1643,7 @@ export class E2eeEngine {
   private inbox(s: Session, groupId: string): Received[] {
     return s.meta.inbox
       .filter((i) => i.groupId === groupId)
-      .map((i) => ({ seq: i.seq, epoch: i.epoch, plaintext: i.data === null ? null : fromB64u(i.data), ...(i.error ? { error: i.error } : {}) }));
+      .map((i) => ({ seq: i.seq, epoch: i.epoch, at: i.at, plaintext: i.data === null ? null : fromB64u(i.data), ...(i.error ? { error: i.error } : {}) }));
   }
 
   /**
@@ -1742,9 +1755,10 @@ export class E2eeEngine {
   /**
    * Sends the messages waiting in the outbox of the group. A message the server's rules refuse is taken out, or it would stand in
    * front of everything after it; one the caller was told is waiting stays and goes on waiting. The refusal is thrown only for
-   * `sending`, the message the caller is in the middle of.
+   * `sending`, the message the caller is in the middle of. Answers when the server stored that one.
    */
-  private async drain(s: Session, groupId: string, sending?: string): Promise<void> {
+  private async drain(s: Session, groupId: string, sending?: string): Promise<number | undefined> {
+    let sentAt: number | undefined;
     const { api } = this.deps;
     const gm = this.group(s, groupId);
     const gid = utf8(groupId);
@@ -1772,7 +1786,9 @@ export class E2eeEngine {
         }
         if (result.ok) {
           s.meta.outbox = s.meta.outbox.filter((o) => o !== item);
-          if (item.waiting) s.meta.late.push({ groupId, clientId: item.clientId, seq: result.seq, plaintext: item.plaintext });
+          const at = serverTime(result.createdAt);
+          if (item.clientId === sending) sentAt = at;
+          if (item.waiting) s.meta.late.push({ groupId, clientId: item.clientId, seq: result.seq, at, plaintext: item.plaintext });
           else s.meta.sent[item.clientId] = result.seq;
           await this.save(s);
           break;
@@ -1783,12 +1799,13 @@ export class E2eeEngine {
         this.alive(gm);
       }
     }
+    return sentAt;
   }
 
   // ---- messages ----
 
   /** Seals a message for the group and sends it. Sending the same `clientId` again stores nothing new. */
-  send(groupId: string, plaintext: Uint8Array, notify: string[] = []): Promise<{ clientId: string; seq: number; queued?: boolean }> {
+  send(groupId: string, plaintext: Uint8Array, notify: string[] = []): Promise<{ clientId: string; seq: number; at?: number; queued?: boolean }> {
     return this.txn("exclusive", async (s) => {
       const gm = this.group(s, groupId);
       this.alive(gm);
@@ -1821,11 +1838,11 @@ export class E2eeEngine {
         await this.save(s);
         throw new UnverifiedDeviceError(bad);
       }
-      await this.drain(s, groupId, clientId);
+      const at = await this.drain(s, groupId, clientId);
       const seq = s.meta.sent[clientId];
       delete s.meta.sent[clientId];
       await this.save(s);
-      return { clientId, seq };
+      return { clientId, seq, at };
     });
   }
 
@@ -1892,8 +1909,8 @@ export class E2eeEngine {
   }
 
   /** What waited and has been stored since, with the number the group gave it, until `ackLate`. */
-  sentLate(groupId: string): Promise<{ clientId: string; seq: number; plaintext: Uint8Array }[]> {
-    return this.txn("shared", async (s) => s.meta.late.filter((l) => l.groupId === groupId).map((l) => ({ clientId: l.clientId, seq: l.seq, plaintext: fromB64u(l.plaintext) })));
+  sentLate(groupId: string): Promise<{ clientId: string; seq: number; at?: number; plaintext: Uint8Array }[]> {
+    return this.txn("shared", async (s) => s.meta.late.filter((l) => l.groupId === groupId).map((l) => ({ clientId: l.clientId, seq: l.seq, at: l.at, plaintext: fromB64u(l.plaintext) })));
   }
 
   /** The caller has these: they are dropped. */

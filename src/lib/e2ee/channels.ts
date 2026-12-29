@@ -67,6 +67,7 @@ export interface ChannelMessage {
   ch: string;
   from: string;
   seq: number;
+  /** When the server stored it (the sender's clock for one that has not been stored yet). */
   ts: number;
   text: string;
   reply?: Quote;
@@ -134,8 +135,9 @@ function mayDelete(state: ServerState, actor: string, author: string): boolean {
  * Applies one signed, parsed message of a server's group. `from` is the person whose signature was checked. The rules a hostile member
  * meets: a message names its channel; an edit, a delete and a reaction act only on a message of the channel they name; an edit is
  * its author's; a delete is its author's or an admin's who is above the author; a message the device has seen, or has seen deleted, is not made again.
+ * `at` is when the server stored it: a new message is shown with that time, not with the sender's clock.
  */
-export function applyChannel(state: ServerState, from: string, seq: number, body: Body, index: SearchIndex): ChannelEffect {
+export function applyChannel(state: ServerState, from: string, seq: number, body: Body, index: SearchIndex, at?: number): ChannelEffect {
   if (!carriesChannel(body)) return "ignored";
   const ch = body.ch;
   if (!ch) return "ignored";
@@ -147,7 +149,7 @@ export function applyChannel(state: ServerState, from: string, seq: number, body
         ch,
         from,
         seq,
-        ts: body.ts,
+        ts: at ?? body.ts,
         text: body.text,
         ...(body.reply ? { reply: body.reply } : {}),
         ...(body.files ? { files: body.files } : {}),
@@ -160,6 +162,8 @@ export function applyChannel(state: ServerState, from: string, seq: number, body
     case "edit": {
       const target = state.messages[body.id];
       if (!target || target.ch !== ch || target.from !== from) return "ignored";
+      // An edit no newer than the one the message has is an old one sent again: it does not take the text back
+      if (target.editedAt !== undefined && body.ts <= target.editedAt) return "ignored";
       index.remove(target.id, target.text);
       target.text = body.text;
       target.editedAt = body.ts;
@@ -506,7 +510,7 @@ export class ChannelMessages {
     // not pass a message that was not read here
     const cursor = (await this.engine.groups()).find((g) => g.groupId === conv.groupId)?.cursor ?? 0;
     const received = await this.engine.held(conv.groupId);
-    const parsed: { seq: number; from: string; content: Uint8Array; signature: Uint8Array }[] = [];
+    const parsed: { seq: number; at?: number; from: string; content: Uint8Array; signature: Uint8Array }[] = [];
     let top = 0;
     let rejected = 0;
     for (const r of received) {
@@ -517,14 +521,14 @@ export class ChannelMessages {
       }
       try {
         const env = openEnvelope(r.plaintext);
-        parsed.push({ seq: r.seq, from: env.userId, content: env.body, signature: env.signature });
+        parsed.push({ seq: r.seq, at: r.at, from: env.userId, content: env.body, signature: env.signature });
       } catch (error) {
         if (!(error instanceof ProtocolError)) throw error;
         rejected++;
       }
     }
     const verdicts = parsed.length ? await this.engine.checkAttestations(conv.groupId, parsed.map(({ from, content, signature }) => ({ userId: from, content, signature })), { held }) : [];
-    const valid: { seq: number; from: string; body: Body }[] = [];
+    const valid: { seq: number; at?: number; from: string; body: Body }[] = [];
     let behind = false;
     parsed.forEach((p, i) => {
       if (!verdicts[i]) return void rejected++;
@@ -534,7 +538,7 @@ export class ChannelMessages {
           if (held) behind = true;
           return void rejected++;
         }
-        valid.push({ seq: p.seq, from: p.from, body });
+        valid.push({ seq: p.seq, at: p.at, from: p.from, body });
       } catch (error) {
         if (!(error instanceof ProtocolError)) throw error;
         rejected++;
@@ -562,7 +566,7 @@ export class ChannelMessages {
       for (const v of valid) {
         if (v.seq <= state.applied) continue;
         const target = "id" in v.body ? state.messages[v.body.id] : undefined;
-        const effect = applyChannel(state, v.from, v.seq, v.body, index);
+        const effect = applyChannel(state, v.from, v.seq, v.body, index, v.at);
         if (effect === "ignored") continue;
         n++;
         if (carriesChannel(v.body) && v.body.ch) touched.add(v.body.ch);
@@ -597,7 +601,7 @@ export class ChannelMessages {
         state.own = [...(state.own ?? []), item.seq];
         if (!carriesChannel(body) || !body.ch) continue;
         const target = "id" in body ? state.messages[body.id] : undefined;
-        if (applyChannel(state, me, item.seq, body, index) === "ignored") continue;
+        if (applyChannel(state, me, item.seq, body, index, item.at) === "ignored") continue;
         touched.push(body.ch);
         if (body.k === "del" && target?.from === me) orphans.push(...(target.files ?? []).map((f) => f.id));
       }
@@ -642,22 +646,22 @@ export class ChannelMessages {
   }
 
   /** Signs, pads and sends a body to the server's group; answers its number, or 0 when it waits for an admin's commit. */
-  private async post(groupId: string, body: Body, notify: string[] = []): Promise<{ seq: number; queued: boolean }> {
+  private async post(groupId: string, body: Body, notify: string[] = []): Promise<{ seq: number; at?: number; queued: boolean }> {
     // The same checks a receiver makes: a body this device would not take is never sent
     const checked = parseBody(JSON.parse(JSON.stringify(body)));
     const bytes = encodeBody(checked);
     const { userId, signature } = await this.engine.attest(groupId, bytes);
     const sent = await this.engine.send(groupId, sealEnvelope(userId, bytes, signature), notify);
-    return { seq: sent.seq, queued: sent.queued === true };
+    return { seq: sent.seq, at: sent.at, queued: sent.queued === true };
   }
 
   /** Records a body this device sent, when it was stored (a send that waits for an admin is read back from the group instead). */
-  private async took(serverId: string, me: string, body: Body, sent: { seq: number; queued: boolean }): Promise<void> {
+  private async took(serverId: string, me: string, body: Body, sent: { seq: number; at?: number; queued: boolean }): Promise<void> {
     if (sent.queued) return;
     // What had waited went out ahead of this one
     await this.takeLate(serverId, (await this.local(serverId)).groupId, me);
     await this.updateLocal(serverId, (state, index) => {
-      applyChannel(state, me, sent.seq, body, index);
+      applyChannel(state, me, sent.seq, body, index, sent.at);
       state.own = [...(state.own ?? []), sent.seq];
     });
   }
@@ -703,7 +707,9 @@ export class ChannelMessages {
     const conv = await this.local(serverId);
     const message = conv.messages[messageId];
     if (message?.ch !== channelId || message.from !== me.userId) throw new ChannelMessageError("Only the sender edits a message");
-    const body: Body = { k: "edit", id: messageId, ts: this.now(), ch: channelId, text: cleanText(newText) };
+    // Newer than the edit it replaces, even where this device's clock is behind the one that made that edit
+    const ts = Math.max(this.now(), (message.editedAt ?? 0) + 1);
+    const body: Body = { k: "edit", id: messageId, ts, ch: channelId, text: cleanText(newText) };
     const sent = await this.post(conv.groupId, body);
     await this.took(serverId, me.userId, body, sent);
     return { queued: sent.queued };

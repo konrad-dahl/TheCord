@@ -77,7 +77,7 @@ export type DirectEvent =
    * encrypted in and the ciphertext, as `GET .../messages` would answer them, so a device that is up to date takes it in with no
    * request. No sender, no kind and no text: the server holds none to tell.
    */
-  | { type: "e2ee.message"; groupId: string; seq: number; epoch: number; ciphertext: string }
+  | { type: "e2ee.message"; groupId: string; seq: number; epoch: number; ciphertext: string; createdAt: string }
   /**
    * Something was added to the signed key log of this person, or of one who shares a server with them: a device that holds a key
    * read from that log reads the log again before it trusts the key once more. It names the person and nothing else.

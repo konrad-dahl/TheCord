@@ -180,10 +180,27 @@ export function createFakeChatDb() {
       }),
     },
     channelRead: {
+      // As Prisma runs an upsert with an empty update: it looks first and inserts after, so two at once can both find
+      // nothing and the second insert meets the unique index
       upsert: vi.fn(async ({ create }: { create: { memberId: string; channelId: string; lastReadAt: Date } }) => {
-        if (!reads.some((r) => r.memberId === create.memberId && r.channelId === create.channelId)) {
-          reads.push({ id: `read-${nextId++}`, ...create, updatedAt: new Date() });
+        const taken = () => reads.some((r) => r.memberId === create.memberId && r.channelId === create.channelId);
+        if (taken()) return;
+        await Promise.resolve();
+        if (taken()) throw Object.assign(new Error("Unique constraint failed on the fields: (`memberId`,`channelId`)"), { code: "P2002" });
+        reads.push({ id: `read-${nextId++}`, ...create, updatedAt: new Date() });
+      }),
+      // One INSERT ... ON CONFLICT DO NOTHING: a row that is already there is skipped, however many ask at once
+      createMany: vi.fn(async ({ data, skipDuplicates }: { data: { memberId: string; channelId: string; lastReadAt: Date }[]; skipDuplicates?: boolean }) => {
+        let count = 0;
+        for (const row of data) {
+          if (reads.some((r) => r.memberId === row.memberId && r.channelId === row.channelId)) {
+            if (skipDuplicates) continue;
+            throw Object.assign(new Error("Unique constraint failed on the fields: (`memberId`,`channelId`)"), { code: "P2002" });
+          }
+          reads.push({ id: `read-${nextId++}`, ...row, updatedAt: new Date() });
+          count++;
         }
+        return { count };
       }),
       updateMany: vi.fn(async ({ where, data }: { where: { memberId: string; channelId: string; lastReadAt: { lt: Date } }; data: { lastReadAt: Date } }) => {
         const row = reads.find((r) => r.memberId === where.memberId && r.channelId === where.channelId && r.lastReadAt < where.lastReadAt.lt);

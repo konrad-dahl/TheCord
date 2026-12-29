@@ -60,13 +60,13 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     }
 
     // Forward only, and safe against two reads at once: the row is made if it is missing, then moved only when the
-    // stored time is earlier than the new one.
+    // stored time is earlier than the new one. The insert is one ON CONFLICT DO NOTHING statement: an upsert with an
+    // empty update looks first and inserts after, and the second of two reads then fails on the unique index.
     const to = readBaseline(member.createdAt, message.createdAt);
     const where = { memberId_channelId: { memberId: member.id, channelId } };
-    await prisma.channelRead.upsert({
-      where,
-      create: { memberId: member.id, channelId, lastReadAt: to },
-      update: {},
+    await prisma.channelRead.createMany({
+      data: [{ memberId: member.id, channelId, lastReadAt: to }],
+      skipDuplicates: true,
     });
     await prisma.channelRead.updateMany({
       where: { memberId: member.id, channelId, lastReadAt: { lt: to } },

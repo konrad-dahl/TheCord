@@ -180,6 +180,18 @@ describe("POST .../read", () => {
     expect((await unreadOf("alice")).body.channels.c1.unread).toBe(false);
   });
 
+  it("answers 200 to two marks of the same channel made at once, and keeps the later one", async () => {
+    const first = (await send("bob", "one")).body;
+    const second = (await send("bob", "two")).body;
+
+    // Neither finds a marker: this is the first time alice reads the channel
+    const both = await Promise.all([read("alice", first.id), read("alice", second.id)]);
+
+    expect(both.map((res) => res.status)).toEqual([200, 200]);
+    expect(db.reads).toHaveLength(1);
+    expect(db.reads[0].lastReadAt.toISOString()).toBe(second.createdAt);
+  });
+
   it("keeps a marker per member and per channel", async () => {
     const a = (await send("bob", "in general")).body;
     await send("bob", "in critique", "c2");

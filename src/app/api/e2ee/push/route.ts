@@ -31,7 +31,7 @@ export async function GET() {
  * PUT /api/e2ee/push { endpoint, keys: { p256dh, auth }, language }
  * Keeps this browser's push subscription for the caller, so a message in an encrypted group they are named in reaches them with
  * TheCord closed. The same endpoint again replaces the row (and moves it to the caller if another person had it on this browser).
- * At most ten browsers a person have one; the oldest goes. 400 for an endpoint that is not an https push service's.
+ * At most ten browsers a person have one; the oldest goes. 400 for an endpoint that is not an https address of a known push service (PUSH_SERVICES).
  */
 export const PUT = guardMutation(async function PUT(req: NextRequest) {
   try {

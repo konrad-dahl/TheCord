@@ -36,7 +36,20 @@ export function vapidConfig(env: Record<string, string | undefined> = process.en
   return { publicKey, privateKey, subject };
 }
 
-/** Whether an endpoint is one this server may post to: https, a host name (not an address), and no port or login. */
+/**
+ * The push services of the browsers TheCord runs in. A browser's subscription names its maker's service, and the server
+ * posts to no other host: the address comes from the client, so anything else is somebody choosing where the server calls.
+ * A host is named exactly; a name that starts with a dot covers the hosts below it, which these services number or rename.
+ */
+export const PUSH_SERVICES: readonly string[] = [
+  "fcm.googleapis.com", // Chrome and the browsers built on it
+  "android.googleapis.com", // Chrome's older subscriptions
+  ".push.services.mozilla.com", // Firefox
+  ".push.apple.com", // Safari
+  ".notify.windows.com", // Edge on Windows
+];
+
+/** Whether an endpoint is one this server may post to: https, a host of a known push service, and no port or login. */
 export function isPushEndpoint(endpoint: string): boolean {
   if (endpoint.length > 2048) return false;
   let url: URL;
@@ -47,8 +60,7 @@ export function isPushEndpoint(endpoint: string): boolean {
   }
   if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash) return false;
   const host = url.hostname.toLowerCase();
-  if (!host.includes(".") || host.startsWith("[") || /^[\d.]+$/.test(host)) return false;
-  return !(host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".lan"));
+  return PUSH_SERVICES.some((service) => (service.startsWith(".") ? host.endsWith(service) : host === service));
 }
 
 /** The `Authorization` header of RFC 8292 for a push to this endpoint: a short-lived ES256 token naming the push service. */

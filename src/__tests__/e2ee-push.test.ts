@@ -6,6 +6,7 @@ import { createDecipheriv, createECDH, createPublicKey, createVerify, hkdfSync, 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { b64, call, makeDevice, noise, people, session, type Who } from "./e2ee-helpers";
+import { PUSH_ADDRESS } from "./e2ee-push-fakes";
 
 const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
 
@@ -32,7 +33,7 @@ function browser() {
   const auth = randomBytes(16);
   return {
     ecdh,
-    endpoint: `https://push.example.test/send/${randomUUID()}`,
+    endpoint: `${PUSH_ADDRESS}${randomUUID()}`,
     keys: { p256dh: ecdh.getPublicKey().toString("base64url"), auth: auth.toString("base64url") },
     /** The plaintext of one aes128gcm body, read as a browser reads it. */
     open(body: Buffer): string {
@@ -145,6 +146,41 @@ describe("the subscription routes", () => {
     }
     expect((await call(push.PUT, "bob", { method: "PUT", url: `${BASE}/push`, body: { endpoint: b.endpoint, keys: { p256dh: "x", auth: "y" }, language: "en" } })).status).toBe(400);
     expect(db.current.tables.pushSubscription.rows).toHaveLength(0);
+  });
+
+  it("refuse an address outside the known push services, a lookalike of one included, and keep nothing", async () => {
+    const b = browser();
+    for (const host of [
+      "push.example.test",
+      "evil.example",
+      "fcm.googleapis.com.evil.example",
+      "evilfcm.googleapis.com",
+      "storage.googleapis.com",
+      "push.apple.com",
+      "push.apple.com.evil.example",
+      "evilpush.services.mozilla.com",
+      "notify.windows.com.evil.example",
+    ]) {
+      const r = await call(push.PUT, "bob", { method: "PUT", url: `${BASE}/push`, body: { endpoint: `https://${host}/send/abc`, keys: b.keys, language: "en" } });
+      expect(r.status, host).toBe(400);
+    }
+    expect(db.current.tables.pushSubscription.rows).toHaveLength(0);
+  });
+
+  it("take an address of each known push service", async () => {
+    const b = browser();
+    const addresses = [
+      "https://fcm.googleapis.com/fcm/send/abc",
+      "https://android.googleapis.com/gcm/send/abc",
+      "https://updates.push.services.mozilla.com/wpush/v2/abc",
+      "https://web.push.apple.com/abc",
+      "https://wns2-am3p.notify.windows.com/w/?token=abc",
+    ];
+    for (const endpoint of addresses) {
+      const r = await call(push.PUT, "bob", { method: "PUT", url: `${BASE}/push`, body: { endpoint, keys: b.keys, language: "en" } });
+      expect(r.status, endpoint).toBe(200);
+    }
+    expect(db.current.tables.pushSubscription.rows.map((r) => r.endpoint)).toEqual(addresses);
   });
 
   it("keeps ten browsers a person, dropping the oldest", async () => {
@@ -305,6 +341,19 @@ describe("a mention in a server's group", () => {
   });
 });
 
+describe("a stored address outside the known push services", () => {
+  it("is never posted to, and its row goes", async () => {
+    const g = await groupOf({ serverId: "s1", who: ["alice", "bob"] });
+    const bob = await subscribe("bob");
+    const [row] = db.current.tables.pushSubscription.rows;
+    db.current.tables.pushSubscription.rows.push({ ...row, id: randomUUID(), endpoint: "https://push.example.test/send/old" });
+    await send("alice", g.id, g.devs.alice.deviceId, [people.bob.id]);
+    await pushesSettled();
+    expect(posted.map((p) => p.url)).toEqual([bob.endpoint]);
+    expect(db.current.tables.pushSubscription.rows.map((r) => r.endpoint)).toEqual([bob.endpoint]);
+  });
+});
+
 describe("with the switch off, or no keys", () => {
   it("the message route is 404 and nothing is sent when the switch is off", async () => {
     const g = await groupOf({ serverId: "s1", who: ["alice", "bob"] });
@@ -366,9 +415,9 @@ describe("the push protocol", () => {
     expect(vapidConfig({ ...vapid, VAPID_PUBLIC_KEY: "short" })).toBeNull();
   });
 
-  it("posts only to an https host name", () => {
+  it("posts only to the https address of a known push service", () => {
     expect(isPushEndpoint("https://fcm.googleapis.com/fcm/send/abc")).toBe(true);
     expect(isPushEndpoint("https://updates.push.services.mozilla.com/wpush/v2/abc")).toBe(true);
-    for (const bad of ["http://fcm.googleapis.com/x", "https://localhost/x", "https://[::1]/x", "https://169.254.169.254/x", "https://intranet/x", "https://a.internal/x", "https://a.example.test:8443/x"]) expect(isPushEndpoint(bad), bad).toBe(false);
+    for (const bad of ["http://fcm.googleapis.com/x", "https://localhost/x", "https://[::1]/x", "https://169.254.169.254/x", "https://intranet/x", "https://a.internal/x", "https://fcm.googleapis.com:8443/x", "https://user:pw@fcm.googleapis.com/x", "https://fcm.googleapis.com./x"]) expect(isPushEndpoint(bad), bad).toBe(false);
   });
 });

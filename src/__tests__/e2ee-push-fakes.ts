@@ -9,12 +9,15 @@ export function vapidEnv(): Record<string, string> {
   return { VAPID_PUBLIC_KEY: ecdh.getPublicKey().toString("base64url"), VAPID_PRIVATE_KEY: ecdh.getPrivateKey().toString("base64url"), VAPID_SUBJECT: "mailto:ops@thecord.example" };
 }
 
-/** Stands in for `fetch` toward https://push.example.test only; everything else goes to the real one. Call `stop` after the test. */
+/** Where the test subscriptions point: a known push service's host, under a path no real subscription has. */
+export const PUSH_ADDRESS = "https://fcm.googleapis.com/fcm/send/test-";
+
+/** Stands in for `fetch` toward the test subscriptions' push addresses only; everything else goes to the real one. Call `stop` after the test. */
 export function pushService() {
   const posted: { url: string; body: Buffer }[] = [];
   const real = globalThis.fetch;
   vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
-    if (!String(url).startsWith("https://push.example.test/")) return real(url, init);
+    if (!String(url).startsWith(PUSH_ADDRESS)) return real(url, init);
     posted.push({ url: String(url), body: Buffer.from(init!.body as Uint8Array) });
     return new Response(null, { status: 201 });
   });
@@ -24,7 +27,7 @@ export function pushService() {
     subscribe(db: { tables: { pushSubscription: { rows: Record<string, unknown>[] } } }, userId: string) {
       const ecdh = createECDH("prime256v1");
       ecdh.generateKeys();
-      const endpoint = `https://push.example.test/send/${randomUUID()}`;
+      const endpoint = `${PUSH_ADDRESS}${randomUUID()}`;
       db.tables.pushSubscription.rows.push({ id: randomUUID(), userId, endpoint, p256dh: ecdh.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url"), language: "en", createdAt: new Date() });
       return endpoint;
     },

@@ -65,6 +65,8 @@ const vite = await createViteServer({
     alias: [
       { find: /^next\/headers$/, replacement: shims },
       { find: /^@\/lib\/prisma$/, replacement: shims },
+      // lib/rbac.ts takes it from beside itself
+      { find: /^\.\/prisma$/, replacement: shims },
       { find: /^@\/lib\/auth$/, replacement: shims },
       { find: /^@\/lib\/second-factor\/gate$/, replacement: shims },
       { find: /^@\//, replacement: `${join(root, "src")}/` },

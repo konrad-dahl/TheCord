@@ -55,7 +55,7 @@ const device = () =>
     requestJoinServer: async () => [],
     deliver: async () => true,
     dm: { syncDevices: async () => ({ added: [] }), receiveMarkers: async () => ({ markers: {} }), deliverMarkers: async () => false },
-    names: { receiveKeys: async () => ({ versions: [] }), hasKey: async () => false },
+    names: { receiveKeys: async () => ({ versions: [] }), hasKey: async () => false, wasSealed: async () => false },
     builds: { publish: async () => {}, warnings: async () => [] },
     channels: { open: async () => ({ ...group, restarted: [], admitted: false }), replaced: async () => false, admit: async () => ({ added: [] }), receive },
   }) as unknown as E2eeClient;

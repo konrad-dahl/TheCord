@@ -4,7 +4,7 @@ This page says how TheCord protects what people say and share. The reasons for t
 
 ## The idea in one paragraph
 
-Every group of readers has its own keys, held only on the devices of its members. A message is encrypted on the sender's device, travels through the server as bytes the server cannot open, and is decrypted on each member's device. The server stores and forwards ciphertext and enforces who may fetch it, but holds no key to any of it: no master key, no copy for recovery, no key escrow, and no access for the owner. Text, files, replies, reactions, mentions, edits and voice are all content and are all inside the encryption.
+Every group of readers has its own keys, held only on the devices of its members. A message is encrypted on the sender's device, travels through the server as bytes the server cannot open, and is decrypted on each member's device. The server stores and forwards ciphertext and enforces who may fetch it, but holds no key to any of it: no master key, no copy for recovery, no key escrow, and no access for the owner. Text, files, replies, reactions, mentions and edits are all content and are all inside the encryption. Voice is content too and is meant to be inside it, but calls are not yet ([Voice](#voice)).
 
 ## MLS, one group per set of readers
 
@@ -61,7 +61,7 @@ The sealed bytes are uploaded to the attachments route of the conversation or ch
 
 ## Voice
 
-Voice is protected on the same terms as text: the media keys for a voice room come from the room's MLS group (the MLS exporter), so a person who is not in the group has no key and the media server relays packets it cannot decode. **This is not built (card #1083, parked)**: voice calls run, but only the transport to our voice server is encrypted, so that server can hear a call (`src/lib/voice/livekit-transport.ts` creates the room with no media encryption). The privacy policy says calls are not end-to-end encrypted yet. Once the keys come from the group, the media server will still see the room, identities, timing and packet sizes ([the list](server-visible-data.md)).
+The design protects voice on the same terms as text: the media keys for a voice room are to come from the room's MLS group (the MLS exporter), so that a person who is not in the group has no key and the media server relays packets it cannot decode. **This is being built (card #1083) and is not live**: voice calls run, but only the transport to our voice server is encrypted, so that server can hear a call (`src/lib/voice/livekit-transport.ts` creates the room with no media encryption). The privacy policy says calls are not end-to-end encrypted yet. Once the keys come from the group, the media server will still see the room, identities, timing and packet sizes ([the list](server-visible-data.md)).
 
 ## Moderation without reading
 

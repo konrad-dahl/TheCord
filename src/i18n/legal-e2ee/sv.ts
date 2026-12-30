@@ -7,7 +7,7 @@ import { blockAt, derive, listAt, pick, sectionOf } from "./derive";
  */
 export const APPLIES = "Gäller från 2026-12-29";
 /** The privacy policy has a date of its own: a change to it alone asks nobody to accept again. */
-export const PRIVACY_APPLIES = "Gäller från 2026-12-29";
+export const PRIVACY_APPLIES = "Gäller från 2026-12-30";
 
 /** Intill varje uppmaning att skicka oss något: att inneha eller titta på en sådan bild är i sig ett brott. */
 const CHILD_ABUSE_WARNING = "Skicka aldrig bilder, filmer eller filer som visar sexuella övergrepp mot barn, inte heller som skärmbild för att bevisa något. Skriv var de finns. Du kan också tipsa polisen (114 14) eller ECPAT:s hotline (ecpat.se/hotline).";
@@ -238,7 +238,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       {
         title: "Vad servern fortfarande ser",
         blocks: [
-          "Det här är vad servern kan se eller sparar, och som vi, som driver den, kommer åt. Det säger att du använder TheCord och med vem, och inte vad du säger.",
+          "Det här är vad servern kan se eller sparar, och som vi, som driver den, kommer åt. Det säger att du använder TheCord och med vem, och, bortsett från samtal, inte vad du säger.",
           [
             "**Medlemskap:** vilka konton som är med i vilka servrar och konversationer, med sina roller, och när de gick med.",
             "**Namn och bilder:** ditt namn, namn och beskrivningar på servrar och kanaler, kanalämnen, vilka kanaler som är privata och vem som får läsa dem, profilbilder och serverikoner. De är inte krypterade.",
@@ -258,7 +258,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       {
         title: "Röst och LiveKit",
         blocks: [
-          "Röst går genom LiveKit, en mediaserver som vi kör själva på samma server hos Hetzner som appen, med sin relästation för dem som sitter på mobildata eller bakom en hemmarouter. Det är programvara vi driver, inte ett annat företag som tar emot dina uppgifter. Den ser IP-adressen för alla i ett rum, vilket rum de är i och när, och den hanterar ljudet i samtalet. Samtal är inte end-to-end-krypterade än: ljudet är krypterat på vägen mellan din enhet och servern, som i alla webbsamtal, och servern avkodar det för att föra det vidare, så den kan höra ett samtal medan det pågår. Appen sparar vilket röstrum du är i medan du är i det, och inget av ljudet. End-to-end-kryptering av röst är planerad, och den här texten ändras den dag den finns.",
+          "Röst går genom LiveKit, en mediaserver som vi kör själva på samma server hos Hetzner som appen, med sin relästation för dem som sitter på mobildata eller bakom en hemmarouter. Det är programvara vi driver, inte ett annat företag som tar emot dina uppgifter. Den ser IP-adressen för alla i ett rum, vilket rum de är i och när, och den hanterar ljudet i samtalet. Samtal är inte end-to-end-krypterade än: ljudet är krypterat på vägen mellan din enhet och servern, som i alla webbsamtal, och servern avkodar det för att föra det vidare, så den kan höra ett samtal medan det pågår. Appen sparar vilket röstrum du är i medan du är i det, och inget av ljudet. Den sparar också om du stängt av mikrofon eller ljud, och en moderators avstängning tills den hävs. End-to-end-kryptering av röst är planerad, och den här texten ändras den dag den finns.",
         ],
       },
     ],

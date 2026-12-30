@@ -30,7 +30,7 @@ These pages describe the design as it runs where it is built and mark what is no
 | The names of a server on encryption kept as sealed bytes, with the row's id as the plain name, and opened on the device | Built and tested, shown by the encrypted app once a server is switched. The forms that make and rename send sealed names, and the owner's device replaces the name key when a member leaves (at once while the server is open there, otherwise the next time it is) |
 | A person's new device reading the same history as their first, on the person's approval | Built, tested and live for direct messages |
 | Dropping the readable columns and deleting every stored readable message and file | Not built as one step. Each owner switches and purges their own server, and the readable columns still exist |
-| Voice keys taken from the MLS group | Not built (card #1083, parked). Calls run and are encrypted only on their way to our voice server, which can hear them |
+| Voice keys taken from the MLS group | Being built (card #1083), not live. Calls run and are encrypted only on their way to our voice server, which can hear them |
 | Moderation by signed reports | Built in the server code for direct messages, with no button in the app yet. The report button in the app still files a copy of the reported text, which the server reads |
 | The privacy policy's end-to-end text | Live. It says messages and files are end-to-end encrypted, calls are not yet, and old readable messages stay until a server is purged |
 | Signed native apps | Not built. The web client is the only client; its builds are reproducible (see [verify the build](verify-build.md)) |

@@ -8,7 +8,7 @@ import { blockAt, derive, item, listAt, sectionOf } from "./derive";
  */
 export const APPLIES = "Applies from 2026-12-29";
 /** The privacy policy has a date of its own: a change to it alone asks nobody to accept again. */
-export const PRIVACY_APPLIES = "Applies from 2026-12-29";
+export const PRIVACY_APPLIES = "Applies from 2026-12-30";
 
 /** Beside every invitation to send us something: holding or viewing such a picture is itself a crime. */
 const CHILD_ABUSE_WARNING = "Never send us a picture, video or file that shows sexual abuse of a child, not even as a screenshot for proof. Tell us where it is. You can also tip off the police (114 14) or ECPAT's hotline (ecpat.se/hotline).";
@@ -237,7 +237,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       {
         title: "What the server still sees",
         blocks: [
-          "These are the things the server can see or keeps, and that we, as the people who run it, can reach. They say that you use TheCord and with whom, and not what you say.",
+          "These are the things the server can see or keeps, and that we, as the people who run it, can reach. They say that you use TheCord and with whom, and, apart from calls, not what you say.",
           [
             "**Membership:** which accounts are in which servers and conversations, with their roles, and when they joined.",
             "**Names and pictures:** your name, the names and descriptions of servers and channels, channel topics, which channels are private and who may read them, profile pictures and server icons. They are not encrypted.",
@@ -257,7 +257,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       {
         title: "Voice and LiveKit",
         blocks: [
-          "Voice runs through LiveKit, a media server that we run ourselves on the same server at Hetzner as the app, with its relay for people on mobile data or behind a home router. It is software we operate, not another company that receives your data. It sees the IP address of everyone in a room, which room they are in and when, and it handles the audio of the call. Calls are not end-to-end encrypted yet: the audio is encrypted on its way between your device and this server, as in any web call, and the server decrypts it to pass it on, so it can hear a call while it lasts. The app stores which voice room you are in while you are in it, and nothing of the sound. End-to-end encryption of voice is planned, and this text changes the day it exists.",
+          "Voice runs through LiveKit, a media server that we run ourselves on the same server at Hetzner as the app, with its relay for people on mobile data or behind a home router. It is software we operate, not another company that receives your data. It sees the IP address of everyone in a room, which room they are in and when, and it handles the audio of the call. Calls are not end-to-end encrypted yet: the audio is encrypted on its way between your device and this server, as in any web call, and the server decrypts it to pass it on, so it can hear a call while it lasts. The app stores which voice room you are in while you are in it, and nothing of the sound. It also stores whether you muted your microphone or sound, and a moderator's mute until lifted. End-to-end encryption of voice is planned, and this text changes the day it exists.",
         ],
       },
     ],

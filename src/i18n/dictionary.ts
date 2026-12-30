@@ -1968,7 +1968,7 @@ const en = {
   // The owner's switch of a server to end-to-end encryption, the freeze of the earlier messages and their deletion
   encryption: {
     title: "End-to-end encryption",
-    lead: "Switch this server to end-to-end encryption. From then on what is said here is encrypted on the members' devices and TheCord's server cannot read it. Nobody holds a master key, the owner included, and a member who loses every device and the recovery key loses the history. The switch cannot be undone.",
+    lead: "Switch this server to end-to-end encryption. From then on the messages and files here are encrypted on the members' devices and TheCord's server cannot read them. Calls are not end-to-end encrypted yet. Nobody holds a master key, the owner included, and a member who loses every device and the recovery key loses the history. The switch cannot be undone.",
     frozenNote: "This server is end-to-end encrypted. Its earlier messages are read-only and are not encrypted.",
     legacyLabel: "Earlier messages, not encrypted",
     switchedOn: (when: string) => `Switched to end-to-end encryption on ${when}.`,
@@ -3127,7 +3127,7 @@ const sv: Dict = {
   // Ägarens omställning av en server till end-to-end-kryptering, frysningen av de tidigare meddelandena och raderingen av dem
   encryption: {
     title: "End-to-end-kryptering",
-    lead: "Ställ om den här servern till end-to-end-kryptering. Från och med då krypteras det som sägs här på medlemmarnas enheter och TheCords server kan inte läsa det. Ingen har en huvudnyckel, ägaren inte heller, och en medlem som förlorar alla sina enheter och återställningsnyckeln förlorar historiken. Omställningen går inte att ångra.",
+    lead: "Ställ om den här servern till end-to-end-kryptering. Från och med då krypteras meddelanden och filer här på medlemmarnas enheter, och TheCords server kan inte läsa dem. Samtal är inte end-to-end-krypterade än. Ingen har en huvudnyckel, ägaren inte heller, och en medlem som förlorar alla sina enheter och återställningsnyckeln förlorar historiken. Omställningen går inte att ångra.",
     frozenNote: "Den här servern är end-to-end-krypterad. De tidigare meddelandena är skrivskyddade och inte krypterade.",
     legacyLabel: "Tidigare meddelanden, inte krypterade",
     switchedOn: (when: string) => `Omställd till end-to-end-kryptering ${when}.`,

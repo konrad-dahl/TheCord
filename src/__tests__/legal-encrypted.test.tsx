@@ -49,7 +49,7 @@ describe("the encrypted texts", () => {
 
   it("apply from the date of the encrypted service's terms, which is the version a person is asked to accept", () => {
     for (const lang of langs) {
-      for (const key of LEGAL_KEYS) expect(encryptedTexts[lang][key].applies).toContain(key === "privacy" ? "2026-12-29" : E2EE_TERMS_VERSION);
+      for (const key of LEGAL_KEYS) expect(encryptedTexts[lang][key].applies).toContain(key === "privacy" ? "2026-12-30" : E2EE_TERMS_VERSION);
     }
   });
 

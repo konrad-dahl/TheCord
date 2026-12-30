@@ -8512,7 +8512,7 @@ input.sf-backup-input {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: var(--space-sm);
+  gap: var(--space-md);
 }
 
 .join-request {
@@ -9076,6 +9076,10 @@ input.sf-backup-input {
   ul {
     margin: var(--space-xs) 0 0;
     padding-left: var(--space-lg);
+  }
+
+  summary + p {
+    margin-top: var(--space-xs);
   }
 
   // The people to let in (GroupPeople.tsx) are rows and not points, on the bar's own ground

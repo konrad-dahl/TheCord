@@ -493,6 +493,23 @@ describe("somebody who is in", () => {
     expect((await bob.engine.people.waiting(S, { members: [] })).map((a) => [a.userId, a.kind])).toEqual([[D, "device"]]);
   });
 
+  it("is followed in by a device that was away, though one of the two devices they were let in with has been revoked since", async () => {
+    const { alice, carol } = await world();
+    says("dave");
+    const dave = await person("dave");
+    const laptop = await further(dave);
+    expect(await press(alice, D)).toEqual({ inside: true });
+    expect((await open(dave)).joined).toBe(true);
+    // Dave is a guest, so the leaf waits for an owner's or a moderator's commit, and no list of the server's names it any more
+    expect(await dave.engine.revokeDevice(laptop.deviceId)).toEqual({ pending: 1 });
+    await carol.engine.receive(groupId());
+    expect((await carol.engine.groups()).find((g) => g.groupId === groupId())!.devices).toEqual(expect.arrayContaining([dave.deviceId, laptop.deviceId]));
+    // An owner's message takes the leaf out first, and reaches everybody
+    await say(alice, "and on");
+    for (const p of [carol, dave]) expect(await opens(p, "and on")).toBe(true);
+    expect((await carol.engine.groups()).find((g) => g.groupId === groupId())!.devices).not.toContain(laptop.deviceId);
+  });
+
   it("goes over to a new device without a press while the one they gave up is still in the group", async () => {
     const { alice, carol } = await world();
     const phone = { ...carol, browser: newBrowser() };

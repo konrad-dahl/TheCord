@@ -235,7 +235,9 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
       let encryption: VoiceEncryption;
       try {
         encryption = { self: entry.self, key: await keys.start() };
-      } catch {
+      } catch (error) {
+        // The person is told that there is no key; what stood in the way is for whoever reads the log
+        console.error("Failed to get the key for the call:", error);
         return fail({ kind: "noKey" });
       }
       if (attempt.current !== mine) return;

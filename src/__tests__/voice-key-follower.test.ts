@@ -169,6 +169,7 @@ describe("the microphone is held", () => {
   });
 
   it("while no key can be had, with nothing left to send with, and opens on the next good one", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await follow();
     answer = async () => {
       throw new Error("offline");
@@ -177,6 +178,9 @@ describe("the microphone is held", () => {
     expect(told).toEqual(["suspend"]);
     expect(held()).toBe("no_key");
     await pass(60_000);
+    // The reason is in the log, once and not for every try
+    expect(log.mock.calls).toEqual([["Failed to get the next key for the call:", new Error("offline")]]);
+    log.mockRestore();
     // 1, 2, 4, 8 seconds and then every 15
     expect(asked).toBeLessThanOrEqual(10);
     answer = async () => {};

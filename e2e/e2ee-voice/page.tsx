@@ -103,6 +103,9 @@ function tools() {
   const heard: Set<string>[] = [];
   const frames: Frame[][] = [];
   const kept: VoiceEpochKey[] = [];
+  /** Frames taken from the call as they were sent, and whether they are being sent again. */
+  let recorded: Uint8Array<ArrayBuffer>[] = [];
+  let playing = false;
 
   /** A room that keeps count of whom it hears, by the sound that comes out. */
   const open = async (options: object, onTrack?: (track: RemoteTrack, from: string, at: number) => void) => {
@@ -189,6 +192,45 @@ function tools() {
       });
       await room.connect(url, token, { rtcConfig: { encodedInsertableStreams: true } as RTCConfiguration });
       return at;
+    },
+    /** Keeps the frames of one person since the last look, as the media server could. */
+    record: (at: number, from: string) => {
+      recorded = frames[at].splice(0).filter((frame) => frame.from === from).map((frame) => Uint8Array.from(frame.bytes, (letter) => letter.charCodeAt(0)));
+      return recorded.length;
+    },
+    /**
+     * Connects under another member's name and sends, in place of its own encrypted frames, the recorded ones: once through, from
+     * `play` on. It is what a media server does that plays a recording into the call.
+     */
+    impostor: async (url: string, token: string, keyAt: number, self: { userId: string; deviceId: string }) => {
+      const { VoiceKeyProvider } = await import("@/lib/voice/key-provider");
+      const keyProvider = new VoiceKeyProvider(self);
+      await keyProvider.setEpoch(kept[keyAt]);
+      const worker = new Worker(new URL("../../src/lib/voice/e2ee.worker.ts", import.meta.url), { type: "module" });
+      const post = worker.postMessage.bind(worker) as (message: unknown, transfer?: Transferable[]) => void;
+      worker.postMessage = ((message: { kind?: string; data: { readableStream: ReadableStream; writableStream: WritableStream } }, transfer?: Transferable[]) => {
+        if (message.kind !== "encode") return post(message, transfer);
+        const swap = new TransformStream<{ data: ArrayBuffer }, { data: ArrayBuffer }>({
+          transform: (frame, onward) => {
+            const next = playing ? recorded.shift() : undefined;
+            if (!next) return;
+            frame.data = next.buffer;
+            onward.enqueue(frame);
+          },
+        });
+        void swap.readable.pipeTo(message.data.writableStream).catch(() => {});
+        const { readableStream } = message.data;
+        post({ ...message, data: { ...message.data, writableStream: swap.writable } }, [readableStream, swap.writable]);
+      }) as Worker["postMessage"];
+      playing = false;
+      const { room, at } = await open({ encryption: { keyProvider, worker } });
+      await room.setE2EEEnabled(true);
+      await room.connect(url, token);
+      await room.localParticipant.setMicrophoneEnabled(true);
+      return at;
+    },
+    play: () => {
+      playing = true;
     },
     /** The frames since the last look. */
     frames: (at: number) => frames[at].splice(0),

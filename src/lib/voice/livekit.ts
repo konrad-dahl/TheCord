@@ -207,9 +207,9 @@ async function askRoomService(config: VoiceConfig, room: string | null, action: 
 const callRoomService = async (...args: Parameters<typeof askRoomService>) => (await askRoomService(...args)) !== null;
 
 /**
- * Disconnect a person from a room. False when they were not in it. The media server is also told to take no token for this
- * person and room that was made before now, so one they kept does not let them back in; one made for a new join is of this
- * second or later.
+ * Disconnect a person from a room. False when they were not in it. The media server is also asked to take no token for this
+ * person and room that was made before now; one made for a new join is of this second or later. LiveKit 1.14.0 takes an old one all
+ * the same (seen in e2e/e2ee-voice.mjs), so what holds is the webhook, which removes whoever connects without being on the list.
  */
 export function removeParticipant(config: VoiceConfig, room: string, identity: string): Promise<boolean> {
   return callRoomService(config, room, "RemoveParticipant", { room, identity, revoke_token_ts: Math.floor(Date.now() / 1000) });

@@ -168,8 +168,10 @@ export class KeyFollower {
         this.took(key, !this.again);
         if (!this.again) this.disarm();
         else if (this.hold && !key.blocked) await transport.suspend();
-      } catch {
+      } catch (error) {
         if (this.stopped) return;
+        // Once per hold, not for every try: the person is told that there is no key, and the log says why
+        if (this.hold !== "no_key") console.error("Failed to get the next key for the call:", error);
         this.disarm();
         this.suspend(transport);
       }

@@ -251,6 +251,11 @@ if (!executablePath || !existsSync(executablePath)) {
   console.error("Set CHROME_PATH to a Chrome or Chromium binary.");
   process.exit(2);
 }
+// A run that was killed could not take its container away: the name holds the run's process, and one whose process is gone is removed
+for (const name of execFileSync("docker", ["ps", "-a", "--filter", "name=^thecord-e2e-livekit-", "--format", "{{.Names}}"], { encoding: "utf8" }).split("\n")) {
+  const run = /^thecord-e2e-livekit-(\d+)$/.exec(name)?.[1];
+  if (run && !existsSync(`/proc/${run}`)) execFileSync("docker", ["rm", "-f", name], { stdio: "ignore" });
+}
 const answers = (at) =>
   new Promise((done) => {
     const socket = connect(at, "127.0.0.1", () => (socket.destroy(), done(true)));
@@ -328,6 +333,8 @@ async function person(name) {
     executablePath,
     args: [
       "--no-sandbox",
+      "--disable-gpu",
+      "--js-flags=--max-old-space-size=256",
       "--autoplay-policy=no-user-gesture-required",
       "--use-fake-ui-for-media-stream",
       "--use-fake-device-for-media-stream",
@@ -339,6 +346,7 @@ async function person(name) {
   await context.addCookies([{ name: "mock-user", value: name, url: origin }]);
   const page = await context.newPage();
   page.on("pageerror", (error) => console.log(`  ${name}, page error:`, error.message));
+  page.on("console", (message) => message.type() === "error" && console.log(`  ${name}, console:`, message.text().replace(/access_token=[^&\s']+/g, "access_token=(left out)").slice(0, 300)));
   return page;
 }
 async function until(page, name, fn, arg, timeout = 60_000) {
@@ -376,7 +384,8 @@ async function setUp(page, name) {
 async function enter(page, name) {
   await page.goto(`${origin}/servers/${SERVER}/${LOUNGE}`);
   await press(page, "Join voice");
-  await until(page, `${name} is in the call, and the room says that it is encrypted`, () => /End-to-end encrypted\./.test(document.querySelector(".voice-footer")?.textContent ?? ""));
+  // Without the call there is nothing to check after it
+  if (!(await until(page, `${name} is in the call, and the room says that it is encrypted`, () => /End-to-end encrypted\./.test(document.querySelector(".voice-footer")?.textContent ?? ""), undefined, 30_000))) throw new Error("no call");
 }
 /** A token the app would not make: the operator's own. */
 const operatorToken = (room, identity, grants = {}, over = {}) =>
@@ -435,6 +444,10 @@ try {
 
   // ---- what a listener without a key is sent ----
   await carol.goto(`${origin}/?tools`);
+  // Told of a hidden listener, the app throws them out. An operator who wants to listen keeps that from it, and so does the rest of this part
+  const thrown = await ask(carol, "spy", mediaUrl, operatorToken(LOUNGE, "spy", { hidden: true })).catch(() => null);
+  check("a hidden listener whom the app is told of is removed", thrown === null || (await eventually(async () => !(await ask(carol, "connected", thrown)))));
+  webhookOn = false;
   const spy = await ask(carol, "spy", mediaUrl, operatorToken(LOUNGE, "spy", { hidden: true }));
   await sleep(8_000);
   const seen = await ask(carol, "frames", spy);
@@ -445,7 +458,6 @@ try {
   check("the frames of each are of one size", ["alice", "bob"].every((name) => new Set(seen.filter((frame) => frame.from === PEOPLE[name].id).map((frame) => frame.size)).size === 1), JSON.stringify([...new Set(seen.map((frame) => frame.size))]));
 
   // The same listener on a call that is not encrypted, or the checks above could be passing on nothing
-  webhookOn = false;
   const speaker = await ask(carol, "plain", mediaUrl, operatorToken("control", "plain", { canPublish: true }));
   const control = await ask(carol, "spy", mediaUrl, operatorToken("control", "spy", { hidden: true }));
   await sleep(8_000);
@@ -470,8 +482,11 @@ try {
   const deviceId = await ask(carol, "deviceId");
   const joinCall = () => ask(carol, "join", { deviceId, voiceE2ee: 1 });
   const cheat = await joinCall();
+  await ask(carol, "frames", spy);
   const plain = await ask(carol, "plain", cheat.url, cheat.token);
   await hearsNot(alice, "alice", "carol", "who publishes in the clear, with the webhook not arriving");
+  const open = (await ask(carol, "frames", spy)).filter((frame) => frame.from === PEOPLE.carol.id);
+  check("though the media server passes her unencrypted frames on", open.length > 200 && !open.every((frame) => frame.tail[0] === 12), `${open.length} frames`);
   await ask(carol, "close", plain);
   webhookOn = true;
   reports.length = 0;
@@ -498,13 +513,28 @@ try {
   await ask(carol, "leave");
   webhookOn = false;
   const back = await ask(carol, "plain", keptTicket.url, keptTicket.token, false).then((at) => ask(carol, "connected", at), () => false);
-  note(`the media server ${back ? "TAKES" : "refuses"} a token made before its person was removed (revoke_token_ts); the webhook is what the design rests on`);
+  note(`the media server ${back ? "TAKES" : "refuses"} a token whose person left before they had connected with it (revoke_token_ts)`);
   webhookOn = true;
   if (back) {
     const { url, token } = keptTicket;
     const kept = await ask(carol, "plain", url, token, false).catch(() => null);
     check("with the webhook, whoever is not on the list is removed", kept === null || (await eventually(async () => !(await ask(carol, "connected", kept)))));
   }
+
+  // The same for a person who is connected when they are removed
+  webhookOn = false;
+  const used = await joinCall();
+  await ask(carol, "plain", used.url, used.token, false);
+  await sleep(1_100);
+  await ask(carol, "leave");
+  await sleep(1_000);
+  const reused = await ask(carol, "plain", used.url, used.token, false).catch(() => null);
+  await sleep(1_000);
+  const stayed = reused !== null && (await ask(carol, "connected", reused));
+  note(`the media server ${stayed ? "TAKES" : "refuses"} the token of a person who was removed while connected (revoke_token_ts)`);
+  if (stayed) await ask(carol, "close", reused);
+  await sleep(1_000);
+  webhookOn = true;
 
   // ---- mute, and what the packets show ----
   await press(bob, "Mute");
@@ -529,11 +559,38 @@ try {
       const packets = [...rtpIn(file)].filter((packet) => packet.inbound && packet.ssrc === ssrc);
       const sizes = new Set(packets.map((packet) => packet.size));
       check("alice's packets are of one size through speech and silence", packets.length > 300 && sizes.size === 1, `${packets.length} packets of ${JSON.stringify([...sizes])}`);
+      note(`alice's ${packets.length} packets on the wire: ${[...sizes].join(", ")} bytes each after the header`);
       const offered = new Map(extensions.map((line) => /^a=extmap:(\d+)\S* (\S+)/.exec(line)).filter(Boolean).map(([, id, uri]) => [Number(id), uri]));
       const sent = new Set(packets.flatMap((packet) => packet.extensions));
       check("and carry no loudness", ![...offered.values()].some((uri) => uri.includes("audio-level")) && [...sent].every((id) => offered.has(id)), JSON.stringify({ offered: [...offered], sent: [...sent] }));
     }
   }
+
+  // ---- a recording of the call, played into it again ----
+  await ask(carol, "frames", spy);
+  await sleep(7_000);
+  const length = await ask(carol, "record", spy, PEOPLE.alice.id);
+  check("seven seconds of alice are recorded", length > 300, `${length} frames`);
+  const aliceDevice = (await connections()).find((c) => c.identity === PEOPLE.alice.id)?.deviceId;
+  const now = await ask(carol, "keepKey");
+  const impostor = await ask(carol, "impostor", mediaUrl, operatorToken(LOUNGE, PEOPLE.alice.id, { canPublish: true }, { metadata: aliceDevice }), now.at, { userId: PEOPLE.alice.id, deviceId: aliceDevice });
+  await until(alice, "alice's own connection gives way to one under her name", () => /joined from another window/.test(document.querySelector(".voice-footer")?.textContent ?? ""));
+  // Somebody whose connection is newer than the recording: the same frames, which only the memory of having heard them can tell apart
+  const newer = await joinCall();
+  const newcomer = await ask(carol, "stale", newer.url, newer.token, now.at);
+  await sleep(3_000);
+  await ask(carol, "heard", newcomer);
+  await ask(carol, "frames", spy);
+  await ask(carol, "play");
+  await hearsNot(bob, "bob", "alice", "in the recording, played into the call he heard it in");
+  const replayed = (await ask(carol, "frames", spy)).filter((frame) => frame.from === PEOPLE.alice.id).length;
+  check("the media server passed the recording on", replayed > length * 0.9, `${replayed} of ${length} frames`);
+  check("control: a connection made after it was recorded does hear it, which is a known limit", (await ask(carol, "heard", newcomer)).includes(PEOPLE.alice.id));
+  await ask(carol, "close", impostor);
+  await ask(carol, "close", newcomer);
+  await sleep(2_000);
+  await press(alice, "Join voice");
+  await both(alice, bob, "after the recording, with alice back");
 
   // ---- somebody is removed, and the media server keeps them on ----
   const old = await ask(carol, "keepKey");

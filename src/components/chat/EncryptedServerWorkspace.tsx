@@ -442,17 +442,20 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     return { refused: standing === "failed" ? "noKey" : "notInGroup" };
   }, [phase?.kind, client, deviceId, ready, standing, viewerId]);
   const voiceEntryRef = useRef(voiceEntry);
+  // A call joined while the page is still opening the device holds on to `voice` from before there was one, so its functions read it here
+  const voiceDevice = useRef(client);
   const voiceEntered = useRef(new Set<() => void>());
   const voiceListeners = useRef(new Set<(signal: VoiceKeySignal) => void>());
   const tellVoice = useCallback((signal: VoiceKeySignal) => {
     for (const listener of [...voiceListeners.current]) listener(signal);
   }, []);
   useEffect(() => {
+    voiceDevice.current = client;
     voiceEntryRef.current = voiceEntry;
     if (voiceEntry) for (const entered of [...voiceEntered.current]) entered();
     // The device came into the group, or left it for the one that takes its place
     tellVoice({ type: "changed" });
-  }, [voiceEntry, tellVoice]);
+  }, [client, voiceEntry, tellVoice]);
 
   const voice = useMemo<VoiceKeySource>(
     () => ({
@@ -468,9 +471,11 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         }),
       key: async (channelId) => {
         const group = groupId.current;
-        if (!client || !group || standingRef.current !== "ready") throw new Error("This device is not in the server's group");
+        const device = voiceDevice.current;
+        if (!device) throw new Error("The device is not open");
+        if (!group || standingRef.current !== "ready") throw new Error(`This device is not in the server's group (${standingRef.current})`);
         try {
-          const key = await inTurn(groupReads, () => client.voiceKey(group, channelId));
+          const key = await inTurn(groupReads, () => device.voiceKey(group, channelId));
           // The answer is of a group that was closed meanwhile
           if (groupId.current !== group) throw new Error("The server's group was restarted");
           return key;
@@ -486,7 +491,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         };
       },
     }),
-    [client, sawRefusal],
+    [sawRefusal],
   );
 
   // The page hears that the server was switched (its sealed name arrives with the refreshed data): the key may be on the device already

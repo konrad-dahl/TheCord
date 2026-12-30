@@ -140,6 +140,15 @@ describe("whether this device may be in a call", () => {
 });
 
 describe("the key", () => {
+  it("is had by a call that was joined before the page had opened the device: it keeps what it was given then", async () => {
+    await draw();
+    const early = voice();
+    const entered = early.enter();
+    await open();
+    expect(await entered).toEqual({ self: { userId: "me", deviceId: "phone" } });
+    expect(await early.key("lounge")).toMatchObject({ groupId: "g1", epoch: 4 });
+  });
+
   it("is asked of the device for the group the page reads", async () => {
     await open();
     expect(await voice().key("lounge")).toMatchObject({ groupId: "g1", epoch: 4 });

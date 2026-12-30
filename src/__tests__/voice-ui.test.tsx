@@ -767,7 +767,11 @@ describe("voice in the browser", () => {
 
     it("is not joined without a key", async () => {
       device.offline = true;
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
       await start();
+      // One sentence for the person, the reason for whoever reads the log
+      expect(log).toHaveBeenCalledWith("Failed to get the key for the call:", new Error("offline"));
+      log.mockRestore();
       expect(requests).toEqual([]);
       expect(text()).toContain(words.noKey);
       expect(device.listeners.size).toBe(0);

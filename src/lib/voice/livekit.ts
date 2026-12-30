@@ -62,6 +62,11 @@ export interface JoinTokenInput {
   name: string;
   /** Whether the person may send sound. A listener (a guest in a restricted server, a muted member) may not. */
   canPublish: boolean;
+  /**
+   * What the others in the room are told about this connection: the id of the device it encrypts from, when calls are
+   * encrypted. The person cannot change it, since the token gives no right to.
+   */
+  metadata?: string;
 }
 
 /**
@@ -73,6 +78,7 @@ export function mintJoinToken(config: VoiceConfig, input: JoinTokenInput, nowSec
     iss: config.apiKey,
     sub: input.identity,
     name: input.name,
+    ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
     exp: nowSeconds + JOIN_TOKEN_TTL_SECONDS,
     nbf: nowSeconds,
     video: {
@@ -95,6 +101,11 @@ export interface VoiceWebhookEvent {
   identity: string | null;
   /** When that connection began, in milliseconds since 1970, when the server says. */
   joinedAtMs: number | null;
+  /**
+   * How the track the event is about is encrypted: "NONE", "GCM" or "CUSTOM". Absent when the event names no track.
+   * Protobuf JSON leaves out a field at its default, so a track that names no encryption is "NONE".
+   */
+  trackEncryption?: string;
 }
 
 /** An int64 as protobuf JSON writes it (a string) or as a number. */
@@ -117,7 +128,12 @@ export function readWebhook(config: VoiceConfig, authorization: string | null, r
   const signed = Buffer.from(claims.sha256, "base64");
   if (signed.length !== digest.length || !timingSafeEqual(signed, digest)) return null;
 
-  let body: { event?: unknown; room?: { name?: unknown }; participant?: { identity?: unknown; joinedAt?: unknown; joinedAtMs?: unknown } };
+  let body: {
+    event?: unknown;
+    room?: { name?: unknown };
+    participant?: { identity?: unknown; joinedAt?: unknown; joinedAtMs?: unknown };
+    track?: { encryption?: unknown };
+  };
   try {
     body = JSON.parse(rawBody);
   } catch {
@@ -132,6 +148,7 @@ export function readWebhook(config: VoiceConfig, authorization: string | null, r
     room: typeof body.room?.name === "string" ? body.room.name : null,
     identity: typeof body.participant?.identity === "string" ? body.participant.identity : null,
     joinedAtMs: joinedAtMs ?? (joinedAt === null ? null : joinedAt * 1000),
+    ...(body.track ? { trackEncryption: typeof body.track.encryption === "string" ? body.track.encryption : "NONE" } : {}),
   };
 }
 

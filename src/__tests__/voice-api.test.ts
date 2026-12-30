@@ -793,3 +793,135 @@ describe("when a member is kicked, banned or timed out", () => {
     spy.mockRestore();
   });
 });
+
+describe("with end-to-end encrypted calls switched on", () => {
+  const DEVICE = "11111111-1111-4111-8111-111111111111";
+  const OTHER = "22222222-2222-4222-8222-222222222222";
+
+  const joinWith = (body: unknown, channelId = "lounge") => JOIN(new NextRequest(url, json("POST", body)), ctx({ id: "s1", channelId }));
+  const joinAs = (deviceId: string, channelId = "lounge") => joinWith({ deviceId, voiceE2ee: 1 }, channelId);
+
+  /** Nothing was written, sent or said to the media server, and no token was handed out. */
+  const refused = async (res: Response, code?: string) => {
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.code).toBe(code);
+    expect(body).not.toHaveProperty("token");
+    expect(db.voice).toHaveLength(0);
+    expect(events).toEqual([]);
+    expect(calls).toEqual([]);
+  };
+
+  beforeEach(() => {
+    vi.stubEnv("VOICE_E2EE_ENABLED", "true");
+    db.addDevice(DEVICE, "bob");
+    db.addToGroup(DEVICE, "bob", "s1");
+  });
+
+  it("lets a device of the server's group in and names it in the token's metadata", async () => {
+    const res = await joinAs(DEVICE);
+    expect(res.status).toBe(200);
+    const claims = verifyJwt(SECRET, (await res.json()).token)!;
+    expect(claims).toMatchObject({ sub: "bob", metadata: DEVICE });
+    expect(claims.video).not.toHaveProperty("canUpdateOwnMetadata");
+    expect(db.voice).toEqual([expect.objectContaining({ userId: "bob", channelId: "lounge" })]);
+  });
+
+  it("refuses a join with no body, as an old client sends it", async () => {
+    await refused(await join("lounge"), "end_to_end_required");
+  });
+
+  it("refuses a join with no deviceId, a device id that is none, or no version of the call encryption", async () => {
+    for (const body of [{ voiceE2ee: 1 }, { deviceId: "phone", voiceE2ee: 1 }, { deviceId: DEVICE }, { deviceId: DEVICE, voiceE2ee: 2 }]) {
+      await refused(await joinWith(body), "end_to_end_required");
+    }
+  });
+
+  it("refuses another person's device, even one that is in the group", async () => {
+    db.addDevice(OTHER, "dmitri");
+    db.addToGroup(OTHER, "dmitri", "s1");
+    await refused(await joinAs(OTHER), "device_not_in_group");
+  });
+
+  it("refuses a revoked device", async () => {
+    db.devices.find((d) => d.id === DEVICE)!.revokedAt = new Date();
+    await refused(await joinAs(DEVICE), "device_not_in_group");
+  });
+
+  it("refuses a device that is not in the server's own open group", async () => {
+    db.addDevice(OTHER, "bob");
+    await refused(await joinAs(OTHER), "device_not_in_group");
+    db.addToGroup(OTHER, "bob", "s2");
+    db.addToGroup(OTHER, "bob", "s1", { channelId: "text" });
+    db.addToGroup(OTHER, "bob", "s1", { closedAt: new Date() });
+    await refused(await joinAs(OTHER), "device_not_in_group");
+  });
+
+  it("refuses a private voice channel, also to the owner who reads it; to a person who does not it stays missing", async () => {
+    db.addChannel("vault", "s1", "VOICE", true);
+    expect((await joinAs(DEVICE, "vault")).status).toBe(404);
+
+    as("alice");
+    db.addDevice(OTHER, "alice");
+    db.addToGroup(OTHER, "alice", "s1");
+    const res = await joinAs(OTHER, "vault");
+    await refused(res);
+
+    vi.stubEnv("VOICE_E2EE_ENABLED", "");
+    expect((await join("vault")).status).toBe(200);
+  });
+
+  it("stays off for any value but true, with no metadata in the token", async () => {
+    vi.stubEnv("VOICE_E2EE_ENABLED", "1");
+    const res = await join("lounge");
+    expect(res.status).toBe(200);
+    expect(verifyJwt(SECRET, (await res.json()).token)).not.toHaveProperty("metadata");
+  });
+
+  it("ignores the speaking signal: the server is not told who speaks", async () => {
+    await joinAs(DEVICE);
+    events = [];
+    expect((await say("lounge", { speaking: true })).status).toBe(200);
+    expect((await say("lounge", { speaking: false })).status).toBe(200);
+    await say("lounge", { muted: true });
+    expect(types()).toEqual(["voice.updated"]);
+  });
+
+  describe("the media server's report of a published track", () => {
+    const published = (track: Record<string, unknown> | undefined) => {
+      const body = JSON.stringify({ event: "track_published", room: { name: "lounge" }, participant: { identity: "bob" }, track });
+      const token = signJwt(SECRET, { iss: KEY, exp: Math.floor(Date.now() / 1000) + 60, sha256: createHash("sha256").update(body).digest("base64") });
+      return WEBHOOK(new NextRequest(url, { method: "POST", headers: { authorization: token, "content-type": "application/webhook+json" }, body }));
+    };
+
+    beforeEach(() => db.enter("bob", "lounge"));
+
+    it.each([
+      ["no encryption, which protobuf JSON leaves out", { sid: "TR_1", source: "MICROPHONE" }],
+      ["NONE", { sid: "TR_1", encryption: "NONE" }],
+      ["another kind of encryption", { sid: "TR_1", encryption: "CUSTOM" }],
+      ["no track at all", undefined],
+    ])("removes the publisher of a plaintext track: %s", async (_name, track) => {
+      expect((await published(track)).status).toBe(200);
+      expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob" } })]);
+    });
+
+    it("leaves the publisher of an encrypted track alone", async () => {
+      expect((await published({ sid: "TR_1", encryption: "GCM" })).status).toBe(200);
+      expect(calls).toEqual([]);
+    });
+
+    it("answers 500 when the removal fails, so the media server sends the event again", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      answers.RemoveParticipant = 500;
+      expect((await published({ sid: "TR_1" })).status).toBe(500);
+    });
+
+    it("does nothing while the switch is off", async () => {
+      vi.stubEnv("VOICE_E2EE_ENABLED", "");
+      expect((await published({ sid: "TR_1" })).status).toBe(200);
+      expect(calls).toEqual([]);
+      expect(db.voice).toHaveLength(1);
+    });
+  });
+});

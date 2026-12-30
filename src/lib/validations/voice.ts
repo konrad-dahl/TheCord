@@ -1,4 +1,15 @@
 import { z } from "zod";
+import { uuidSchema } from "@/lib/e2ee-server/schemas";
+
+/**
+ * The body of POST /api/servers/[id]/channels/[channelId]/voice while calls are end-to-end encrypted: the device the
+ * person joins with, and the version of the call encryption it speaks. A join without it is from a client that cannot
+ * encrypt a call.
+ */
+export const voiceJoinSchema = z.object({
+  deviceId: uuidSchema,
+  voiceE2ee: z.literal(1),
+});
 
 /**
  * The body of PATCH /api/servers/[id]/channels/[channelId]/voice: what a person says about themselves in the room they

@@ -101,6 +101,12 @@ describe("tokens", () => {
     expect(verifyJwt(config.apiSecret, token, now + JOIN_TOKEN_TTL_SECONDS)).toBeNull();
   });
 
+  it("puts metadata in the token only when it is given", () => {
+    const input = { room: "r", identity: "u", name: "Bob", canPublish: true };
+    expect(verifyJwt(config.apiSecret, mintJoinToken(config, { ...input, metadata: "device-1" }, now), now)!.metadata).toBe("device-1");
+    expect(verifyJwt(config.apiSecret, mintJoinToken(config, input, now), now)).not.toHaveProperty("metadata");
+  });
+
   it("makes a listener's token with no right to publish any source", () => {
     const token = mintJoinToken(config, { room: "r", identity: "u", name: "Bob", canPublish: false }, now);
     expect(verifyJwt(config.apiSecret, token, now)!.video).toMatchObject({ canPublish: false, canSubscribe: true, canPublishSources: [] });
@@ -119,6 +125,13 @@ describe("readWebhook", () => {
   it("takes the start of the connection in milliseconds when the server gives it", () => {
     const text = JSON.stringify({ event: "participant_left", room: { name: "r1" }, participant: { identity: "u1", joinedAt: "1800000000", joinedAtMs: "1800000000123" } });
     expect(readWebhook(config, header({}, text), text)!.joinedAtMs).toBe(1_800_000_000_123);
+  });
+
+  it("says how a published track is encrypted, NONE when the server leaves the field out", () => {
+    for (const [track, expected] of [[{ encryption: "GCM" }, "GCM"], [{ sid: "TR_1" }, "NONE"]] as const) {
+      const text = JSON.stringify({ event: "track_published", room: { name: "r1" }, participant: { identity: "u1" }, track });
+      expect(readWebhook(config, header({}, text), text)!.trackEncryption).toBe(expected);
+    }
   });
 
   it("accepts the Bearer form of the header", () => {

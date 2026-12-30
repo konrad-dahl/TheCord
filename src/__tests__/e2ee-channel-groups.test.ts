@@ -527,8 +527,8 @@ describe("joining a server: a request, an approval, then a place in the groups",
     await carol.requestJoin(groupId);
 
     const heard: Record<string, DirectEvent[]> = { alice: [], bob: [], carol: [], dave: [] };
-    // (that a commit was stored, `e2ee.epoch`, is told to the whole group: e2ee-voice-events.test.ts)
-    const stops = (["alice", "bob", "carol", "dave"] as const).map((who) => subscribeUser(id(who), (event) => event.type !== "e2ee.epoch" && heard[who].push(event)));
+    // (that a commit was stored, `e2ee.epoch`, is told to the whole group: e2ee-voice-events.test.ts. So is a message, `e2ee.message`)
+    const stops = (["alice", "bob", "carol", "dave"] as const).map((who) => subscribeUser(id(who), (event) => event.type !== "e2ee.epoch" && event.type !== "e2ee.message" && heard[who].push(event)));
     // a commit that adds nobody tells nobody
     await alice.commit(groupId);
     expect(Object.values(heard).flat()).toEqual([]);

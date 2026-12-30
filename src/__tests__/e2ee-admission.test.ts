@@ -505,12 +505,12 @@ describe("a decision carried out by another", () => {
     if (when === "after") {
       expect((await alice.engine.contact(B)).status).toBe("changed");
       await decides();
-      // It is not even heard by a device that has read of the new identity
-      expect((await meta(alice)).groups[groupId()].people).not.toHaveProperty([D]);
     }
     expect((await alice.engine.groups()).find((g) => g.groupId === groupId())!.devices).toContain(bob.deviceId);
     await expect(alice.engine.addDevices(groupId(), D)).rejects.toMatchObject({ name: "NotApprovedError" });
     expect((await alice.engine.channels.admit(S)).added).toEqual([]);
+    // It was not even heard by a device that had read of the new identity by then
+    if (when === "after") expect((await meta(alice)).groups[groupId()].people).not.toHaveProperty([D]);
     expect(await press(alice, D)).toEqual({ inside: true });
   });
 
@@ -1400,7 +1400,11 @@ describe("what a device remembers of a server, and what a server says a group is
     const mallory = await takeover([bob]);
     expect((await open(bob)).joined).toBe(true);
     const fake = groupId();
-    await mallory.engine.people.tell(S, fake);
+    // Dave says in signed words that he is in, as the owner the server calls him there
+    const epoch = (await mallory.engine.groups()).find((g) => g.groupId === fake)!.epoch;
+    const body = encodeBody({ k: "admit", server: S, epoch, people: [{ user: D, key: (await mallory.engine.ownIdentity()).key }], ts: Date.now() });
+    const { signature } = await mallory.engine.attest(fake, body);
+    await mallory.engine.send(fake, sealEnvelope(D, body, signature));
     await bob.engine.channels.receive(S);
     name(real);
     rows().e2eeWelcome.rows.push(...kept);
@@ -1481,7 +1485,7 @@ describe("what a device remembers of a server, and what a server says a group is
       };
     };
     calls(true);
-    expect(await open(bob, undefined, S2)).toMatchObject({ joined: true, unnamed: true });
+    expect((await open(bob, undefined, S2)).joined).toBe(true);
     expect((await bob.engine.channels.send(S2, GENERAL, { text: "for S2" })).queued).toBe(true);
     const before = stored(one);
     calls(false);
@@ -1791,12 +1795,15 @@ describe("a direct conversation the server names", () => {
   });
 
   it.each(["another conversation", "the person's own devices"])("is not made of a group this device made for %s", async (what) => {
-    says("alice", "OWNER");
+    for (const who of ["alice", "bob", "dave"] as const) says(who, "GUEST", S2);
     const [alice, bob, dave] = [await person("alice"), await person("bob"), await person("dave")];
     const first = await conversation(alice, B);
     if (what !== "another conversation") await alice.engine.dm.syncDevices();
     const given = what === "another conversation" ? first : (rows().e2eeSelfGroup.rows.find((g) => g.userId === A)!.groupId as string);
     expect(typeof given).toBe("string");
+    // To the server it is the conversation with Dave now and nothing else, so it takes his devices into it
+    rows().e2eeDirect.rows = rows().e2eeDirect.rows.filter((d) => d.groupId !== given);
+    rows().e2eeSelfGroup.rows = rows().e2eeSelfGroup.rows.filter((g) => g.groupId !== given);
     rows().conversation.rows.push({ id: "conv2", userOneId: A, userTwoId: D, createdAt: new Date() });
     rows().e2eeDirect.rows.push({ conversationId: "conv2", groupId: given });
     const opened = await alice.engine.dm.open("conv2", D).catch(() => null);

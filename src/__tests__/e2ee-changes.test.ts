@@ -241,8 +241,9 @@ describe("a change that is followed by another", () => {
     await carol.engine.receive(groupId);
     expect((await standing(carol)).epoch).toBe(before + 2);
     expect((await standing(carol)).devices).toContain(dave.deviceId);
+    const stored = db.current.tables.e2eeMessage.rows.length;
     expect(await carol.engine.send(groupId, bytes("not for dave"))).toMatchObject({ queued: true });
-    expect(db.current.tables.e2eeMessage.rows).toHaveLength(0);
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(stored);
     // A moderator's device makes the removal in an epoch of its own, and what waited goes into the one after. (The owner's device
     // did not merge what was posted in its name here, so it is not the one to read on)
     member("bob").role = "MODERATOR";
@@ -250,7 +251,7 @@ describe("a change that is followed by another", () => {
     await carol.engine.receive(groupId);
     expect((await standing(carol)).epoch).toBe(before + 3);
     expect((await standing(carol)).devices).not.toContain(dave.deviceId);
-    expect(db.current.tables.e2eeMessage.rows).toHaveLength(1);
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(stored + 1);
   });
 });
 
@@ -275,6 +276,7 @@ describe("random bytes as a commit", () => {
 describe("what a refusal leaves", () => {
   it("keeps what came before it, and does not keep a message the caller was told failed", async () => {
     await alice.engine.send(groupId, bytes("sent before the attack"));
+    const stored = db.current.tables.e2eeMessage.rows.length;
     await bob.engine.receive(groupId);
     const mls = await moduleOf(bob);
     await post(bob, mls, new Uint8Array(noise(600)));
@@ -282,7 +284,7 @@ describe("what a refusal leaves", () => {
     expect((await carol.engine.held(groupId)).map((m) => str(m.plaintext))).toEqual(["sent before the attack"]);
     await expect(carol.engine.send(groupId, bytes("never goes"))).rejects.toMatchObject({ name: "RefusedChangeError" });
     expect(await carol.engine.waiting(groupId)).toEqual([]);
-    expect(db.current.tables.e2eeMessage.rows).toHaveLength(1);
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(stored);
   });
 
   it("lets the server's page open and read, and says the change was refused from the read", async () => {
@@ -405,6 +407,7 @@ describe("honest changes, read by a device that was away", () => {
     const dave = await person("dave");
     await letIn(alice.engine, groupId, people.dave.id);
     await dave.engine.joinWelcomesNow();
+    await saysWhose(alice.engine, "s1", groupId, dave.engine);
     const second = await secondDevice("dave", dave);
     await letThrough("dave", () => dave.engine.addDevices(groupId, people.dave.id));
     leaves("dave");

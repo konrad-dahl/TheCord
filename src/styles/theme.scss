@@ -9088,6 +9088,11 @@ input.sf-backup-input {
     padding: 0;
   }
 
+  // The press for a whole list stands clear of the ones for a single person, and of what follows
+  [data-let-in-shown] {
+    margin: var(--space-md) 0;
+  }
+
   .join-request-name {
     color: var(--color-text-primary);
   }

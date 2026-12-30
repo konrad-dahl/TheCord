@@ -1,13 +1,13 @@
 // @vitest-environment node
 // Voice through the real routes over an in-memory database (fake-voice-db.ts), with the real rbac.ts under them: who may
-// join and with what right to speak, leaving, muting and deafening yourself, the speaking signal, what an owner and a
+// join and with what right to speak, leaving, muting and deafening yourself, what an owner and a
 // moderator may do to another member (mute, move) and the ladder that limits it, the media server's webhook, and the
 // clean-up when a member is kicked, banned or timed out. The media server is a stub of fetch that records the calls.
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isFor, subscribe, type RealtimeEvent } from "@/lib/realtime/bus";
-import { resetSpeaking } from "@/lib/voice/speaking";
 import { verifyJwt } from "@/lib/voice/livekit";
+import { dropVoiceOfDevice, endUnencryptedCalls, startUnencryptedCallsEnd } from "@/lib/voice-db";
 
 const { db, session } = await vi.hoisted(async () => {
   const { createFakeVoiceDb } = await import("./fake-voice-db");
@@ -45,7 +45,11 @@ const json = (method: string, payload?: unknown) => ({
 const url = "http://localhost/api";
 const memberId = (userId: string, serverId = "s1") => `member-${userId}-${serverId}`;
 
-const join = (channelId: string, serverId = "s1") => JOIN(new NextRequest(url, json("POST")), ctx({ id: serverId, channelId }));
+/** Each person's one device, which is in the encrypted group of every server they are a member of. */
+const deviceOf = (userId: string) => `11111111-1111-4111-8111-${userId.charCodeAt(0).toString(16).padStart(12, "0")}`;
+const DEVICE = deviceOf("bob");
+const joinWith = (body: unknown, channelId = "lounge", serverId = "s1") => JOIN(new NextRequest(url, json("POST", body)), ctx({ id: serverId, channelId }));
+const join = (channelId: string, serverId = "s1") => joinWith({ deviceId: deviceOf(session.userId ?? "nobody"), voiceE2ee: 1 }, channelId, serverId);
 const leave = (channelId: string, serverId = "s1") => LEAVE(new NextRequest(url, json("DELETE")), ctx({ id: serverId, channelId }));
 const say = (channelId: string, body: unknown, serverId = "s1") => STATE(new NextRequest(url, json("PATCH", body)), ctx({ id: serverId, channelId }));
 const moderate = (target: string, body: unknown, serverId = "s1") =>
@@ -61,7 +65,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useRealTimers();
   db.reset();
-  resetSpeaking();
   for (const name of ["alice", "bob", "carla", "dmitri", "erin"]) db.addUser(name, name[0].toUpperCase() + name.slice(1));
   db.addServer("s1", "alice");
   db.addServer("s2", "alice");
@@ -75,10 +78,14 @@ beforeEach(() => {
   db.join("bob", "s1");
   db.join("dmitri", "s1");
   db.join("alice", "s2", "OWNER");
+  for (const { id } of db.users) {
+    db.addDevice(deviceOf(id), id);
+    for (const server of ["s1", "s2"]) db.addToGroup(deviceOf(id), id, server);
+  }
   for (const [name, value] of Object.entries(ENV)) vi.stubEnv(name, value);
 
   calls = [];
-  answers = {};
+  answers = { GetParticipant: 404 };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string, init: { body: string; headers: Record<string, string> }) => {
@@ -114,6 +121,7 @@ describe("GET /api/servers/[id]/voice", () => {
     db.enter("dmitri", "lounge");
     db.enter("carla", "booth");
     db.enter("bob", "lounge", { muted: true });
+    vi.stubEnv("E2EE_ENABLED", "true");
     const res = await LIST(new NextRequest(url), ctx({ id: "s1" }));
     const body = await res.json();
 
@@ -124,8 +132,9 @@ describe("GET /api/servers/[id]/voice", () => {
     expect(JSON.stringify(body)).not.toContain("@example.test");
   });
 
-  it("says when voice is not set up", async () => {
-    vi.stubEnv("LIVEKIT_API_SECRET", "");
+  it.each(["LIVEKIT_API_SECRET", "E2EE_ENABLED"])("says when there are no calls here: without %s", async (name) => {
+    vi.stubEnv("E2EE_ENABLED", "true");
+    vi.stubEnv(name, "");
     expect((await (await LIST(new NextRequest(url), ctx({ id: "s1" }))).json()).available).toBe(false);
   });
 
@@ -189,7 +198,7 @@ describe("joining a voice channel", () => {
     });
     expect(verifyJwt("another-secret", body.token)).toBeNull();
     // It runs out in minutes, not hours: it is also what a person who was removed could still try
-    expect((claims.exp as number) - Math.floor(Date.now() / 1000)).toBeLessThanOrEqual(600);
+    expect((claims.exp as number) - Math.floor(Date.now() / 1000)).toBeLessThanOrEqual(60);
   });
 
   it("tells every client of the server that the member joined, and nothing about an address", async () => {
@@ -226,7 +235,7 @@ describe("joining a voice channel", () => {
     expect(res.status).toBe(200);
     expect(db.voice).toEqual([expect.objectContaining({ userId: "bob", channelId: "booth" })]);
     expect(events).toEqual([{ type: "voice.joined", participant: expect.objectContaining({ channelId: "booth" }), audience: null }]);
-    expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob" } })]);
+    expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob", revoke_token_ts: expect.any(Number) } })]);
   });
 
   it("is one room across servers: the old server's clients are told the person left", async () => {
@@ -308,7 +317,7 @@ describe("leaving", () => {
     expect(res.status).toBe(200);
     expect(db.voice).toHaveLength(0);
     expect(events).toEqual([{ type: "voice.left", channelId: "lounge", userId: "bob", audience: null }]);
-    expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob" } })]);
+    expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob", revoke_token_ts: expect.any(Number) } })]);
   });
 
   it("is a success when they were not there, and tells nobody", async () => {
@@ -357,6 +366,8 @@ describe("muting and deafening yourself", () => {
   it("answers 400 to an empty body, to something that is not true or false, and to a body that is not JSON", async () => {
     expect((await say("lounge", {})).status).toBe(400);
     expect((await say("lounge", { muted: "yes" })).status).toBe(400);
+    // Who speaks when is not told to the server, and an old page that tells it is not listened to
+    expect((await say("lounge", { speaking: true })).status).toBe(400);
     const notJson = new NextRequest(url, { method: "PATCH", body: "nope", headers: { "content-type": "application/json" } });
     expect((await STATE(notJson, ctx({ id: "s1", channelId: "lounge" }))).status).toBe(400);
     expect(events).toEqual([]);
@@ -390,92 +401,6 @@ describe("muting and deafening yourself", () => {
     db.members.find((m) => m.userId === "bob")!.voiceMuted = true;
     const { participant } = await (await say("lounge", { muted: false })).json();
     expect(participant).toMatchObject({ muted: false, serverMuted: true });
-  });
-});
-
-describe("speaking", () => {
-  beforeEach(async () => {
-    await join("lounge");
-    events = [];
-  });
-
-  it("is published when it starts and when it stops, and is not stored", async () => {
-    expect((await say("lounge", { speaking: true })).status).toBe(200);
-    expect(events).toEqual([{ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: true, audience: null }]);
-    expect(db.voice[0]).not.toHaveProperty("speaking");
-
-    await say("lounge", { speaking: false });
-    expect(events.at(-1)).toEqual({ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: false, audience: null });
-  });
-
-  it("says nothing new when the state has not changed", async () => {
-    await say("lounge", { speaking: true });
-    await say("lounge", { speaking: true });
-    await say("lounge", { speaking: false });
-    await say("lounge", { speaking: false });
-    expect(types()).toEqual(["voice.speaking", "voice.speaking"]);
-  });
-
-  it("is only about the person who says it: nobody else's speaking can be set", async () => {
-    as("dmitri");
-    expect((await say("lounge", { speaking: true })).status).toBe(404);
-    expect(events).toEqual([]);
-  });
-
-  it("is never heard from a closed microphone: muted, deafened or muted by a moderator", async () => {
-    await say("lounge", { muted: true });
-    events = [];
-    expect((await say("lounge", { speaking: true })).status).toBe(200);
-    expect(events).toEqual([]);
-
-    await say("lounge", { muted: false, deafened: true });
-    events = [];
-    await say("lounge", { speaking: true });
-    expect(events).toEqual([]);
-
-    await say("lounge", { deafened: false });
-    db.members.find((m) => m.userId === "bob")!.voiceMuted = true;
-    events = [];
-    await say("lounge", { speaking: true });
-    expect(events).toEqual([]);
-  });
-
-  it("ends the moment the microphone closes", async () => {
-    await say("lounge", { speaking: true });
-    events = [];
-    await say("lounge", { muted: true });
-    expect(events).toEqual([
-      { type: "voice.updated", participant: expect.objectContaining({ muted: true }), audience: null },
-      { type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: false, audience: null },
-    ]);
-  });
-
-  it("ends when the person leaves, so a ring cannot stay on someone who is gone", async () => {
-    await say("lounge", { speaking: true });
-    await leave("lounge");
-    await join("lounge");
-    events = [];
-    // They start again from not speaking: this is a change, and goes out
-    await say("lounge", { speaking: true });
-    expect(events).toEqual([{ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: true, audience: null }]);
-  });
-
-  it("holds back a start that comes too soon after the last one, with Retry-After, and never holds back a stop", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-15T10:00:00Z"));
-    await say("lounge", { speaking: true });
-    await say("lounge", { speaking: false });
-    events = [];
-
-    const early = await say("lounge", { speaking: true });
-    expect(early.status).toBe(429);
-    expect(early.headers.get("Retry-After")).toBe("1");
-    expect(events).toEqual([]);
-
-    vi.setSystemTime(new Date("2026-12-15T10:00:00.300Z"));
-    expect((await say("lounge", { speaking: true })).status).toBe(200);
-    expect((await say("lounge", { speaking: false })).status).toBe(200);
-    expect(events.map((e) => (e as { speaking: boolean }).speaking)).toEqual([true, false]);
   });
 });
 
@@ -565,15 +490,6 @@ describe("what an owner and a moderator may do to another member", () => {
       expect(calls[0].body.permission).toMatchObject({ can_publish: false });
     });
 
-    it("ends the speaking of the person muted", async () => {
-      as("bob");
-      await say("lounge", { speaking: true });
-      as("carla");
-      events = [];
-      await moderate("bob", { muted: true });
-      expect(events.at(-1)).toEqual({ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: false, audience: null });
-    });
-
     it("also works on a member who is not in voice: it is kept for when they join, and nothing is sent", async () => {
       as("carla");
       const res = await moderate("bob", { muted: true });
@@ -623,7 +539,7 @@ describe("what an owner and a moderator may do to another member", () => {
         { type: "voice.moved", userId: "bob", channelId: "booth" },
       ]);
       // The old room drops them; the new connection comes from their own client
-      expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob" } })]);
+      expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob", revoke_token_ts: expect.any(Number) } })]);
     });
 
     it("tells only the member who was moved to connect: voice.moved is for them alone", async () => {
@@ -715,8 +631,8 @@ describe("the media server's webhook", () => {
     expect((await webhook(left())).status).toBe(503);
   });
 
-  it("ignores every event but a participant leaving", async () => {
-    for (const event of ["participant_joined", "room_started", "room_finished", "track_published"]) {
+  it("ignores every event it has no use for", async () => {
+    for (const event of ["room_started", "room_finished", "track_subscribed", "participant_metadata_changed"]) {
       expect((await webhook({ ...left(), event })).status).toBe(200);
     }
     expect(db.voice).toHaveLength(1);
@@ -764,7 +680,7 @@ describe("when a member is kicked, banned or timed out", () => {
     expect(res.status).toBe(200);
     expect(db.voice.map((r) => r.userId)).toEqual(["dmitri"]);
     expect(dropped()).toEqual([{ type: "voice.left", channelId: "lounge", userId: "bob", audience: null }]);
-    expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob" } })]);
+    expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob", revoke_token_ts: expect.any(Number) } })]);
   });
 
   it("a ban does the same", async () => {
@@ -791,5 +707,369 @@ describe("when a member is kicked, banned or timed out", () => {
     expect(res.status).toBe(200);
     expect(db.voice.map((r) => r.userId)).toEqual(["dmitri"]);
     spy.mockRestore();
+  });
+});
+
+describe("the calls that run when a version that encrypts them takes over", () => {
+  /** What the media server has: the people of each open room, with the device their token named, or none. */
+  let rooms: Record<string, Record<string, string | undefined>>;
+  let up: boolean;
+  beforeEach(() => {
+    up = true;
+    rooms = { lounge: { bob: undefined, dmitri: deviceOf("dmitri"), carla: "" }, other: { alice: undefined }, "somebody-elses": { guest: undefined } };
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const action = String(input).split("/").pop()!;
+      const body = JSON.parse(String(init!.body));
+      if (!up) return new Response("{}", { status: 503 });
+      if (action === "ListRooms") return new Response(JSON.stringify({ rooms: Object.keys(rooms).map((name) => ({ name })) }));
+      if (action === "ListParticipants") return new Response(JSON.stringify({ participants: Object.entries(rooms[body.room]).map(([identity, metadata]) => ({ sid: `PA_${identity}`, identity, metadata })) }));
+      calls.push({ action, body, token: "" });
+      return new Response("{}");
+    });
+    db.enter("bob", "lounge");
+    db.enter("dmitri", "lounge");
+    db.enter("alice", "other");
+    events = [];
+  });
+  const removed = () => calls.map((c) => [c.action, c.body.room, c.body.identity]);
+
+  it("end for everybody who was let in without a device, on the list or not, and go on for an encrypted one", async () => {
+    await endUnencryptedCalls();
+    expect(removed()).toEqual([
+      ["RemoveParticipant", "lounge", "bob"],
+      ["RemoveParticipant", "lounge", "carla"],
+      ["RemoveParticipant", "other", "alice"],
+    ]);
+    expect(db.voice.map((row) => row.userId)).toEqual(["dmitri"]);
+    expect(events).toEqual([{ type: "voice.left", channelId: "lounge", userId: "bob", audience: null }]);
+  });
+
+  it("end for the others also when one of them cannot be ended, and that one is tried again", async () => {
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    let stuck = true;
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      stuck && String(input).endsWith("RemoveParticipant") && JSON.parse(String(init!.body)).identity === "bob" ? new Response("{}", { status: 500 }) : answer(input, init),
+    );
+    await expect(endUnencryptedCalls()).rejects.toThrow("1 unencrypted");
+    expect(removed().map(([, , who]) => who)).toEqual(["carla", "alice"]);
+
+    [calls, stuck] = [[], false];
+    await endUnencryptedCalls();
+    expect(removed().map(([, , who]) => who)).toContain("bob");
+  });
+
+  it("end again at no later start: there is nobody left without a device", async () => {
+    rooms = { lounge: { dmitri: deviceOf("dmitri") } };
+    await endUnencryptedCalls();
+    expect(removed()).toEqual([]);
+    expect(db.voice).toHaveLength(3);
+  });
+
+  it("end once the media server answers, when it did not at the start", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    up = false;
+    startUnencryptedCallsEnd();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(removed()).toEqual([]);
+    up = true;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(removed()).toHaveLength(3);
+
+    // The version before runs beside this one for a moment, and lets somebody in after the first look
+    [calls, rooms] = [[], { booth: { erin: undefined } }];
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(removed()).toEqual([["RemoveParticipant", "booth", "erin"]]);
+    [calls, rooms] = [[], { booth: { carla: undefined } }];
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(removed()).toEqual([["RemoveParticipant", "booth", "carla"]]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("are looked for when the process starts", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("src/instrumentation.ts", "utf8")).toContain("startUnencryptedCallsEnd();");
+  });
+
+  it("are nothing to do where voice is not set up", async () => {
+    vi.stubEnv("LIVEKIT_URL", "");
+    await endUnencryptedCalls();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("a call is end-to-end encrypted, always", () => {
+  const OTHER = "22222222-2222-4222-8222-222222222222";
+
+  const joinAs = (deviceId: string, channelId = "lounge") => joinWith({ deviceId, voiceE2ee: 1 }, channelId);
+
+  /** Nothing was written, sent or said to the media server, and no token was handed out. */
+  const refused = async (res: Response, code?: string) => {
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.code).toBe(code);
+    expect(body).not.toHaveProperty("token");
+    expect(db.voice).toHaveLength(0);
+    expect(events).toEqual([]);
+    expect(calls).toEqual([]);
+  };
+
+  it("lets a device of the server's group in and names it in the token's metadata", async () => {
+    const res = await joinAs(DEVICE);
+    expect(res.status).toBe(200);
+    const claims = verifyJwt(SECRET, (await res.json()).token)!;
+    expect(claims).toMatchObject({ sub: "bob", metadata: DEVICE });
+    expect(claims.video).not.toHaveProperty("canUpdateOwnMetadata");
+    expect(db.voice).toEqual([expect.objectContaining({ userId: "bob", channelId: "lounge" })]);
+  });
+
+  it("refuses a join with no body, as an old client sends it", async () => {
+    await refused(await joinWith(undefined), "end_to_end_required");
+  });
+
+  it("refuses a join with no deviceId, a device id that is none, or no version of the call encryption", async () => {
+    for (const body of [{ voiceE2ee: 1 }, { deviceId: "phone", voiceE2ee: 1 }, { deviceId: DEVICE }, { deviceId: DEVICE, voiceE2ee: 2 }]) {
+      await refused(await joinWith(body), "end_to_end_required");
+    }
+  });
+
+  it("refuses another person's device, even one that is in the group", async () => {
+    db.addDevice(OTHER, "dmitri");
+    db.addToGroup(OTHER, "dmitri", "s1");
+    await refused(await joinAs(OTHER), "device_not_in_group");
+  });
+
+  it("refuses a revoked device", async () => {
+    db.devices.find((d) => d.id === DEVICE)!.revokedAt = new Date();
+    await refused(await joinAs(DEVICE), "device_not_in_group");
+  });
+
+  it("refuses a device that is not in the server's own open group", async () => {
+    db.addDevice(OTHER, "bob");
+    await refused(await joinAs(OTHER), "device_not_in_group");
+    db.addToGroup(OTHER, "bob", "s2");
+    db.addToGroup(OTHER, "bob", "s1", { channelId: "text" });
+    db.addToGroup(OTHER, "bob", "s1", { closedAt: new Date() });
+    await refused(await joinAs(OTHER), "device_not_in_group");
+  });
+
+  it("refuses a private voice channel, also to the owner who reads it; to a person who does not it stays missing", async () => {
+    db.addChannel("vault", "s1", "VOICE", true);
+    expect((await joinAs(DEVICE, "vault")).status).toBe(404);
+
+    as("alice");
+    db.addDevice(OTHER, "alice");
+    db.addToGroup(OTHER, "alice", "s1");
+    const res = await joinAs(OTHER, "vault");
+    await refused(res);
+  });
+
+  describe("a person who is not on the list", () => {
+    const hook = (event: string, identity: string, room = "lounge", participant: Record<string, unknown> = {}) => {
+      const body = JSON.stringify({ event, room: { name: room }, participant: { identity, metadata: DEVICE, ...participant } });
+      const token = signJwt(SECRET, { iss: KEY, exp: Math.floor(Date.now() / 1000) + 60, sha256: createHash("sha256").update(body).digest("base64") });
+      return WEBHOOK(new NextRequest(url, { method: "POST", headers: { authorization: token }, body }));
+    };
+
+    it("is removed when they connect with the token of a join they have left", async () => {
+      const { token } = await (await joinAs(DEVICE)).json();
+      const claims = verifyJwt(SECRET, token)! as { nbf: number; exp: number };
+      expect(claims.exp - claims.nbf).toBe(60);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() + 5_000);
+      await leave("lounge");
+      // The leave makes the token useless, as far as the media server holds to it
+      const [gone] = calls;
+      expect(gone).toMatchObject({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob", revoke_token_ts: expect.any(Number) } });
+      expect(gone.body.revoke_token_ts).toBeGreaterThan(claims.nbf);
+
+      calls = [];
+      expect((await hook("participant_joined", "bob")).status).toBe(200);
+      expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob", revoke_token_ts: Math.floor(Date.now() / 1000) } })]);
+    });
+
+    it("is removed from a room they are not in, though they are in another, and one who is on the list stays", async () => {
+      await joinAs(DEVICE);
+      expect((await hook("participant_joined", "bob")).status).toBe(200);
+      expect(calls).toEqual([]);
+      await hook("participant_joined", "bob", "booth");
+      expect(calls).toEqual([expect.objectContaining({ body: expect.objectContaining({ room: "booth", identity: "bob" }) })]);
+      expect(db.voice).toHaveLength(1);
+    });
+
+    it("is also whoever connects with a token that names no device, from before calls were encrypted", async () => {
+      await joinAs(DEVICE);
+      await hook("participant_joined", "bob", "lounge", { metadata: "" });
+      expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: expect.objectContaining({ room: "lounge", identity: "bob" }) })]);
+    });
+
+    describe("after a second connection with the same token", () => {
+      /** Who the media server has in the room: a connection's own id, or null. Two in a list are the answers to two questions. */
+      let inRoom: (string | null)[];
+      const left = (sid: string, over: Record<string, unknown> = {}) => hook("participant_left", "bob", "lounge", { sid, ...over });
+      const removals = () => calls.filter((c) => c.action === "RemoveParticipant");
+      beforeEach(async () => {
+        await joinAs(DEVICE);
+        await hook("participant_joined", "bob", "lounge", { sid: "PA_1" });
+        [events, calls] = [[], []];
+        vi.mocked(fetch).mockImplementation(async (input, init) => {
+          const action = String(input).split("/").pop()!;
+          calls.push({ action, body: JSON.parse(String(init!.body)), token: "" });
+          if (action !== "GetParticipant") return new Response("{}");
+          const sid = inRoom.length > 1 ? inRoom.shift()! : inRoom[0];
+          return sid ? new Response(JSON.stringify({ sid, identity: "bob", metadata: DEVICE })) : new Response("{}", { status: 404 });
+        });
+      });
+
+      it("the end of the first leaves the row the second stands on, in whichever order the media server tells of them", async () => {
+        inRoom = ["PA_2"];
+        await hook("participant_joined", "bob", "lounge", { sid: "PA_2" });
+        await left("PA_1");
+        expect(db.voice).toHaveLength(1);
+        expect(events).toEqual([]);
+
+        // The end first, before the media server has the second in the room: it says that the second took its place
+        inRoom = [null];
+        await left("PA_2", { disconnectReason: "DUPLICATE_IDENTITY" });
+        await hook("participant_joined", "bob", "lounge", { sid: "PA_3" });
+        expect(db.voice).toHaveLength(1);
+        expect(removals()).toEqual([]);
+      });
+
+      it("the end of the last takes them off the list, also while the media server still has that very connection", async () => {
+        inRoom = ["PA_1"];
+        await left("PA_1");
+        expect(db.voice).toHaveLength(0);
+        expect(types()).toEqual(["voice.left"]);
+        expect(removals()).toEqual([]);
+      });
+
+      it("whoever connects at the moment the row goes is removed with it: nobody is in the call and off the list", async () => {
+        inRoom = [null, "PA_2"];
+        await left("PA_1");
+        expect(db.voice).toHaveLength(0);
+        expect(removals()).toHaveLength(1);
+      });
+
+      it("a media server that cannot say who is there is asked again: nothing is deleted on a guess", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        vi.mocked(fetch).mockResolvedValue(new Response("{}", { status: 500 }));
+        expect((await left("PA_1")).status).toBe(500);
+        expect(db.voice).toHaveLength(1);
+      });
+    });
+
+    it("answers 500 when the removal fails, so the media server says it again", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      answers.RemoveParticipant = 500;
+      expect((await hook("participant_joined", "bob")).status).toBe(500);
+    });
+
+  });
+
+  describe("a move into a private voice channel", () => {
+    beforeEach(async () => {
+      db.addChannel("vault", "s1", "VOICE", true);
+      await joinAs(DEVICE);
+      events = [];
+    });
+    const unmoved = () => {
+      expect(db.voice.map((r) => r.channelId)).toEqual(["lounge"]);
+      expect(db.members.find((m) => m.userId === "bob")!.voiceMuted).toBe(false);
+      expect(events).toEqual([]);
+      expect(calls).toEqual([]);
+    };
+
+    it("is refused to an owner and a moderator, with nothing of the request done", async () => {
+      for (const mover of ["alice", "carla"]) {
+        as(mover);
+        const res = await moderate("bob", { muted: true, moveTo: "vault" });
+        expect(res.status).toBe(409);
+        expect((await res.json()).error).toContain("private channels");
+        unmoved();
+      }
+    });
+
+    it("says nothing of a channel the mover may not read", async () => {
+      // With the encryption on, no role reads a private channel
+      vi.stubEnv("E2EE_ENABLED", "true");
+      as("carla");
+      const res = await moderate("bob", { moveTo: "vault" });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual(await (await moderate("bob", { moveTo: "nowhere" })).json());
+      unmoved();
+    });
+
+    it("is no bar to a move into a public one", async () => {
+      as("carla");
+      expect((await moderate("bob", { moveTo: "booth" })).status).toBe(200);
+      expect(db.voice[0].channelId).toBe("booth");
+    });
+  });
+
+  describe("a device that is revoked", () => {
+    /** The media server says which device bob is connected with, or fails. */
+    const connectedWith = (metadata: string | null) =>
+      vi.mocked(fetch).mockImplementation(async (input, init) => {
+        const action = String(input).split("/").pop()!;
+        calls.push({ action, body: JSON.parse(String(init!.body)), token: "" });
+        if (action !== "GetParticipant") return new Response("{}");
+        return metadata === null ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ identity: "bob", metadata }));
+      });
+    beforeEach(async () => {
+      await joinAs(DEVICE);
+      events = [];
+    });
+
+    it.each([["it is the one in the call", DEVICE], ["the media server does not say which one is", null]])("ends the call when %s", async (_when, metadata) => {
+      connectedWith(metadata);
+      await dropVoiceOfDevice("bob", DEVICE);
+      expect(db.voice).toHaveLength(0);
+      expect(types()).toEqual(["voice.left"]);
+      expect(calls.map((c) => c.action)).toEqual(["GetParticipant", "RemoveParticipant"]);
+    });
+
+    it("leaves the call of the person's other device alone, and asks nothing when they are in none", async () => {
+      connectedWith(OTHER);
+      await dropVoiceOfDevice("bob", DEVICE);
+      expect(db.voice).toHaveLength(1);
+      expect(events).toEqual([]);
+      calls = [];
+      await dropVoiceOfDevice("dmitri", DEVICE);
+      expect(calls).toEqual([]);
+    });
+
+  });
+
+  describe("the media server's report of a published track", () => {
+    const published = (track: Record<string, unknown> | undefined) => {
+      const body = JSON.stringify({ event: "track_published", room: { name: "lounge" }, participant: { identity: "bob" }, track });
+      const token = signJwt(SECRET, { iss: KEY, exp: Math.floor(Date.now() / 1000) + 60, sha256: createHash("sha256").update(body).digest("base64") });
+      return WEBHOOK(new NextRequest(url, { method: "POST", headers: { authorization: token, "content-type": "application/webhook+json" }, body }));
+    };
+
+    beforeEach(() => db.enter("bob", "lounge"));
+
+    it.each([
+      ["no encryption, which protobuf JSON leaves out", { sid: "TR_1", source: "MICROPHONE" }],
+      ["NONE", { sid: "TR_1", encryption: "NONE" }],
+      ["another kind of encryption", { sid: "TR_1", encryption: "CUSTOM" }],
+      ["no track at all", undefined],
+    ])("removes the publisher of a plaintext track: %s", async (_name, track) => {
+      expect((await published(track)).status).toBe(200);
+      expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: expect.objectContaining({ room: "lounge", identity: "bob" }) })]);
+    });
+
+    it("leaves the publisher of an encrypted track alone", async () => {
+      expect((await published({ sid: "TR_1", encryption: "GCM" })).status).toBe(200);
+      expect(calls).toEqual([]);
+    });
+
+    it("answers 500 when the removal fails, so the media server sends the event again", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      answers.RemoveParticipant = 500;
+      expect((await published({ sid: "TR_1" })).status).toBe(500);
+    });
+
   });
 });

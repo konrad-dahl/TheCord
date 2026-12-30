@@ -12,7 +12,7 @@ import { PUBLIC_USER_SELECT, toPublicMember, toPublicUser } from "@/lib/public-u
 import { firstChannel, toRealtimeChannel } from "@/lib/realtime/channel";
 import { listReadableChannels } from "@/lib/channel-access";
 import { toServerSettings } from "@/lib/notification-levels";
-import { readVoiceConfig } from "@/lib/voice/config";
+import { voiceAvailable } from "@/lib/voice/config";
 import { channelsForUnread, membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
 import { pathTo } from "@/site/routes";
 import type { Lang } from "@/i18n/dictionary";
@@ -154,6 +154,6 @@ export async function loadServerPage(user: User, params: ServerPageParams): Prom
     ownTimeout: ownTimeout ? toTimeoutWire(ownTimeout) : null,
     blockedIds,
     linkedMessageId,
-    voiceAvailable: readVoiceConfig() !== null,
+    voiceAvailable: voiceAvailable(),
   };
 }

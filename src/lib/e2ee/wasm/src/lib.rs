@@ -320,6 +320,14 @@ impl Mls {
         Ok(self.load(group_id)?.epoch().as_u64())
     }
 
+    /// The MLS exporter (RFC 9420, section 8.5): `length` secret bytes of the epoch the group is in, bound to `label` and
+    /// `context`. Every member of that epoch gets the same bytes. A commit that is only staged does not move the epoch, and a
+    /// device that was taken out of the group gets an error.
+    pub fn export_secret(&self, group_id: &[u8], label: &str, context: &[u8], length: u32) -> Result<Vec<u8>, JsError> {
+        let group = self.load(group_id)?;
+        group.export_secret(self.provider.crypto(), label, context, length as usize).map_err(err)
+    }
+
     /// The identities (device ids) in the group, one frame each.
     pub fn members(&self, group_id: &[u8]) -> Result<Vec<u8>, JsError> {
         let group = self.load(group_id)?;

@@ -337,6 +337,17 @@ describe("GET /api/chat/servers/[id] and its channel", () => {
     vi.mocked(prisma.member.findMany).mockResolvedValue([membership("s1"), membership("s2")] as never);
   };
 
+  it("offers voice only where there are calls, and has no word on whether they are encrypted: the client knows that itself", async () => {
+    const page = async () => (await CHANNEL(get("/api/chat/servers/s1/channels/c1"), ctx({ id: "s1", channelId: "c1" }))).json();
+    open();
+    expect(await page()).toMatchObject({ kind: "ok", voiceAvailable: false });
+    for (const [name, value] of [["LIVEKIT_URL", "wss://voice.example.test"], ["LIVEKIT_API_KEY", "k"], ["LIVEKIT_API_SECRET", "s"], ["E2EE_ENABLED", "true"]]) vi.stubEnv(name, value);
+    state.user = person(E2EE_TERMS_VERSION);
+    const data = await page();
+    expect(data).toMatchObject({ kind: "ok", voiceAvailable: true });
+    expect(Object.keys(data).filter((key) => /voice/i.test(key))).toEqual(["voiceAvailable"]);
+  });
+
   it("a channel's address is the page's data, in the shape the workspace takes", async () => {
     open();
     vi.mocked(canGenerateInvite).mockResolvedValue(true);

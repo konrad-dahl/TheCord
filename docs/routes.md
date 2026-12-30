@@ -140,7 +140,7 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | POST | `/api/servers/[id]/channels/[channelId]/read` | Move the caller's read marker for the channel forward to that message's createdAt (requires membership). |
 | POST | `/api/servers/[id]/channels/[channelId]/typing` | Tell the server's members that the caller is typing in this channel (requires the permission to post there). |
 | POST | `/api/servers/[id]/channels/[channelId]/voice` | Join a voice channel (requires membership; a member who is timed out is refused with the time and the reason). |
-| PATCH | `/api/servers/[id]/channels/[channelId]/voice` | What a person in the room says about themselves: `muted` (their microphone is off), `deafened` (they hear nothing, which leaves the microphone off too) and `speaking` (they started or stopped speaking). |
+| PATCH | `/api/servers/[id]/channels/[channelId]/voice` | What a person in the room says about themselves: `muted` (their microphone is off) and `deafened` (they hear nothing, which leaves the microphone off too). |
 | DELETE | `/api/servers/[id]/channels/[channelId]/voice` | Leave the voice channel. |
 | GET | `/api/servers/[id]/e2ee` | Where the server stands in its cut-over to end-to-end encryption: `{ status: { enabledAt, frozen, purgedAt, backupsRollAt, backupsRolled }, backupWindowDays }` for every member, so the client can label the history as not encrypted and read-only. |
 | POST | `/api/servers/[id]/e2ee/purge` | The owner has the frozen plaintext of the server deleted: every message with its files, edit trails, reactions and mentions, the files that never reached a message, the copy of the reported text in the server's reports, and the search vector with the rows. |
@@ -165,7 +165,7 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | GET | `/api/servers/[id]/stream` | Server-sent events for one server: every message created, edited or deleted (each carries its channelId), every channel created, updated or deleted, and every member removed (requires membership), plus the caller's own channel.read events (a read marker moved by that person on another device); another member's never arrive. |
 | POST | `/api/servers/[id]/transfer` | Hand the server to another member: the member with that account becomes OWNER and the old owner MODERATOR, and the server's ownerId follows. |
 | GET | `/api/servers/[id]/unread` | What the caller has not read in each channel of the server (requires membership): `channels` maps a channel id to `{ unread, mentions }`, with an entry for every channel the caller may read (a private channel they are not on has none). |
-| GET | `/api/servers/[id]/voice` | Who is in each voice channel of the server (requires membership), in the order they came in, and whether voice is set up on this installation at all. |
+| GET | `/api/servers/[id]/voice` | Who is in each voice channel of the server (requires membership), in the order they came in, and whether there are calls on this installation at all. |
 | POST | `/api/servers/join` | Redeems an invite for the signed-in person. |
 | PUT | `/api/user/avatar` | Set the signed-in person's profile picture. |
 | DELETE | `/api/user/avatar` | Take the picture away: the person is shown with the letter again, and the file is removed. |

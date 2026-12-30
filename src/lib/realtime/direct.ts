@@ -84,8 +84,14 @@ export type DirectEvent =
    */
   | { type: "e2ee.keys.changed"; userId: string }
   /**
+   * A commit was stored in an encrypted group the person has a device in: the group and the epoch it is in now. A device that
+   * holds keys of an earlier epoch (a call's) reads the commits and derives them again. It carries no key material.
+   */
+  | { type: "e2ee.epoch"; groupId: string; epoch: number }
+  /**
    * A person who is in an encrypted group of a server no longer qualifies for it (kicked, banned, left, demoted off a private
-   * channel's list). It goes to the owners and moderators who are in the group, names the group and nothing else, and means: read
+   * channel's list). It goes to the owners and moderators who are in the group, and for the server's own group also to the
+   * people in one of its voice rooms who have a device in it. It names the group and nothing else, and means: read
    * `GET /api/e2ee/groups/[groupId]` and commit the removal of `pendingRemovals`.
    */
   | { type: "e2ee.removal"; groupId: string }

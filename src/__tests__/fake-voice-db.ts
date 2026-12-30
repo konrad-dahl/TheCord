@@ -14,6 +14,10 @@ export function createFakeVoiceDb() {
   const members: Row[] = [];
   const channels: Row[] = [];
   const voice: Row[] = [];
+  // End-to-end encryption: the devices, the groups and which device is in which group
+  const devices: Row[] = [];
+  const groups: Row[] = [];
+  const groupMembers: Row[] = [];
   let nextId = 1;
   let clock = Date.UTC(2026, 11, 15, 9, 0, 0);
   const tick = () => new Date((clock += 1000));
@@ -33,7 +37,7 @@ export function createFakeVoiceDb() {
         if (wanted.serverId !== undefined && channel?.serverId !== wanted.serverId) return false;
         if (wanted.server && servers.find((s) => s.id === channel?.serverId)?.ownerId !== wanted.server.ownerId) return false;
       } else if (condition instanceof Date) {
-        if (row[key].getTime() !== condition.getTime()) return false;
+        if (row[key]?.getTime() !== condition.getTime()) return false;
       } else if (condition && typeof condition === "object" && "in" in condition) {
         if (!(condition as { in: unknown[] }).in.includes(row[key])) return false;
       } else if (row[key] !== condition) return false;
@@ -54,6 +58,10 @@ export function createFakeVoiceDb() {
   const prisma = {
     ...moderation.models,
     member: {
+      // The staff in the audience of a private channel's events
+      findMany: vi.fn(async ({ where }: { where: { serverId: string; role: { in: string[] } } }) =>
+        members.filter((m) => m.serverId === where.serverId && where.role.in.includes(m.role)),
+      ),
       findFirst: vi.fn(async ({ where }: { where: { userId: string; serverId: string } }) => {
         const member = members.find((m) => m.userId === where.userId && m.serverId === where.serverId);
         return member ? { ...member, server: servers.find((s) => s.id === member.serverId), user: userOf(member.userId) } : null;
@@ -75,17 +83,29 @@ export function createFakeVoiceDb() {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => servers.find((s) => s.id === where.id) ?? null),
     },
     channel: {
-      // The audience of a channel's events: these tests make every channel public
+      // The audience of a channel's events: a private channel here has no listed guest
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const channel = channelOf(where.id);
-        return channel ? { serverId: channel.serverId, isPrivate: false, members: [] } : null;
+        return channel ? { serverId: channel.serverId, isPrivate: channel.isPrivate, members: [] } : null;
       }),
-      findMany: vi.fn(async ({ where }: { where: { serverId: string } }) =>
-        channels.filter((c) => c.serverId === where.serverId).map((c) => ({ ...c, isPrivate: false, members: [] })),
+      findMany: vi.fn(async ({ where }: { where: { serverId?: string; kind?: string } }) =>
+        channels.filter((c) => (where.serverId === undefined || c.serverId === where.serverId) && (where.kind === undefined || c.kind === where.kind)).map((c) => ({ ...c, members: [] })),
       ),
       findFirst: vi.fn(async ({ where }: { where: Row }) =>
         channels.find((c) => c.id === where.id && (where.serverId === undefined || c.serverId === where.serverId) && (where.kind === undefined || c.kind === where.kind)) ?? null,
       ),
+    },
+    channelMember: {
+      findUnique: vi.fn(async () => null),
+    },
+    e2eeDevice: {
+      findFirst: vi.fn(async ({ where }: { where: Row }) => devices.find((d) => matches(d, where)) ?? null),
+    },
+    e2eeGroupMember: {
+      findFirst: vi.fn(async ({ where }: { where: Row }) => {
+        const { group, ...own } = where;
+        return groupMembers.find((m) => matches(m, own) && (!group || groups.some((g) => g.id === m.groupId && matches(g, group)))) ?? null;
+      }),
     },
     voiceParticipant: {
       findUnique: vi.fn(async (args: { where: { userId: string } }) => {
@@ -134,8 +154,11 @@ export function createFakeVoiceDb() {
     members,
     channels,
     voice,
+    devices,
+    groups,
+    groupMembers,
     reset() {
-      for (const table of [users, servers, members, channels, voice, moderation.timeouts, moderation.bans, moderation.audit]) table.length = 0;
+      for (const table of [users, servers, members, channels, voice, devices, groups, groupMembers, moderation.timeouts, moderation.bans, moderation.audit]) table.length = 0;
     },
     addUser(id: string, name: string | null = id) {
       users.push({ id, name, email: `${id}@example.test`, avatarId: null });
@@ -143,8 +166,19 @@ export function createFakeVoiceDb() {
     addServer(id: string, ownerId: string, isRestricted = false) {
       servers.push({ id, ownerId, isRestricted, name: id });
     },
-    addChannel(id: string, serverId: string, kind: "TEXT" | "VOICE" = "TEXT") {
-      channels.push({ id, serverId, name: id, kind, position: channels.length, createdAt: tick() });
+    addChannel(id: string, serverId: string, kind: "TEXT" | "VOICE" = "TEXT", isPrivate = false) {
+      channels.push({ id, serverId, name: id, kind, isPrivate, position: channels.length, createdAt: tick() });
+    },
+    /** A device of a person, in no group. */
+    addDevice(id: string, userId: string, revokedAt: Date | null = null) {
+      devices.push({ id, userId, revokedAt });
+    },
+    /** A device put into a server's group, made on the first call; `over` makes it another kind of group. */
+    addToGroup(deviceId: string, userId: string, serverId: string, over: Row = {}) {
+      const wanted = { serverId, channelId: null, closedAt: null, ...over };
+      let group = groups.find((g) => matches(g, wanted));
+      if (!group) groups.push((group = { id: `group-${nextId++}`, ...wanted }));
+      groupMembers.push({ groupId: group.id, deviceId, userId });
     },
     join(userId: string, serverId: string, role = "GUEST") {
       members.push({ id: `member-${userId}-${serverId}`, userId, serverId, role, voiceMuted: false, createdAt: tick() });

@@ -1210,8 +1210,8 @@ const en = {
       { action: "Remove, ban or time out a guest", allowed: [true, true, false] },
       { action: "Remove, ban or time out a moderator", allowed: [true, false, false] },
       { action: "Read the moderation log", allowed: [true, true, false] },
-      { action: "Read the server's reports of messages and members", allowed: [true, true, false] },
-      { action: "Block or report a message or a member", allowed: [true, true, true] },
+      { action: "Read the server's reports", allowed: [true, true, false] },
+      { action: "Block or report a member", allowed: [true, true, true] },
       { action: "Change someone's role", allowed: [true, false, false] },
       { action: "Delete the server", allowed: [true, false, false] },
     ] as { action: string; allowed: [boolean, boolean, boolean] }[],
@@ -2026,7 +2026,7 @@ const en = {
   // The owner's switch of a server to end-to-end encryption, the freeze of the earlier messages and their deletion
   encryption: {
     title: "End-to-end encryption",
-    lead: "Switch this server to end-to-end encryption. From then on the messages and files here are encrypted on the members' devices and TheCord's server cannot read them. Calls are not end-to-end encrypted yet. Nobody holds a master key, the owner included, and a member who loses every device and the recovery key loses the history. The switch cannot be undone.",
+    lead: "Switch this server to end-to-end encryption. From then on what is written and said here, calls included, is encrypted on the members' devices, and TheCord's server can neither read nor hear it. Nobody holds a master key, the owner included, and a member who loses every device and the recovery key loses the history. The switch cannot be undone.",
     frozenNote: "This server is end-to-end encrypted. Its earlier messages are read-only and are not encrypted.",
     legacyLabel: "Earlier messages, not encrypted",
     switchedOn: (when: string) => `Switched to end-to-end encryption on ${when}.`,
@@ -2273,6 +2273,31 @@ const en = {
     microphone: "The browser did not give access to your microphone, so no one can hear you. Allow it in the browser's settings, then mute and unmute to try again.",
     soundBlocked: "Your browser is holding back the sound.",
     enableSound: "Turn on sound",
+    encrypted: "End-to-end encrypted. Only the members of this server have the keys to this call.",
+    /** Beside a note that somebody else may still have the keys. */
+    encryptedOnly: "End-to-end encrypted.",
+    /** The page was given no keys for calls, and there is no call without them. */
+    notEncrypted: "Calls are always end-to-end encrypted, and this page has no keys for one. Reload the page and try again.",
+    needsDevice: "Calls here are end-to-end encrypted, and this browser is not set up for that yet. Open a text channel, follow the steps there, and then join.",
+    notInGroup: "Calls here are end-to-end encrypted, and this device has not been let in yet. It is let in when an owner or a moderator opens the server. Try again after that.",
+    noKey: "This device could not get the key for the call. Try again in a moment.",
+    cannotEncrypt: "This browser cannot make end-to-end encrypted calls. Update it, or use another browser.",
+    unprotected: "The call was ended because its sound could not be protected. Update the browser, or use another one, and join again.",
+    /** People the media server has in the room and the app does not list. */
+    unlisted: (names: string) => `Also connected to this call, without being on the list: ${names}. Leave if you do not know why.`,
+    unknownPerson: "someone who is not a member",
+    /** A revoked device, or one of a deleted account, that only an owner's or a moderator's device can take out of the group. */
+    lingering: "A removed device is still in this server's encryption group. It is taken out when an owner or a moderator opens the server. Until then it still has the keys to this call.",
+    micHeld: "Microphone closed",
+    /** The microphone is closed for a device nothing vouches for, and the server says whose it is: the people who can be removed for it. */
+    unvouched: (names: string) =>
+      `Your microphone is closed because of a device that the server says belongs to ${names}, but that is not on the list of devices they have signed. Somebody else could be listening through it. An owner or a moderator can remove ${names} from the server, and your microphone then opens by itself.`,
+    /** Why the microphone is closed. The person can do nothing about it and is told that it opens by itself. */
+    held: {
+      owed_removal: "Your microphone is closed because someone who was removed could still listen in. It opens by itself once they are shut out.",
+      uncertified_device: "Your microphone is closed because we could not confirm who one of the devices in this server belongs to. It opens by itself once that is settled.",
+      no_key: "Your microphone is closed while this device gets a new key for the call. It opens by itself when the key is here.",
+    },
   },
   search: {
     label: "Search messages",
@@ -2426,8 +2451,8 @@ const sv: Dict = {
       { action: "Ta bort, bannlysa eller tysta en gäst", allowed: [true, true, false] },
       { action: "Ta bort, bannlysa eller tysta en moderator", allowed: [true, false, false] },
       { action: "Läsa moderationsloggen", allowed: [true, true, false] },
-      { action: "Läsa serverns rapporter om meddelanden och medlemmar", allowed: [true, true, false] },
-      { action: "Blockera eller rapportera ett meddelande eller en medlem", allowed: [true, true, true] },
+      { action: "Läsa serverns rapporter", allowed: [true, true, false] },
+      { action: "Blockera eller rapportera en medlem", allowed: [true, true, true] },
       { action: "Ändra någons roll", allowed: [true, false, false] },
       { action: "Radera servern", allowed: [true, false, false] },
     ],
@@ -3243,7 +3268,7 @@ const sv: Dict = {
   // Ägarens omställning av en server till end-to-end-kryptering, frysningen av de tidigare meddelandena och raderingen av dem
   encryption: {
     title: "End-to-end-kryptering",
-    lead: "Ställ om den här servern till end-to-end-kryptering. Från och med då krypteras meddelanden och filer här på medlemmarnas enheter, och TheCords server kan inte läsa dem. Samtal är inte end-to-end-krypterade än. Ingen har en huvudnyckel, ägaren inte heller, och en medlem som förlorar alla sina enheter och återställningsnyckeln förlorar historiken. Omställningen går inte att ångra.",
+    lead: "Ställ om den här servern till end-to-end-kryptering. Från och med då krypteras det som skrivs och sägs här, även i samtal, på medlemmarnas enheter, och TheCords server kan varken läsa eller höra det. Ingen har en huvudnyckel, ägaren inte heller, och en medlem som förlorar alla sina enheter och återställningsnyckeln förlorar historiken. Omställningen går inte att ångra.",
     frozenNote: "Den här servern är end-to-end-krypterad. De tidigare meddelandena är skrivskyddade och inte krypterade.",
     legacyLabel: "Tidigare meddelanden, inte krypterade",
     switchedOn: (when: string) => `Omställd till end-to-end-kryptering ${when}.`,
@@ -3490,6 +3515,25 @@ const sv: Dict = {
     microphone: "Webbläsaren gav inte åtkomst till din mikrofon, så ingen kan höra dig. Tillåt den i webbläsarens inställningar och slå sedan av och på mikrofonen för att försöka igen.",
     soundBlocked: "Webbläsaren håller tillbaka ljudet.",
     enableSound: "Starta ljudet",
+    encrypted: "End-to-end-krypterat. Bara serverns medlemmar har nycklarna till samtalet.",
+    encryptedOnly: "End-to-end-krypterat.",
+    notEncrypted: "Samtal är alltid end-to-end-krypterade, och den här sidan har inga nycklar till något. Ladda om sidan och försök igen.",
+    needsDevice: "Samtalen här är end-to-end-krypterade och den här webbläsaren är inte inställd för det än. Öppna en textkanal, följ stegen där och gå sedan med.",
+    notInGroup: "Samtalen här är end-to-end-krypterade och den här enheten har inte släppts in än. Den släpps in när en ägare eller en moderator öppnar servern. Försök igen efter det.",
+    noKey: "Den här enheten kunde inte hämta nyckeln till samtalet. Försök igen om en stund.",
+    cannotEncrypt: "Den här webbläsaren klarar inte end-to-end-krypterade samtal. Uppdatera den eller använd en annan.",
+    unprotected: "Samtalet avslutades eftersom ljudet inte kunde skyddas. Uppdatera webbläsaren eller använd en annan och gå med igen.",
+    unlisted: (names) => `Också ansluten till samtalet, utan att stå på listan: ${names}. Lämna samtalet om du inte vet varför.`,
+    unknownPerson: "någon som inte är medlem",
+    lingering: "En borttagen enhet finns kvar i serverns krypterade grupp. Den tas bort när en ägare eller en moderator öppnar servern. Till dess har den kvar nycklarna till samtalet.",
+    micHeld: "Mikrofonen är stängd",
+    unvouched: (names) =>
+      `Din mikrofon är stängd på grund av en enhet som enligt servern tillhör ${names}, men som inte finns med på den lista över enheter som personen själv har signerat. Någon annan skulle kunna lyssna genom den. En ägare eller en moderator kan ta bort ${names} från servern, och då öppnas mikrofonen av sig själv.`,
+    held: {
+      owed_removal: "Din mikrofon är stängd eftersom någon som har tagits bort fortfarande skulle kunna lyssna. Den öppnas av sig själv så fort personen är utestängd.",
+      uncertified_device: "Din mikrofon är stängd eftersom det inte går att bekräfta vem en av enheterna i servern tillhör. Den öppnas av sig själv när det är utrett.",
+      no_key: "Din mikrofon är stängd medan den här enheten hämtar en ny nyckel till samtalet. Den öppnas av sig själv när nyckeln är på plats.",
+    },
   },
   search: {
     label: "Sök i meddelanden",
@@ -3596,11 +3640,12 @@ const svErrors: Record<string, string> = {
   "Private channels are not available yet on an encrypted server": "Privata kanaler finns inte än på en krypterad server",
   "Private channels are closed for new messages on an encrypted server for now. Write in a public channel instead.": "Privata kanaler är tills vidare stängda för nya meddelanden på en krypterad server. Skriv i en offentlig kanal i stället.",
   "This is not a voice channel": "Det här är ingen röstkanal",
+  "Calls are end-to-end encrypted: reload the page, accept the update if you are asked, and join again": "Samtalen är end-to-end-krypterade: ladda om sidan, godkänn uppdateringen om du blir tillfrågad och gå med igen",
+  "Voice is not available in private channels on an encrypted server yet": "Det går inte att prata i privata kanaler på en krypterad server än",
   "You are not in this voice channel": "Du är inte i den här röstkanalen",
   "That member is not in a voice channel": "Medlemmen är inte i någon röstkanal",
   "Voice channel not found": "Röstkanalen finns inte",
   "The media server did not answer": "Röstservern svarade inte",
-  "Too many speaking signals": "För många signaler om att du pratar",
   "Channel kind must be TEXT or VOICE": "Kanaltypen måste vara TEXT eller VOICE",
   "Forbidden: You do not have permission to mute or move this member": "Förbjudet: du har inte behörighet att tysta eller flytta den här medlemmen",
   "A server must keep at least one channel": "En server måste ha minst en kanal",

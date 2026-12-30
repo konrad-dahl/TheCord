@@ -14,6 +14,7 @@ export const METHODS = [
   "syncChannel",
   "applicant",
   "approvePerson",
+  "voiceKey",
   "send",
   "receive",
   "deliver",

@@ -35,7 +35,6 @@ const EVENT_TYPES = [
   "voice.joined",
   "voice.updated",
   "voice.left",
-  "voice.speaking",
   "voice.moved",
 ] as const satisfies readonly RealtimeEvent["type"][];
 

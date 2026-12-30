@@ -3,6 +3,7 @@ import type { AttachmentWire } from "@/lib/attachments";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
 import type { Upload } from "@/lib/upload-client";
+import type { VoiceKeySource } from "@/lib/voice/types";
 import type { ClientMessage } from "./ChatContainer";
 import type { SearchHit, SearchState } from "./MessageSearch";
 
@@ -75,6 +76,8 @@ export interface SealedServer {
   /** A note over the messages while there is something the person should know (a member's client on another build); null otherwise. */
   notice?: ReactNode | null;
   channels: SealedChannels;
+  /** The keys of the server's calls. Without them there is no call. */
+  voice: VoiceKeySource;
   /** The newest messages of a channel as the device holds them, or all of them when `around` names a message (the device has them all). */
   page(channelId: string, around: string | null): Promise<{ messages: ClientMessage[]; hasOlder: boolean }>;
   unread(): Promise<Record<string, SealedUnread>>;

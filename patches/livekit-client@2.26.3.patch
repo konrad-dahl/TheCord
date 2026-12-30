@@ -1,0 +1,268 @@
+diff --git a/dist/livekit-client.e2ee.worker.mjs b/dist/livekit-client.e2ee.worker.mjs
+index dcb80d45d93e316ca50a0aa043939ed636cd7b2b..1ec187895dbaf6860e043371f156e5eed8930796 100644
+--- a/dist/livekit-client.e2ee.worker.mjs
++++ b/dist/livekit-client.e2ee.worker.mjs
+@@ -7104,8 +7104,8 @@ class FrameCryptor extends BaseFrameCryptor {
+         return;
+       }
+       if (!localEncryptionEnabled) {
+-        this.appendFrameMetadata(encodedFrame);
+-        return controller.enqueue(encodedFrame);
++        // Changed by TheCord: a frame is never sent unencrypted
++        return;
+       }
+       const keySet = this.keys.getKeySet();
+       if (!keySet) {
+@@ -7114,6 +7114,11 @@ class FrameCryptor extends BaseFrameCryptor {
+       }
+       const encryptionKey = keySet.encryptionKey;
+       const keyIndex = this.keys.getCurrentKeyIndex();
++      // Changed by TheCord: the timestamp is what makes a frame's nonce its own, so a frame without one is not sent
++      if (typeof encodedFrame.timestamp !== 'number' || !Number.isFinite(encodedFrame.timestamp)) {
++        this.emitThrottledError(new CryptorError("a frame of track ".concat(this.trackId, " has no timestamp, dropping it"), CryptorErrorReason.InternalError, this.participantIdentity));
++        return;
++      }
+       if (encryptionKey) {
+         let iv = this.makeIV((_a = encodedFrame.getMetadata().synchronizationSource) !== null && _a !== void 0 ? _a : -1, encodedFrame.timestamp);
+         let frameInfo = this.getUnencryptedBytes(encodedFrame);
+@@ -7144,11 +7149,13 @@ class FrameCryptor extends BaseFrameCryptor {
+           const ppsId = frameInfo.requiresNALUProcessing ? parseH264IdrPpsId(new Uint8Array(encodedFrame.data, sliceStart)) : null;
+           let cipherText;
+           for (let attempt = 1;; attempt++) {
++            // Changed by TheCord: sound is filled up to one size first
++            const body = new Uint8Array(encodedFrame.data, frameInfo.unencryptedBytes);
+             cipherText = yield crypto.subtle.encrypt({
+               name: ENCRYPTION_ALGORITHM,
+               iv,
+               additionalData: frameHeader
+-            }, encryptionKey, new Uint8Array(encodedFrame.data, frameInfo.unencryptedBytes));
++            }, encryptionKey, isVideoFrame(encodedFrame) ? body : fillSound(body));
+             if (ppsId === null || attempt === MAX_PPS_ID_ENCRYPT_ATTEMPTS) {
+               break;
+             }
+@@ -7246,8 +7253,8 @@ class FrameCryptor extends BaseFrameCryptor {
+         return;
+       }
+       if (!encryptionEnabled) {
+-        // participant is known to publish unencrypted media
+-        return controller.enqueue(encodedFrame);
++        // Changed by TheCord: a frame the server calls unencrypted is dropped
++        return;
+       }
+       if (isFrameServerInjected(encodedFrame.data, this.sifTrailer)) {
+         encodedFrame.data = encodedFrame.data.slice(0, encodedFrame.data.byteLength - this.sifTrailer.byteLength);
+@@ -7267,9 +7274,16 @@ class FrameCryptor extends BaseFrameCryptor {
+       }
+       if (this.keys.getKeySet(keyIndex)) {
+         try {
++          // Changed by TheCord: the frame's nonce, read before it is opened. What opens carries the nonce its sender gave it
++          const nonce = data.slice(-2 - IV_LENGTH, -2);
+           const decodedFrame = yield this.decryptFrame(encodedFrame, keyIndex);
+           this.keys.decryptionSuccess(keyIndex);
++          if (decodedFrame && wasHeard(this.participantIdentity, nonce)) {
++            return;
++          }
+           if (decodedFrame) {
++            // Changed by TheCord: what fillSound put after the sound is taken off
++            if (!isVideoFrame(decodedFrame)) decodedFrame.data = emptySound(decodedFrame.data, UNENCRYPTED_BYTES.audio);
+             return controller.enqueue(decodedFrame);
+           }
+         } catch (error) {
+@@ -8060,6 +8074,62 @@ function emitRatchetedKeys(ratchetResult, participantIdentity, keyIndex) {
+   };
+   postMessage(msg);
+ }
++// Changed by TheCord: every frame of sound is encrypted at one size, so that its size says nothing of speech and silence. Opus is asked
++// for one rate as well (sealAudioSdp in the client), which Chromium keeps to and Firefox does not. After the sound come zeros and, in
++// the last two bytes, the length of the sound. A frame that does not fit takes the next multiple of the size.
++const SOUND_SIZE = 256;
++function fillSound(sound) {
++  const filled = new Uint8Array(Math.ceil((sound.byteLength + 2) / SOUND_SIZE) * SOUND_SIZE);
++  filled.set(sound);
++  new DataView(filled.buffer).setUint16(filled.byteLength - 2, sound.byteLength);
++  return filled;
++}
++function emptySound(data, headerLength) {
++  const end = data.byteLength - 2;
++  const length = end < headerLength ? -1 : new DataView(data).getUint16(end);
++  if (length < 0 || headerLength + length > end) throw new Error('a frame of sound that says it is longer than it is');
++  return data.slice(0, headerLength + length);
++}
++// Changed by TheCord: a frame is played once. For each stream of a sender (the first 4 bytes of the nonce) this keeps the timestamps
++// (the next 4) heard in the last REPLAY_WINDOW, and refuses one it has, or one older than them. The window is far wider than what a
++// network puts out of order, and a lost frame is only one that is not kept. A stream silent for REPLAY_FORGET_MS starts afresh, since
++// a timestamp goes round in a day and would then look old. Frames of an earlier connection are not known here.
++const REPLAY_WINDOW = 10 * 48000;
++const REPLAY_FORGET_MS = 60 * 60 * 1000;
++const REPLAY_STREAMS = 256;
++const heardStreams = new Map();
++function wasHeard(participantIdentity, nonce) {
++  const view = new DataView(nonce.buffer, nonce.byteOffset, nonce.byteLength);
++  const stream = "".concat(view.getUint32(0), " ").concat(participantIdentity);
++  const timestamp = view.getUint32(4);
++  const now = Date.now();
++  let heard = heardStreams.get(stream);
++  if (!heard || now - heard.at > REPLAY_FORGET_MS) {
++    heard = {
++      newest: timestamp,
++      timestamps: new Set(),
++      at: now
++    };
++    // A sender cannot fill the memory with streams: the one that has been there longest goes
++    if (heardStreams.size >= REPLAY_STREAMS) heardStreams.delete(heardStreams.keys().next().value);
++    heardStreams.set(stream, heard);
++  }
++  const ahead = timestamp - heard.newest | 0;
++  if (ahead <= -REPLAY_WINDOW || heard.timestamps.has(timestamp)) {
++    return true;
++  }
++  heard.timestamps.add(timestamp);
++  heard.at = now;
++  if (ahead > 0) {
++    heard.newest = timestamp;
++    // In the order they came, so nearly in the order of time: what is left behind by that goes with a later one
++    for (const old of heard.timestamps) {
++      if ((timestamp - old | 0) < REPLAY_WINDOW) break;
++      heard.timestamps.delete(old);
++    }
++  }
++  return false;
++}
+ function handleSifTrailer(trailer) {
+   sifTrailer = trailer;
+   cryptorsByOperation.decode.forEach(c => {
+diff --git a/dist/livekit-client.esm.mjs b/dist/livekit-client.esm.mjs
+index c3d05d7ecbc16937f4be4db27d2dac3a7c9b89a8..9f13e3daf6d17e2bf86591266116a8027a0dff1f 100644
+--- a/dist/livekit-client.esm.mjs
++++ b/dist/livekit-client.esm.mjs
+@@ -20657,6 +20657,8 @@ class PCTransport extends eventsExports.EventEmitter {
+         if (placeholderMids.size > 0) {
+           conformBundledCodecFmtp(sdpParsed.media, media => placeholderMids.has(getMidString(media.mid)));
+         }
++        // Changed by TheCord
++        if (this.sealAudio) sealAudioSdp(sdpParsed, true);
+         mungedSDP = libExports.write(sdpParsed);
+       }
+       yield this.setMungedSDP(sd, mungedSDP, true);
+@@ -20742,6 +20744,8 @@ class PCTransport extends eventsExports.EventEmitter {
+     if (initial || placeholderMids.size > 0) {
+       conformBundledCodecFmtp(sdpParsed.media, media => placeholderMids.has(getMidString(media.mid)) || initial && media.direction === 'recvonly');
+     }
++    // Changed by TheCord
++    if (this.sealAudio) sealAudioSdp(sdpParsed, false);
+     return {
+       connectionStartBitrate,
+       appliedVideoStartBitrate
+@@ -21141,6 +21145,12 @@ class PCTransport extends eventsExports.EventEmitter {
+           }
+           return;
+         } catch (e) {
++          // Changed by TheCord: the browser's own description has the audio level and a variable rate, so an encrypted call ends
++          if (this.sealAudio) {
++            // One that came at the wrong moment was not refused for what it says: negotiating again settles it, with the edit
++            if (this.onUnsealed && !(e && e.name === 'InvalidStateError')) this.onUnsealed();
++            throw new NegotiationError(e instanceof Error ? e.message : 'the sealed description was refused');
++          }
+           this.log.warn("not able to set ".concat(sd.type, ", falling back to unmodified sdp"), {
+             error: e,
+             mungedSdp: munged,
+@@ -21522,6 +21532,43 @@ const roomConnectOptionDefaults = {
+   PCTransportState[PCTransportState["CLOSING"] = 4] = "CLOSING";
+   PCTransportState[PCTransportState["CLOSED"] = 5] = "CLOSED";
+ })(PCTransportState || (PCTransportState = {}));
++// Changed by TheCord: what an encrypted call asks of the publisher's SDP. No audio level travels beside the frames, where the
++// server could read it, and in the answer Opus is told to send at one rate through speech and silence.
++function sealAudioSdp(sdpParsed, constantBitrate) {
++  sdpParsed.media.forEach(media => {
++    if (media.type !== 'audio') {
++      return;
++    }
++    if (media.ext) {
++      media.ext = media.ext.filter(ext => ext.uri !== 'urn:ietf:params:rtp-hdrext:ssrc-audio-level');
++    }
++    if (!constantBitrate) {
++      return;
++    }
++    media.rtp.forEach(rtp => {
++      if (rtp.codec.toLowerCase() !== 'opus') {
++        return;
++      }
++      let fmtp = media.fmtp.find(entry => entry.payload === rtp.payload);
++      if (!fmtp) {
++        fmtp = {
++          payload: rtp.payload,
++          config: ''
++        };
++        media.fmtp.push(fmtp);
++      }
++      const kept = fmtp.config.split(';').filter(param => param && !/^\s*(cbr|usedtx)=/.test(param));
++      fmtp.config = kept.concat('cbr=1', 'usedtx=0').join(';');
++    });
++  });
++}
++// Changed by TheCord. The page ends the call on this error (src/lib/voice/livekit-transport.ts knows it by its name).
++function reportUnprotected(e2eeManager, why) {
++  const error = new Error("The sound of the call is not protected: ".concat(why));
++  error.name = 'UnprotectedCallError';
++  if (e2eeManager) e2eeManager.emit(EncryptionEvent.EncryptionError, error);
++  return error;
++}
+ class PCTransportManager {
+   get needsPublisher() {
+     return this.isPublisherConnectionRequired;
+@@ -23475,6 +23522,9 @@ class RTCEngine extends eventsExports.EventEmitter {
+           peerConnectionTimeout: this.peerConnectionTimeout
+         });
+       }
++      // Changed by TheCord: only an encrypted call has its publisher's SDP sealed
++      this.pcManager.publisher.sealAudio = !!(this.signalOpts && this.signalOpts.e2eeEnabled);
++      this.pcManager.publisher.onUnsealed = () => reportUnprotected(this.e2eeManager, 'the browser refused the description of the sound');
+       this.emit(EngineEvent.TransportsCreated, this.pcManager.publisher, this.pcManager.subscriber);
+       this.pcManager.onIceCandidate = (candidate, target) => {
+         this.client.sendIceCandidate(candidate, target);
+@@ -27353,7 +27403,8 @@ class Participant extends eventsExports.EventEmitter {
+       }
+       if (muted) {
+         pub.mute();
+-      } else {
++      } else if (!this.slots.e2eeManager) {
++        // Changed by TheCord: in an encrypted call the server does not open a microphone
+         pub.unmute();
+       }
+     });
+@@ -28148,6 +28199,15 @@ class Participant extends eventsExports.EventEmitter {
+           track.publishOptions = opts;
+         }
+         this.emit(ParticipantEvent.LocalSenderCreated, track.sender, track);
++        // Changed by TheCord: the handler of that event has run in full, and marked the sender if the worker has its frames. A
++        // sender without the mark would send them as they are, so it is taken out before anything is negotiated
++        if (this.slots.e2eeManager && !(track.sender && E2EE_FLAG in track.sender)) {
++          const unprotected = track.sender;
++          track.stop();
++          track.sender = undefined;
++          if (unprotected) engine.removeTrack(unprotected);
++          throw reportUnprotected(this.slots.e2eeManager, 'nothing encrypts what the microphone sends');
++        }
+         if (isLocalVideoTrack(track)) {
+           this.requireVideoPublisher().senderCreated(track, opts, encodings, req);
+         }
+@@ -39285,9 +39345,16 @@ class E2EEManager extends eventsExports.EventEmitter {
+       });
+       this.setLocalParticipantCryptorEnabled(this.room.localParticipant.isE2EEEnabled);
+     });
+-    room.localParticipant.on(ParticipantEvent.LocalSenderCreated, (sender, track) => __awaiter(this, void 0, void 0, function* () {
+-      this.setupE2EESender(track, sender);
+-    }));
++    room.localParticipant.on(ParticipantEvent.LocalSenderCreated, (sender, track) => {
++      // Changed by TheCord: nobody waits for this. What fails leaves the sender unmarked, and publishing stops there
++      try {
++        this.setupE2EESender(track, sender);
++      } catch (error) {
++        this.log.error('failed to set up encryption for a sender', {
++          error
++        });
++      }
++    });
+     room.localParticipant.on(ParticipantEvent.LocalTrackPublished, publication => {
+       // Safari doesn't support retrieving payload information on RTCEncodedVideoFrame, so we need to update the codec manually once we have the trackInfo from the server
+       if (!isVideoTrack(publication.track) || !isSafariBased()) {

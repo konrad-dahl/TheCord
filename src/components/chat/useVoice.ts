@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeVoiceParticipant, WireEvent } from "@/lib/realtime/bus";
-import { micOpen } from "@/lib/voice/state";
-import type { VoiceDrop, VoiceTransport, VoiceTransportFactory } from "@/lib/voice/transport";
+import { micOpen, type VoiceHeard } from "@/lib/voice/state";
+import { KeyFollower } from "@/lib/voice/key-follower";
+import type { VoiceDrop, VoiceEncryption, VoiceTransport, VoiceTransportFactory } from "@/lib/voice/transport";
+import type { VoiceHold, VoiceKeySource, VoiceRefusal } from "@/lib/voice/types";
 
 /** What a person is told when they are not in the room they asked for. */
 export type VoiceProblem =
@@ -14,7 +16,13 @@ export type VoiceProblem =
   | { kind: "connect" }
   | { kind: "replaced" }
   | { kind: "lost" }
-  | { kind: "microphone" };
+  | { kind: "microphone" }
+  /** Calls are end-to-end encrypted: this page has no keys for any, this device cannot join, or this browser cannot make one. */
+  | { kind: "notEncrypted" }
+  | { kind: VoiceRefusal }
+  | { kind: "cannotEncrypt" }
+  /** The sound of the call could not be protected, so the call was ended. */
+  | { kind: "unprotected" };
 
 export type VoiceStatus = "idle" | "joining" | "connected" | "reconnecting";
 
@@ -25,6 +33,16 @@ export interface VoiceConnection {
   /** Whether the room lets them speak: false for a guest of a restricted server. A moderator's mute is not in it; it is in the person's own entry (serverMuted). */
   canSpeak: boolean;
   problem: VoiceProblem | null;
+  /** This device is in a call whose sound it encrypts itself, with keys the server does not have. No word of the server's is in it. */
+  encrypted: boolean;
+  /** Why the microphone is closed though the person has it open. It opens by itself when the reason is gone. */
+  held: VoiceHold | null;
+  /** While it is held for a device nothing vouches for: the people the server says such a device is of. */
+  unvouched: string[];
+  /** A revoked device, or one of a deleted account, is still in the server's group until an owner's or a moderator's device takes it out. */
+  lingering: boolean;
+  /** The people connected to the room, by the media server's word, this one left out: the list may lack one. */
+  present: string[];
   /** The browser will not play the others' sound until the person taps (enableAudio is that tap's answer). */
   audioBlocked: boolean;
   join: (channelId: string) => void;
@@ -44,9 +62,16 @@ interface Options {
   self: RealtimeVoiceParticipant | undefined;
   /** The factory for the media connection; null when the build has none. */
   createTransport: VoiceTransportFactory | null;
-  /** Put an event into the workspace's picture of voice (the answer of a request is applied at once, the stream's copy is the same). */
-  dispatch: (event: WireEvent) => void;
+  /** Put an event into the workspace's picture of voice (the answer of a request is applied at once, the stream's copy is the same), or what this device hears. */
+  dispatch: (event: WireEvent | VoiceHeard) => void;
+  /** The keys of the server's calls. Null, and there is no call: none is made without them, whatever the server says of this page. */
+  encryption: VoiceKeySource | null;
 }
+
+const NOBODY: string[] = [];
+const FREE = { hold: null, people: NOBODY };
+/** The refusals and failures that a try after a drop makes nothing final of: the next one may go through. */
+const PASSING: ReadonlySet<VoiceProblem["kind"]> = new Set(["failed", "connect", "noKey", "notInGroup"]);
 
 /** After a connection drops for good, a new try after this long, doubling to the cap, for this many tries. */
 const RETRY_MIN_MS = 2_000;
@@ -59,40 +84,65 @@ const roomPath = (serverId: string, channelId: string) => `/api/servers/${server
  * The person's one voice connection in this server's workspace. It lives above the channel the person is looking at, so
  * they can read another channel while they talk. The server holds the truth about who is in a room (the stream carries
  * it); this holds the media connection and keeps it in step: joining asks the server for a token and connects with it,
- * the microphone follows the person's own choices and the moderators' (open only when nothing has closed it), and the
- * person's own speaking goes to the server, which tells everyone else.
+ * and the microphone follows the person's own choices and the moderators' (open only when nothing has closed it).
  *
  * Leaving is told to the server on purpose, and also when the page goes away (the browser's pagehide), when it cannot
  * wait for the answer. A connection that drops for good is joined again with a new token, a few times, so a person
  * who was removed in the meantime is refused by the server and not let back in by an old token.
+ *
+ * Every call is end-to-end encrypted. Nothing is asked of the server before this device is in the server's group and holds the
+ * call's key; the connection is made with that key and a KeyFollower keeps it on the right one, closing the microphone while it
+ * cannot. Who is speaking is what this device hears: it goes into the picture here and to nobody else.
  */
-export function useVoice({ serverId, userId, self, createTransport, dispatch }: Options): VoiceConnection {
+export function useVoice({ serverId, userId, self, createTransport, dispatch, encryption }: Options): VoiceConnection {
   const [channelId, setChannelId] = useState<string | null>(null);
   const [status, setStatus] = useState<VoiceStatus>("idle");
   const [canSpeak, setCanSpeak] = useState(false);
   const [problem, setProblem] = useState<VoiceProblem | null>(null);
   const [audioBlocked, setAudioBlocked] = useState(false);
+  const [encrypted, setEncrypted] = useState(false);
+  const [{ hold, people }, setHeld] = useState<{ hold: VoiceHold | null; people: string[] }>(FREE);
+  // How many times a hold has ended: one that came and went between two draws closed the microphone too, and it is opened again
+  const [releases, setReleases] = useState(0);
+  const [lingering, setLingering] = useState(false);
+  const [present, setPresent] = useState<string[]>(NOBODY);
 
   const transport = useRef<VoiceTransport | null>(null);
   // Each join (and each leave) starts a new attempt; an answer that arrives for an older one is dropped
   const attempt = useRef(0);
   const room = useRef<string | null>(null);
   const retry = useRef<{ timer: ReturnType<typeof setTimeout> | null; tries: number }>({ timer: null, tries: 0 });
-  const latest = useRef({ dispatch, createTransport, serverId });
+  const latest = useRef({ dispatch, createTransport, serverId, encryption });
   useEffect(() => {
-    latest.current = { dispatch, createTransport, serverId };
+    latest.current = { dispatch, createTransport, serverId, encryption };
   });
+  // What keeps the call's key right, and the people this device hears speaking, with the room they are in
+  const follower = useRef<KeyFollower | null>(null);
+  const heard = useRef(new Map<string, string>());
 
   const stopRetry = useCallback(() => {
     if (retry.current.timer) clearTimeout(retry.current.timer);
     retry.current = { timer: null, tries: 0 };
   }, []);
 
+  /** The call is over for this device: it follows no key, holds nothing and hears nobody. */
+  const endCall = useCallback(() => {
+    follower.current?.stop();
+    follower.current = null;
+    setEncrypted(false);
+    setHeld(FREE);
+    setLingering(false);
+    setPresent(NOBODY);
+    for (const [who, channel] of heard.current) latest.current.dispatch({ type: "voice.heard", channelId: channel, userId: who, speaking: false });
+    heard.current.clear();
+  }, []);
+
   const dropTransport = useCallback(async () => {
     const current = transport.current;
     transport.current = null;
+    endCall();
     if (current) await current.disconnect().catch(() => {});
-  }, []);
+  }, [endCall]);
 
   const patch = useCallback(async (channel: string, body: Record<string, boolean>) => {
     const res = await fetch(roomPath(latest.current.serverId, channel), {
@@ -149,10 +199,16 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
       setStatus(tries > 0 ? "reconnecting" : "joining");
       await dropTransport();
 
+      const tellLeft = (channel: string) => {
+        void fetch(roomPath(latest.current.serverId, channel), { method: "DELETE", credentials: "include" }).catch(() => {});
+        latest.current.dispatch({ type: "voice.left", channelId: channel, userId });
+      };
+
       const fail = (next: VoiceProblem) => {
         if (attempt.current !== mine) return;
+        endCall();
         // A try after a drop that fails for a reason of the network is tried again, a few times
-        if (tries > 0 && (next.kind === "failed" || next.kind === "connect")) {
+        if (tries > 0 && PASSING.has(next.kind)) {
           retryLater(target, tries);
           return;
         }
@@ -164,14 +220,42 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
         setProblem(next);
       };
 
+      // The key before anything is asked of the server, so nobody is in a room they cannot hear or be heard in
+      const source = latest.current.encryption;
+      if (!source) return fail({ kind: "notEncrypted" });
+      const entry = await source.enter();
+      if (attempt.current !== mine) return;
+      if ("refused" in entry) return fail({ kind: entry.refused });
+      const held = (why: VoiceHold | null, whose: string[]) => {
+        setHeld({ hold: why, people: whose });
+        if (!why) setReleases((n) => n + 1);
+      };
+      const keys = new KeyFollower(source, target, held, setLingering);
+      follower.current = keys;
+      let encryption: VoiceEncryption;
+      try {
+        encryption = { self: entry.self, key: await keys.start() };
+      } catch (error) {
+        // The person is told that there is no key; what stood in the way is for whoever reads the log
+        console.error("Failed to get the key for the call:", error);
+        return fail({ kind: "noKey" });
+      }
+      if (attempt.current !== mine) return;
+
       let answer: { url: string; token: string; canSpeak: boolean; canSpeakIfUnmuted?: boolean; participant: RealtimeVoiceParticipant };
       try {
-        const res = await fetch(roomPath(latest.current.serverId, target), { method: "POST", credentials: "include" });
+        const res = await fetch(roomPath(latest.current.serverId, target), {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ deviceId: encryption.self.deviceId, voiceE2ee: 1 }),
+        });
         if (attempt.current !== mine) return;
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
           if (res.status === 503) return fail({ kind: "unavailable" });
           if (res.status === 403 && data.error === "timed_out") return fail({ kind: "timedOut", until: data.until, reason: data.reason });
+          if (res.status === 409 && data.code === "device_not_in_group") return fail({ kind: "notInGroup" });
           return fail({ kind: "failed", message: typeof data.error === "string" ? data.error : "Failed to join the voice channel" });
         }
         answer = await res.json();
@@ -182,8 +266,17 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
 
       latest.current.dispatch({ type: "voice.joined", participant: answer.participant });
       const next = latest.current.createTransport!({
-        onSpeaking: (speaking) => {
-          if (transport.current === next && room.current) void patch(room.current, { speaking }).catch(() => {});
+        onHeard: (who, speaking) => {
+          if (transport.current !== next) return;
+          if (speaking) heard.current.set(who, target);
+          else heard.current.delete(who);
+          latest.current.dispatch({ type: "voice.heard", channelId: target, userId: who, speaking });
+        },
+        onPresent: (userIds) => {
+          if (transport.current === next) setPresent(userIds);
+        },
+        onKeyNeeded: () => {
+          if (transport.current === next) follower.current?.needed();
         },
         onAudioBlocked: (blocked) => {
           if (transport.current === next) setAudioBlocked(blocked);
@@ -191,6 +284,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
         onDisconnected: (reason: VoiceDrop) => {
           if (transport.current !== next) return;
           transport.current = null;
+          endCall();
           setAudioBlocked(false);
           if (reason === "replaced") {
             // Another window took the place. Its join already moved the row; this one only lets go.
@@ -198,6 +292,12 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
             setChannelId(null);
             setStatus("idle");
             setProblem({ kind: "replaced" });
+          } else if (reason === "unprotected") {
+            room.current = null;
+            setChannelId(null);
+            setStatus("idle");
+            setProblem({ kind: "unprotected" });
+            tellLeft(target);
           } else if (reason === "removed") {
             // The server took the person out of this room: it says why (a move, a kick, a closed room) on the stream
             setStatus("joining");
@@ -209,14 +309,17 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
       transport.current = next;
 
       try {
-        await next.connect(answer.url, answer.token);
-      } catch {
+        const connecting = next.connect(answer.url, answer.token, encryption);
+        // From here the keys go to the connection, also while it is being made
+        follower.current?.attach(next);
+        await connecting;
+      } catch (error) {
         if (attempt.current !== mine) return;
         transport.current = null;
         await next.disconnect().catch(() => {});
-        void fetch(roomPath(latest.current.serverId, target), { method: "DELETE", credentials: "include" }).catch(() => {});
-        latest.current.dispatch({ type: "voice.left", channelId: target, userId });
-        return fail({ kind: "connect" });
+        tellLeft(target);
+        const why = (error as Error)?.name;
+        return fail({ kind: why === "EncryptionUnsupportedError" ? "cannotEncrypt" : why === "UnprotectedCallError" ? "unprotected" : "connect" });
       }
       if (attempt.current !== mine) {
         await next.disconnect().catch(() => {});
@@ -225,9 +328,10 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
       stopRetry();
       // A moderator's mute is the participant's own flag, which a later event lifts: only the server's other rule is held here
       setCanSpeak(answer.canSpeakIfUnmuted ?? answer.canSpeak);
+      setEncrypted(true);
       setStatus("connected");
     },
-    [dropTransport, patch, retryLater, stopRetry, userId],
+    [dropTransport, endCall, retryLater, stopRetry, userId],
   );
 
   useEffect(() => {
@@ -307,7 +411,8 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
   );
 
   // The microphone is open only when the room lets the person speak and nothing has closed it; the sound is off while deafened
-  const wantMic = status === "connected" && canSpeak && Boolean(self) && micOpen(self!);
+  const mayOpen = status === "connected" && canSpeak && Boolean(self) && micOpen(self!);
+  const wantMic = mayOpen && !hold;
   const wantDeaf = status === "connected" && Boolean(self?.deafened);
   useEffect(() => {
     const current = transport.current;
@@ -321,7 +426,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
         // and is told so, since the room shows their microphone as open
         if (wantMic && transport.current === current) setProblem({ kind: "microphone" });
       });
-  }, [wantMic, wantDeaf, status]);
+  }, [wantMic, wantDeaf, status, releases]);
 
   // A page that goes away leaves the room: the browser lets a request with keepalive finish after the page is gone
   useEffect(() => {
@@ -346,6 +451,11 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch }: 
     status,
     canSpeak,
     problem,
+    encrypted: encrypted && status === "connected",
+    held: mayOpen ? hold : null,
+    unvouched: mayOpen ? people : NOBODY,
+    lingering,
+    present,
     audioBlocked,
     join: (target) => void join(target),
     leave,

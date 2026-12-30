@@ -16,11 +16,11 @@ Most group chats ask you to trust the people who run them. TheCord is for groups
 
 | | |
 |---|---|
-| **Conversations that stay in the group** | Channel messages, direct messages and files are end-to-end encrypted: locked on the sender's device and opened on the readers'. We hold no key that opens them. Calls are next in line. |
-| **The right people in charge** | Owners, moderators and guests each get exactly what their role allows, and the server checks it on every action. A private channel does not exist for those who are not in it. |
+| **Conversations that stay in the group** | Channel messages, direct messages, files and calls are end-to-end encrypted: locked on the sender's device and opened on the others'. We hold no key that opens them. |
+| **The right people in charge** | Owners, moderators and guests each get exactly what their role allows, and the server checks it on every action. |
 | **Accounts that are hard to steal** | Everyone signs in with a second step, an authenticator app or a passkey. A sign-in from a new browser is written to your security log and mailed to you. |
 | **Order when it is needed** | Remove, time out or ban a member, take away a message, handle a report. Every such action lands in a log the owner and the moderators can read. |
-| **A chat people want to use** | Replies, reactions, mentions, pins, voice channels, files, and notifications set per channel. Made for the phone as much as for the computer, in English and Swedish. |
+| **A chat people want to use** | Replies, reactions, mentions, voice channels, files, and notifications set per channel. Made for the phone as much as for the computer, in English and Swedish. |
 | **Your data in your hands** | Download a file with your profile, memberships and other records, or delete your account yourself, from Settings. Other members never see your email address. |
 | **A known address** | TheCord runs on one server in Germany with its own database. The [privacy policy](https://thecord.konradsystems.se/en/privacy) names every outside service and what each of them receives. |
 
@@ -40,9 +40,10 @@ A promise about privacy is worth as much as your chance to test it. Four things 
 
 Encryption hides what you say. It does not hide everything, and some of it is still being built. This is where TheCord stands today:
 
-- **Calls are not end-to-end encrypted yet.** They are encrypted on the way to our voice server, which could hear them.
+- **A call is closed to us and open to the whole server.** Our voice server passes on sound it cannot hear. The keys belong to everybody in the server, so a member who got hold of a call's packets could open them without having joined.
+- **There are no private channels yet.** While the encryption is on, none can be made or written in, and there are no calls in one: whatever is said in a server reaches everybody in it.
 - **Older messages can still be readable.** What was written before the encryption was switched on stays readable to the server until that group's owner [clears it](docs/security/legacy-purge.md).
-- **The server knows who and when.** It sees which groups exist, who is in them, when something is sent and roughly how big it is. [The full list](docs/security/server-visible-data.md) is public.
+- **The server knows who and when.** It sees which groups exist, who is in them, who is in a call, when something is sent and roughly how big it is. [The full list](docs/security/server-visible-data.md) is public.
 - **A web page has a limit.** Whoever controls a web server could try to send altered code to a visitor. The checks above exist to make that visible, and [this page](docs/security/web-client-limit.md) says honestly how far they reach.
 - **Lost keys are gone.** Lose every device and [your history is lost](docs/security/lost-keys.md); lose your recovery key too and your identity is gone. Nobody can restore either, and that includes us.
 

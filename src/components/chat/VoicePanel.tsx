@@ -9,6 +9,7 @@ import type { PublicUser } from "@/lib/public-user";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
 import { participantsIn, type VoiceState } from "@/lib/voice/state";
 import type { VoiceConnection, VoiceProblem } from "./useVoice";
+import { useVoiceNotes } from "./useVoiceNotes";
 import VoiceMember from "./VoiceMember";
 
 interface VoicePanelProps {
@@ -22,6 +23,9 @@ interface VoicePanelProps {
   currentRole: MemberRole;
   connection: VoiceConnection;
 }
+
+/** Whether a device that is not a member's may still have the keys to the call: a note then says so, and the room does not say the opposite. */
+const othersMayHaveKeys = ({ lingering, held }: VoiceConnection) => lingering || held === "owed_removal" || held === "uncertified_device";
 
 /** The sentence for a problem the connection ran into. */
 export function useProblemText() {
@@ -47,6 +51,18 @@ export function useProblemText() {
         return t.voice.lost;
       case "microphone":
         return t.voice.microphone;
+      case "notEncrypted":
+        return t.voice.notEncrypted;
+      case "needsDevice":
+        return t.voice.needsDevice;
+      case "notInGroup":
+        return t.voice.notInGroup;
+      case "noKey":
+        return t.voice.noKey;
+      case "cannotEncrypt":
+        return t.voice.cannotEncrypt;
+      case "unprotected":
+        return t.voice.unprotected;
     }
   };
 }
@@ -69,7 +85,9 @@ export default function VoicePanel({ serverId, channel, channels, voice, members
   const here = connection.channelId === channel.id;
   const joined = here && connection.status === "connected";
   const joining = here && (connection.status === "joining" || connection.status === "reconnecting");
-  const otherRooms = channels.filter((c) => c.kind === "VOICE" && c.id !== channel.id);
+  const notes = useVoiceNotes(connection, voice, members);
+  // No call is made in a private channel, so nobody can be moved into one
+  const otherRooms = channels.filter((c) => c.kind === "VOICE" && c.id !== channel.id && !c.isPrivate);
 
   const moderate = async (memberId: string, userId: string, body: { muted?: boolean; moveTo?: string }) => {
     setActionError(null);
@@ -170,15 +188,38 @@ export default function VoicePanel({ serverId, channel, channels, voice, members
           </p>
         )}
 
+        {/* This device's own word: it is encrypting this call, and nothing the server says shows or hides it */}
+        {joined && connection.encrypted && (
+          <p className="voice-note voice-secured">
+            <Icon name="lock" size={14} />
+            <span>{othersMayHaveKeys(connection) ? t.voice.encryptedOnly : t.voice.encrypted}</span>
+          </p>
+        )}
+        {here && notes.unlisted && (
+          <p className="notice voice-note" role="alert">
+            {notes.unlisted}
+          </p>
+        )}
+        {joined && connection.lingering && (
+          <p className="voice-note" role="status">
+            {t.voice.lingering}
+          </p>
+        )}
+        {here && notes.held && (
+          <p className="voice-note" role="status">
+            {notes.held}
+          </p>
+        )}
+
         {here ? (
           <div className="voice-controls" role="group" aria-label={t.voice.connectedTo(channel.name)}>
             <button
               type="button"
-              className={`btn btn-secondary voice-toggle${self?.muted || self?.serverMuted ? " is-off" : ""}`}
+              className={`btn btn-secondary voice-toggle${self?.muted || self?.serverMuted || connection.held ? " is-off" : ""}`}
               disabled={!joined || !connection.canSpeak || Boolean(self?.serverMuted)}
               onClick={() => connection.setMuted(!self?.muted)}
             >
-              <Icon name={self?.muted || self?.serverMuted ? "mic-off" : "mic"} />
+              <Icon name={self?.muted || self?.serverMuted || connection.held ? "mic-off" : "mic"} />
               <span>{self?.muted ? t.voice.unmute : t.voice.mute}</span>
             </button>
             <button

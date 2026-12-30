@@ -22,5 +22,8 @@ export async function register() {
     // Encrypted commits and messages that every device has passed are deleted once they are 30 days old, now and once a day
     const { startEncryptedPrune } = await import("@/lib/e2ee-server/prune");
     startEncryptedPrune();
+    // Calls from before calls were encrypted end when the version that encrypts them starts
+    const { startUnencryptedCallsEnd } = await import("@/lib/voice-db");
+    startUnencryptedCallsEnd();
   }
 }

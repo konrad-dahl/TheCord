@@ -168,8 +168,6 @@ export type RealtimeEvent =
   | { type: "voice.updated"; participant: RealtimeVoiceParticipant; audience: Audience }
   /** A member is no longer in the voice channel (they left, lost the connection, were removed from the server, or the channel is gone). */
   | { type: "voice.left"; channelId: string; userId: string; audience: Audience }
-  /** A member in a voice channel started or stopped speaking. A signal, never stored; it ends with voice.left. */
-  | { type: "voice.speaking"; channelId: string; userId: string; speaking: boolean; audience: Audience }
   /**
    * A moderator moved the member to another voice channel. It is about one person: the stream delivers it only to
    * connections of the member it names, and their client connects to the new channel's room (everyone else learns of

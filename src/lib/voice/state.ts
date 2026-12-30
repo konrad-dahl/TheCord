@@ -7,10 +7,13 @@ import type { RealtimeVoiceParticipant, WireEvent } from "@/lib/realtime/bus";
  * list and the events arrive, and an event that changes nothing returns the very same object.
  */
 
+/** Somebody in the person's own call started or stopped speaking, as this device hears it (levels.ts). It never comes over the stream. */
+export type VoiceHeard = { type: "voice.heard"; channelId: string; userId: string; speaking: boolean };
+
 export interface VoiceState {
   /** Everyone who is in a voice channel in this server, by user id. A person is in one channel at a time, so one entry. */
   participants: Record<string, RealtimeVoiceParticipant>;
-  /** The people who are speaking now. */
+  /** The people in the person's own call who are speaking now. */
   speaking: Record<string, true>;
 }
 
@@ -46,8 +49,8 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
   return next;
 }
 
-/** The picture after one stream event. Events that are not about voice return the same object. */
-export function applyVoiceEvent(state: VoiceState, event: WireEvent): VoiceState {
+/** The picture after one stream event, or after what this device heard. Events that are not about voice return the same object. */
+export function applyVoiceEvent(state: VoiceState, event: WireEvent | VoiceHeard): VoiceState {
   switch (event.type) {
     case "voice.joined":
     case "voice.updated": {
@@ -67,7 +70,7 @@ export function applyVoiceEvent(state: VoiceState, event: WireEvent): VoiceState
       return { participants: without(state.participants, event.userId), speaking: without(state.speaking, event.userId) };
     }
 
-    case "voice.speaking": {
+    case "voice.heard": {
       const known = state.participants[event.userId];
       if (!known || known.channelId !== event.channelId) return state;
       const on = event.speaking && micOpen(known);

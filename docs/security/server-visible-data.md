@@ -40,7 +40,7 @@ The text of messages, file contents and file names, the type of a message, repli
 | **Channel topics and server descriptions** | Stored readable | Not encrypted |
 | **Database log**: each statement sent to the database, with the database account and program | The database server's log | Holds no values passed along with a statement; files older than 31 days are removed |
 | **History pieces**: the encrypted history a person's own device passes to a new one | `E2eeBlob` | The server cannot open them |
-| **Voice** | The room, who joins, when, who is muted or deafened and who is speaking, and the size and timing of packets. Today also the audio, because calls are not end-to-end encrypted yet | Being built, not live (card #1083): voice keys from the MLS group, so the media server relays packets it cannot decode |
+| **Calls**: who is in which voice room, when they came and left, whether they have muted or deafened themselves, which of their devices they are on, their network address, and the size and timing of each packet of sound | `VoiceParticipant`, kept while the person is in the room, and the media server, which passes the packets on. The first byte of each Opus frame, which says how it was coded, is readable too, and one speaker's was seen to take more than one value; whether it follows the speech has not been measured | The sound is [end-to-end encrypted](../architecture.md#encrypted-calls). Every packet of it is filled up to one size through speech and silence, and no loudness goes beside it, so that a packet's size says nothing of who is speaking, and the app is not told. This was measured in Chromium and in Firefox, and not yet in Safari. A closed microphone sends nothing, which the media server sees |
 
 ## What it means
 

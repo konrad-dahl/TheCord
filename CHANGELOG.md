@@ -11,6 +11,10 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - The server can no longer put a member of its own making into a server's encrypted group. An owner or a moderator lets a person in with one press, on their own device, for the identity shown on the screen, which two people can compare. The decision is signed, so another owner's or moderator's device can carry it out without trusting the server. A person who was taken out needs a new one; a member's further device does not. Everybody who is in stays in.
 - Every member can see who can really read a server's messages, from the encryption keys on their own device, under the member list, and is told when that list and the server's differ.
 - A device that knew a server's group sends nothing to a group that takes its place while it holds somebody the device does not know, and checks the key of every device in it.
+- Calls are end-to-end encrypted, always. The sound is locked on the speaker's device with keys from the server's encrypted group, and our voice server passes on packets it cannot open. The client makes no other kind of call whatever the server tells it, the server lets nobody join without the encryption, and the room shows that the call is encrypted. Every member of a server has the keys to its calls, joined or not ([how it works, and its limits](docs/architecture.md#encrypted-calls)). Calls that run when this version starts end, and are joined again from a page that has been reloaded and has taken the update.
+- Every packet of sound in a call has the same size, so that its size does not show who is speaking.
+- When somebody is removed from a server, a call there goes over to a new key at once, and a device that has no new key within two seconds closes its microphone and says why.
+- A person in a call is told, wherever in the app they are reading, when somebody is connected without being on the list of the call.
 - A browser can only be subscribed to push alerts at the push service of Google, Mozilla, Apple or Microsoft. Any public https host was accepted before, so a person could choose where the server sent a request.
 - Adding a passkey or an authenticator app to an account that already has a second step asks for one shown in the last ten minutes, as removing a passkey does.
 - The chat no longer lets the server decide whether it encrypts. An answer that called a chat unencrypted made the published, unchanged client send readable messages, in channels and in direct conversations, and nobody was told. It now always encrypts, holds no code that sends a readable message, and stops with a clear sentence when the server says otherwise.
@@ -25,6 +29,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- A browser that cannot make calls at all is told to use another one. It was told to check the connection.
 - A tester who is taken off the list while the beta is closed can still download their data and delete it, from the settings address.
 - The data export also holds your devices, the names of your passkeys, the addresses push alerts go to and the invites you made.
 - The five starter pictures are no longer served or part of the signed build, four database indexes that repeated a unique key are gone, and a live event is written once however many connections it goes to.
@@ -57,6 +62,10 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Changed
 
+- Who is speaking is worked out on each device in the call and told to nobody, so people who are not in a call no longer see who speaks in it.
+- There are no calls in private channels, and no calls where the encryption is off.
+- The texts no longer promise what the encrypted service does not have: private channels, a report button on an encrypted message, or published test vectors for the hybrid key agreement.
+- The privacy policy of the encrypted service applies from 30 December 2026: it says that calls are end-to-end encrypted, and what the server still sees of them. Nobody is asked to accept the terms again.
 - A server made on the encrypted service has its name and its channel's name sealed the first time its owner opens it, with nothing to press. So has an older server that holds no earlier messages, and the settings offer neither a switch. A server with earlier messages is switched by its owner as before.
 - The legal pages of the encrypted service apply from 29 December 2026, and every account is asked to accept the terms again. They now say that somebody under 18 needs a parent's or guardian's agreement, warn against sending pictures of child abuse, and are more exact about files, old direct messages, mail to the contact address and signing in with Google.
 - A contribution now gives the maintainer the right to change it, sublicense it and distribute it under other terms, and the pull request template asks for that to be accepted ([contributing](CONTRIBUTING.md#contributions-and-licensing)).
@@ -83,7 +92,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - Two-step sign-in for everyone with an authenticator app, backup codes or passkeys, and a fresh proof before destructive actions. A deploy needs `TWO_FACTOR_KEY`.
 - A security log each person can read and export, with mail about changes to their sign-in.
 - A closed beta switched by `BETA_CLOSED`, with a newsletter sign-up.
-- Voice channels on a self-hosted LiveKit server, with moderation of who speaks.
+- Voice channels with end-to-end encrypted calls on a self-hosted LiveKit server, with moderation of who speaks.
 - Direct messages between people who share a server, with browser notifications.
 - Text channels, private channels, replies, reactions, formatting, pins, links to a message, search, drafts, unread counts and mentions.
 - Online, idle and typing indicators.

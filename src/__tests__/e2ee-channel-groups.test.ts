@@ -525,7 +525,8 @@ describe("joining a server: a request, an approval, then a place in the groups",
     await carol.requestJoin(groupId);
 
     const heard: Record<string, DirectEvent[]> = { alice: [], bob: [], carol: [], dave: [] };
-    const stops = (["alice", "bob", "carol", "dave"] as const).map((who) => subscribeUser(id(who), (event) => heard[who].push(event)));
+    // (that a commit was stored, `e2ee.epoch`, is told to the whole group: e2ee-voice-events.test.ts)
+    const stops = (["alice", "bob", "carol", "dave"] as const).map((who) => subscribeUser(id(who), (event) => event.type !== "e2ee.epoch" && heard[who].push(event)));
     // a commit that adds nobody tells nobody
     await alice.commit(groupId);
     expect(Object.values(heard).flat()).toEqual([]);
@@ -549,8 +550,8 @@ describe("joining a server: a request, an approval, then a place in the groups",
 
   it("tells nobody of a device added to a private channel's group, and nothing at all while the switch is off", async () => {
     const heard: DirectEvent[] = [];
-    // (the people who set up a device meanwhile are told that a key log changed, which names no group)
-    const stop = subscribeUser(id("carol"), (event) => event.type !== "e2ee.keys.changed" && heard.push(event));
+    // (the people who set up a device meanwhile are told that a key log changed, which names no group, and the people in a group that it moved)
+    const stop = subscribeUser(id("carol"), (event) => event.type !== "e2ee.keys.changed" && event.type !== "e2ee.epoch" && heard.push(event));
     await groupOf(C1, ["bob", "carol"]);
     expect(heard).toEqual([]);
 

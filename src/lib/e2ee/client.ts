@@ -6,6 +6,7 @@ import type { BuildPin, BuildWarning } from "./builds";
 import type { BuildsMethod, ChannelMethod, DmMethod, NamesMethod, PeopleMethod } from "./rpc";
 import type { Applicant, ShownPerson } from "./people";
 import type { ListedChannel, NamedChannel, NameKind, Resealed, SealedList, SwitchNames } from "./names";
+import type { VoiceEpochKey } from "@/lib/voice/types";
 import { E2eeDisabledError, requireE2ee } from "./flag";
 import type { Reply, Request } from "./rpc";
 
@@ -339,6 +340,10 @@ export class E2eeClient {
   }
   approvePerson(groupId: string, userId: string, identityKey: string) {
     return this.call({ method: "approvePerson", args: [groupId, userId, identityKey] }) as Promise<void>;
+  }
+  /** The key of a voice room of the server the group is of, for the epoch the group is in now, and whether this device may send with it. */
+  voiceKey(groupId: string, channelId: string) {
+    return this.call({ method: "voiceKey", args: [groupId, channelId] }) as Promise<VoiceEpochKey>;
   }
   send(groupId: string, plaintext: Uint8Array, notify: string[] = []) {
     return this.call({ method: "send", args: [groupId, plaintext, notify] }) as Promise<{ clientId: string; seq: number; queued?: boolean }>;

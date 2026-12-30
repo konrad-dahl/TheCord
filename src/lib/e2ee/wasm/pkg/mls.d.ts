@@ -27,6 +27,12 @@ export class Mls {
     encrypt(group_id: Uint8Array | number[], plaintext: Uint8Array | number[]): Uint8Array;
     epoch(group_id: Uint8Array | number[]): bigint;
     /**
+     * The MLS exporter (RFC 9420, section 8.5): `length` secret bytes of the epoch the group is in, bound to `label` and
+     * `context`. Every member of that epoch gets the same bytes. A commit that is only staged does not move the epoch, and a
+     * device that was taken out of the group gets an error.
+     */
+    export_secret(group_id: Uint8Array | number[], label: string, context: Uint8Array | number[], length: number): Uint8Array;
+    /**
      * The whole state as one blob. The caller encrypts it before it is kept anywhere.
      */
     export_state(): Uint8Array;
@@ -99,6 +105,7 @@ export interface InitOutput {
     readonly mls_discard_staged: (a: number) => void;
     readonly mls_encrypt: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly mls_epoch: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_export_secret: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
     readonly mls_export_state: (a: number, b: number) => void;
     readonly mls_has_group: (a: number, b: number, c: number) => number;
     readonly mls_has_identity: (a: number) => number;
@@ -121,6 +128,7 @@ export interface InitOutput {
     readonly __wbindgen_export3: (a: number, b: number) => number;
     readonly __wbindgen_export4: (a: number, b: number, c: number) => void;
     readonly __wbindgen_export5: (a: number) => void;
+    readonly __wbindgen_export6: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_start: () => void;
 }
 

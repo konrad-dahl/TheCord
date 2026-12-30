@@ -14,7 +14,7 @@ import type { VoiceDevice, VoiceEpochKey } from "./types";
 
 const SENDER_SALT = "thecord-voice-sender-v1";
 const RING = 16;
-/** How long the others get to install a new epoch before this device sends with it. */
+/** How long the others get to install a new epoch before this device sends with it, when nobody left the group with it. */
 export const SWITCH_AFTER_MS = 1_000;
 /** How long the frames of the epoch before are still heard. */
 export const RETIRE_AFTER_MS = 2_000;
@@ -52,7 +52,8 @@ export class VoiceKeyProvider extends BaseKeyProvider {
   private readonly switching = new Set<ReturnType<typeof setTimeout>>();
   /** The place this device sends with. */
   private ownIndex = 0;
-  private hasOwnKey = false;
+  /** The epoch this device's own key was last made for. Null while it holds none, or one that nobody has. */
+  private ownEpoch: Pick<VoiceEpochKey, "groupId" | "epoch"> | null = null;
   private disposed = false;
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -61,20 +62,32 @@ export class VoiceKeyProvider extends BaseKeyProvider {
     super({ sharedKey: false, ratchetWindowSize: 0, failureTolerance: -1, keyringSize: RING });
   }
 
-  /** The group is in this epoch. An older epoch of the same group than the one held is ignored. */
-  setEpoch(next: VoiceEpochKey): Promise<void> {
+  /**
+   * The group is in this epoch. An older epoch of the same group than the one held is ignored.
+   *
+   * A key that is blocked, or that does not list this device, leaves it nothing to send with: its own key is written over with
+   * one nobody has, so a microphone that opens all the same is heard by nobody. A good key is sent with after SWITCH_AFTER_MS,
+   * and at once when waiting would mean to send with a key that somebody who is out still holds: a device left the group with
+   * this epoch, or there was no good key before. `now` asks for the same, for a microphone that is closed.
+   */
+  setEpoch(next: VoiceEpochKey, { now = false }: { now?: boolean } = {}): Promise<void> {
     return this.inTurn(async () => {
       const before = this.current;
       const sameGroup = before?.groupId === next.groupId;
       if (before && sameGroup && next.epoch < before.epoch) return;
-      const newEpoch = !before || !sameGroup || next.epoch !== before.epoch;
       const index = next.epoch % RING;
 
       const theirs = new Map<string, CryptoKey>();
       for (const [userId, deviceId] of this.peers) {
         if (certified(next, userId, deviceId)) theirs.set(userId, await deriveSenderKey(next.key, { userId, deviceId }));
       }
-      const mine = newEpoch && certified(next, this.self.userId, this.self.deviceId) ? await deriveSenderKey(next.key, this.self) : null;
+      const maySend = !next.blocked && certified(next, this.self.userId, this.self.deviceId);
+      // Not "the epoch is new": this device can be listed, or the block lifted, later in the same one
+      const held = this.ownEpoch?.groupId === next.groupId && this.ownEpoch.epoch === next.epoch;
+      const mine = maySend && !held ? await deriveSenderKey(next.key, this.self) : null;
+      const nobodys = maySend ? null : [await unknownKey(), await unknownKey()];
+      const nothingGoodBefore = !this.ownEpoch;
+      const somebodyLeft = !!before && before.devices.some((device) => !certified(next, device.userId, device.deviceId));
       const unused = new Map<string, CryptoKey>();
       for (const userId of this.holders[index]) if (!theirs.has(userId)) unused.set(userId, await unknownKey());
       if (this.disposed) return;
@@ -89,7 +102,19 @@ export class VoiceKeyProvider extends BaseKeyProvider {
       }
       for (const [userId, key] of theirs) this.hear(userId, key, index);
       if (before && before.epoch % RING !== index) this.retireLater(before.epoch % RING);
-      if (mine) this.sendWith(mine, index);
+      if (nobodys) this.silence(nobodys, index);
+      else if (mine) {
+        this.ownEpoch = { groupId: next.groupId, epoch: next.epoch };
+        this.sendWith(mine, index, now || nothingGoodBefore || somebodyLeft);
+      }
+    });
+  }
+
+  /** No key is good until the next one: this device has nothing to send with. */
+  suspend(): Promise<void> {
+    return this.inTurn(async () => {
+      const nobodys = [await unknownKey(), await unknownKey()];
+      if (!this.disposed) this.silence(nobodys, this.ownIndex);
     });
   }
 
@@ -176,14 +201,29 @@ export class VoiceKeyProvider extends BaseKeyProvider {
     );
   }
 
-  /** The first key of a connection is used at once, since there is nothing before it; a later one after the others have it. */
-  private sendWith(key: CryptoKey, index: number): void {
+  /** Writes over this device's own key where it sends with it, and at `index`, which it sends with from here on. */
+  private silence([one, other]: CryptoKey[], index: number): void {
+    const before = this.ownIndex;
+    this.stopSwitching();
+    this.ownEpoch = null;
+    this.ownIndex = index;
+    if (before !== index) this.onSetEncryptionKey(one, this.self.userId, before);
+    this.onSetEncryptionKey(other, this.self.userId, index);
+  }
+
+  private stopSwitching(): void {
+    for (const timer of this.switching) clearTimeout(timer);
+    this.switching.clear();
+  }
+
+  /** After the others have the key, or at once: then a switch that still waits is of an earlier epoch and is not made. */
+  private sendWith(key: CryptoKey, index: number, now: boolean): void {
     const install = () => {
       this.ownIndex = index;
       this.onSetEncryptionKey(key, this.self.userId, index);
     };
-    if (!this.hasOwnKey) {
-      this.hasOwnKey = true;
+    if (now) {
+      this.stopSwitching();
       install();
       return;
     }

@@ -1,5 +1,6 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { VoiceConfig } from "./config";
+import { voiceE2eeEnabled } from "./e2ee-flag";
 
 /**
  * Everything the app says to the LiveKit server and hears from it, without LiveKit's SDK: an access token is an HS256
@@ -12,6 +13,12 @@ import type { VoiceConfig } from "./config";
  * out) could still use a token they already hold. Ten minutes keeps that short.
  */
 export const JOIN_TOKEN_TTL_SECONDS = 10 * 60;
+
+/**
+ * The same while calls are end-to-end encrypted. The browser has the call's key before it asks for a token and connects at once,
+ * and a token that outlives a leave is a way to listen without being on the list.
+ */
+export const ENCRYPTED_JOIN_TOKEN_TTL_SECONDS = 60;
 
 const base64url = (value: string | Buffer) => Buffer.from(value).toString("base64url");
 
@@ -79,7 +86,7 @@ export function mintJoinToken(config: VoiceConfig, input: JoinTokenInput, nowSec
     sub: input.identity,
     name: input.name,
     ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
-    exp: nowSeconds + JOIN_TOKEN_TTL_SECONDS,
+    exp: nowSeconds + (voiceE2eeEnabled() ? ENCRYPTED_JOIN_TOKEN_TTL_SECONDS : JOIN_TOKEN_TTL_SECONDS),
     nbf: nowSeconds,
     video: {
       room: input.room,
@@ -167,9 +174,9 @@ const CALL_TIMEOUT_MS = 5_000;
 
 /**
  * One call of the media server's RoomService. A 404 is the answer "no such room or participant", which for every call
- * made here is as good as done: it returns false. Any other failure throws MediaServerError.
+ * made here is as good as done: it returns null. Any other failure throws MediaServerError.
  */
-async function callRoomService(config: VoiceConfig, room: string, action: string, body: Record<string, unknown>): Promise<boolean> {
+async function askRoomService(config: VoiceConfig, room: string, action: string, body: Record<string, unknown>): Promise<Response | null> {
   const token = signJwt(config.apiSecret, {
     iss: config.apiKey,
     exp: Math.floor(Date.now() / 1000) + 60,
@@ -187,14 +194,27 @@ async function callRoomService(config: VoiceConfig, room: string, action: string
   } catch {
     throw new MediaServerError(action, null);
   }
-  if (response.status === 404) return false;
+  if (response.status === 404) return null;
   if (!response.ok) throw new MediaServerError(action, response.status);
-  return true;
+  return response;
 }
 
-/** Disconnect a person from a room. False when they were not in it. */
+/** A call whose answer holds nothing: whether there was somebody, or a room, to do it to. */
+const callRoomService = async (...args: Parameters<typeof askRoomService>) => (await askRoomService(...args)) !== null;
+
+/**
+ * Disconnect a person from a room. False when they were not in it. While calls are end-to-end encrypted the media server is also
+ * told to take no token for this person and room that was made before now, so one they kept does not let them back in; one made
+ * for a new join is of this second or later.
+ */
 export function removeParticipant(config: VoiceConfig, room: string, identity: string): Promise<boolean> {
-  return callRoomService(config, room, "RemoveParticipant", { room, identity });
+  return callRoomService(config, room, "RemoveParticipant", { room, identity, ...(voiceE2eeEnabled() && { revoke_token_ts: Math.floor(Date.now() / 1000) }) });
+}
+
+/** The device a person is in an encrypted room with (their token's metadata), or null when they are not in it or name none. */
+export async function participantDevice(config: VoiceConfig, room: string, identity: string): Promise<string | null> {
+  const answer = (await (await askRoomService(config, room, "GetParticipant", { room, identity }))?.json()) as { metadata?: unknown } | undefined;
+  return typeof answer?.metadata === "string" && answer.metadata ? answer.metadata : null;
 }
 
 /**

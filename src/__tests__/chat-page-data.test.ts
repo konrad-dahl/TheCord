@@ -337,6 +337,14 @@ describe("GET /api/chat/servers/[id] and its channel", () => {
     vi.mocked(prisma.member.findMany).mockResolvedValue([membership("s1"), membership("s2")] as never);
   };
 
+  it("says that calls are end-to-end encrypted while they are, and nothing of it otherwise", async () => {
+    const page = async () => (await CHANNEL(get("/api/chat/servers/s1/channels/c1"), ctx({ id: "s1", channelId: "c1" }))).json();
+    open();
+    expect(await page()).not.toHaveProperty("voiceE2ee");
+    vi.stubEnv("VOICE_E2EE_ENABLED", "true");
+    expect(await page()).toMatchObject({ kind: "ok", voiceE2ee: true });
+  });
+
   it("a channel's address is the page's data, in the shape the workspace takes", async () => {
     open();
     vi.mocked(canGenerateInvite).mockResolvedValue(true);

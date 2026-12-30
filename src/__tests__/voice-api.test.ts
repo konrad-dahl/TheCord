@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isFor, subscribe, type RealtimeEvent } from "@/lib/realtime/bus";
 import { resetSpeaking } from "@/lib/voice/speaking";
 import { verifyJwt } from "@/lib/voice/livekit";
+import { dropVoiceOfDevice } from "@/lib/voice-db";
 
 const { db, session } = await vi.hoisted(async () => {
   const { createFakeVoiceDb } = await import("./fake-voice-db");
@@ -887,6 +888,140 @@ describe("with end-to-end encrypted calls switched on", () => {
     expect(types()).toEqual(["voice.updated"]);
   });
 
+  describe("a person who is not on the list", () => {
+    const hook = (event: string, identity: string, room = "lounge") => {
+      const body = JSON.stringify({ event, room: { name: room }, participant: { identity } });
+      const token = signJwt(SECRET, { iss: KEY, exp: Math.floor(Date.now() / 1000) + 60, sha256: createHash("sha256").update(body).digest("base64") });
+      return WEBHOOK(new NextRequest(url, { method: "POST", headers: { authorization: token }, body }));
+    };
+
+    it("is removed when they connect with the token of a join they have left", async () => {
+      const { token } = await (await joinAs(DEVICE)).json();
+      const claims = verifyJwt(SECRET, token)! as { nbf: number; exp: number };
+      expect(claims.exp - claims.nbf).toBe(60);
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() + 5_000);
+      await leave("lounge");
+      // The leave makes the token useless, as far as the media server holds to it
+      const [gone] = calls;
+      expect(gone).toMatchObject({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob" } });
+      expect(gone.body.revoke_token_ts).toBeGreaterThan(claims.nbf);
+
+      calls = [];
+      expect((await hook("participant_joined", "bob")).status).toBe(200);
+      expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob", revoke_token_ts: Math.floor(Date.now() / 1000) } })]);
+    });
+
+    it("is removed from a room they are not in, though they are in another, and one who is on the list stays", async () => {
+      await joinAs(DEVICE);
+      expect((await hook("participant_joined", "bob")).status).toBe(200);
+      expect(calls).toEqual([]);
+      await hook("participant_joined", "bob", "booth");
+      expect(calls).toEqual([expect.objectContaining({ body: expect.objectContaining({ room: "booth", identity: "bob" }) })]);
+      expect(db.voice).toHaveLength(1);
+    });
+
+    it("answers 500 when the removal fails, so the media server says it again", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      answers.RemoveParticipant = 500;
+      expect((await hook("participant_joined", "bob")).status).toBe(500);
+    });
+
+    it("is let be while the switch is off, and a leave then says nothing of tokens", async () => {
+      vi.stubEnv("VOICE_E2EE_ENABLED", "");
+      const { token } = await (await join("lounge")).json();
+      const claims = verifyJwt(SECRET, token)! as { nbf: number; exp: number };
+      expect(claims.exp - claims.nbf).toBe(600);
+      await leave("lounge");
+      expect(calls.map((c) => c.body)).toEqual([{ room: "lounge", identity: "bob" }]);
+      calls = [];
+      expect((await hook("participant_joined", "bob")).status).toBe(200);
+      expect(calls).toEqual([]);
+    });
+  });
+
+  describe("a move into a private voice channel", () => {
+    beforeEach(async () => {
+      db.addChannel("vault", "s1", "VOICE", true);
+      await joinAs(DEVICE);
+      events = [];
+    });
+    const unmoved = () => {
+      expect(db.voice.map((r) => r.channelId)).toEqual(["lounge"]);
+      expect(db.members.find((m) => m.userId === "bob")!.voiceMuted).toBe(false);
+      expect(events).toEqual([]);
+      expect(calls).toEqual([]);
+    };
+
+    it("is refused to an owner and a moderator, with nothing of the request done", async () => {
+      for (const mover of ["alice", "carla"]) {
+        as(mover);
+        const res = await moderate("bob", { muted: true, moveTo: "vault" });
+        expect(res.status).toBe(409);
+        expect((await res.json()).error).toContain("private channels");
+        unmoved();
+      }
+    });
+
+    it("says nothing of a channel the mover may not read", async () => {
+      // With the encryption on, no role reads a private channel
+      vi.stubEnv("E2EE_ENABLED", "true");
+      as("carla");
+      const res = await moderate("bob", { moveTo: "vault" });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual(await (await moderate("bob", { moveTo: "nowhere" })).json());
+      unmoved();
+    });
+
+    it("goes through while the switch is off, and a public one always does", async () => {
+      as("carla");
+      expect((await moderate("bob", { moveTo: "booth" })).status).toBe(200);
+      vi.stubEnv("VOICE_E2EE_ENABLED", "");
+      expect((await moderate("bob", { moveTo: "vault" })).status).toBe(200);
+      expect(db.voice[0].channelId).toBe("vault");
+    });
+  });
+
+  describe("a device that is revoked", () => {
+    /** The media server says which device bob is connected with, or fails. */
+    const connectedWith = (metadata: string | null) =>
+      vi.mocked(fetch).mockImplementation(async (input, init) => {
+        const action = String(input).split("/").pop()!;
+        calls.push({ action, body: JSON.parse(String(init!.body)), token: "" });
+        if (action !== "GetParticipant") return new Response("{}");
+        return metadata === null ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ identity: "bob", metadata }));
+      });
+    beforeEach(async () => {
+      await joinAs(DEVICE);
+      events = [];
+    });
+
+    it.each([["it is the one in the call", DEVICE], ["the media server does not say which one is", null]])("ends the call when %s", async (_when, metadata) => {
+      connectedWith(metadata);
+      await dropVoiceOfDevice("bob", DEVICE);
+      expect(db.voice).toHaveLength(0);
+      expect(types()).toEqual(["voice.left"]);
+      expect(calls.map((c) => c.action)).toEqual(["GetParticipant", "RemoveParticipant"]);
+    });
+
+    it("leaves the call of the person's other device alone, and asks nothing when they are in none", async () => {
+      connectedWith(OTHER);
+      await dropVoiceOfDevice("bob", DEVICE);
+      expect(db.voice).toHaveLength(1);
+      expect(events).toEqual([]);
+      calls = [];
+      await dropVoiceOfDevice("dmitri", DEVICE);
+      expect(calls).toEqual([]);
+    });
+
+    it("ends no call while the switch is off: no device is named then", async () => {
+      vi.stubEnv("VOICE_E2EE_ENABLED", "");
+      await dropVoiceOfDevice("bob", DEVICE);
+      expect(db.voice).toHaveLength(1);
+      expect(calls).toEqual([]);
+    });
+  });
+
   describe("the media server's report of a published track", () => {
     const published = (track: Record<string, unknown> | undefined) => {
       const body = JSON.stringify({ event: "track_published", room: { name: "lounge" }, participant: { identity: "bob" }, track });
@@ -903,7 +1038,7 @@ describe("with end-to-end encrypted calls switched on", () => {
       ["no track at all", undefined],
     ])("removes the publisher of a plaintext track: %s", async (_name, track) => {
       expect((await published(track)).status).toBe(200);
-      expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: { room: "lounge", identity: "bob" } })]);
+      expect(calls).toEqual([expect.objectContaining({ action: "RemoveParticipant", body: expect.objectContaining({ room: "lounge", identity: "bob" }) })]);
     });
 
     it("leaves the publisher of an encrypted track alone", async () => {

@@ -3,6 +3,7 @@
 // stand-in that records what it is asked and lets a test make it say things; no media server and no microphone are used.
 // Of an encrypted connection the key provider and the worker are stand-ins too; voice-key-provider.test.ts runs the real ones.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { audioTrack, stubAudio, type FakeAudio } from "./fake-audio";
 import type { VoiceTransportHandlers } from "@/lib/voice/transport";
 import type { VoiceEpochKey } from "@/lib/voice/types";
 
@@ -25,7 +26,12 @@ const kit = vi.hoisted(() => {
   }
 
   class FakeParticipant extends Emitter {
-    setMicrophoneEnabled = vi.fn<(open: boolean) => Promise<void>>(async () => {});
+    identity = "alice";
+    isMicrophoneEnabled = false;
+    /** The track the microphone gives, when a test cares. */
+    microphone: { mediaStreamTrack: unknown } | undefined;
+    setMicrophoneEnabled = vi.fn<(open: boolean) => Promise<void>>(async (open) => void (this.isMicrophoneEnabled = open));
+    getTrackPublication = () => ({ track: this.microphone });
   }
 
   class FakeRoom extends Emitter {
@@ -93,7 +99,8 @@ vi.mock("livekit-client", () => ({
 const provider = vi.hoisted(() => {
   class FakeKeyProvider {
     static made: FakeKeyProvider[] = [];
-    setEpoch = vi.fn<(key: unknown) => Promise<void>>(async () => {});
+    setEpoch = vi.fn<(key: unknown, options?: { now?: boolean }) => Promise<void>>(async () => {});
+    suspend = vi.fn<() => Promise<void>>(async () => {});
     setPeer = vi.fn<(userId: string, deviceId?: string) => Promise<void>>(async () => {});
     removePeer = vi.fn<(userId: string) => void>();
     dispose = vi.fn();
@@ -117,6 +124,8 @@ function handlersFake() {
     onDisconnected: vi.fn(),
     onAudioBlocked: vi.fn(),
     onKeyNeeded: vi.fn(),
+    onHeard: vi.fn(),
+    onPresent: vi.fn(),
   } satisfies VoiceTransportHandlers;
 }
 
@@ -470,6 +479,7 @@ describe("an encrypted connection", () => {
     expect(FakeWorker.made).toHaveLength(0);
     expect(provider.FakeKeyProvider.made).toHaveLength(0);
     expect([...room().listeners.keys()]).not.toContain("encryptionError");
+    expect([...room().listeners.keys()]).not.toContain("participantConnected");
 
     // A track is played without a question about its publication
     room().emit("trackSubscribed", remoteTrack());
@@ -548,10 +558,10 @@ describe("an encrypted connection", () => {
     for (const forbidding of [key({ blocked: "owed_removal" }), key({ epoch: 5, blocked: "uncertified_device" }), key({ epoch: 6, devices: [{ userId: "alice", deviceId: "other" }] })]) {
       mic().mockClear();
       await transport.rekey(forbidding);
-      expect(mic().mock.calls).toEqual([[false]]);
-      expect(keys().setEpoch).toHaveBeenLastCalledWith(forbidding);
+      expect(room().localParticipant.isMicrophoneEnabled).toBe(false);
+      expect(keys().setEpoch).toHaveBeenLastCalledWith(forbidding, { now: true });
       await expect(transport.setMicrophone(true)).rejects.toThrow("may not send");
-      expect(mic().mock.calls).toEqual([[false]]);
+      expect(mic()).not.toHaveBeenCalledWith(true);
       // Muting is never refused
       await transport.setMicrophone(false);
     }
@@ -587,7 +597,140 @@ describe("an encrypted connection", () => {
     expect(keys().setEpoch).not.toHaveBeenCalled();
     await transport.setMicrophone(true);
     await transport.rekey(key({ groupId: "g2", epoch: 1 }));
-    expect(keys().setEpoch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ groupId: "g2" }));
+    // An open microphone waits until the others have the key, a closed one has nobody to wait for
+    expect(keys().setEpoch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ groupId: "g2" }), { now: false });
+    await transport.setMicrophone(false);
+    await transport.rekey(key({ groupId: "g2", epoch: 2 }));
+    expect(keys().setEpoch).toHaveBeenLastCalledWith(expect.objectContaining({ epoch: 2 }), { now: true });
+  });
+
+  it("closes the microphone and takes away the key when no key is good any more", async () => {
+    const { transport } = await connected();
+    await transport.setMicrophone(true);
+    await transport.suspend();
+    expect(room().localParticipant.isMicrophoneEnabled).toBe(false);
+    expect(keys().suspend).toHaveBeenCalledTimes(1);
+  });
+
+  it("mutes a track that is on its way to the server when the microphone is not to be open", async () => {
+    const { transport } = await connected();
+    const track = { mute: vi.fn(async () => {}), on: vi.fn() };
+    const opening = transport.setMicrophone(true);
+    room().localParticipant.emit("localSenderCreated", {}, track);
+    expect(track.mute).not.toHaveBeenCalled();
+    await transport.setMicrophone(false);
+    expect(track.mute).toHaveBeenCalledTimes(1);
+    await opening;
+    expect(room().localParticipant.isMicrophoneEnabled).toBe(false);
+  });
+
+  it("refuses a connection the server gave another name, before anything is published", async () => {
+    const handlers = handlersFake();
+    const transport = createLiveKitTransport(handlers);
+    kit.FakeRoom.plan = { connect: async (joining) => void (joining.localParticipant.identity = "") };
+    await expect(transport.connect("wss://voice.example.test", "tok-1", { self, key: key() })).rejects.toMatchObject({ name: "UnprotectedCallError" });
+    expect(handlers.onPresent).not.toHaveBeenCalled();
+    await transport.disconnect();
+    expect(room().disconnect).toHaveBeenCalled();
+  });
+
+  it("ends the call, once, when the library says that its sound is not protected", async () => {
+    const { handlers } = await connected();
+    const failing = room();
+    const unprotected = Object.assign(new Error("nothing encrypts"), { name: "UnprotectedCallError" });
+    failing.emit("encryptionError", unprotected);
+    failing.emit("encryptionError", unprotected);
+    expect(handlers.onDisconnected).toHaveBeenCalledExactlyOnceWith("unprotected");
+    expect(failing.disconnect).toHaveBeenCalledTimes(1);
+    expect(keys().dispose).toHaveBeenCalled();
+    expect(handlers.onKeyNeeded).not.toHaveBeenCalled();
+  });
+
+  it("does not connect when the sound turns out not to be protected meanwhile", async () => {
+    const transport = createLiveKitTransport(handlersFake());
+    kit.FakeRoom.plan = {
+      connect: async (joining) => {
+        joining.emit("encryptionError", Object.assign(new Error("refused"), { name: "UnprotectedCallError" }));
+        await new Promise(() => {});
+      },
+    };
+    await expect(transport.connect("wss://voice.example.test", "tok-1", { self, key: key() })).rejects.toMatchObject({ name: "UnprotectedCallError" });
+    await transport.disconnect();
+  });
+
+  it("says who is connected, from the start and as they come and go", async () => {
+    kit.FakeRoom.plan = { connect: async (joining) => void joining.remoteParticipants.set("bob", { identity: "bob", metadata: "desk" }) };
+    const { handlers } = await connected();
+    expect(handlers.onPresent).toHaveBeenLastCalledWith(["bob"]);
+    room().remoteParticipants.set("mallory", { identity: "mallory" });
+    room().emit("participantConnected", { identity: "mallory" });
+    expect(handlers.onPresent).toHaveBeenLastCalledWith(["bob", "mallory"]);
+    room().remoteParticipants.delete("bob");
+    room().emit("participantDisconnected", { identity: "bob" });
+    expect(handlers.onPresent).toHaveBeenLastCalledWith(["mallory"]);
+  });
+
+  it("keeps a deafened person deaf when the browser starts the sound", async () => {
+    const { transport } = await connected();
+    const bob = remoteTrack();
+    room().emit("trackSubscribed", bob, { isEncrypted: true }, { identity: "bob", metadata: "desk" });
+    transport.setDeafened(true);
+    // The library unmutes every element when it starts the sound
+    room().startAudio.mockImplementationOnce(async () => void (bob.elements[0].muted = false));
+    await transport.startAudio!();
+    expect(bob.elements[0].muted).toBe(true);
+  });
+
+  describe("who is speaking", () => {
+    let audio: FakeAudio;
+    const loud = async (track: unknown, amplitude: number) => {
+      audio.loudness.set(track, amplitude);
+      await vi.advanceTimersByTimeAsync(1_000);
+    };
+    beforeEach(() => {
+      vi.useFakeTimers();
+      audio = stubAudio();
+    });
+
+    it("is measured here, from the open microphone and from each person's sound, and is not the library's word", async () => {
+      const { transport, handlers } = await connected();
+      const local = room().localParticipant;
+      const own = { mediaStreamTrack: audioTrack("mic"), mute: vi.fn(async () => {}), on: vi.fn() };
+      local.microphone = own;
+      const bob = { ...remoteTrack(), mediaStreamTrack: audioTrack("bob") };
+      room().emit("trackSubscribed", bob, { isEncrypted: true }, { identity: "bob", metadata: "desk" });
+      const opening = transport.setMicrophone(true);
+      local.emit("localSenderCreated", {}, own);
+      await opening;
+
+      local.emit("isSpeakingChanged", true);
+      expect(handlers.onSpeaking).not.toHaveBeenCalled();
+      await loud(own.mediaStreamTrack, 0.2);
+      await loud(bob.mediaStreamTrack, 0.2);
+      expect(handlers.onHeard.mock.calls).toEqual([["alice", true], ["bob", true]]);
+
+      // The library moves to another microphone by itself
+      const other = audioTrack("headset");
+      own.mediaStreamTrack = other;
+      own.on.mock.calls.find(([event]) => event === "restarted")![1]();
+      expect(audio.measured()).toContain(other);
+      await transport.setMicrophone(false);
+      expect(audio.measured()).toEqual([bob.mediaStreamTrack]);
+      room().emit("trackUnsubscribed", bob, {}, { identity: "bob" });
+      expect(handlers.onHeard).toHaveBeenLastCalledWith("bob", false);
+      expect(audio.measured()).toEqual([]);
+      expect(handlers.onSpeaking).not.toHaveBeenCalled();
+    });
+
+    it("is measured of nobody whose track is not encrypted, and by nothing once the connection is over", async () => {
+      const { transport } = await connected();
+      room().emit("trackSubscribed", { ...remoteTrack(), mediaStreamTrack: audioTrack("clear") }, { isEncrypted: false }, { identity: "bob" });
+      expect(audio.measured()).toEqual([]);
+      room().emit("trackSubscribed", { ...remoteTrack(), mediaStreamTrack: audioTrack("bob") }, { isEncrypted: true }, { identity: "bob" });
+      await transport.disconnect();
+      expect(audio.measured()).toEqual([]);
+      expect(audio.contexts.map((context) => context.state)).toEqual(["closed"]);
+    });
   });
 
   it("says a key is needed when a sound does not open, and not for every frame", async () => {

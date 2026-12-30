@@ -17,6 +17,7 @@ import type { PublicUser } from "@/lib/public-user";
 import type { RealtimeChannel, RealtimeVoiceParticipant, WireEvent } from "@/lib/realtime/bus";
 import { applyVoiceEvent, voiceFromList, type VoiceState } from "@/lib/voice/state";
 import type { VoiceTransport, VoiceTransportFactory, VoiceTransportHandlers } from "@/lib/voice/transport";
+import type { VoiceBlocked, VoiceKeySignal, VoiceKeySource, VoiceRefusal } from "@/lib/voice/types";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,11 +51,13 @@ const person = (userId: string, channelId: string, role: MemberRole = "GUEST", e
 
 /** A media connection that does nothing and remembers what it was asked. */
 function fakeMedia() {
-  const made: { handlers: VoiceTransportHandlers; connect: ReturnType<typeof vi.fn>; setMicrophone: ReturnType<typeof vi.fn>; setDeafened: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }[] = [];
+  const made: ({ handlers: VoiceTransportHandlers } & Record<"connect" | "rekey" | "suspend" | "setMicrophone" | "setDeafened" | "disconnect", ReturnType<typeof vi.fn>>)[] = [];
   const factory: VoiceTransportFactory = (handlers) => {
     const transport = {
       handlers,
       connect: vi.fn(async () => {}),
+      rekey: vi.fn(async () => {}),
+      suspend: vi.fn(async () => {}),
       setMicrophone: vi.fn(async () => {}),
       setDeafened: vi.fn(),
       disconnect: vi.fn(async () => {}),
@@ -63,6 +66,37 @@ function fakeMedia() {
     return transport satisfies VoiceTransport;
   };
   return { factory, made, last: () => made[made.length - 1] };
+}
+
+/** The person's device behind an encrypted call: where it stands, the epoch the group is in, and what it is asked. */
+function fakeDevice() {
+  const listeners = new Set<(signal: VoiceKeySignal) => void>();
+  const device = {
+    epoch: 4,
+    blocked: undefined as VoiceBlocked | undefined,
+    refused: undefined as VoiceRefusal | undefined,
+    offline: false,
+    asked: [] as string[],
+    listeners,
+    tell: (signal: VoiceKeySignal) => act(async () => listeners.forEach((listener) => listener(signal))),
+    moveTo: (epoch: number) => {
+      device.epoch = epoch;
+      return device.tell({ type: "epoch", groupId: "g1", epoch });
+    },
+  };
+  const source: VoiceKeySource = {
+    enter: async () => (device.refused ? { refused: device.refused } : { self: { userId: "me", deviceId: "phone" } }),
+    key: async (channelId) => {
+      device.asked.push(channelId);
+      if (device.offline) throw new Error("offline");
+      return { groupId: "g1", epoch: device.epoch, key: {} as CryptoKey, devices: [], ...(device.blocked && { blocked: device.blocked }) };
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+  return Object.assign(device, { source });
 }
 
 interface Seen {
@@ -81,10 +115,10 @@ describe("voice in the browser", () => {
   let joinAnswer: { status: number; body: Record<string, unknown> };
   let moderationStatus = 200;
 
-  function Harness({ factory, initial, role, withDock }: { factory: VoiceTransportFactory | null; initial: RealtimeVoiceParticipant[]; role: MemberRole; withDock?: boolean }) {
+  function Harness({ factory, initial, role, withDock, encryption }: { factory: VoiceTransportFactory | null; initial: RealtimeVoiceParticipant[]; role: MemberRole; withDock?: boolean; encryption?: VoiceKeySource }) {
     const [voice, setVoice] = useState(() => voiceFromList(initial));
     const dispatch = useCallback((event: WireEvent) => setVoice((prev) => applyVoiceEvent(prev, event)), []);
-    const connection = useVoice({ serverId: "s1", userId: "me", self: voice.participants.me, createTransport: factory, dispatch });
+    const connection = useVoice({ serverId: "s1", userId: "me", self: voice.participants.me, createTransport: factory, dispatch, encryption });
     seen = { connection, voice, dispatch };
     const room = connection.channelId ? channels.find((c) => c.id === connection.channelId) : undefined;
     return (
@@ -95,11 +129,11 @@ describe("voice in the browser", () => {
     );
   }
 
-  async function mount(options: { factory?: VoiceTransportFactory | null; initial?: RealtimeVoiceParticipant[]; role?: MemberRole; lang?: Lang; withDock?: boolean } = {}) {
+  async function mount(options: { factory?: VoiceTransportFactory | null; initial?: RealtimeVoiceParticipant[]; role?: MemberRole; lang?: Lang; withDock?: boolean; encryption?: VoiceKeySource } = {}) {
     await act(async () =>
       root.render(
         <I18nProvider lang={options.lang ?? "en"}>
-          <Harness factory={options.factory === undefined ? media.factory : options.factory} initial={options.initial ?? []} role={options.role ?? "GUEST"} withDock={options.withDock} />
+          <Harness factory={options.factory === undefined ? media.factory : options.factory} initial={options.initial ?? []} role={options.role ?? "GUEST"} withDock={options.withDock} encryption={options.encryption} />
         </I18nProvider>,
       ),
     );
@@ -637,6 +671,257 @@ describe("voice in the browser", () => {
       expect(text()).toContain("Personer i lounge");
       expect(container.querySelector(".voice-mark .sr-only")!.textContent).toBe("tyst");
       expect(buttonByText("Gå med i rösten")).toBeTruthy();
+    });
+  });
+
+  describe("an encrypted call", () => {
+    let device: ReturnType<typeof fakeDevice>;
+    const words = dictionary.en.voice;
+    const mic = () => media.last().setMicrophone.mock.calls.at(-1)?.[0];
+    const start = async (options: Parameters<typeof mount>[0] = {}) => {
+      await mount({ encryption: device.source, ...options });
+      await click(buttonByText(dictionary[options.lang ?? "en"].voice.join));
+    };
+    beforeEach(() => {
+      device = fakeDevice();
+    });
+
+    it("names the device to the server and is connected with the key it already holds", async () => {
+      const order: string[] = [];
+      const key = device.source.key;
+      device.source.key = (channelId) => (order.push("key"), key(channelId));
+      vi.mocked(fetch).mockImplementationOnce(async (path, init) => {
+        order.push("join");
+        requests.push({ method: init!.method!, path: String(path), body: JSON.parse(String(init!.body)) });
+        return { ok: true, status: 200, json: async () => joinAnswer.body } as Response;
+      });
+      await start();
+      expect(order).toEqual(["key", "join"]);
+      expect(sent("POST")).toEqual([{ method: "POST", path: "/api/servers/s1/channels/lounge/voice", body: { deviceId: "phone", voiceE2ee: 1 } }]);
+      expect(media.last().connect).toHaveBeenCalledExactlyOnceWith("wss://voice.example.test", "tok-1", { self: { userId: "me", deviceId: "phone" }, key: expect.objectContaining({ epoch: 4 }) });
+      expect(mic()).toBe(true);
+      expect(seen.connection.held).toBeNull();
+      // The microphone is opened after the connection with its key is made
+      expect(media.last().connect.mock.invocationCallOrder[0]).toBeLessThan(media.last().setMicrophone.mock.invocationCallOrder[0]);
+    });
+
+    it.each([
+      ["needsDevice", words.needsDevice],
+      ["notInGroup", words.notInGroup],
+      ["noKey", words.noKey],
+    ] as const)("is not asked of the server while this device cannot be in it (%s), and says why", async (refused, sentence) => {
+      device.refused = refused;
+      await start();
+      expect(requests).toEqual([]);
+      expect(media.made).toHaveLength(0);
+      expect(device.asked).toEqual([]);
+      expect(text()).toContain(sentence);
+      expect(seen.connection.status).toBe("idle");
+    });
+
+    it("waits for a page that is still finding out, and is given up by a leave meanwhile", async () => {
+      let ready!: (entry: Awaited<ReturnType<VoiceKeySource["enter"]>>) => void;
+      device.source.enter = () => new Promise((resolve) => (ready = resolve));
+      await start();
+      expect(seen.connection.status).toBe("joining");
+      expect(requests).toEqual([]);
+      await act(async () => ready({ self: { userId: "me", deviceId: "phone" } }));
+      expect(seen.connection.status).toBe("connected");
+
+      await click(buttonByText("Leave voice"));
+      await join();
+      await click(buttonByText("Leave voice"));
+      await act(async () => ready({ self: { userId: "me", deviceId: "phone" } }));
+      expect(sent("POST")).toHaveLength(1);
+    });
+
+    it("is not joined without a key", async () => {
+      device.offline = true;
+      await start();
+      expect(requests).toEqual([]);
+      expect(text()).toContain(words.noKey);
+      expect(device.listeners.size).toBe(0);
+    });
+
+    it("says so when the server does not find the device in the group, or the browser cannot encrypt", async () => {
+      joinAnswer = { status: 409, body: { error: "This device is not in the server's encrypted group yet", code: "device_not_in_group" } };
+      await start();
+      expect(text()).toContain(words.notInGroup);
+      expect(media.made).toHaveLength(0);
+    });
+
+    it.each([
+      ["EncryptionUnsupportedError", "cannotEncrypt"],
+      ["UnprotectedCallError", "unprotected"],
+      ["Error", "connect"],
+    ] as const)("says in words why a connection that fails with %s was not made", async (name, sentence) => {
+      const failing: VoiceTransportFactory = (handlers) => {
+        const transport = media.factory(handlers);
+        (transport.connect as unknown as ReturnType<typeof vi.fn>).mockRejectedValue(Object.assign(new Error("no"), { name }));
+        return transport;
+      };
+      await start({ factory: failing });
+      expect(text()).toContain(words[sentence]);
+      expect(sent("DELETE")).toHaveLength(1);
+      expect(device.listeners.size).toBe(0);
+    });
+
+    it("gets the new key on each of the triggers, and not for an epoch it has", async () => {
+      await start();
+      await device.tell({ type: "epoch", groupId: "g1", epoch: 4 });
+      expect(media.last().rekey).not.toHaveBeenCalled();
+      await device.moveTo(5);
+      expect(media.last().rekey).toHaveBeenLastCalledWith(expect.objectContaining({ epoch: 5 }));
+      await device.tell({ type: "removal" });
+      await device.tell({ type: "changed" });
+      expect(media.last().rekey).toHaveBeenCalledTimes(3);
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 10_000 });
+      device.epoch = 6;
+      await act(async () => media.last().handlers.onKeyNeeded?.());
+      expect(media.last().rekey).toHaveBeenLastCalledWith(expect.objectContaining({ epoch: 6 }));
+      expect(new Set(device.asked)).toEqual(new Set(["lounge"]));
+      expect(mic()).toBe(true);
+    });
+
+    it.each(["owed_removal", "uncertified_device"] as const)("closes the microphone while the key is blocked (%s), says why in both languages, and opens it again by itself", async (blocked) => {
+      for (const lang of ["en", "sv"] as const) {
+        await start({ lang, withDock: true });
+        device.blocked = blocked;
+        await device.tell({ type: "removal" });
+        expect(mic()).toBe(false);
+        const sentence = dictionary[lang].voice.held[blocked];
+        expect(container.querySelector(".voice-footer")!.textContent).toContain(sentence);
+        expect(container.querySelector(".voice-dock-status")!.textContent).toBe(dictionary[lang].voice.micHeld);
+        // It is not the browser that refused
+        expect(text()).not.toContain(dictionary[lang].voice.microphone);
+
+        device.blocked = undefined;
+        await device.moveTo(device.epoch + 1);
+        expect(mic()).toBe(true);
+        expect(text()).not.toContain(sentence);
+        expect(container.querySelector(".voice-dock-status")!.textContent).toBe(dictionary[lang].voice.connected);
+        await click(buttonByText(dictionary[lang].voice.leave));
+      }
+    });
+
+    it("lets a person in as a listener when the key is blocked from the start", async () => {
+      device.blocked = "owed_removal";
+      await start();
+      expect(seen.connection.status).toBe("connected");
+      expect(media.last().setMicrophone).not.toHaveBeenCalledWith(true);
+      expect(text()).toContain(words.held.owed_removal);
+    });
+
+    it("closes the microphone when a new key cannot be had, and opens it on the next try that goes through", async () => {
+      vi.useFakeTimers();
+      await start();
+      device.offline = true;
+      await device.moveTo(5);
+      expect(media.last().suspend).toHaveBeenCalled();
+      expect(mic()).toBe(false);
+      expect(text()).toContain(words.held.no_key);
+      device.offline = false;
+      await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
+      expect(media.last().rekey).toHaveBeenLastCalledWith(expect.objectContaining({ epoch: 5 }));
+      expect(mic()).toBe(true);
+      expect(text()).not.toContain(words.held.no_key);
+    });
+
+    it("leaves a microphone the person muted closed when the hold ends, and does not explain it to them", async () => {
+      await start();
+      await click(buttonByText("Mute"));
+      device.blocked = "owed_removal";
+      await device.tell({ type: "removal" });
+      expect(text()).not.toContain(words.held.owed_removal);
+      device.blocked = undefined;
+      await device.moveTo(5);
+      expect(mic()).toBe(false);
+    });
+
+    it("shows who this device hears, and tells the server nothing of it", async () => {
+      await start({ initial: [person("bob", "lounge")] });
+      await act(async () => {
+        media.last().handlers.onHeard?.("bob", true);
+        media.last().handlers.onHeard?.("me", true);
+        // The library's own measure, should it ever come
+        media.last().handlers.onSpeaking(true);
+      });
+      expect([...container.querySelectorAll(".voice-member.is-speaking")].map((row) => row.querySelector(".voice-member-name")!.textContent)).toEqual(["Bob", "Mona (you)"]);
+      await act(async () => media.last().handlers.onHeard?.("me", false));
+      expect(container.querySelectorAll(".voice-member.is-speaking")).toHaveLength(1);
+      expect(sent("PATCH")).toEqual([]);
+
+      // Whoever was speaking is not heard any more once this device has left
+      await click(buttonByText("Leave voice"));
+      expect(container.querySelector(".voice-member.is-speaking")).toBeNull();
+      expect(sent("PATCH")).toEqual([]);
+    });
+
+    it("shows somebody who is connected and not on the list, and not somebody who is only a moment ahead of it", async () => {
+      vi.useFakeTimers();
+      await start({ initial: [person("bob", "lounge")] });
+      await act(async () => media.last().handlers.onPresent?.(["bob", "carla", "stranger"]));
+      expect(text()).not.toContain("without being on the list");
+      await act(async () => seen.dispatch({ type: "voice.joined", participant: person("carla", "lounge") }));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)));
+      expect(text()).toContain(words.unlisted(words.unknownPerson));
+      expect(text()).not.toContain(words.unlisted("Carla"));
+      await act(async () => media.last().handlers.onPresent?.(["bob", "carla"]));
+      expect(text()).not.toContain("without being on the list");
+    });
+
+    it("names a member who listens without being on the list", async () => {
+      vi.useFakeTimers();
+      await start({ lang: "sv" });
+      await act(async () => media.last().handlers.onPresent?.(["bob"]));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)));
+      expect(text()).toContain(dictionary.sv.voice.unlisted("Bob"));
+    });
+
+    it("ends the call, and tries nothing again, when its sound is not protected", async () => {
+      vi.useFakeTimers();
+      await start();
+      await act(async () => media.last().handlers.onDisconnected("unprotected"));
+      expect(text()).toContain(words.unprotected);
+      expect(seen.connection.channelId).toBeNull();
+      expect(sent("DELETE")).toHaveLength(1);
+      expect(device.listeners.size).toBe(0);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(120_000)));
+      expect(sent("POST")).toHaveLength(1);
+    });
+
+    it("takes a new key for the room a moderator moves the person to, and follows no key of the one before", async () => {
+      await start();
+      const first = media.last();
+      joinAnswer.body = { ...joinAnswer.body, participant: person("me", "booth") };
+      await act(async () => seen.connection.onServerEvent({ type: "voice.moved", userId: "me", channelId: "booth" }));
+      expect(device.asked).toEqual(["lounge", "booth"]);
+      expect(device.listeners.size).toBe(1);
+      await device.moveTo(5);
+      expect(first.rekey).not.toHaveBeenCalled();
+      expect(media.last().rekey).toHaveBeenCalledTimes(1);
+    });
+
+    it("tries again after a drop while its key or its place in the group is still to come", async () => {
+      vi.useFakeTimers();
+      await start();
+      device.refused = "notInGroup";
+      await act(async () => media.last().handlers.onDisconnected("dropped"));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2_100)));
+      expect(seen.connection.status).toBe("reconnecting");
+      device.refused = undefined;
+      await act(async () => void (await vi.advanceTimersByTimeAsync(4_100)));
+      expect(seen.connection.status).toBe("connected");
+    });
+
+    it("offers no private channel to move somebody to, and does while calls are not encrypted", async () => {
+      channels.push({ ...channel("vault", "vault", "VOICE", 9), isPrivate: true });
+      const rooms = () => [...container.querySelectorAll<HTMLOptionElement>(".voice-move option")].map((option) => option.textContent);
+      await mount({ role: "OWNER", initial: [person("bob", "lounge")], encryption: device.source });
+      expect(rooms()).not.toContain("vault");
+      await mount({ role: "OWNER", initial: [person("bob", "lounge")] });
+      expect(rooms()).toContain("vault");
+      channels.pop();
     });
   });
 

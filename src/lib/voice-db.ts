@@ -3,7 +3,8 @@ import type { MemberRole } from "@prisma/client";
 import { prisma } from "./prisma";
 import { publish, type RealtimeVoiceParticipant } from "./realtime/bus";
 import { readVoiceConfig } from "./voice/config";
-import { deleteRoom, removeParticipant } from "./voice/livekit";
+import { voiceE2eeEnabled } from "./voice/e2ee-flag";
+import { deleteRoom, participantDevice, removeParticipant } from "./voice/livekit";
 import { clearSpeaking } from "./voice/speaking";
 
 /**
@@ -76,6 +77,24 @@ export async function dropVoice(serverId: string, userIds: string[]): Promise<vo
     }
   } catch (error) {
     logged("Taking people out of voice failed")(error);
+  }
+}
+
+/**
+ * Ends the encrypted call a device is in: it was revoked. Its key is good until an owner's or a moderator's device has taken it
+ * out of the group, so until then the connection is what it must not have. The media server knows which device the person is
+ * in the room with; when it does not say, the call is ended whichever it is. A call that is not encrypted names no device.
+ */
+export async function dropVoiceOfDevice(userId: string, deviceId: string): Promise<void> {
+  if (!voiceE2eeEnabled()) return;
+  try {
+    const row = await prisma.voiceParticipant.findUnique({ where: { userId }, select: { channelId: true, channel: { select: { serverId: true } } } });
+    const config = readVoiceConfig();
+    if (!row || !config) return;
+    const connected = await participantDevice(config, row.channelId, userId).catch(() => deviceId);
+    if (connected === deviceId) await dropVoice(row.channel.serverId, [userId]);
+  } catch (error) {
+    logged("Ending the call of a revoked device failed")(error);
   }
 }
 

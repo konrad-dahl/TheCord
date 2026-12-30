@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { MemberRole } from "@prisma/client";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -47,8 +47,33 @@ export function useProblemText() {
         return t.voice.lost;
       case "microphone":
         return t.voice.microphone;
+      case "needsDevice":
+        return t.voice.needsDevice;
+      case "notInGroup":
+        return t.voice.notInGroup;
+      case "noKey":
+        return t.voice.noKey;
+      case "cannotEncrypt":
+        return t.voice.cannotEncrypt;
+      case "unprotected":
+        return t.voice.unprotected;
     }
   };
+}
+
+/** A person comes and goes on the list and in the room at slightly different moments; this long apart is no such moment. */
+const UNLISTED_AFTER_MS = 3_000;
+
+/** The people who are connected to the call and have not been on its list for a while. */
+function useUnlisted(connected: string[], listed: ReadonlySet<string>): string[] {
+  const now = connected.filter((id) => !listed.has(id)).join(" ");
+  const [settled, setSettled] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(now), now ? UNLISTED_AFTER_MS : 0);
+    return () => clearTimeout(timer);
+  }, [now]);
+  const stayed = new Set(settled.split(" "));
+  return now ? now.split(" ").filter((id) => stayed.has(id)) : [];
 }
 
 /**
@@ -69,7 +94,9 @@ export default function VoicePanel({ serverId, channel, channels, voice, members
   const here = connection.channelId === channel.id;
   const joined = here && connection.status === "connected";
   const joining = here && (connection.status === "joining" || connection.status === "reconnecting");
-  const otherRooms = channels.filter((c) => c.kind === "VOICE" && c.id !== channel.id);
+  const unlisted = useUnlisted(here ? connection.present : [], new Set(people.map((person) => person.userId)));
+  // An encrypted call is not made in a private channel, so nobody can be moved into one
+  const otherRooms = channels.filter((c) => c.kind === "VOICE" && c.id !== channel.id && !(connection.encrypted && c.isPrivate));
 
   const moderate = async (memberId: string, userId: string, body: { muted?: boolean; moveTo?: string }) => {
     setActionError(null);
@@ -170,15 +197,26 @@ export default function VoicePanel({ serverId, channel, channels, voice, members
           </p>
         )}
 
+        {unlisted.length > 0 && (
+          <p className="notice voice-note" role="alert">
+            {t.voice.unlisted(unlisted.map((id) => userOf(id)?.name ?? t.voice.unknownPerson).join(", "))}
+          </p>
+        )}
+        {connection.held && here && (
+          <p className="voice-note" role="status">
+            {t.voice.held[connection.held]}
+          </p>
+        )}
+
         {here ? (
           <div className="voice-controls" role="group" aria-label={t.voice.connectedTo(channel.name)}>
             <button
               type="button"
-              className={`btn btn-secondary voice-toggle${self?.muted || self?.serverMuted ? " is-off" : ""}`}
+              className={`btn btn-secondary voice-toggle${self?.muted || self?.serverMuted || connection.held ? " is-off" : ""}`}
               disabled={!joined || !connection.canSpeak || Boolean(self?.serverMuted)}
               onClick={() => connection.setMuted(!self?.muted)}
             >
-              <Icon name={self?.muted || self?.serverMuted ? "mic-off" : "mic"} />
+              <Icon name={self?.muted || self?.serverMuted || connection.held ? "mic-off" : "mic"} />
               <span>{self?.muted ? t.voice.unmute : t.voice.mute}</span>
             </button>
             <button

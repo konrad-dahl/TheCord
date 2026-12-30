@@ -12,6 +12,7 @@ export const METHODS = [
   "admitPending",
   "applyRemovals",
   "syncChannel",
+  "voiceKey",
   "send",
   "receive",
   "deliver",

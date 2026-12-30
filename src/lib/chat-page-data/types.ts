@@ -94,6 +94,8 @@ export interface ServerPageOk {
   /** The message `?m=` names, when the address is a channel's. */
   linkedMessageId: string | null;
   voiceAvailable: boolean;
+  /** Present and true while calls are end-to-end encrypted (lib/voice/e2ee-flag.ts). */
+  voiceE2ee?: true;
 }
 
 export type ServerPage =

@@ -1,5 +1,5 @@
 diff --git a/dist/livekit-client.e2ee.worker.mjs b/dist/livekit-client.e2ee.worker.mjs
-index dcb80d45d93e316ca50a0aa043939ed636cd7b2b..f324319133a19f50a04d846300c2e19a6cfa56d8 100644
+index dcb80d45d93e316ca50a0aa043939ed636cd7b2b..2aeff3f9acac5528c815baf46b0abd41f78a1a17 100644
 --- a/dist/livekit-client.e2ee.worker.mjs
 +++ b/dist/livekit-client.e2ee.worker.mjs
 @@ -7104,8 +7104,8 @@ class FrameCryptor extends BaseFrameCryptor {
@@ -13,7 +13,19 @@ index dcb80d45d93e316ca50a0aa043939ed636cd7b2b..f324319133a19f50a04d846300c2e19a
        }
        const keySet = this.keys.getKeySet();
        if (!keySet) {
-@@ -7246,8 +7246,8 @@ class FrameCryptor extends BaseFrameCryptor {
+@@ -7114,6 +7114,11 @@ class FrameCryptor extends BaseFrameCryptor {
+       }
+       const encryptionKey = keySet.encryptionKey;
+       const keyIndex = this.keys.getCurrentKeyIndex();
++      // Changed by TheCord: the timestamp is what makes a frame's nonce its own, so a frame without one is not sent
++      if (typeof encodedFrame.timestamp !== 'number' || !Number.isFinite(encodedFrame.timestamp)) {
++        this.emitThrottledError(new CryptorError("a frame of track ".concat(this.trackId, " has no timestamp, dropping it"), CryptorErrorReason.InternalError, this.participantIdentity));
++        return;
++      }
+       if (encryptionKey) {
+         let iv = this.makeIV((_a = encodedFrame.getMetadata().synchronizationSource) !== null && _a !== void 0 ? _a : -1, encodedFrame.timestamp);
+         let frameInfo = this.getUnencryptedBytes(encodedFrame);
+@@ -7246,8 +7251,8 @@ class FrameCryptor extends BaseFrameCryptor {
          return;
        }
        if (!encryptionEnabled) {
@@ -24,8 +36,69 @@ index dcb80d45d93e316ca50a0aa043939ed636cd7b2b..f324319133a19f50a04d846300c2e19a
        }
        if (isFrameServerInjected(encodedFrame.data, this.sifTrailer)) {
          encodedFrame.data = encodedFrame.data.slice(0, encodedFrame.data.byteLength - this.sifTrailer.byteLength);
+@@ -7267,8 +7272,13 @@ class FrameCryptor extends BaseFrameCryptor {
+       }
+       if (this.keys.getKeySet(keyIndex)) {
+         try {
++          // Changed by TheCord: the frame's nonce, read before it is opened. What opens carries the nonce its sender gave it
++          const nonce = data.slice(-2 - IV_LENGTH, -2);
+           const decodedFrame = yield this.decryptFrame(encodedFrame, keyIndex);
+           this.keys.decryptionSuccess(keyIndex);
++          if (decodedFrame && wasHeard(this.participantIdentity, nonce)) {
++            return;
++          }
+           if (decodedFrame) {
+             return controller.enqueue(decodedFrame);
+           }
+@@ -8060,6 +8070,46 @@ function emitRatchetedKeys(ratchetResult, participantIdentity, keyIndex) {
+   };
+   postMessage(msg);
+ }
++// Changed by TheCord: a frame is played once. For each stream of a sender (the first 4 bytes of the nonce) this keeps the timestamps
++// (the next 4) heard in the last REPLAY_WINDOW, and refuses one it has, or one older than them. The window is far wider than what a
++// network puts out of order, and a lost frame is only one that is not kept. A stream silent for REPLAY_FORGET_MS starts afresh, since
++// a timestamp goes round in a day and would then look old. Frames of an earlier connection are not known here.
++const REPLAY_WINDOW = 10 * 48000;
++const REPLAY_FORGET_MS = 60 * 60 * 1000;
++const REPLAY_STREAMS = 256;
++const heardStreams = new Map();
++function wasHeard(participantIdentity, nonce) {
++  const view = new DataView(nonce.buffer, nonce.byteOffset, nonce.byteLength);
++  const stream = "".concat(view.getUint32(0), " ").concat(participantIdentity);
++  const timestamp = view.getUint32(4);
++  const now = Date.now();
++  let heard = heardStreams.get(stream);
++  if (!heard || now - heard.at > REPLAY_FORGET_MS) {
++    heard = {
++      newest: timestamp,
++      timestamps: new Set(),
++      at: now
++    };
++    // A sender cannot fill the memory with streams: the one that has been there longest goes
++    if (heardStreams.size >= REPLAY_STREAMS) heardStreams.delete(heardStreams.keys().next().value);
++    heardStreams.set(stream, heard);
++  }
++  const ahead = timestamp - heard.newest | 0;
++  if (ahead <= -REPLAY_WINDOW || heard.timestamps.has(timestamp)) {
++    return true;
++  }
++  heard.timestamps.add(timestamp);
++  heard.at = now;
++  if (ahead > 0) {
++    heard.newest = timestamp;
++    // In the order they came, so nearly in the order of time: what is left behind by that goes with a later one
++    for (const old of heard.timestamps) {
++      if ((timestamp - old | 0) < REPLAY_WINDOW) break;
++      heard.timestamps.delete(old);
++    }
++  }
++  return false;
++}
+ function handleSifTrailer(trailer) {
+   sifTrailer = trailer;
+   cryptorsByOperation.decode.forEach(c => {
 diff --git a/dist/livekit-client.esm.mjs b/dist/livekit-client.esm.mjs
-index c3d05d7ecbc16937f4be4db27d2dac3a7c9b89a8..dab61ece2adcb09df90ed26b220347f5c4462ec7 100644
+index c3d05d7ecbc16937f4be4db27d2dac3a7c9b89a8..ca1ae19b86cf690b3c3c0a8ef9bbf71a320905d2 100644
 --- a/dist/livekit-client.esm.mjs
 +++ b/dist/livekit-client.esm.mjs
 @@ -20657,6 +20657,8 @@ class PCTransport extends eventsExports.EventEmitter {
@@ -46,7 +119,20 @@ index c3d05d7ecbc16937f4be4db27d2dac3a7c9b89a8..dab61ece2adcb09df90ed26b220347f5
      return {
        connectionStartBitrate,
        appliedVideoStartBitrate
-@@ -21522,6 +21526,36 @@ const roomConnectOptionDefaults = {
+@@ -21141,6 +21145,12 @@ class PCTransport extends eventsExports.EventEmitter {
+           }
+           return;
+         } catch (e) {
++          // Changed by TheCord: the browser's own description has the audio level and a variable rate, so an encrypted call ends
++          if (this.sealAudio) {
++            // One that came at the wrong moment was not refused for what it says: negotiating again settles it, with the edit
++            if (this.onUnsealed && !(e && e.name === 'InvalidStateError')) this.onUnsealed();
++            throw new NegotiationError(e instanceof Error ? e.message : 'the sealed description was refused');
++          }
+           this.log.warn("not able to set ".concat(sd.type, ", falling back to unmodified sdp"), {
+             error: e,
+             mungedSdp: munged,
+@@ -21522,6 +21532,43 @@ const roomConnectOptionDefaults = {
    PCTransportState[PCTransportState["CLOSING"] = 4] = "CLOSING";
    PCTransportState[PCTransportState["CLOSED"] = 5] = "CLOSED";
  })(PCTransportState || (PCTransportState = {}));
@@ -80,15 +166,69 @@ index c3d05d7ecbc16937f4be4db27d2dac3a7c9b89a8..dab61ece2adcb09df90ed26b220347f5
 +    });
 +  });
 +}
++// Changed by TheCord. The page ends the call on this error (src/lib/voice/livekit-transport.ts knows it by its name).
++function reportUnprotected(e2eeManager, why) {
++  const error = new Error("The sound of the call is not protected: ".concat(why));
++  error.name = 'UnprotectedCallError';
++  if (e2eeManager) e2eeManager.emit(EncryptionEvent.EncryptionError, error);
++  return error;
++}
  class PCTransportManager {
    get needsPublisher() {
      return this.isPublisherConnectionRequired;
-@@ -23475,6 +23509,8 @@ class RTCEngine extends eventsExports.EventEmitter {
+@@ -23475,6 +23522,9 @@ class RTCEngine extends eventsExports.EventEmitter {
            peerConnectionTimeout: this.peerConnectionTimeout
          });
        }
 +      // Changed by TheCord: only an encrypted call has its publisher's SDP sealed
 +      this.pcManager.publisher.sealAudio = !!(this.signalOpts && this.signalOpts.e2eeEnabled);
++      this.pcManager.publisher.onUnsealed = () => reportUnprotected(this.e2eeManager, 'the browser refused the description of the sound');
        this.emit(EngineEvent.TransportsCreated, this.pcManager.publisher, this.pcManager.subscriber);
        this.pcManager.onIceCandidate = (candidate, target) => {
          this.client.sendIceCandidate(candidate, target);
+@@ -27353,7 +27403,8 @@ class Participant extends eventsExports.EventEmitter {
+       }
+       if (muted) {
+         pub.mute();
+-      } else {
++      } else if (!this.slots.e2eeManager) {
++        // Changed by TheCord: in an encrypted call the server does not open a microphone
+         pub.unmute();
+       }
+     });
+@@ -28148,6 +28199,15 @@ class Participant extends eventsExports.EventEmitter {
+           track.publishOptions = opts;
+         }
+         this.emit(ParticipantEvent.LocalSenderCreated, track.sender, track);
++        // Changed by TheCord: the handler of that event has run in full, and marked the sender if the worker has its frames. A
++        // sender without the mark would send them as they are, so it is taken out before anything is negotiated
++        if (this.slots.e2eeManager && !(track.sender && E2EE_FLAG in track.sender)) {
++          const unprotected = track.sender;
++          track.stop();
++          track.sender = undefined;
++          if (unprotected) engine.removeTrack(unprotected);
++          throw reportUnprotected(this.slots.e2eeManager, 'nothing encrypts what the microphone sends');
++        }
+         if (isLocalVideoTrack(track)) {
+           this.requireVideoPublisher().senderCreated(track, opts, encodings, req);
+         }
+@@ -39285,9 +39345,16 @@ class E2EEManager extends eventsExports.EventEmitter {
+       });
+       this.setLocalParticipantCryptorEnabled(this.room.localParticipant.isE2EEEnabled);
+     });
+-    room.localParticipant.on(ParticipantEvent.LocalSenderCreated, (sender, track) => __awaiter(this, void 0, void 0, function* () {
+-      this.setupE2EESender(track, sender);
+-    }));
++    room.localParticipant.on(ParticipantEvent.LocalSenderCreated, (sender, track) => {
++      // Changed by TheCord: nobody waits for this. What fails leaves the sender unmarked, and publishing stops there
++      try {
++        this.setupE2EESender(track, sender);
++      } catch (error) {
++        this.log.error('failed to set up encryption for a sender', {
++          error
++        });
++      }
++    });
+     room.localParticipant.on(ParticipantEvent.LocalTrackPublished, publication => {
+       // Safari doesn't support retrieving payload information on RTCEncodedVideoFrame, so we need to update the codec manually once we have the trackInfo from the server
+       if (!isVideoTrack(publication.track) || !isSafariBased()) {

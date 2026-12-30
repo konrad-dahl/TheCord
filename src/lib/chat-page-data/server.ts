@@ -13,6 +13,7 @@ import { firstChannel, toRealtimeChannel } from "@/lib/realtime/channel";
 import { listReadableChannels } from "@/lib/channel-access";
 import { toServerSettings } from "@/lib/notification-levels";
 import { readVoiceConfig } from "@/lib/voice/config";
+import { voiceE2eeEnabled } from "@/lib/voice/e2ee-flag";
 import { channelsForUnread, membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
 import { pathTo } from "@/site/routes";
 import type { Lang } from "@/i18n/dictionary";
@@ -155,5 +156,6 @@ export async function loadServerPage(user: User, params: ServerPageParams): Prom
     blockedIds,
     linkedMessageId,
     voiceAvailable: readVoiceConfig() !== null,
+    ...(voiceE2eeEnabled() && { voiceE2ee: true as const }),
   };
 }

@@ -28,6 +28,7 @@ import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
 import { MIN_QUERY_LENGTH, SNIPPET_ELLIPSIS, snippetSource, type SnippetPart } from "@/lib/search";
 import { UploadAborted } from "@/lib/upload-client";
+import type { VoiceDevice, VoiceKeySignal, VoiceKeySource, VoiceRefusal } from "@/lib/voice/types";
 
 /** The messages a page of the open channel holds before an older one is asked for. */
 const PAGE = 100;
@@ -38,6 +39,13 @@ const SNIPPET_BEFORE = 30;
 const SNIPPET_AFTER = 90;
 
 type Standing = "opening" | "ready" | "waiting" | "joining" | "failed";
+
+/** Runs the work when what was put in the queue before it is done, however that ended. */
+function inTurn<T>(queue: { current: Promise<unknown> }, work: () => Promise<T>): Promise<T> {
+  const next = queue.current.then(work, work);
+  queue.current = next.catch(() => undefined);
+  return next;
+}
 
 const lower = (value: string) => value.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
 
@@ -99,6 +107,9 @@ function startOfDay(date: string, plusDays = 0): number {
  * When the server's owner restarts the encrypted group (`e2ee.group.restarted`, or found out after a reconnect), the page opens
  * it again: the device reads what the closed group still holds and moves to the new one, and a note says that it happened.
  *
+ * While calls are end-to-end encrypted, their keys come from here too (`sealed.voice`): the call's key for the group's epoch now, and
+ * a word to the call whenever the stream or the group says it may be another.
+ *
  * Nothing here polls: the person's stream says that a message was stored in a group (`e2ee.message`, with its ciphertext, so a
  * device that is up to date asks the server nothing: lib/server-read.ts), that a key log changed (`e2ee.keys.changed`), that a
  * device asked into the group (`e2ee.join.requested`, answered by an owner's or a moderator's device), that a member was approved
@@ -108,7 +119,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   /** The server's name sealed on a member's device (base64url), present once the owner switched the server; the name the header shows is this, opened here. */
   serverNameSealed?: string | null;
 }) {
-  const { serverId, currentMember, initialMembers, initialRoles = {}, initialChannels, legacyFrozen = false } = props;
+  const { serverId, currentMember, initialMembers, initialRoles = {}, initialChannels, legacyFrozen = false, voiceE2ee = false } = props;
   const { t } = useI18n();
   const router = useRouter();
   const direct = useDirect();
@@ -197,11 +208,10 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
 
   // One thing at a time on the device's side: a read that crosses another read or a send would only do the same work twice
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const serial = useCallback(<T,>(work: () => Promise<T>): Promise<T> => {
-    const next = queue.current.then(work, work);
-    queue.current = next.catch(() => undefined);
-    return next;
-  }, []);
+  const serial = useCallback(<T,>(work: () => Promise<T>): Promise<T> => inTurn(queue, work), []);
+  // A read of the group acknowledges what it holds in several steps, and making a call's key takes in more of it: never both at once.
+  // The key does not wait in the queue above, where an upload may stand before it
+  const groupReads = useRef<Promise<unknown>>(Promise.resolve());
 
   const notify = useCallback(() => {
     for (const listener of [...listeners.current]) listener();
@@ -338,7 +348,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   const receive = useCallback(async (delivered?: Delivered) => {
     if (!client) return;
     try {
-      await serial(() => readServerGroup({ device: client, serverId, delivered, takeNames, privateChannels, closedChannels, renewNames, checkBuilds, roles: rolesNow }));
+      await serial(() => inTurn(groupReads, () => readServerGroup({ device: client, serverId, delivered, takeNames, privateChannels, closedChannels, renewNames, checkBuilds, roles: rolesNow })));
       notify();
     } catch (error) {
       // What came before a refused change was read, and is drawn
@@ -419,6 +429,66 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     standingRef.current = standing;
   });
 
+  // ---- the keys of the server's calls ----
+
+  /** This device once it is in the group, why it cannot be in a call, or null while the page is finding out. */
+  const deviceId = client?.deviceId;
+  const voiceEntry = useMemo<{ self: VoiceDevice } | { refused: VoiceRefusal } | null>(() => {
+    if (phase?.kind === "failed") return { refused: "needsDevice" };
+    if (!client) return null;
+    if (!ready) return client.state === "ready" ? null : { refused: "needsDevice" };
+    if (standing === "opening") return null;
+    if (standing === "ready") return { self: { userId: viewerId, deviceId: deviceId! } };
+    return { refused: standing === "failed" ? "noKey" : "notInGroup" };
+  }, [phase?.kind, client, deviceId, ready, standing, viewerId]);
+  const voiceEntryRef = useRef(voiceEntry);
+  const voiceEntered = useRef(new Set<() => void>());
+  const voiceListeners = useRef(new Set<(signal: VoiceKeySignal) => void>());
+  const tellVoice = useCallback((signal: VoiceKeySignal) => {
+    for (const listener of [...voiceListeners.current]) listener(signal);
+  }, []);
+  useEffect(() => {
+    voiceEntryRef.current = voiceEntry;
+    if (voiceEntry) for (const entered of [...voiceEntered.current]) entered();
+    // The device came into the group, or left it for the one that takes its place
+    tellVoice({ type: "changed" });
+  }, [voiceEntry, tellVoice]);
+
+  const voice = useMemo<VoiceKeySource>(
+    () => ({
+      enter: () =>
+        new Promise((resolve) => {
+          const entered = () => {
+            if (!voiceEntryRef.current) return;
+            voiceEntered.current.delete(entered);
+            resolve(voiceEntryRef.current);
+          };
+          voiceEntered.current.add(entered);
+          entered();
+        }),
+      key: async (channelId) => {
+        const group = groupId.current;
+        if (!client || !group || standingRef.current !== "ready") throw new Error("This device is not in the server's group");
+        try {
+          const key = await inTurn(groupReads, () => client.voiceKey(group, channelId));
+          // The answer is of a group that was closed meanwhile
+          if (groupId.current !== group) throw new Error("The server's group was restarted");
+          return key;
+        } catch (error) {
+          sawRefusal(error);
+          throw error;
+        }
+      },
+      subscribe: (listener) => {
+        voiceListeners.current.add(listener);
+        return () => {
+          voiceListeners.current.delete(listener);
+        };
+      },
+    }),
+    [client, sawRefusal],
+  );
+
   // The page hears that the server was switched (its sealed name arrives with the refreshed data): the key may be on the device already
   useEffect(() => {
     if (!client || !serverNameSealed || standingRef.current !== "ready") return;
@@ -431,6 +501,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
       if (signal.type === "connected") {
         // What was stored while the connection was down, a changed key log among it
         void serial(() => client.forgetKeys());
+        tellVoice({ type: "changed" });
         if (standingRef.current === "ready") {
           void serial(sealNames);
           // A request to join may have been told while the connection was down
@@ -441,7 +512,11 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
             () => receive(),
           );
         } else void openGroup();
+      } else if (signal.type === "e2ee.epoch") {
+        if (signal.groupId === groupId.current) tellVoice({ type: "epoch", groupId: signal.groupId, epoch: signal.epoch });
       } else if (signal.type === "e2ee.message") {
+        // A message says its epoch too, should the word of the commit have been lost
+        if (signal.groupId === groupId.current) tellVoice({ type: "epoch", groupId: signal.groupId, epoch: signal.epoch });
         if (standingRef.current === "ready") {
           if (signal.groupId === groupId.current) void receive(signal);
           else {
@@ -458,7 +533,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
           void openGroup();
         }
       } else if (signal.type === "e2ee.keys.changed") {
-        void serial(() => client.forgetKeys(signal.userId));
+        void serial(() => client.forgetKeys(signal.userId)).then(() => tellVoice({ type: "changed" }), () => undefined);
       } else if (signal.type === "e2ee.join.requested") {
         if (signal.groupId === groupId.current) admit();
       } else if (signal.type === "e2ee.group.restarted") {
@@ -467,9 +542,13 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         if (signal.serverId === serverId) void client.requestJoinServer(serverId).catch(() => undefined).then(openGroup);
       } else if (signal.type === "e2ee.join.admitted") {
         // An admin's device added this one to the group: a page still waiting to be added opens it and reads, with no message sent
-        if (signal.serverId === serverId && standingRef.current !== "ready") void openGroup();
+        if (signal.serverId === serverId) {
+          if (standingRef.current !== "ready") void openGroup();
+          else tellVoice({ type: "changed" });
+        }
       } else if (signal.type === "e2ee.removal") {
         if (signal.groupId === groupId.current) {
+          tellVoice({ type: "removal" });
           // Whoever's commit took the person out, this one or another admin's, is taken in here; then the names get a new key
           void serial(async () => {
             await client.applyRemovals(signal.groupId).catch(sawRefusal);
@@ -478,7 +557,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         }
       }
     });
-  }, [client, ready, direct, serverId, receive, openGroup, reopen, serial, notify, admit, currentMember.role, renewNames, sealNames, sawRefusal]);
+  }, [client, ready, direct, serverId, receive, openGroup, reopen, serial, notify, admit, currentMember.role, renewNames, sealNames, sawRefusal, tellVoice]);
 
   // The worker pinned a build, or a new one (the person accepted an update): the group is told, and what it holds is compared again
   useEffect(() => {
@@ -644,6 +723,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
             }
           }
         : undefined,
+      ...(voiceE2ee && { voice }),
       // The functions in `channels` read refs only when they are called, not while the page draws
       // eslint-disable-next-line react-hooks/refs
       channels: channels ?? { send: refuse, edit: refuse, remove: refuse, react: refuse, older: refuse, upload: () => ({ promise: refuse(), abort: () => undefined }), openFile: refuse },
@@ -686,7 +766,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     };
     // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role]);
+  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice, voiceE2ee]);
 
   return (
     <SealedServerName name={serverName}>

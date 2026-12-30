@@ -69,22 +69,31 @@ describe("the patch on the installed media client", () => {
     });
   });
 
-  it("is the whole of it: two changes in the frame cryptor's worker, four in the client", () => {
+  it("is the whole of it: five changes in the frame cryptor's worker, nine in the client", () => {
     const expected: [string, RegExp][] = [
       ["dist/livekit-client.e2ee.worker.mjs", /a frame is never sent unencrypted/],
       ["dist/livekit-client.e2ee.worker.mjs", /a frame the server calls unencrypted is dropped/],
+      ["dist/livekit-client.e2ee.worker.mjs", /a frame without one is not sent/],
+      ["dist/livekit-client.e2ee.worker.mjs", /wasHeard\(this\.participantIdentity, nonce\)/],
+      ["dist/livekit-client.e2ee.worker.mjs", /function wasHeard\(/],
       ["dist/livekit-client.esm.mjs", /sealAudioSdp\(sdpParsed, true\)/],
       ["dist/livekit-client.esm.mjs", /sealAudioSdp\(sdpParsed, false\)/],
       ["dist/livekit-client.esm.mjs", /function sealAudioSdp\(/],
       ["dist/livekit-client.esm.mjs", /publisher\.sealAudio = /],
+      ["dist/livekit-client.esm.mjs", /so an encrypted call ends/],
+      ["dist/livekit-client.esm.mjs", /function reportUnprotected\(/],
+      ["dist/livekit-client.esm.mjs", /the server does not open a microphone/],
+      ["dist/livekit-client.esm.mjs", /nothing encrypts what the microphone sends/],
+      ["dist/livekit-client.esm.mjs", /What fails leaves the sender unmarked/],
     ];
+    expect(expected).toHaveLength(14);
     for (const [file, mark] of expected) {
       expect(hunks.some((hunk) => hunk.file === file && mark.test(hunk.added)), `${file} ${mark}`).toBe(true);
     }
   });
 
   it("is in the installed files, every hunk", () => {
-    expect(hunks.length).toBeGreaterThanOrEqual(6);
+    expect(hunks.length).toBeGreaterThanOrEqual(12);
     for (const [index, hunk] of hunks.entries()) {
       const installed = readFileSync(path.join(root, "node_modules/livekit-client", hunk.file), "utf8");
       expect(installed.includes(hunk.after), `hunk ${index + 1}, in ${hunk.file}`).toBe(true);
@@ -182,6 +191,65 @@ describe("what an encrypted call asks of the sound on the wire", () => {
       expect(config).not.toContain("usedtx=1");
       expect(config).toContain("useinbandfec=1");
     }
+  });
+
+  /** A browser that takes its own descriptions and no edited one, or one that is asked at the wrong moment. */
+  async function refusing(e2eeEnabled: boolean, name = "InvalidModificationError") {
+    const refusal = () => {
+      throw new DOMException("no", name);
+    };
+    const local: string[] = [];
+    const remote: string[] = [];
+    vi.stubGlobal(
+      "RTCPeerConnection",
+      class extends RecordingPeerConnection {
+        async setLocalDescription(description: { sdp: string }) {
+          if (description.sdp !== offer) refusal();
+          local.push(description.sdp);
+          this.signalingState = "have-local-offer";
+        }
+        async setRemoteDescription(description: { sdp: string }) {
+          if (description.sdp !== answer) refusal();
+          remote.push(description.sdp);
+          this.signalingState = "stable";
+        }
+      },
+    );
+    const engine = (new kit.Room() as unknown as { engine: Engine & { e2eeManager: unknown } }).engine;
+    const reported = vi.fn();
+    engine.e2eeManager = { emit: (_event: string, error: Error) => reported(error.name) };
+    engine.signalOpts = { e2eeEnabled };
+    await engine.configure();
+    const publisher = engine.pcManager.publisher;
+    const sent = vi.fn();
+    publisher.onOffer = sent;
+    const outcome = await publisher.createAndSendOffer().then(() => "went on", () => "stopped");
+    return { outcome, reported, sent, local, remote, publisher };
+  }
+
+  it("ends an encrypted call in a browser that refuses the edited description, and never falls back to its own", async () => {
+    const { outcome, reported, sent, local, publisher } = await refusing(true);
+    expect(outcome).toBe("stopped");
+    expect(reported).toHaveBeenCalledExactlyOnceWith("UnprotectedCallError");
+    expect(sent).not.toHaveBeenCalled();
+    expect(local).toEqual([]);
+    // The answer to an offer is held to the same
+    await expect(publisher.setRemoteDescription({ type: "answer", sdp: answer }, 1)).rejects.toThrow();
+    expect(reported).toHaveBeenCalledTimes(2);
+  });
+
+  it("negotiates again, still without falling back, when the description only came at the wrong moment", async () => {
+    const { outcome, reported, local } = await refusing(true, "InvalidStateError");
+    expect(outcome).toBe("stopped");
+    expect(reported).not.toHaveBeenCalled();
+    expect(local).toEqual([]);
+  });
+
+  it("falls back as the library does when the call is not encrypted", async () => {
+    const { outcome, reported, local } = await refusing(false);
+    expect(outcome).toBe("went on");
+    expect(local).toEqual([offer]);
+    expect(reported).not.toHaveBeenCalled();
   });
 
   it("changes neither when the call is not encrypted", async () => {

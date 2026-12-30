@@ -62,6 +62,8 @@ const EVENT_TYPES = [
   "e2ee.join.approved",
   "e2ee.join.admitted",
   "e2ee.removal",
+  // A commit moved a group to its next epoch: a call takes its key from it
+  "e2ee.epoch",
   "e2ee.group.restarted",
 ] as const satisfies readonly DirectEvent["type"][];
 

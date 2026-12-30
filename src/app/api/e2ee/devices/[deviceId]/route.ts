@@ -7,6 +7,7 @@ import { guardMutation } from "@/lib/same-origin";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { notFound, serverError, unauthorized } from "@/lib/e2ee-server/access";
 import { announceRemovals } from "@/lib/e2ee-server/removal";
+import { dropVoiceOfDevice } from "@/lib/voice-db";
 
 interface RouteContext {
   params: Promise<{ deviceId: string }>;
@@ -16,7 +17,8 @@ interface RouteContext {
  * DELETE /api/e2ee/devices/[deviceId]
  * Revokes one of the caller's devices. It is refused everywhere from then on, and its key packages, its waiting welcomes, its
  * pending joins and its place in every group's list are deleted in one transaction. The row stays, so the id is never reused.
- * The admins of the server groups it was in are told (`e2ee.removal`), so a device of theirs takes its key out of the tree.
+ * The admins of the server groups it was in are told (`e2ee.removal`), so a device of theirs takes its key out of the tree,
+ * and an encrypted call the device is in ends.
  * Revoking a device that is already revoked, or is not the caller's, answers 404.
  */
 export const DELETE = guardMutation(withStorableParams(async function DELETE(_req: NextRequest, context: RouteContext) {
@@ -40,6 +42,7 @@ export const DELETE = guardMutation(withStorableParams(async function DELETE(_re
       return groupIds;
     });
     if (!left) return notFound("Device not found");
+    await dropVoiceOfDevice(user.id, deviceId);
     if (left.length > 0) await announceRemovals({ groupIds: left });
     return NextResponse.json({ revoked: true });
   } catch (error) {

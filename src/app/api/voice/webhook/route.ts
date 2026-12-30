@@ -11,8 +11,10 @@ import { clearSpeaking } from "@/lib/voice/speaking";
  * The media server's own report of what happened in a room. This is the safety net under the leave route: a phone that
  * loses its network, a tab that is killed, a battery that dies end a connection without the browser saying so, and the
  * media server notices. participant_left is read, and, while calls are end-to-end encrypted (lib/voice/e2ee-flag.ts),
- * track_published: whoever publishes a track that is not encrypted with GCM is removed from the room (a removal that
- * fails answers 500, so the media server sends the event again). Every other event is acknowledged and ignored.
+ * two more: whoever publishes a track that is not encrypted with GCM is removed from the room (track_published), and so is
+ * whoever connects without being on the list of the room (participant_joined), since they would hear a call that does not show
+ * them. A removal that fails answers 500, so the media server sends the event again. Every other event is acknowledged and
+ * ignored.
  *
  * POST /api/voice/webhook
  * Not for a person: the call is signed with the API secret (an Authorization header that is a JWT carrying the digest
@@ -38,6 +40,13 @@ export async function POST(request: NextRequest) {
 
     if (event.event === "track_published" && voiceE2eeEnabled() && event.room && event.identity && event.trackEncryption !== "GCM") {
       await removeParticipant(config, event.room, event.identity);
+      return NextResponse.json({ ok: true });
+    }
+
+    if (event.event === "participant_joined" && voiceE2eeEnabled() && event.room && event.identity) {
+      // The row is written before the token is given out, so a person who joined has one
+      const listed = await prisma.voiceParticipant.findFirst({ where: { userId: event.identity, channelId: event.room }, select: { id: true } });
+      if (!listed) await removeParticipant(config, event.room, event.identity);
       return NextResponse.json({ ok: true });
     }
 

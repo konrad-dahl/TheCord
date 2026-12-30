@@ -26,7 +26,9 @@ export default function VoiceDock({ serverId, channel, self, connection }: Voice
   return (
     <div className="voice-dock" role="group" aria-label={t.voice.connectedTo(channel.name)}>
       <Link href={pathTo(lang, "channel", { id: serverId, channelId: channel.id })} prefetch={false} className="voice-dock-room" title={channel.name}>
-        <span className="voice-dock-status">{connected ? t.voice.connected : t.voice.reconnecting}</span>
+        <span className="voice-dock-status" title={connection.held ? t.voice.held[connection.held] : undefined}>
+          {connection.held ? t.voice.micHeld : connected ? t.voice.connected : t.voice.reconnecting}
+        </span>
         <span className="voice-dock-name">
           <Icon name="volume" size={14} />
           <span className="voice-dock-label">{channel.name}</span>
@@ -45,7 +47,7 @@ export default function VoiceDock({ serverId, channel, self, connection }: Voice
         disabled={!connected || !connection.canSpeak || Boolean(self?.serverMuted)}
         onClick={() => connection.setMuted(!self?.muted)}
       >
-        <Icon name={self?.muted || self?.serverMuted ? "mic-off" : "mic"} />
+        <Icon name={self?.muted || self?.serverMuted || connection.held ? "mic-off" : "mic"} />
       </button>
       <button
         type="button"

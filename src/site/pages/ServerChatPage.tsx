@@ -181,6 +181,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
     initialTimeout: data.ownTimeout,
     initialMessageId: data.linkedMessageId,
     voiceAvailable: data.voiceAvailable,
+    voiceE2ee: data.voiceE2ee,
     legacyFrozen: server.legacyFrozen,
   };
 

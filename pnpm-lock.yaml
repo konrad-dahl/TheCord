@@ -25,7 +25,7 @@ overrides:
 
 patchedDependencies:
   livekit-client@2.26.3:
-    hash: 7066e0c51f3605bf6a68b6adedbd0bdc4607816c8d6da5a7b57999e947c37350
+    hash: 10412ab0096d7b9f6d67115a65f48f5144d98c2b90cf45ada59a4f03b27f0960
     path: patches/livekit-client@2.26.3.patch
 
 importers:
@@ -46,7 +46,7 @@ importers:
         version: 5.22.0(prisma@5.22.0)
       livekit-client:
         specifier: 2.26.3
-        version: 2.26.3(patch_hash=7066e0c51f3605bf6a68b6adedbd0bdc4607816c8d6da5a7b57999e947c37350)(@types/dom-mediacapture-record@1.0.22)
+        version: 2.26.3(patch_hash=10412ab0096d7b9f6d67115a65f48f5144d98c2b90cf45ada59a4f03b27f0960)(@types/dom-mediacapture-record@1.0.22)
       nanoid:
         specifier: ^5.1.16
         version: 5.1.16
@@ -5022,7 +5022,7 @@ snapshots:
       prelude-ls: 1.2.1
       type-check: 0.4.0
 
-  livekit-client@2.26.3(patch_hash=7066e0c51f3605bf6a68b6adedbd0bdc4607816c8d6da5a7b57999e947c37350)(@types/dom-mediacapture-record@1.0.22):
+  livekit-client@2.26.3(patch_hash=10412ab0096d7b9f6d67115a65f48f5144d98c2b90cf45ada59a4f03b27f0960)(@types/dom-mediacapture-record@1.0.22):
     dependencies:
       '@livekit/mutex': 1.1.1
       '@livekit/protocol': 1.56.0

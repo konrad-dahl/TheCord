@@ -15,7 +15,12 @@ vi.mock("@/lib/auth", () => ({
   getAcceptedUser: vi.fn(async () => (session.person ? { user: session.person, refusal: null } : { user: null, refusal: null })),
 }));
 
+// Ending the call itself is voice-api.test.ts's; here is that revoking a device asks for it
+const dropVoiceOfDevice = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("@/lib/voice-db", async (importActual) => ({ ...(await importActual<typeof import("@/lib/voice-db")>()), dropVoiceOfDevice }));
+
 import * as commits from "@/app/api/e2ee/groups/[groupId]/commits/route";
+import * as deviceOne from "@/app/api/e2ee/devices/[deviceId]/route";
 import { announceRemovals } from "@/lib/e2ee-server/removal";
 import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
 
@@ -145,6 +150,22 @@ describe("e2ee.epoch", () => {
     expect((await commit("alice", groupId, alice)).status).toBe(201);
     expect(logged).toHaveBeenCalled();
     expect(heard).toEqual(nothing);
+  });
+});
+
+describe("revoking a device", () => {
+  const revoke = (who: Who, deviceId: string) => call(deviceOne.DELETE, who, { method: "DELETE", params: { deviceId } });
+
+  it("ends the call it is in and tells the others in one, whose devices then block on its leaf", async () => {
+    const groupId = group(S);
+    const [, bobs] = seat(groupId, A, B, C);
+    inVoice(C);
+    dropVoiceOfDevice.mockClear();
+    expect((await revoke("carol", bobs)).status).toBe(404);
+    expect(dropVoiceOfDevice).not.toHaveBeenCalled();
+    expect((await revoke("bob", bobs)).status).toBe(200);
+    expect(dropVoiceOfDevice).toHaveBeenCalledExactlyOnceWith(B, bobs);
+    expect(heard.carol).toEqual([{ type: "e2ee.removal", groupId }]);
   });
 });
 

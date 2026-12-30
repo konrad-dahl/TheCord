@@ -66,6 +66,8 @@ export interface ServerWorkspaceProps {
   initialMessageId?: string | null;
   /** Voice is set up on this installation: the owner can make voice channels, and a person can join them. */
   voiceAvailable?: boolean;
+  /** Calls are end-to-end encrypted (the temporary switch, lib/voice/e2ee-flag.ts): their keys come from the device, through `sealed.voice`. */
+  voiceE2ee?: boolean;
   /**
    * The server's channels are end-to-end encrypted (the encryption switch is on): the messages, what is unread, the read marks and
    * the search come from the device through these functions and not from the message routes, and there are no pins. Absent, every
@@ -530,6 +532,7 @@ export default function ServerWorkspace({
     self: voice.participants[voiceUserId],
     createTransport: createVoiceTransport,
     dispatch: dispatchVoice,
+    encryption: sealed?.voice,
   });
   const { onServerEvent: onVoiceServerEvent } = voiceConnection;
 

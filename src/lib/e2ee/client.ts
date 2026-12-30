@@ -5,6 +5,7 @@ import type { ChannelMessageView, ChannelSearchHit, OpenResult, ServerUnread } f
 import type { BuildPin, BuildWarning } from "./builds";
 import type { BuildsMethod, ChannelMethod, DmMethod, NamesMethod } from "./rpc";
 import type { ListedChannel, NamedChannel, NameKind, Resealed, SealedList, SwitchNames } from "./names";
+import type { VoiceEpochKey } from "@/lib/voice/types";
 import { E2eeDisabledError, requireE2ee } from "./flag";
 import type { Reply, Request } from "./rpc";
 
@@ -309,6 +310,10 @@ export class E2eeClient {
   /** Brings a private channel's group in line with the people listed on it: adds who is missing, removes who is owed. */
   syncChannel(groupId: string, listedUserIds: string[]) {
     return this.call({ method: "syncChannel", args: [groupId, listedUserIds] }) as Promise<{ epoch: number; added: string[]; removed: string[] }>;
+  }
+  /** The key of a voice room of the server the group is of, for the epoch the group is in now, and whether this device may send with it. */
+  voiceKey(groupId: string, channelId: string) {
+    return this.call({ method: "voiceKey", args: [groupId, channelId] }) as Promise<VoiceEpochKey>;
   }
   send(groupId: string, plaintext: Uint8Array, notify: string[] = []) {
     return this.call({ method: "send", args: [groupId, plaintext, notify] }) as Promise<{ clientId: string; seq: number; queued?: boolean }>;

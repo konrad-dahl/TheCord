@@ -9,6 +9,8 @@ import type { VoiceBlocked, VoiceEpochKey, VoiceHold, VoiceKeySignal } from "@/l
 let epoch: number;
 let groupId: string;
 let blocked: VoiceBlocked | undefined;
+let lingering: true | undefined;
+let lingered: boolean[];
 let answer: () => Promise<void>;
 let asked: number;
 let listeners: Set<(signal: VoiceKeySignal) => void>;
@@ -21,7 +23,7 @@ const source = {
   enter: async () => ({ self: { userId: "me", deviceId: "phone" } }),
   key: async (): Promise<VoiceEpochKey> => {
     asked += 1;
-    const now = { groupId, epoch, key: {} as CryptoKey, devices: [], ...(blocked && { blocked }) };
+    const now = { groupId, epoch, key: {} as CryptoKey, devices: [], ...(blocked && { blocked }), ...(lingering && { lingering }) };
     await answer();
     return now;
   },
@@ -51,7 +53,8 @@ beforeEach(async () => {
   listeners = new Set();
   holds = [];
   told = [];
-  follower = new KeyFollower(source, "lounge", (hold) => holds.push(hold));
+  [lingering, lingered] = [undefined, []];
+  follower = new KeyFollower(source, "lounge", (hold) => holds.push(hold), (now) => lingered.push(now));
 });
 afterEach(() => {
   follower.stop();
@@ -220,6 +223,21 @@ describe("the microphone is held", () => {
     expect(told.at(-1)).toBe(2);
     expect(held()).toBeNull();
   });
+});
+
+it("says that a removed device lingers and when it is gone, and holds nothing for it", async () => {
+  await follow();
+  lingering = true;
+  await tell({ type: "removal" });
+  await tell({ type: "changed" });
+  expect(lingered).toEqual([true]);
+  // Nothing is asked again by itself: the commit that takes it out is heard of
+  await pass(10 * HOLD_RETRY_MAX_MS);
+  expect(asked).toBe(3);
+  lingering = undefined;
+  await moved(2);
+  expect(lingered).toEqual([true, false]);
+  expect(holds).toEqual([]);
 });
 
 it("does and says nothing after it is stopped", async () => {

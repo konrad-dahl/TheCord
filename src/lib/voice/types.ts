@@ -25,6 +25,11 @@ export interface VoiceEpochKey {
   devices: VoiceDevice[];
   /** Set when this device must not send. */
   blocked?: VoiceBlocked;
+  /**
+   * A revoked device or one of a deleted account is still in the tree, which only an owner's or a moderator's device can change.
+   * The call goes on: a member could otherwise close everybody's microphone by revoking a device of their own.
+   */
+  lingering?: true;
 }
 
 /** Why a person's microphone is closed though nothing they or a moderator did closed it. */

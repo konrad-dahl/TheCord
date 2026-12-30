@@ -74,6 +74,7 @@ function fakeDevice() {
   const device = {
     epoch: 4,
     blocked: undefined as VoiceBlocked | undefined,
+    lingering: undefined as true | undefined,
     refused: undefined as VoiceRefusal | undefined,
     offline: false,
     asked: [] as string[],
@@ -89,7 +90,7 @@ function fakeDevice() {
     key: async (channelId) => {
       device.asked.push(channelId);
       if (device.offline) throw new Error("offline");
-      return { groupId: "g1", epoch: device.epoch, key: {} as CryptoKey, devices: [], ...(device.blocked && { blocked: device.blocked }) };
+      return { groupId: "g1", epoch: device.epoch, key: {} as CryptoKey, devices: [], ...(device.blocked && { blocked: device.blocked }), ...(device.lingering && { lingering: device.lingering }) };
     },
     subscribe: (listener) => {
       listeners.add(listener);
@@ -800,6 +801,25 @@ describe("voice in the browser", () => {
         expect(mic()).toBe(true);
         expect(text()).not.toContain(sentence);
         expect(container.querySelector(".voice-dock-status")!.textContent).toBe(dictionary[lang].voice.connected);
+        await click(buttonByText(dictionary[lang].voice.leave));
+      }
+    });
+
+    it("goes on with an open microphone while a revoked device is still in the group, and says so in both languages until it is out", async () => {
+      for (const lang of ["en", "sv"] as const) {
+        const notice = dictionary[lang].voice.lingering;
+        await start({ lang });
+        expect(text()).not.toContain(notice);
+        device.lingering = true;
+        await device.tell({ type: "removal" });
+        expect(text()).toContain(notice);
+        expect(mic()).toBe(true);
+        expect(media.last().setMicrophone).not.toHaveBeenCalledWith(false);
+        expect(seen.connection.held).toBeNull();
+
+        device.lingering = undefined;
+        await device.moveTo(device.epoch + 1);
+        expect(text()).not.toContain(notice);
         await click(buttonByText(dictionary[lang].voice.leave));
       }
     });

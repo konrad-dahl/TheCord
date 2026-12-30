@@ -36,6 +36,8 @@ export interface VoiceConnection {
   encrypted: boolean;
   /** Why the microphone of an encrypted call is closed though the person has it open. It opens by itself when the reason is gone. */
   held: VoiceHold | null;
+  /** A revoked device, or one of a deleted account, is still in the group of an encrypted call until an owner's or a moderator's device takes it out. */
+  lingering: boolean;
   /** The people connected to the room of an encrypted call, by the media server's word, this one left out: the list may lack one. */
   present: string[];
   /** The browser will not play the others' sound until the person taps (enableAudio is that tap's answer). */
@@ -96,6 +98,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
   const [problem, setProblem] = useState<VoiceProblem | null>(null);
   const [audioBlocked, setAudioBlocked] = useState(false);
   const [hold, setHold] = useState<VoiceHold | null>(null);
+  const [lingering, setLingering] = useState(false);
   const [present, setPresent] = useState<string[]>(NOBODY);
 
   const transport = useRef<VoiceTransport | null>(null);
@@ -121,6 +124,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
     follower.current?.stop();
     follower.current = null;
     setHold(null);
+    setLingering(false);
     setPresent(NOBODY);
     for (const [who, channel] of heard.current) latest.current.dispatch({ type: "voice.speaking", channelId: channel, userId: who, speaking: false });
     heard.current.clear();
@@ -216,7 +220,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
         const entry = await source.enter();
         if (attempt.current !== mine) return;
         if ("refused" in entry) return fail({ kind: entry.refused });
-        const keys = new KeyFollower(source, target, setHold);
+        const keys = new KeyFollower(source, target, setHold, setLingering);
         follower.current = keys;
         try {
           encrypted = { self: entry.self, key: await keys.start() };
@@ -439,6 +443,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
     problem,
     encrypted: Boolean(encryption),
     held: mayOpen ? hold : null,
+    lingering,
     present,
     audioBlocked,
     join: (target) => void join(target),

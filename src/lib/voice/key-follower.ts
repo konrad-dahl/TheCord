@@ -47,6 +47,8 @@ export class KeyFollower {
     private readonly source: VoiceKeySource,
     private readonly channelId: string,
     private readonly onHold: (hold: VoiceHold | null) => void,
+    /** Whether a removed device is still in the group, which holds nothing and is for the person to know. */
+    private readonly onLingering: (lingering: boolean) => void = () => {},
   ) {}
 
   /** The first key, before there is a connection. What is heard from here on is not missed. */
@@ -139,6 +141,7 @@ export class KeyFollower {
 
   private took(key: VoiceEpochKey): void {
     const same = this.current?.groupId === key.groupId && this.current.epoch === key.epoch;
+    if (!this.stopped && !!key.lingering !== !!this.current?.lingering) this.onLingering(!!key.lingering);
     if (!same) this.fruitless = 0;
     else if (this.forSound) this.fruitless += 1;
     this.forSound = false;

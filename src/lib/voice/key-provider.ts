@@ -68,7 +68,7 @@ export class VoiceKeyProvider extends BaseKeyProvider {
    * A key that is blocked, or that does not list this device, leaves it nothing to send with: its own key is written over with
    * one nobody has, so a microphone that opens all the same is heard by nobody. A good key is sent with after SWITCH_AFTER_MS,
    * and at once when waiting would mean to send with a key that somebody who is out still holds: a device left the group with
-   * this epoch, or there was no good key before. `now` asks for the same, for a microphone that is closed.
+   * this epoch (one that was lingering among them), or there was no good key before. `now` asks for the same, for a microphone that is closed.
    */
   setEpoch(next: VoiceEpochKey, { now = false }: { now?: boolean } = {}): Promise<void> {
     return this.inTurn(async () => {
@@ -87,7 +87,7 @@ export class VoiceKeyProvider extends BaseKeyProvider {
       const mine = maySend && !held ? await deriveSenderKey(next.key, this.self) : null;
       const nobodys = maySend ? null : [await unknownKey(), await unknownKey()];
       const nothingGoodBefore = !this.ownEpoch;
-      const somebodyLeft = !!before && before.devices.some((device) => !certified(next, device.userId, device.deviceId));
+      const somebodyLeft = !!before && (!!before.lingering || before.devices.some((device) => !certified(next, device.userId, device.deviceId)));
       const unused = new Map<string, CryptoKey>();
       for (const userId of this.holders[index]) if (!theirs.has(userId)) unused.set(userId, await unknownKey());
       if (this.disposed) return;

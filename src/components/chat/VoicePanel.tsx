@@ -202,6 +202,11 @@ export default function VoicePanel({ serverId, channel, channels, voice, members
             {t.voice.unlisted(unlisted.map((id) => userOf(id)?.name ?? t.voice.unknownPerson).join(", "))}
           </p>
         )}
+        {joined && connection.lingering && (
+          <p className="voice-note" role="status">
+            {t.voice.lingering}
+          </p>
+        )}
         {connection.held && here && (
           <p className="voice-note" role="status">
             {t.voice.held[connection.held]}

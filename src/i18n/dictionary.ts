@@ -2223,6 +2223,8 @@ const en = {
     /** People the media server has in the room and the app does not list. */
     unlisted: (names: string) => `Also connected to this call, without being on the list: ${names}. Leave if you do not know why.`,
     unknownPerson: "someone who is not a member",
+    /** A revoked device, or one of a deleted account, that only an owner's or a moderator's device can take out of the group. */
+    lingering: "A removed device is still in this server's encryption group. It is taken out when an owner or a moderator opens the server. Until then it still has the keys to this call.",
     micHeld: "Microphone closed",
     /** Why the microphone of an encrypted call is closed. The person can do nothing about it and is told that it opens by itself. */
     held: {
@@ -3396,6 +3398,7 @@ const sv: Dict = {
     unprotected: "Samtalet avslutades eftersom ljudet inte kunde skyddas. Uppdatera webbläsaren eller använd en annan och gå med igen.",
     unlisted: (names) => `Också ansluten till samtalet, utan att stå på listan: ${names}. Lämna samtalet om du inte vet varför.`,
     unknownPerson: "någon som inte är medlem",
+    lingering: "En borttagen enhet finns kvar i serverns krypterade grupp. Den tas bort när en ägare eller en moderator öppnar servern. Till dess har den kvar nycklarna till samtalet.",
     micHeld: "Mikrofonen är stängd",
     held: {
       owed_removal: "Din mikrofon är stängd eftersom någon som har tagits bort fortfarande skulle kunna lyssna. Den öppnas av sig själv så fort personen är utestängd.",

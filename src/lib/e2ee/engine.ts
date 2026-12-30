@@ -1353,10 +1353,13 @@ export class E2eeEngine {
     return this.group(s, groupId).updatePending ?? false;
   }
 
-  /** The work of `settleRemovals`. Answers every device whose removal is still owed, the ones that hold no send among them. */
-  private async settleOwed(s: Session, groupId: string): Promise<string[]> {
+  /**
+   * The work of `settleRemovals`. Answers the devices whose removal is still owed: the ones the server lists (`listed`), which any
+   * device of the group may take out, and the leaves it has no row for (`gone`), which wait for an admin's.
+   */
+  private async settleOwed(s: Session, groupId: string): Promise<{ listed: string[]; gone: string[] }> {
     const gm = this.group(s, groupId);
-    if (!gm.serverId) return [];
+    if (!gm.serverId) return { listed: [], gone: [] };
     const { owed, pending } = await this.owedRemovals(s, groupId);
     let left = owed;
     if (owed.length > 0) {
@@ -1370,15 +1373,38 @@ export class E2eeEngine {
     // A leaf left by a deleted account or a revoked device, which the server no longer lists, does not hold a send, unless this
     // device never looked at it: the check of every leaf would refuse the message, so it waits for an admin's commit instead
     gm.updatePending = left.some((id) => pending.includes(id) || !s.meta.verified[id]);
-    return left;
+    return { listed: left.filter((id) => pending.includes(id)), gone: left.filter((id) => !pending.includes(id)) };
+  }
+
+  /**
+   * Of leaves the server has no row for and this device never checked, the ones some person's signed key log named once: revoked
+   * since, and not a device the server hides. A log of one entry has let go of nothing and is not read again.
+   */
+  private async revokedSince(s: Session, groupId: string, deviceIds: string[]): Promise<Set<string>> {
+    const found = new Set<string>();
+    const people = new Set([...Object.values(this.group(s, groupId).seen?.devices ?? {}), ...Object.keys(s.meta.logs)]);
+    for (const userId of people) {
+      if (deviceIds.every((id) => found.has(id))) break;
+      try {
+        const keys = await this.personKeys(s, userId);
+        if (!keys || keys.version < 2) continue;
+        const rows = (await this.logRows(userId)).filter((row) => row.seq <= keys.seq);
+        if ((await foldKeyLog(userId, rows)).head !== keys.head) continue;
+        for (const row of rows) for (const d of (await parseLogEntry(fromB64u(row.entry))).devices) if (deviceIds.includes(d.deviceId)) found.add(d.deviceId);
+      } catch (error) {
+        // A log that does not check, or that is given no more, says nothing
+        if (!(error instanceof IdentityError || (error instanceof ApiError && error.status === 404))) throw error;
+      }
+    }
+    return found;
   }
 
   /**
    * The key of a voice room (`channelId`) in the epoch the group of its whole server is in now, and the devices that may be heard
-   * with it. Catches up first and makes a removal that is owed. `blocked` says this device must not send: a device that is owed a
-   * removal is still in the tree, or one that nothing certifies. A call is stricter than a message here: the leaf of a revoked
-   * device or a deleted account, which waits for an admin's commit, blocks it too, since that device could listen on. What it
-   * takes in of the chat stays for `receive`.
+   * with it. Catches up first and makes a removal that is owed. `blocked` says this device must not send: somebody the server has
+   * cut off is still in the tree, whom any device may take out, or a device that nothing certifies. The leaf of a revoked device or
+   * a deleted account waits for an admin's commit, so it does not block (`lingering`): it is not heard, and could still listen if
+   * the media server let it. What this takes in of the chat stays for `receive`.
    */
   voiceKey(groupId: string, channelId: string): Promise<VoiceEpochKey> {
     return this.txn("exclusive", async (s) => {
@@ -1392,24 +1418,27 @@ export class E2eeEngine {
       if (!gm.serverId || gm.channelId) throw new Error("A call takes its keys from the group of a whole server");
       await this.pull(s, groupId);
       this.alive(gm);
-      const owed = await this.settleOwed(s, groupId);
+      const { listed, gone } = await this.settleOwed(s, groupId);
       const gid = utf8(groupId);
       const others = readFrames(s.mls.members(gid)).map(text).filter((id) => id !== s.meta.deviceId);
-      const owes = others.some((id) => owed.includes(id));
+      const owes = others.some((id) => listed.includes(id));
       gm.unverified = await this.unverifiedMembers(s, groupId).catch((error) => {
         // The key log of a person who has left is not given to this one, and the key is blocked by their leaf already
         if (!owes) throw error;
         return gm.unverified ?? [];
       });
+      const unknown = gone.filter((id) => !s.meta.verified[id]);
+      const revoked = unknown.length > 0 ? await this.revokedSince(s, groupId, unknown) : new Set<string>();
       await this.save(s);
 
       const devices: VoiceDevice[] = [{ userId: this.userId(s), deviceId: s.meta.deviceId }];
       for (const deviceId of others) {
         const known = s.meta.verified[deviceId];
-        if (known && !owed.includes(deviceId)) devices.push({ userId: known.userId, deviceId });
+        if (known && !listed.includes(deviceId) && !gone.includes(deviceId)) devices.push({ userId: known.userId, deviceId });
       }
-      const blocked: VoiceBlocked | null = owes ? "owed_removal" : gm.unverified.length > 0 ? "uncertified_device" : null;
-      return { groupId, epoch: Number(s.mls.epoch(gid)), key: await exportVoiceKey(s.mls, groupId, channelId), devices, ...(blocked && { blocked }) };
+      const blocked: VoiceBlocked | null = owes ? "owed_removal" : gm.unverified.some((id) => !revoked.has(id)) ? "uncertified_device" : null;
+      const lingering = others.some((id) => gone.includes(id) && (revoked.has(id) || !!s.meta.verified[id]));
+      return { groupId, epoch: Number(s.mls.epoch(gid)), key: await exportVoiceKey(s.mls, groupId, channelId), devices, ...(blocked && { blocked }), ...(lingering && { lingering }) };
     });
   }
 

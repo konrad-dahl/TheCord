@@ -153,22 +153,6 @@ describe("a device that must not send", () => {
     expect(await (await later("bob", bob)).voiceKey(groupId, ROOM)).not.toHaveProperty("blocked");
   });
 
-  it("is blocked by a revoked device it had checked before, until an admin's commit takes it out, though a message goes through", async () => {
-    // Bob has seen and checked Carol's device; it is then gone from the server's list and still in the tree
-    expect(await bob.engine.voiceKey(groupId, ROOM)).not.toHaveProperty("blocked");
-    rows().e2eeGroupMember.rows = rows().e2eeGroupMember.rows.filter((r) => r.deviceId !== carol.deviceId);
-
-    const held = await bob.engine.voiceKey(groupId, ROOM);
-    expect(held.blocked).toBe("owed_removal");
-    expect(held.devices.map((d) => d.deviceId)).not.toContain(carol.deviceId);
-    expect(await bob.engine.send(groupId, new Uint8Array([1]))).not.toHaveProperty("queued");
-
-    expect(await alice.engine.voiceKey(groupId, ROOM)).not.toHaveProperty("blocked");
-    const free = await bob.engine.voiceKey(groupId, ROOM);
-    expect(free).not.toHaveProperty("blocked");
-    expect(free.epoch).toBe(held.epoch + 1);
-  });
-
   it("is blocked while the group holds a device nothing certifies, which is not to be heard either", async () => {
     // The server says Alice's device is Carol's, whose signed list does not name it
     const dave = people.dave.id;
@@ -184,5 +168,101 @@ describe("a device that must not send", () => {
     expect(key.blocked).toBe("uncertified_device");
     expect(key.devices.map((d) => d.deviceId)).not.toContain(alice.deviceId);
     expect(await (await later("dave", newcomer)).voiceKey(groupId, ROOM)).not.toHaveProperty("blocked");
+  });
+});
+
+describe("a revoked device, which only an admin's commit takes out of the group", () => {
+  /** A second device of Bob's, admitted by Alice's. */
+  async function bobsTablet(): Promise<Person> {
+    const browser = newBrowser();
+    const engine = await openTab(browser, routeFetch("bob"), { profile: "bob" });
+    await engine.open();
+    const { code } = await engine.requestEnrolment();
+    await bob.engine.approveEnrolment(code);
+    const { deviceId } = await engine.completeEnrolment();
+    await engine.open();
+    await alice.engine.addDevices(groupId, B);
+    return { engine, browser, deviceId };
+  }
+  /** The call goes on for this device, which knows of the leaf and does not hear it. */
+  const goesOn = (key: VoiceEpochKey, deviceId: string) => {
+    expect(key).toMatchObject({ lingering: true });
+    expect(key).not.toHaveProperty("blocked");
+    expect(key.devices.map((d) => d.deviceId)).not.toContain(deviceId);
+  };
+
+  it("closes nobody's microphone while no admin is there, and is out with the next admin's commit", async () => {
+    const tablet = await bobsTablet();
+    const before = await carol.engine.voiceKey(groupId, ROOM);
+    expect(before.devices.map((d) => d.deviceId)).toContain(tablet.deviceId);
+    // Bob is a guest: his commit that takes the tablet out is refused
+    expect(await bob.engine.revokeDevice(tablet.deviceId)).toEqual({ pending: 1 });
+
+    for (const each of [carol, bob]) goesOn(await each.engine.voiceKey(groupId, ROOM), tablet.deviceId);
+    await expect(tablet.engine.voiceKey(groupId, ROOM)).rejects.toThrow();
+
+    const admins = await alice.engine.voiceKey(groupId, ROOM);
+    const after = await carol.engine.voiceKey(groupId, ROOM);
+    expect(after.epoch).toBe(before.epoch + 1);
+    expect(await fingerprint(after)).toBe(await fingerprint(admins));
+    for (const key of [admins, after]) {
+      expect(key).not.toHaveProperty("lingering");
+      expect(key).not.toHaveProperty("blocked");
+    }
+  });
+
+  /** Dave is let into the group and has not opened it yet: his device has checked nobody. */
+  async function newcomer(): Promise<Person> {
+    rows().member.rows.push({ id: "m4", userId: people.dave.id, serverId: S, role: "GUEST" });
+    const dave = await first("dave");
+    await alice.engine.addDevices(groupId, people.dave.id);
+    return dave;
+  }
+
+  it("closes no microphone of a device that never checked it either: its person's signed log named it once", async () => {
+    const tablet = await bobsTablet();
+    const dave = await newcomer();
+    await bob.engine.revokeDevice(tablet.deviceId);
+    goesOn(await (await later("dave", dave)).voiceKey(groupId, ROOM), tablet.deviceId);
+  });
+
+  it("is the same for the device of a deleted account", async () => {
+    await bob.engine.voiceKey(groupId, ROOM);
+    for (const table of ["e2eeGroupMember", "e2eeDevice", "e2eeKeyLogEntry", "member"] as const) rows()[table].rows = rows()[table].rows.filter((r) => r.userId !== C);
+    goesOn(await bob.engine.voiceKey(groupId, ROOM), carol.deviceId);
+  });
+
+  it("goes out with a person who was kicked, whom any device takes out", async () => {
+    const tablet = await bobsTablet();
+    await carol.engine.voiceKey(groupId, ROOM);
+    await bob.engine.revokeDevice(tablet.deviceId);
+    kick(B);
+    const key = await carol.engine.voiceKey(groupId, ROOM);
+    expect(key).not.toHaveProperty("blocked");
+    expect(key).not.toHaveProperty("lingering");
+    expect(key.devices.map((d) => d.userId)).not.toContain(B);
+  });
+
+  it("is not what a device is that the server hides and no log ever named: that one blocks", async () => {
+    const hidden = await later("dave", await newcomer(), (path, method, { status, data }) => {
+      if (method !== "GET" || path !== `/groups/${groupId}`) return;
+      const state = data as { devices: { deviceId: string }[] };
+      return { status, data: { ...state, devices: state.devices.filter((d) => d.deviceId !== carol.deviceId) } };
+    });
+    const key = await hidden.voiceKey(groupId, ROOM);
+    expect(key.blocked).toBe("uncertified_device");
+    expect(key).not.toHaveProperty("lingering");
+  });
+
+  it("is an uncertified one when its person takes it off their signed list and the server still lists it (a member can do this alone)", async () => {
+    const tablet = await bobsTablet();
+    const half: Fetch = async (input, init) => {
+      if (init?.method === "DELETE" && String(input).includes("/devices/")) throw new TypeError("offline");
+      return routeFetch("bob")(input, init);
+    };
+    await expect((await later("bob", bob, undefined, half)).revokeDevice(tablet.deviceId)).rejects.toThrow("offline");
+    // Carol had not checked the tablet; Alice, who added it, had
+    expect((await carol.engine.voiceKey(groupId, ROOM)).blocked).toBe("uncertified_device");
+    expect(await alice.engine.voiceKey(groupId, ROOM)).not.toHaveProperty("blocked");
   });
 });

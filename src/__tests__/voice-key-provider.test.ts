@@ -275,6 +275,23 @@ describe.each(["encoded streams", "script transform"] as const)("the keys of an 
     expect(place((await send(speech))!)).toBe(3);
   });
 
+  it("goes over at once when a removed device that lingered in the group is taken out", async () => {
+    const [alice, carol] = [await device("alice"), await device("carol")];
+    await carol.provider.setPeer("alice", "phone");
+    const send = pipe(alice.worker, "encode", "alice");
+    const listen = pipe(carol.worker, "decode", "alice", true);
+    const first = await epochKey(1, [who("alice"), who("carol")]);
+    await alice.provider.setEpoch(first);
+    await carol.provider.setEpoch(first);
+    // Carol's device is revoked: the call goes on, and until the commit she could still open it
+    await alice.provider.setEpoch({ ...first, devices: [who("alice")], lingering: true });
+    expect(await listen((await send(speech))!)).toEqual(speech);
+    await alice.provider.setEpoch(await epochKey(2, [who("alice")]));
+    const sent = (await send(speech))!;
+    expect(place(sent)).toBe(2);
+    expect(await listen(sent)).toBeNull();
+  });
+
   it("has nothing to send with while its key is blocked or not good any more, and starts on the new epoch when it is", async () => {
     const [alice, carol] = [await device("alice"), await device("carol")];
     await carol.provider.setPeer("alice", "phone");

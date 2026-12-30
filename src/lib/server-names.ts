@@ -49,6 +49,16 @@ export async function renewServerNames({ serverId, groupId, names, held, fetch: 
  */
 export const hasHistory = (legacy: { messages: number; files: number; reportCopies: number }): boolean => legacy.messages > 0 || legacy.files > 0 || legacy.reportCopies > 0;
 
+/** Opens the person's device to ask it one thing, whether it has opened a sealed name of this server, and closes it again. */
+export async function namesWereSealed(open: () => Promise<{ names: { wasSealed(serverId: string): Promise<boolean> }; close(): void }>, serverId: string): Promise<boolean> {
+  const client = await open();
+  try {
+    return await client.names.wasSealed(serverId);
+  } finally {
+    client.close();
+  }
+}
+
 /** The part of the device's `names` that switching a server uses. */
 export interface SealingDevice {
   createKey(serverId: string): Promise<unknown>;

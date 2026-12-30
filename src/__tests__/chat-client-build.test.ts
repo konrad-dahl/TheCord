@@ -79,6 +79,19 @@ describe("the chat client build", () => {
     }
   });
 
+  it("holds no code that sends a readable message, edit, reaction, file or search: the plaintext routes are left out of the bundle", () => {
+    const text = walk(path.join(first, "chat-app/assets")).filter((name) => name.endsWith(".js")).map((file) => readFileSync(file, "utf8")).join("\n");
+    // The bodies of a plaintext message, an edit and a reaction, and the upload of a file as it was picked
+    expect(text).not.toMatch(/attachmentIds/);
+    expect(text).not.toMatch(/JSON\.stringify\(\{(?:clientId|content|emoji)\b/);
+    expect(text).not.toMatch(/XMLHttpRequest/);
+    // The address of the server's search still names a query on the page (the key of an answer), and nothing fetches it
+    const searchUrl = /function ([\w$]+)\([^)]*\)\{[^}]*new URLSearchParams\(\{q:/.exec(text)?.[1];
+    expect(searchUrl).toBeTruthy();
+    expect(text).not.toContain(`fetch(${searchUrl}(`);
+    expect(text).not.toMatch(/THECORD_ENCRYPTED_ONLY/);
+  });
+
   it("holds no Clerk code and no import it cannot resolve: the chat origin loads no third-party script, and every file of the bundle exists", () => {
     const assets = path.join(first, "chat-app/assets");
     const names = readdirSync(assets);

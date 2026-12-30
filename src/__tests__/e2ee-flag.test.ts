@@ -242,14 +242,14 @@ describe("nothing visible changes", () => {
     expect(channels.indexOf("<EncryptedServerWorkspace")).toBeGreaterThan(channels.indexOf("<E2eeProvider"));
     expect(channels.indexOf("<ServerWorkspace")).toBeGreaterThan(channels.indexOf("<EncryptedServerWorkspace"));
     expect(channels.match(/<E2eeProvider/g)).toHaveLength(1);
-    // The chat client's screens: the same two branches, opened by what the endpoint said of the switch (`encrypted`), never by the browser
+    // The chat client's screens have no such branch: it is served only where the switch is on, so what the endpoint says of it picks nothing,
+    // and the plaintext workspaces are not in the file (chat-client-hostile-server.test.tsx lies to it)
     const client = readFileSync(path.join(src, "chat-client", "screens.tsx"), "utf8");
     expect(client.match(/<E2eeProvider/g)).toHaveLength(2);
-    expect(client.indexOf("<E2eeProvider")).toBeGreaterThan(client.indexOf("data.encrypted"));
-    expect(client.indexOf("<EncryptedServerWorkspace")).toBeGreaterThan(client.indexOf("data.encrypted ?"));
-    expect(client.indexOf("<ServerWorkspace")).toBeGreaterThan(client.indexOf("<EncryptedServerWorkspace"));
-    expect(client.indexOf("<EncryptedDirectWorkspace")).toBeGreaterThan(client.indexOf("if (data.encrypted)"));
-    expect(client.indexOf("<DirectWorkspace")).toBeGreaterThan(client.indexOf("<EncryptedDirectWorkspace"));
+    expect(client).toMatch(/<EncryptedServerWorkspace[^>]* saysOpen=\{data\.encrypted !== true\}/);
+    expect(client).toMatch(/<EncryptedDirectWorkspace[^>]* saysOpen=\{data\.encrypted !== true\}/);
+    expect(client.match(/data\.encrypted/g)).toHaveLength(2);
+    expect(client).not.toMatch(/<ServerWorkspace|<DirectWorkspace|chat\/ServerWorkspace"|direct\/DirectWorkspace"/);
     // A server's settings: the owner's switch opens the device through the one panel that mounts it, and only where the chat client gave
     // the view a loader (`openDevice`), for a server that is not switched yet, inside the cut-over the server only sends while the switch is on.
     // The main origin's page gives none, and its settings never start the worker.

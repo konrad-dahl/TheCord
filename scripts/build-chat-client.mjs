@@ -46,8 +46,9 @@ const result = await build({
       { find: /^\.\/ClerkSignOut$/, replacement: path.join(shims, "sign-out-stub.tsx") },
     ],
   },
-  // Replaced as text, so the bundle is the same whatever the machine's environment holds. isDemoAuth is false in a production build.
-  define: { "process.env.NODE_ENV": JSON.stringify("production"), "process.env.NEXT_PUBLIC_AUTH_MODE": JSON.stringify("") },
+  // Replaced as text, so the bundle is the same whatever the machine's environment holds. isDemoAuth is false in a production build,
+  // and the plaintext routes of the shared components are left out (src/lib/encrypted-only.ts).
+  define: { "process.env.NODE_ENV": JSON.stringify("production"), "process.env.NEXT_PUBLIC_AUTH_MODE": JSON.stringify(""), "process.env.THECORD_ENCRYPTED_ONLY": JSON.stringify("1") },
   worker: { format: "es" },
   build: {
     outDir,

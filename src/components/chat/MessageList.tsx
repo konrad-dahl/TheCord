@@ -6,6 +6,7 @@ import type { ClientMessage, SealedDirect } from "./ChatContainer";
 import type { SealedChannels } from "./sealed";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
+import { ReadableRefusedError } from "@/lib/encrypted-only";
 import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
 import { applyRealtimeEvent, compareMessages, withoutMessage } from "@/lib/realtime/merge";
@@ -380,6 +381,7 @@ export default function MessageList({
         await sealed.react(channelId, message.id, emoji, !mine);
         return;
       }
+      if (process.env.THECORD_ENCRYPTED_ONLY === "1") throw new ReadableRefusedError();
       const res = mine
         ? await fetch(`${path}/${encodeURIComponent(emoji)}`, { method: "DELETE", credentials: "include" })
         : await fetch(path, {
@@ -526,6 +528,7 @@ export default function MessageList({
         setEditContent("");
         return;
       }
+      if (process.env.THECORD_ENCRYPTED_ONLY === "1") throw new ReadableRefusedError();
       const res = await fetch(`${messagesPath}/${messageId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },

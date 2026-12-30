@@ -4,7 +4,7 @@ This page says how TheCord protects what people say and share. The reasons for t
 
 ## The idea in one paragraph
 
-Every group of readers has its own keys, held only on the devices of its members. A message is encrypted on the sender's device, travels through the server as bytes the server cannot open, and is decrypted on each member's device. The server stores and forwards ciphertext and enforces who may fetch it, but holds no key to any of it: no master key, no copy for recovery, no key escrow, and no access for the owner. Text, files, replies, reactions, mentions, edits and voice are all content and are all inside the encryption.
+Every group of readers has its own keys, held only on the devices of its members. A message is encrypted on the sender's device, travels through the server as bytes the server cannot open, and is decrypted on each member's device. The server stores and forwards ciphertext and enforces who may fetch it, but holds no key to any of it: no master key, no copy for recovery, no key escrow, and no access for the owner. Text, files, replies, reactions, mentions and edits are all content and are all inside the encryption. Voice is content too and is inside it ([Voice](#voice)).
 
 ## MLS, one group per set of readers
 

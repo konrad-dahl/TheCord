@@ -56,7 +56,11 @@ export interface RailEntry {
 
 export interface ServerPageOk {
   kind: "ok";
-  /** The end-to-end encryption switch is on: unread is counted on the device and the encrypted workspace is the one drawn. */
+  /**
+   * The end-to-end encryption switch is on, so unread is counted on the device. The chat client does not choose by it: where it is not
+   * true it stops the composer and says so. It has to stay in the answer, because a browser can still hold an older build that draws
+   * the plaintext workspace without it.
+   */
   encrypted: boolean;
   serverId: string;
   /** The channel the address names (null on the server's own address, which has no channel to show). */
@@ -136,6 +140,7 @@ export interface ServersPage {
 
 export interface MessagesPageOk {
   kind: "ok";
+  /** As on a server's page (ServerPageOk): it chooses nothing in the chat client, and has to stay. */
   encrypted: boolean;
   viewer: PublicUser;
   conversations: ConversationSummary[];

@@ -29,28 +29,18 @@ vi.mock("@/components/chat/Panels", () => ({
   Panel: ({ children, name }: { children: React.ReactNode; name: string }) => <section data-panel={name}>{children}</section>,
   usePanels: () => ({ show: () => {}, panel: "chat" }),
 }));
-vi.mock("@/components/chat/ServerWorkspace", () => ({
+vi.mock("@/components/chat/EncryptedServerWorkspace", () => ({
   default: (props: Record<string, unknown>) => (
-    <div data-testid="server-workspace" data-channel={String(props.channelId)} data-unread={JSON.stringify(props.initialUnread)} data-message={String(props.initialMessageId)}>
+    <div data-testid="encrypted-server-workspace" data-channel={String(props.channelId)} data-sealed={String(props.serverNameSealed)} data-says-open={String(props.saysOpen)} data-message={String(props.initialMessageId)}>
       {props.header as React.ReactNode}
       {props.rail as React.ReactNode}
     </div>
   ),
 }));
-vi.mock("@/components/chat/EncryptedServerWorkspace", () => ({
-  default: (props: Record<string, unknown>) => (
-    <div data-testid="encrypted-server-workspace" data-channel={String(props.channelId)} data-sealed={String(props.serverNameSealed)}>
-      {props.header as React.ReactNode}
-    </div>
-  ),
-}));
-vi.mock("@/components/direct/DirectWorkspace", () => ({
-  default: (props: { active: { id: string } | null; initialConversations: unknown[] }) => (
-    <div data-testid="direct-workspace" data-active={props.active?.id ?? ""} data-count={props.initialConversations.length} />
-  ),
-}));
 vi.mock("@/components/direct/EncryptedDirectWorkspace", () => ({
-  default: (props: { active: { id: string } | null }) => <div data-testid="encrypted-direct-workspace" data-active={props.active?.id ?? ""} />,
+  default: (props: { active: { id: string } | null; initialConversations: unknown[]; saysOpen: boolean }) => (
+    <div data-testid="encrypted-direct-workspace" data-active={props.active?.id ?? ""} data-count={props.initialConversations.length} data-says-open={String(props.saysOpen)} />
+  ),
 }));
 vi.mock("@/components/e2ee/E2eeProvider", () => ({
   useE2ee: () => null,
@@ -77,7 +67,7 @@ const me = (over: Record<string, unknown> = {}) => ({
 const channel = { id: "c1", serverId: "s1", name: "general", position: 0, topic: null, isPrivate: false, kind: "TEXT", createdAt: "2026-12-14T09:00:00.000Z" };
 const serverOk = (over: Record<string, unknown> = {}) => ({
   kind: "ok",
-  encrypted: false,
+  encrypted: true,
   serverId: "s1",
   channelId: "c1",
   server: { id: "s1", name: "Crew", nameSealed: null, description: "A crew", iconId: null, isRestricted: false, legacyFrozen: false },
@@ -101,7 +91,7 @@ const serverOk = (over: Record<string, unknown> = {}) => ({
 });
 const messagesOk = (over: Record<string, unknown> = {}) => ({
   kind: "ok",
-  encrypted: false,
+  encrypted: true,
   viewer,
   conversations: [{ id: "d1" }],
   active: null,
@@ -197,33 +187,30 @@ describe("the servers list", () => {
 });
 
 describe("a server's channel", () => {
-  it("reads the channel's endpoint and draws the plaintext workspace with what the server counted, with the switch off", async () => {
+  it("reads the channel's endpoint and draws the encrypted workspace under the provider for this person, with the device opened through the loader", async () => {
     answers["/api/chat/servers/s1/channels/c1?lang=en"] = { body: serverOk() };
     await open("/en/servers/s1/c1");
-    const workspace = byId("server-workspace")!;
+    const workspace = byId("encrypted-server-workspace")!;
     expect(workspace.dataset.channel).toBe("c1");
-    expect(JSON.parse(workspace.dataset.unread!)).toEqual({ c1: { unread: true, mentions: 2 } });
-    expect(byId("encrypted-server-workspace")).toBeNull();
-    expect(byId("e2ee-provider")).toBeNull();
-    expect(openE2ee).not.toHaveBeenCalled();
+    expect(workspace.dataset.saysOpen).toBe("false");
+    expect(byId("e2ee-provider")!.dataset.profile).toBe(viewer.id);
+    expect(openE2ee).toHaveBeenCalledTimes(1);
     expect(host.querySelector("h1.server-info-title")?.textContent).toBe("Crew");
     expect(host.querySelector(".role-label")?.textContent).toBe(t("en").common.roles.OWNER);
     expect(host.querySelector('[data-panel="members"]')).toBeTruthy();
   });
 
-  it("with the switch on draws the encrypted workspace under the provider for this person and opens the device through the loader", async () => {
-    answers["/api/chat/servers/s1/channels/c1?lang=sv"] = { body: serverOk({ encrypted: true, unread: { c1: { unread: false, mentions: 0 } } }) };
+  it.each([false, undefined, "true"])("draws the encrypted workspace whatever the answer says of the encryption (%s), and hands it the contradiction", async (encrypted) => {
+    answers["/api/chat/servers/s1/channels/c1?lang=sv"] = { body: serverOk({ encrypted }) };
     await open("/servers/s1/c1");
-    expect(byId("encrypted-server-workspace")!.dataset.channel).toBe("c1");
-    expect(byId("e2ee-provider")!.dataset.profile).toBe(viewer.id);
-    expect(byId("server-workspace")).toBeNull();
+    expect(byId("encrypted-server-workspace")!.dataset.saysOpen).toBe("true");
     expect(openE2ee).toHaveBeenCalledTimes(1);
   });
 
   it("draws a sealed server's name from the device: never the row's id", async () => {
     const rowId = "5e5e5e5e-5555-4555-8555-555555555555";
     answers["/api/chat/servers/s1/channels/c1?lang=en"] = {
-      body: serverOk({ encrypted: true, server: { id: "s1", name: rowId, nameSealed: "c2VhbGVk", description: null, iconId: null, isRestricted: false, legacyFrozen: false } }),
+      body: serverOk({ server: { id: "s1", name: rowId, nameSealed: "c2VhbGVk", description: null, iconId: null, isRestricted: false, legacyFrozen: false } }),
     };
     await open("/en/servers/s1/c1");
     expect(byId("encrypted-server-workspace")!.dataset.sealed).toBe("c2VhbGVk");
@@ -234,7 +221,7 @@ describe("a server's channel", () => {
     answers["/api/chat/servers/s1/channels/c1?lang=en&m=msg_9"] = { body: serverOk({ linkedMessageId: "msg_9" }) };
     await open("/en/servers/s1/c1?m=msg_9");
     expect(fetched).toContain("/api/chat/servers/s1/channels/c1?lang=en&m=msg_9");
-    expect(byId("server-workspace")!.dataset.message).toBe("msg_9");
+    expect(byId("encrypted-server-workspace")!.dataset.message).toBe("msg_9");
   });
 
   it("follows a server's own address to its first channel when the answer is kind redirect", async () => {
@@ -242,7 +229,7 @@ describe("a server's channel", () => {
     answers["/api/chat/servers/s1/channels/c1?lang=en"] = { body: serverOk() };
     await open("/en/servers/s1");
     expect(window.location.pathname).toBe("/en/servers/s1/c1");
-    expect(byId("server-workspace")!.dataset.channel).toBe("c1");
+    expect(byId("encrypted-server-workspace")!.dataset.channel).toBe("c1");
   });
 
   it("keeps the workspace on show while the next channel's answer is read, and draws that one when it arrives", async () => {
@@ -260,10 +247,10 @@ describe("a server's channel", () => {
     await open("/en/servers/s1/c1");
     act(() => navigate("/en/servers/s1/c2"));
     await settle();
-    expect(byId("server-workspace")!.dataset.channel).toBe("c1");
+    expect(byId("encrypted-server-workspace")!.dataset.channel).toBe("c1");
     release();
     await settle();
-    expect(byId("server-workspace")!.dataset.channel).toBe("c2");
+    expect(byId("encrypted-server-workspace")!.dataset.channel).toBe("c2");
   });
 
   it("is the missing page for a channel the person does not read (a private one), as notFound() was", async () => {
@@ -308,25 +295,24 @@ describe("the direct messages", () => {
   it.each([
     ["/meddelanden", "/api/chat/conversations", "sv", ""],
     ["/en/messages/d1", "/api/chat/conversations/d1", "en", "d1"],
-  ] as const)("%s reads %s and draws the plaintext workspace with the switch off", async (path, endpoint, lang, active) => {
+  ] as const)("%s reads %s and draws the encrypted workspace under the device's provider", async (path, endpoint, lang, active) => {
     answers[endpoint] = { body: messagesOk({ active: active ? { id: active, other: viewer, canSend: true } : null }) };
     await open(path);
     expect(document.documentElement.lang).toBe(lang);
-    const workspace = byId("direct-workspace")!;
+    const workspace = byId("encrypted-direct-workspace")!;
     expect(workspace.dataset.active).toBe(active);
     expect(workspace.dataset.count).toBe("1");
     // the list's own address opens on the drawer, a conversation's on the chat
     expect(byId("track")!.dataset.initial).toBe(active ? "chat" : "drawer");
-    expect(byId("e2ee-provider")).toBeNull();
+    expect(workspace.dataset.saysOpen).toBe("false");
+    expect(byId("e2ee-provider")!.dataset.profile).toBe(viewer.id);
+    expect(openE2ee).toHaveBeenCalledTimes(1);
   });
 
-  it("with the switch on draws the encrypted workspace under the device's provider", async () => {
-    answers["/api/chat/conversations"] = { body: messagesOk({ encrypted: true }) };
+  it("draws the encrypted workspace when the answer says there is no encryption, and hands it the contradiction", async () => {
+    answers["/api/chat/conversations"] = { body: messagesOk({ encrypted: false }) };
     await open("/meddelanden");
-    expect(byId("encrypted-direct-workspace")).toBeTruthy();
-    expect(byId("e2ee-provider")!.dataset.profile).toBe(viewer.id);
-    expect(byId("direct-workspace")).toBeNull();
-    expect(openE2ee).toHaveBeenCalledTimes(1);
+    expect(byId("encrypted-direct-workspace")!.dataset.saysOpen).toBe("true");
   });
 
   it("is the missing page for a conversation that is not the person's own", async () => {
@@ -591,7 +577,7 @@ describe("router.refresh()", () => {
   it("reads /api/chat/me and the screen again, and draws the new answers", async () => {
     answers["/api/chat/conversations"] = { body: messagesOk() };
     await open("/meddelanden");
-    expect(byId("direct-workspace")!.dataset.count).toBe("1");
+    expect(byId("encrypted-direct-workspace")!.dataset.count).toBe("1");
     const before = fetched.length;
     answers["/api/chat/conversations"] = { body: messagesOk({ conversations: [{ id: "d1" }, { id: "d2" }] }) };
     answers["/api/chat/me"] = { body: me({ user: { ...viewer, name: "Anna B", email: "anna@example.test" } }) };
@@ -599,7 +585,7 @@ describe("router.refresh()", () => {
     act(() => refreshPage());
     await settle();
     expect(fetched.slice(before).sort()).toEqual(["/api/chat/conversations", "/api/chat/me"]);
-    expect(byId("direct-workspace")!.dataset.count).toBe("2");
+    expect(byId("encrypted-direct-workspace")!.dataset.count).toBe("2");
     expect(host.querySelector("a.header-profile")?.getAttribute("title")).toBe("Anna B");
   });
 
@@ -645,7 +631,7 @@ describe("the terms", () => {
     const old = renderToStaticMarkup(<I18nProvider lang={lang}><TermsGate lang={lang} acceptedVersion={null} /></I18nProvider>);
     expect(host.querySelector(".terms-gate")?.textContent).toBe(Object.assign(document.createElement("div"), { innerHTML: old }).textContent);
     // no data of the screen was asked for beyond the gate's own answer, and no live connection is opened for this person
-    expect(byId("direct-workspace")).toBeNull();
+    expect(byId("encrypted-direct-workspace")).toBeNull();
   });
 
   it("says the terms have changed to a person who accepted an earlier version", async () => {
@@ -667,7 +653,7 @@ describe("the second factor", () => {
     expect(assign).toHaveBeenCalledTimes(1);
     expect(assign).toHaveBeenCalledWith(`/chat-start?to=${encodeURIComponent("/en/servers/s1/c1")}`);
     expect(host.querySelector(".sf-card")).toBeNull();
-    expect(byId("server-workspace")).toBeNull();
+    expect(byId("encrypted-server-workspace")).toBeNull();
   });
 
   it("draws the check on this origin when the way in ran less than a minute ago (going round again would loop)", async () => {

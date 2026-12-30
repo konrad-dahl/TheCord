@@ -14,6 +14,10 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - A person in a call is told, wherever in the app they are reading, when somebody is connected without being on the list of the call.
 - A browser can only be subscribed to push alerts at the push service of Google, Mozilla, Apple or Microsoft. Any public https host was accepted before, so a person could choose where the server sent a request.
 - Adding a passkey or an authenticator app to an account that already has a second step asks for one shown in the last ten minutes, as removing a passkey does.
+- The chat no longer lets the server decide whether it encrypts. An answer that called a chat unencrypted made the published, unchanged client send readable messages, in channels and in direct conversations, and nobody was told. It now always encrypts, holds no code that sends a readable message, and stops with a clear sentence when the server says otherwise.
+- The same for a server whose encrypted name a device has opened: a readable name in its place stops the composer, and no name is sent. Where a name is readable to TheCord, the form says so.
+- A direct conversation stays with the person and the group it was first opened with, and nothing is sent to a group that holds a device of anybody else.
+- A readable message or reaction put on the live stream of an encrypted server is not drawn, and raises no alert.
 - `TWO_FACTOR_KEY` can be changed without signing anybody out or breaking their authenticator app, by listing the old value in `TWO_FACTOR_KEY_PREVIOUS` ([how](docs/engineering.md#changing-the-application-key)).
 - A member can no longer stop a server's encrypted group with a commit of their own making. In a server's or a private channel's group only the owner and the moderators commit; anyone else only takes out somebody who no longer belongs. A member's new device now waits for an owner's or a moderator's device to let it in, unless none of them has one in the group. Direct conversations are unchanged.
 - A person has at most five devices, down from ten, and registers at most five in a day. Whoever has more keeps them and can remove them.

@@ -535,6 +535,9 @@ export default function ServerWorkspace({
   const { onServerEvent: onVoiceServerEvent } = voiceConnection;
 
   const applyEvent = (event: WireEvent) => {
+    // An encrypted server's messages come from the device and from nowhere else: a readable one, an edit or a reaction on this stream is
+    // nobody's word but the server's, so it is neither drawn nor counted
+    if (sealed && (event.type.startsWith("message.") || event.type.startsWith("reaction."))) return;
     // What is unread follows the same events as the lists do
     if (event.type === "message.created") {
       if (!counted.current.has(event.message.id)) {
@@ -1175,6 +1178,7 @@ export default function ServerWorkspace({
                 readAt={openedAt?.channelId === active.id ? openedAt.readAt : null}
                 sealed={sealed?.channels}
                 sealedHint={sealed ? t.sealedChannels.hint : undefined}
+                stoppedNote={sealed?.stopped}
                 privateClosed={!!sealed && active.isPrivate}
               />
               )}

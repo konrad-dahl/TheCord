@@ -1,7 +1,11 @@
 // The chat client's screens, each drawn from the answer of its endpoint under /api/chat (lib/chat-page-data/types). They are the
 // bodies of src/site/pages/ServersPage, ServerChatPage and MessagesPage with the server-only reads taken out: who the person is comes
-// from the answer, the encryption switch is its `encrypted` field, and what a page did with `redirect()`, `notFound()` and
+// from the answer, and what a page did with `redirect()`, `notFound()` and
 // `redirectToSignIn()` is a state of the answer (see ChatClient).
+//
+// This client is served only where the encryption is on, so its messages are always drawn, written and searched through the person's
+// device, whatever the answer says. The answer's `encrypted` field picks nothing: where it is not `true` the server is saying something
+// that cannot be so, and the workspace stops the composer and tells the person (`saysOpen`).
 import type { ComponentProps } from "react";
 import Link from "next/link";
 import Avatar from "@/components/Avatar";
@@ -18,8 +22,6 @@ import { PresenceProvider } from "@/components/chat/PresenceContext";
 import { ServerIcon, ServerNameText } from "@/components/chat/SealedNames";
 import ServerMenu from "@/components/chat/ServerMenu";
 import ServerRail from "@/components/chat/ServerRail";
-import ServerWorkspace from "@/components/chat/ServerWorkspace";
-import DirectWorkspace from "@/components/direct/DirectWorkspace";
 import EncryptedDirectWorkspace from "@/components/direct/EncryptedDirectWorkspace";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import SealedSettingsName from "@/components/settings/SealedSettingsName";
@@ -143,7 +145,6 @@ export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageO
     </div>
   );
 
-  // The same props for both workspaces: the encrypted one only changes where the messages, what is unread and the search come from
   const workspaceProps = {
     serverId,
     header,
@@ -169,13 +170,9 @@ export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageO
         {/* Three columns on a wide screen; on a phone a row of panels to swipe between: drawer, chat, members */}
         <PanelTrack className="server-chat-page has-panels">
           {/* Channel column (server name on top) and the chat; the workspace holds the live connection for both */}
-          {data.encrypted ? (
-            <E2eeProvider enabled profile={data.viewer.id} open={() => openDevice(data.viewer.id)}>
-              <EncryptedServerWorkspace key={serverId} {...workspaceProps} serverNameSealed={serverNameSealed} />
-            </E2eeProvider>
-          ) : (
-            <ServerWorkspace {...workspaceProps} />
-          )}
+          <E2eeProvider enabled profile={data.viewer.id} open={() => openDevice(data.viewer.id)}>
+            <EncryptedServerWorkspace key={serverId} {...workspaceProps} serverNameSealed={serverNameSealed} saysOpen={data.encrypted !== true} />
+          </E2eeProvider>
 
           {/* Sidebar: Members */}
           <Panel name="members">
@@ -192,7 +189,7 @@ export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageO
 
 /**
  * The person's direct messages: the list of conversations, and beside it the conversation the address names (none on the list's own
- * address). With the encryption switch on, the conversations are made and read on the person's device.
+ * address). The conversations are made and read on the person's device.
  */
 export function MessagesScreen({ data, openDevice }: { data: MessagesPageOk; openDevice: OpenDevice }) {
   const { active } = data;
@@ -204,23 +201,13 @@ export function MessagesScreen({ data, openDevice }: { data: MessagesPageOk; ope
     rail: <ServerRail servers={data.rail} activeId={null} messagesActive />,
   };
 
-  if (data.encrypted) {
-    return (
-      <BlocksProvider initial={data.blockedIds}>
-        <E2eeProvider enabled profile={data.viewer.id} open={() => openDevice(data.viewer.id)}>
-          <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
-            <EncryptedDirectWorkspace {...workspaceProps} />
-          </PanelTrack>
-        </E2eeProvider>
-      </BlocksProvider>
-    );
-  }
-
   return (
     <BlocksProvider initial={data.blockedIds}>
-      <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
-        <DirectWorkspace {...workspaceProps} />
-      </PanelTrack>
+      <E2eeProvider enabled profile={data.viewer.id} open={() => openDevice(data.viewer.id)}>
+        <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
+          <EncryptedDirectWorkspace {...workspaceProps} saysOpen={data.encrypted !== true} />
+        </PanelTrack>
+      </E2eeProvider>
     </BlocksProvider>
   );
 }

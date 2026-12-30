@@ -3504,6 +3504,16 @@ input[type="radio"] {
   flex-shrink: 0;
 }
 
+// A line under the field of a rename (that the name is not encrypted) takes the row below it
+.channel-rename:has(.channel-hint) {
+  flex-wrap: wrap;
+
+  .channel-hint {
+    flex-basis: 100%;
+    margin: 0;
+  }
+}
+
 .channel-hint {
   margin: var(--space-xs) 0 var(--space-sm);
   font-size: var(--font-size-xs);
@@ -4515,6 +4525,10 @@ input[type="search"].search-input {
   margin: var(--space-xs) 0 0;
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
+}
+
+.server-row-last .direct-row-legacy {
+  flex-shrink: 0;
 }
 
 .server-row-last-text {

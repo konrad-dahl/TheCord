@@ -60,6 +60,12 @@ function toClientMessage(view: MessageView, conversationId: string, people: Read
   };
 }
 
+/**
+ * A row of the list as the server sent it. The last line in it can only be of a message the server reads, so it carries the label that
+ * says so whatever the row says of itself.
+ */
+const fromServer = (row: ConversationSummary): ConversationSummary => ({ ...row, legacy: row.legacy === true || row.last !== null });
+
 /** What the device opened, in place of what was there: a message still being sent or failed to send stays. */
 function mergeViews(prev: ClientMessage[], next: ClientMessage[]): ClientMessage[] {
   return [...next, ...prev.filter((m) => m.status !== "SENT")];
@@ -78,12 +84,15 @@ export default function EncryptedDirectWorkspace({
   initialNow,
   active,
   rail,
+  saysOpen = false,
 }: {
   viewer: PublicUser;
   initialConversations: ConversationSummary[];
   initialNow: string;
   active: ActiveConversation | null;
   rail?: ReactNode;
+  /** The server's answer calls these conversations unencrypted, on a page that is only ever drawn for encrypted ones: nothing is written, and the person is told. */
+  saysOpen?: boolean;
 }) {
   const { t } = useI18n();
   const panels = usePanels();
@@ -93,7 +102,7 @@ export default function EncryptedDirectWorkspace({
   const activeId = active?.id ?? null;
 
   const [ready, setReady] = useState(false);
-  const [conversations, setConversations] = useState(() => sortConversations(initialConversations));
+  const [conversations, setConversations] = useState(() => sortConversations(initialConversations.map(fromServer)));
   const [now, setNow] = useState(() => new Date(initialNow));
   const { blocked } = useBlocks();
   const [personMenu, setPersonMenu] = useState<{ conversationId: string; mode: SafetyMode } | null>(null);
@@ -124,10 +133,11 @@ export default function EncryptedDirectWorkspace({
       const data = await res.json();
       if (!Array.isArray(data.conversations)) return;
       const byId = new Map(views.map((v) => [v.conversationId, v]));
-      const merged = (data.conversations as ConversationSummary[]).map((row): ConversationSummary => {
+      const merged = (data.conversations as ConversationSummary[]).map(fromServer).map((row): ConversationSummary => {
         const view = byId.get(row.id);
         if (!view) return row;
-        const last = view.last && (!row.last || new Date(row.last.sentAt).getTime() < view.last.at) ? { excerpt: view.last.text, sentAt: new Date(view.last.at).toISOString(), authorId: view.last.mine ? viewer.id : (row.other?.id ?? null) } : row.last;
+        // What this device opened is always newer than what the server can read, which was written before there was a group
+        const last = view.last ? { excerpt: view.last.text, sentAt: new Date(view.last.at).toISOString(), authorId: view.last.mine ? viewer.id : (row.other?.id ?? null) } : row.last;
         return { ...row, last, unread: row.unread + view.unread.total };
       });
       setConversations(sortConversations(merged));
@@ -186,7 +196,13 @@ export default function EncryptedDirectWorkspace({
   );
   // The identity screens come first, on the list's own address as well as in a conversation: a device that is not ready cannot read either
   let body: ReactNode;
-  if (phase?.kind === "failed") {
+  if (saysOpen && !ready) {
+    body = (
+      <p className="inline-error direct-sealed-state" role="alert">
+        {t.sealedChannels.saysOpen}
+      </p>
+    );
+  } else if (phase?.kind === "failed") {
     body = (
       <p className="inline-error direct-sealed-state" role="alert">
         {t.direct.sealedFailed}
@@ -216,6 +232,7 @@ export default function EncryptedDirectWorkspace({
         viewer={viewer}
         active={active}
         legacy={activeRow?.legacy === true}
+        saysOpen={saysOpen}
         blockedByViewer={active.other ? blocked.has(active.other.id) : false}
         subscribe={direct.subscribe}
         reconnecting={direct.reconnecting}
@@ -307,7 +324,7 @@ export default function EncryptedDirectWorkspace({
   );
 }
 
-type PaneStatus = "opening" | "ready" | "joining" | "noIdentity" | "failed";
+type PaneStatus = "opening" | "ready" | "joining" | "noIdentity" | "otherPerson" | "failed";
 
 /**
  * One open conversation on the device: it makes or joins the conversation's group, reads what the group holds, and sends, edits and
@@ -319,6 +336,7 @@ function ConversationPane({
   viewer,
   active,
   legacy,
+  saysOpen,
   blockedByViewer,
   subscribe,
   reconnecting,
@@ -328,6 +346,7 @@ function ConversationPane({
   viewer: PublicUser;
   active: ActiveConversation;
   legacy: boolean;
+  saysOpen: boolean;
   blockedByViewer: boolean;
   subscribe: (listener: (signal: DirectSignal) => void) => () => void;
   reconnecting: boolean;
@@ -410,6 +429,11 @@ function ConversationPane({
         if (!opened.joined) next = "joining";
       } catch (error) {
         const name = errorName(error);
+        // Not a word is read, sent or checked for the person the server put in the other's place
+        if (name === "ConversationChangedError") {
+          if (live) setStatus("otherPerson");
+          return;
+        }
         if (name === "SetupRequiredError") next = "noIdentity";
         else if (name !== "KeyChangedError") {
           console.error("Failed to open the conversation:", error);
@@ -484,9 +508,11 @@ function ConversationPane({
     return () => clearTimeout(timer);
   }, [client, conversationId, loaded, atBottom, visible, newest, onChanged]);
 
+  const stopped = saysOpen ? t.sealedChannels.saysOpen : status === "otherPerson" ? t.direct.otherPerson : null;
   const sealed = useMemo<SealedDirect>(
     () => ({
       send: async (content) => {
+        if (stopped) throw new Error(stopped);
         sending.current++;
         try {
           return toClientMessage(await client.dm.send(conversationId, { text: content }), conversationId, people, t.chat.deletedUser);
@@ -503,17 +529,20 @@ function ConversationPane({
         }
       },
       edit: async (messageId, content) => {
+        if (stopped) throw new Error(stopped);
         await client.dm.edit(conversationId, messageId, content);
         const view = (await client.dm.messages(conversationId)).find((m) => m.id === messageId);
         return { content: view?.text ?? content, editedAt: new Date().toISOString() };
       },
       remove: (messageId) => client.dm.remove(conversationId, messageId),
     }),
-    [client, conversationId, people, load, t.chat.deletedUser],
+    [client, conversationId, people, load, t.chat.deletedUser, stopped],
   );
 
-  const canSend = active.canSend && other !== null && !blockedByViewer && status === "ready";
-  const blockedNote = !other
+  const canSend = !stopped && active.canSend && other !== null && !blockedByViewer && status === "ready";
+  const blockedNote = stopped
+    ? stopped
+    : !other
     ? t.direct.accountGone
     : blockedByViewer
       ? t.safety.blockedByYou(otherName)
@@ -541,10 +570,10 @@ function ConversationPane({
       empty: { title: t.direct.chatEmptyTitle, text: t.direct.chatEmptyText(otherName) },
       hint: t.direct.sealedHint,
       blockedNote: canSend ? null : blockedNote,
-      blockedAlert: !canSend && status === "failed",
+      blockedAlert: !canSend && (status === "failed" || stopped !== null),
       sealed,
     }),
-    [conversationId, otherName, canSend, blockedNote, status, sealed, t],
+    [conversationId, otherName, canSend, blockedNote, status, sealed, stopped, t],
   );
   const viewerMember = useMemo(() => ({ id: viewer.id, role: "GUEST" as const, user: viewer }), [viewer]);
 

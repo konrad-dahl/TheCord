@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useDirect } from "@/components/direct/DirectProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
+import { ENCRYPTED_ONLY } from "@/lib/encrypted-only";
 import { directNotification, mentionNotification, shouldNotify, type NotificationContent } from "@/lib/notifications";
 import { moveLegacyMutedServers } from "./legacyMutedServers";
 
@@ -30,6 +31,7 @@ function show(content: NotificationContent, lang: Lang, open: (path: string) => 
  * none. Which channel messages reach this stream at all is decided on the server from the person's notification
  * settings (a muted channel sends nothing), so a setting made on another device holds here too. On its first run in a
  * browser it also moves the old browser-only mute list to the account. It renders nothing.
+ * In the chat client it raises none for these two: they are of messages the server can read, and there are none of those there.
  * Nothing is replayed: a message that arrived while the stream was down shows in the unread marks, not as a notification.
  */
 export default function NotificationBridge({ userId }: { userId: string }) {
@@ -42,6 +44,7 @@ export default function NotificationBridge({ userId }: { userId: string }) {
   }, []);
 
   useEffect(() => {
+    if (ENCRYPTED_ONLY) return;
     return subscribe((signal) => {
       if (signal.type !== "dm.created" && signal.type !== "mention.created") return;
       if (typeof Notification === "undefined") return;

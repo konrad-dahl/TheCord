@@ -97,6 +97,8 @@ interface NameRecord {
   other?: Record<string, string[]>;
   /** The version every name has been sealed again under; 0 or absent when that is still to be checked. */
   resealed?: number;
+  /** Set once a sealed name of this server, or of a channel of it, has opened here: from then on a readable one is not believed. */
+  opened?: boolean;
   /** Set on a device that has made a key of this server itself. */
   made?: boolean;
   /** The key this device last sent into the group. */
@@ -185,6 +187,18 @@ export class ServerNames {
   /** Whether this device holds a key for the server's names. */
   async hasKey(serverId: string): Promise<boolean> {
     return (await this.read(serverId)).latest > 0;
+  }
+
+  /**
+   * Whether this device has opened a sealed name of this server. A server is switched once and never back, so one that is said to have
+   * readable names after that is lying, or was put back to a time before the switch.
+   */
+  async wasSealed(serverId: string): Promise<boolean> {
+    return (await this.read(serverId)).opened === true;
+  }
+  private async noteOpened(serverId: string, r: NameRecord): Promise<void> {
+    // A note that could not be kept is made at the next name
+    if (!r.opened) await this.update(serverId, (current) => void (current.opened = true)).catch(() => undefined);
   }
 
   /** Makes the first key of a server, on the device of the person who switches it. Answers the version; makes none a second time. */
@@ -285,7 +299,10 @@ export class ServerNames {
   /** The name of the server, or null when this device cannot open it yet. */
   async serverName(serverId: string, nameSealed: string | null | undefined): Promise<string | null> {
     if (!nameSealed) return null;
-    return openWith(await this.read(serverId), "server", serverId, fromB64u(nameSealed)).catch(() => null);
+    const r = await this.read(serverId);
+    const name = await openWith(r, "server", serverId, fromB64u(nameSealed)).catch(() => null);
+    if (name !== null) await this.noteOpened(serverId, r);
+    return name;
   }
 
   /** The channel list with each name opened on this device. A channel it cannot open is listed with no name; none is invented. */
@@ -295,6 +312,7 @@ export class ServerNames {
     for (const channel of channels) {
       out.push({ channel, name: channel.nameSealed ? await openWith(r, "channel", channel.id, fromB64u(channel.nameSealed)).catch(() => null) : channel.name });
     }
+    if (out.some(({ channel, name }) => channel.nameSealed && name !== null)) await this.noteOpened(serverId, r);
     return out;
   }
 

@@ -1267,11 +1267,17 @@ describe("a restart of the group", () => {
 
   it("is vouched for by an owner or a moderator only: a guest's word for the stranger opens nobody's chat", async () => {
     const { alice, bob, carol } = await world();
-    const mallory = await takeover([alice, bob, carol]);
+    // Carol is in it before Bob and has read of him, so his device knows her there and her word is of his time: it fails on her role alone
+    const mallory = await takeover([alice, carol, bob]);
     for (const p of [alice, bob, carol]) await open(p, [A, B, C]);
+    await carol.engine.receive(groupId());
     await vouch(carol, D, (await mallory.engine.ownIdentity()).key);
     await bob.engine.receive(groupId());
     await saysNothing(bob);
+    await vouch(alice, D, (await mallory.engine.ownIdentity()).key);
+    await bob.engine.receive(groupId());
+    await say(bob, "the owner says who that is");
+    expect(await opens(alice, "the owner says who that is")).toBe(true);
   });
 
   it("put in the place of the real one under the same id fools no device that had not noted yet who was in it", async () => {

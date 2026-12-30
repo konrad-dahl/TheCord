@@ -230,8 +230,10 @@ export interface OpenResult {
   joined: boolean;
   /** This call made the group. */
   made: boolean;
-  /** Members this device did not add (nobody approved them, no device, a key that changed, a device no signed list stands behind). */
+  /** Members this device did not add (nobody approved them for this group, no device, a key that changed, a device no signed list stands behind). */
   skipped: string[];
+  /** No member has signed yet for which server the group is of: this device adds nobody, and nobody can be let in from it. */
+  unnamed?: true;
   /** The devices that had asked to join and were added by this call. */
   admitted?: string[];
   /** The restarts by the server's owner that this person was there for. */
@@ -348,7 +350,7 @@ export class ChannelMessages {
       return { groupId, joined: false, made, skipped: [], ...told };
     }
     const kept = this.decode<ServerState>(await this.engine.localRead(this.record(serverId)));
-    if (kept && kept.groupId !== groupId && !made) await this.engine.moveTo(groupId);
+    await this.engine.moveTo(serverId, groupId, kept?.groupId);
     // A change this device refuses stops it from committing, not from reading what it holds: `receive` says that it was refused
     const unlessRefused = <T,>(error: unknown, otherwise: T): T => {
       if (error instanceof RefusedChangeError) return otherwise;
@@ -356,6 +358,8 @@ export class ChannelMessages {
     };
     if (options.members) await this.engine.forgetAbsent(groupId, options.members);
     const skipped = await this.addMissing(groupId, me.userId, options.members ?? [], false).catch((error) => unlessRefused(error, [] as string[]));
+    // Catching up can have shown a member's signed word that the group is another server's
+    if (!(await this.engine.belongsTo(groupId, serverId))) throw new ChannelMessageError("The server gave the group of another server");
     const state = await this.api.group(groupId);
     if ((state.pendingRemovals?.length ?? 0) > 0 && (state.admins ?? []).includes(me.userId)) await this.engine.applyRemovals(groupId).catch((error) => unlessRefused(error, null));
     const admins = state.admins ?? [];
@@ -384,7 +388,7 @@ export class ChannelMessages {
     if (followed) await this.engine.names.groupReplaced(serverId);
     if (admins.includes(me.userId)) await this.engine.people.tell(serverId, groupId).catch((error) => unlessRefused(error, undefined));
     if (previous) await this.moveWaiting(serverId, previous, groupId, me.userId, options.closed);
-    return { groupId, joined: true, made, skipped, ...told, ...(admitted.length ? { admitted } : {}), ...(from ? { replaced: true as const } : {}) };
+    return { groupId, joined: true, made, skipped, ...((await this.engine.boundTo(groupId)) ? {} : { unnamed: true as const }), ...told, ...(admitted.length ? { admitted } : {}), ...(from ? { replaced: true as const } : {}) };
   }
 
   /** Whether the group this device reads the server from is no longer the standing one. */
@@ -423,7 +427,7 @@ export class ChannelMessages {
       const body = decodeBody(openEnvelope(item.plaintext).body);
       if (carriesChannel(body) && !writesInto(body, private_)) {
         try {
-          await this.took(serverId, me, body, await this.post(to, body));
+          await this.took(serverId, me, body, await this.post(serverId, to, body));
         } catch (error) {
           // It stays waiting and is tried at the next open. Should it have gone after all, its id makes the second copy nothing
           console.error("Failed to move a waiting message to the server's new group:", error);
@@ -662,12 +666,12 @@ export class ChannelMessages {
   }
 
   /** Signs, pads and sends a body to the server's group; answers its number, or 0 when it waits for an admin's commit. */
-  private async post(groupId: string, body: Body, notify: string[] = []): Promise<{ seq: number; at?: number; queued: boolean }> {
+  private async post(serverId: string, groupId: string, body: Body, notify: string[] = []): Promise<{ seq: number; at?: number; queued: boolean }> {
     // The same checks a receiver makes: a body this device would not take is never sent
     const checked = parseBody(JSON.parse(JSON.stringify(body)));
     const bytes = encodeBody(checked);
     const { userId, signature } = await this.engine.attest(groupId, bytes);
-    const sent = await this.engine.send(groupId, sealEnvelope(userId, bytes, signature), notify);
+    const sent = await this.engine.send(groupId, sealEnvelope(userId, bytes, signature), notify, undefined, serverId);
     return { seq: sent.seq, at: sent.at, queued: sent.queued === true };
   }
 
@@ -708,7 +712,7 @@ export class ChannelMessages {
     // Who a closed browser is alerted for: the people the text mentions and the author of the message replied to (the server learns
     // who, to send one content-free push, and nothing of the text)
     const notify = [...new Set([...mentionsOf(content), ...(target ? [target.from] : [])])].filter((id) => id !== me.userId);
-    const sent = await this.post(conv.groupId, body, notify);
+    const sent = await this.post(serverId, conv.groupId, body, notify);
     for (const f of files) await this.files?.sent(f.id);
     await this.took(serverId, me.userId, body, sent);
     if (sent.queued) return { message: (await this.waitingIn(conv.groupId, channelId, me.userId)).find((m) => m.id === id) ?? null, queued: true };
@@ -726,7 +730,7 @@ export class ChannelMessages {
     // Newer than the edit it replaces, even where this device's clock is behind the one that made that edit
     const ts = Math.max(this.now(), (message.editedAt ?? 0) + 1);
     const body: Body = { k: "edit", id: messageId, ts, ch: channelId, text: cleanText(newText) };
-    const sent = await this.post(conv.groupId, body);
+    const sent = await this.post(serverId, conv.groupId, body);
     await this.took(serverId, me.userId, body, sent);
     return { queued: sent.queued };
   }
@@ -751,7 +755,7 @@ export class ChannelMessages {
       if (!allowed) throw new ChannelMessageError("Only the sender, or an owner or a moderator above the sender, deletes a message");
     }
     const body: Body = { k: "del", id: messageId, ts: this.now(), ch: channelId };
-    const sent = await this.post(conv.groupId, body);
+    const sent = await this.post(serverId, conv.groupId, body);
     await this.took(serverId, me.userId, body, sent);
     // While the delete waits the others still read the message, so its files stay until it goes (`takeLate`)
     if (!sent.queued && message.from === me.userId) for (const f of message.files ?? []) await this.files?.remove(f.id).catch(() => undefined);
@@ -765,7 +769,7 @@ export class ChannelMessages {
     const message = conv.messages[messageId];
     if (message?.ch !== channelId) throw new ChannelMessageError("That message is not in this channel");
     const body: Body = { k: "react", id: messageId, ts: this.now(), ch: channelId, emoji, on };
-    const sent = await this.post(conv.groupId, body);
+    const sent = await this.post(serverId, conv.groupId, body);
     await this.took(serverId, me.userId, body, sent);
     return { queued: sent.queued };
   }

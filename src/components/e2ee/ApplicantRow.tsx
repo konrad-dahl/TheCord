@@ -13,7 +13,7 @@ import type { Applicant } from "@/lib/e2ee/people";
 export default function ApplicantRow({ name, avatarId, meta, applicant, busy, onLetIn, children }: { name: string; avatarId: string | null; meta?: ReactNode; applicant: Applicant | null; busy: boolean; onLetIn: () => void; children?: ReactNode }) {
   const { t } = useI18n();
   const s = t.letIn;
-  const about = applicant && applicant.kind !== "request" ? s.kinds[applicant.kind] : null;
+  const about = applicant && applicant.kind !== "request" ? (applicant.before ? s.kinds.before : s.kinds[applicant.kind]) : null;
   return (
     <li className="join-request" data-applicant={applicant?.userId}>
       <Avatar className="avatar avatar-sm bg-tertiary" name={name} pictureId={avatarId} />

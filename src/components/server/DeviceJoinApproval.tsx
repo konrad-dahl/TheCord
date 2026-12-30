@@ -44,6 +44,7 @@ function Waiting({ serverId, pending }: { serverId: string; pending: PendingPers
       if (client.state !== "ready") return setBlocked(t.letIn.needsIdentity);
       const opened = await client.channels.open(serverId);
       if (!opened.joined) return setBlocked(t.letIn.notInGroup);
+      if (opened.unnamed) return setBlocked(t.letIn.unnamed);
       setApplicants(await client.people.waiting(serverId, { requests: pending.map((p) => p.userId) }));
       setBlocked(null);
     } catch (failure) {

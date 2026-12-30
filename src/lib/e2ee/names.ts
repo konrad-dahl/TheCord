@@ -339,7 +339,7 @@ export class ServerNames {
     const body = parseBody({ k: "nkey", server: serverId, v: r.latest, key: r.keys[String(r.latest)], ts: Date.now() });
     const bytes = encodeBody(body);
     const { userId, signature } = await this.engine.attest(groupId, bytes);
-    const sent = await this.engine.send(groupId, sealEnvelope(userId, bytes, signature));
+    const sent = await this.engine.send(groupId, sealEnvelope(userId, bytes, signature), [], undefined, serverId);
     const group = (await this.engine.groups()).find((g) => g.groupId === groupId);
     // A queued message is in the outbox, which the device empties by itself
     await this.update(serverId, (current) => {

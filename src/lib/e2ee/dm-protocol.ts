@@ -69,7 +69,7 @@ export type Body =
   | { k: "build"; seq: number; hash: string; key: string; ts: number }
   // Who an owner or a moderator has let into a server's group (admission.ts): each person with the identity key it was decided for,
   // and the epoch of the group it was decided in.
-  | { k: "admit"; server: string; epoch: number; people: AdmittedPerson[]; ts: number };
+  | { k: "admit"; server: string; channel?: string; epoch: number; people: AdmittedPerson[]; ts: number };
 
 /** A person and the identity key (base64url, 32 bytes) they were let in with. */
 export interface AdmittedPerson {
@@ -238,7 +238,7 @@ export function parseBody(value: unknown): Body {
         if (typeof key !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(key)) return fail("an identity key is not 32 bytes");
         return { user: rowId(person.user, "a person's id"), key };
       });
-      return { k: "admit", server: rowId(value.server, "a server id"), epoch, people, ts: time(value.ts) };
+      return { k: "admit", server: rowId(value.server, "a server id"), ...(value.channel === undefined ? {} : { channel: rowId(value.channel, "a channel id") }), epoch, people, ts: time(value.ts) };
     }
     default:
       return fail("an unknown kind of message");

@@ -343,8 +343,8 @@ export class E2eeClient {
     return this.call({ method: "approvePerson", args: [groupId, userId, identityKey] }) as Promise<void>;
   }
   /** The key of a voice room of the server the group is of, for the epoch the group is in now, and whether this device may send with it. */
-  voiceKey(groupId: string, channelId: string) {
-    return this.call({ method: "voiceKey", args: [groupId, channelId] }) as Promise<VoiceEpochKey>;
+  voiceKey(groupId: string, channelId: string, serverId?: string) {
+    return this.call({ method: "voiceKey", args: [groupId, channelId, serverId] }) as Promise<VoiceEpochKey>;
   }
   send(groupId: string, plaintext: Uint8Array, notify: string[] = []) {
     return this.call({ method: "send", args: [groupId, plaintext, notify] }) as Promise<{ clientId: string; seq: number; queued?: boolean }>;

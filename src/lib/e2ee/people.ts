@@ -28,6 +28,8 @@ export interface Applicant {
    *  - "inside": in the group already, with no decision this device has seen.
    */
   kind: "request" | "member" | "device" | "inside";
+  /** This device met them, with this identity, in a group of the server that this one took the place of. It is asked about all the same. */
+  before?: boolean;
 }
 export type ShownPerson = PersonInside & { short: string | null };
 
@@ -46,21 +48,22 @@ export class ServerPeople {
   }
 
   /** Who is in the group, from this device's own tree. With `shorts`, each with the short form of their identity (slow the first time). */
-  async inside(serverId: string, options: { shorts?: boolean } = {}): Promise<{ people: ShownPerson[]; held: boolean }> {
-    const { people, held } = await this.engine.inside(await this.group(serverId));
+  async inside(serverId: string, options: { shorts?: boolean } = {}): Promise<{ people: ShownPerson[]; held: boolean; removing: number }> {
+    const { people, held, removing } = await this.engine.inside(await this.group(serverId));
     const shown: ShownPerson[] = [];
     for (const p of people) shown.push({ ...p, short: options.shorts && p.userId && p.key ? await this.engine.shortOf(p.userId, p.key) : null });
-    return { people: shown, held };
+    return { people: shown, held, removing };
   }
 
   /**
    * Whom this person, an owner or a moderator with a device in the group, has to decide about: `requests` are the people who ask to
-   * join the server and `members` those the server calls members. Nobody for anyone else. A member with no identity yet is left out.
+   * join the server and `members` those the server calls members. Nobody for anyone else, and nobody while no member has signed for
+   * which server the group is of (`E2eeEngine.boundTo`). A member with no identity yet is left out.
    */
   async waiting(serverId: string, asked: { requests?: string[]; members?: string[] }): Promise<Applicant[]> {
     const groupId = await this.group(serverId);
     const { userId: me } = await this.engine.ownIdentity();
-    if (!((await this.api.group(groupId)).admins ?? []).includes(me)) return [];
+    if (!((await this.api.group(groupId)).admins ?? []).includes(me) || !(await this.engine.boundTo(groupId))) return [];
     const { people } = await this.engine.inside(groupId);
     const inside = new Map(people.flatMap((p) => (p.userId ? [[p.userId, p.state] as const] : [])));
     const kinds = new Map<string, Applicant["kind"]>();
@@ -73,7 +76,7 @@ export class ServerPeople {
     for (const [userId, kind] of kinds) {
       const found = await this.engine.applicant(groupId, userId);
       if (kind !== "request" && (!found || (found.may && kind !== "inside"))) continue;
-      out.push({ userId, kind, key: found?.key ?? null, short: found ? await this.engine.shortOf(userId, found.key) : null, changed: found?.changed ?? false });
+      out.push({ userId, kind, key: found?.key ?? null, short: found ? await this.engine.shortOf(userId, found.key) : null, changed: found?.changed ?? false, ...(found?.before && kind === "member" ? { before: true } : {}) });
     }
     return out;
   }
@@ -123,14 +126,14 @@ export class ServerPeople {
 
   /** Says to the group who was let in, where that is still to be said: signed, and only by an owner's or a moderator's device. */
   async tell(serverId: string, groupId: string): Promise<void> {
-    const { epoch, people } = await this.engine.untold(groupId);
-    // The first is this person
-    if (people.length < 2) return;
+    const { epoch, channelId, people } = await this.engine.untold(groupId);
+    // This person is always among them: with nobody else to name it still says whose group it is
+    if (people.length === 0) return;
     try {
       for (let i = 0; i < people.length; i += MAX_ADMITTED) {
-        const body = encodeBody(parseBody({ k: "admit", server: serverId, epoch, people: people.slice(i, i + MAX_ADMITTED), ts: this.engine.clock() }));
+        const body = encodeBody(parseBody({ k: "admit", server: serverId, ...(channelId ? { channel: channelId } : {}), epoch, people: people.slice(i, i + MAX_ADMITTED), ts: this.engine.clock() }));
         const { userId, signature } = await this.engine.attest(groupId, body);
-        await this.engine.send(groupId, sealEnvelope(userId, body, signature));
+        await this.engine.send(groupId, sealEnvelope(userId, body, signature), [], undefined, serverId);
       }
       await this.engine.told(groupId);
     } catch (error) {

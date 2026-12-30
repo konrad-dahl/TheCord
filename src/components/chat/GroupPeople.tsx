@@ -13,6 +13,8 @@ export interface GroupView {
   people: ShownPerson[];
   /** Nothing is sent for now: the group took the place of the one known, and holds somebody the device does not know. */
   held: boolean;
+  /** How many people this person removed have a device in the group still: nothing is sent, and no call has this person's sound. */
+  removing?: number;
   /** The server's list of members, as it was last read. */
   members: PublicUser[];
   /** The same people with the short form of each identity. */
@@ -53,18 +55,20 @@ export function oddOnes(view: Pick<GroupView, "people" | "members" | "viewerId">
 }
 
 /** Over the messages while the group and the server's list differ, or while nothing can be sent because of who is in the group. */
-export function GroupPeopleNote({ view, owner = false }: { view: Pick<GroupView, "people" | "held" | "members" | "viewerId">; owner?: boolean }) {
+export function GroupPeopleNote({ view, owner = false }: { view: Pick<GroupView, "people" | "held" | "removing" | "members" | "viewerId">; owner?: boolean }) {
   const { t } = useI18n();
   const s = t.groupPeople;
   const odd = oddOnes(view);
-  if (odd.length === 0 && !view.held) return null;
+  const removing = view.removing ?? 0;
+  if (odd.length === 0 && !view.held && !removing) return null;
   const nameOf = (p: ShownPerson) => view.members.find((m) => m.id === p.userId)?.name;
   const unlisted = odd.filter((p) => !nameOf(p)).length;
   const names = (changed: boolean) => odd.filter((p) => nameOf(p) && (p.state === "changed") === changed).map(nameOf).join(", ");
   return (
     <div className="build-warning build-warning-grave" role="alert" data-group-differs>
-      <strong>{view.held ? s.heldTitle : s.differsTitle}</strong>
+      <strong>{view.held || removing ? s.heldTitle : s.differsTitle}</strong>
       <ul>
+        {removing > 0 && <li>{s.removing(removing)}</li>}
         {view.held && <li>{s.held}</li>}
         {unlisted > 0 && (
           <li>
@@ -73,14 +77,15 @@ export function GroupPeopleNote({ view, owner = false }: { view: Pick<GroupView,
         )}
         {names(false) && <li>{s.unapproved(names(false))}</li>}
         {names(true) && <li>{s.changed(names(true))}</li>}
-        <li>{s.seeWho}</li>
+        {(odd.length > 0 || view.held) && <li>{s.seeWho}</li>}
       </ul>
     </div>
   );
 }
 
 /**
- * For an owner or a moderator, over the messages: the members nobody has let into the group, each with the one press that does. Somebody
+ * For an owner or a moderator, over the messages: the members nobody has let into the group, each with the one press that does. After a
+ * restart that is everybody: those this device met in the group before stand first, with one press for exactly that list. Somebody
  * in the group whom the server leaves off its list is not offered here: there is no name to approve, and `GroupPeopleNote` says it.
  */
 export function PeopleToLetIn({ applicants, nameOf, onLetIn }: { applicants: Applicant[]; nameOf: (userId: string) => PublicUser; onLetIn: (applicant: Applicant) => Promise<void> }) {
@@ -88,26 +93,46 @@ export function PeopleToLetIn({ applicants, nameOf, onLetIn }: { applicants: App
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   if (applicants.length === 0) return null;
-  const letIn = async (applicant: Applicant) => {
+  const letIn = async (...people: Applicant[]) => {
     setBusy(true);
     setError(false);
     try {
-      await onLetIn(applicant);
+      for (const applicant of people) await onLetIn(applicant);
     } catch {
       setError(true);
     } finally {
       setBusy(false);
     }
   };
+  const before = applicants.filter((a) => a.before && a.key);
+  const others = applicants.filter((a) => !before.includes(a));
+  const list = (people: Applicant[]) => (
+    <ul className="join-requests">
+      {people.map((a) => (
+        <ApplicantRow key={a.userId} name={nameOf(a.userId).name} avatarId={nameOf(a.userId).avatarId ?? null} applicant={a} busy={busy} onLetIn={() => void letIn(a)} />
+      ))}
+    </ul>
+  );
   return (
-    <details className="build-warning" data-people-to-let-in>
+    <details className="build-warning" data-people-to-let-in open={before.length > 0 || undefined}>
       <summary>{t.letIn.waiting(applicants.length)}</summary>
-      <p>{t.letIn.compare}</p>
-      <ul className="join-requests">
-        {applicants.map((a) => (
-          <ApplicantRow key={a.userId} name={nameOf(a.userId).name} avatarId={nameOf(a.userId).avatarId ?? null} applicant={a} busy={busy} onLetIn={() => void letIn(a)} />
-        ))}
-      </ul>
+      {before.length > 0 && (
+        <>
+          <p>{t.letIn.beforeLead}</p>
+          {list(before)}
+          {before.length > 1 && (
+            <button type="button" className="btn btn-sm" onClick={() => void letIn(...before)} disabled={busy} data-let-in-shown>
+              {t.letIn.letInShown(before.length)}
+            </button>
+          )}
+        </>
+      )}
+      {others.length > 0 && (
+        <>
+          <p>{t.letIn.compare}</p>
+          {list(others)}
+        </>
+      )}
       {error && (
         <p className="inline-error" role="alert">
           {t.serverSettings.approvalFailed}

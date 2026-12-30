@@ -78,6 +78,8 @@ interface IndexRecord {
   selfGroupId: string | null;
   /** The conversations this device has seen, so it can open each without asking. */
   conversations: Record<string, { groupId: string; otherUserId: string }>;
+  /** The group the server gave for a conversation that turned out not to be one (`open`): a new one was made for it, once. */
+  turnedDown?: Record<string, string>;
   /** Markers kept here whose message to the person's own group has not gone out yet (a page can be left in between): sent again at the next read of that group. */
   unsent?: Record<string, number>;
   /** The transfer of history between this person's devices: what was asked, offered and sent (dm-history.ts). */
@@ -205,7 +207,8 @@ export class DirectMessages {
   /**
    * Makes the conversation encrypted, or joins it. With no group bound yet, this device makes one, binds it (the server keeps the
    * first bind) and adds the other person's devices and this person's other ones. With one bound, it takes the welcomes waiting for
-   * it and adds whatever device of the two people is missing. `joined` is false when this device is not in the group and has to
+   * it and adds whatever device of the two people is missing; the other person's only where the group is known to be this
+   * conversation (`conversationWith`). `joined` is false when this device is not in the group and has to
    * wait for another device to add it (a second device of the person, or the other person's, who made the group first).
    */
   async open(conversationId: string, otherUserId: string): Promise<{ groupId: string; joined: boolean }> {
@@ -227,10 +230,29 @@ export class DirectMessages {
       if (!groupId) throw new DirectMessageError("The conversation could not be bound to a group");
     }
     await this.engine.joinWelcomesNow();
-    const joined = (await this.engine.groups()).some((g) => g.groupId === groupId && !g.removed);
+    const holds = async (id: string) => (await this.engine.groups()).some((g) => g.groupId === id && !g.removed);
+    let joined = await holds(groupId);
+    let standing = joined ? await this.engine.conversationWith(groupId, otherUserId, !!known) : "no";
+    if (joined && standing === "no" && !known) {
+      // The server gives a group this device was let into for something else, a server's group say, or one the other person is not in: they
+      // are not added to it, and it gets no message. A new one is made, once for each group given; an honest server keeps the one that
+      // stands, and then the device waits, as one that is not in the group does
+      joined = false;
+      if ((await this.index()).turnedDown?.[conversationId] !== groupId) {
+        const given = groupId;
+        await this.updateIndex((index) => void (index.turnedDown = { ...index.turnedDown, [conversationId]: given }));
+        const created = await this.engine.createGroup(null);
+        if ((await this.api.bindDirect(conversationId, created.groupId, me.deviceId)).ok) {
+          groupId = created.groupId;
+          made = joined = true;
+          standing = "yes";
+        }
+      }
+      if (!joined) return { groupId, joined };
+    }
     if (joined) {
       // Adds the devices that are missing; with none missing this is a few reads and no commit
-      await this.engine.addDevices(groupId, otherUserId);
+      if (standing === "yes") await this.engine.addDevices(groupId, otherUserId);
       if (made || me.userId) await this.engine.addDevices(groupId, me.userId);
       // A device its person revoked (a lost phone, a start over with a new key) is still a leaf of the group's tree, and would read
       // what is sent until a commit takes it out; no message goes to the group while it is there
@@ -266,7 +288,9 @@ export class DirectMessages {
     }
     for (const [conversationId, c] of Object.entries(index.conversations)) {
       if (!inGroups.has(c.groupId)) continue;
-      added.push(...(await this.engine.addDevices(c.groupId, c.otherUserId)).added, ...(await this.engine.addDevices(c.groupId, me.userId)).added);
+      // Where nothing shows yet that the group is this conversation, the other person's own devices add their further ones
+      if ((await this.engine.conversationWith(c.groupId, c.otherUserId, true)) === "yes") added.push(...(await this.engine.addDevices(c.groupId, c.otherUserId)).added);
+      added.push(...(await this.engine.addDevices(c.groupId, me.userId)).added);
       void conversationId;
     }
     return { added };

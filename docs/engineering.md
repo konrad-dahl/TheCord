@@ -53,7 +53,7 @@ What a person can do, and the rules they meet. How each works is in [architectur
 
 A change has to keep both.
 
-- **Every join is approved by a person.** An owner or a moderator accepts each request before the one who asked is a member. The code holds this while `E2EE_ENABLED=true`, and there the approval is for the person's identity key and made on the approver's own device ([how](security/design.md#who-is-let-into-a-servers-group)). An owner's or a moderator's device on this version adds nobody on the server's word alone; [the threat model](security/threat-model.md#what-a-hostile-server-can-still-do-with-the-published-code) lists what a server that lies can still do; with it off, as on a local copy, approval is a setting of each server ([invites](architecture.md#invites)).
+- **Every join is approved by a person.** An owner or a moderator accepts each request before the one who asked is a member. The code holds this while `E2EE_ENABLED=true`, and there the approval is for the person's identity key and made on the approver's own device ([how](security/design.md#who-is-let-into-a-servers-group)). A device on this version adds nobody to a group on the server's word alone, or on what it remembers from another group; [the threat model](security/threat-model.md#what-a-hostile-server-can-still-do-with-the-published-code) lists what a server that lies can still do; with it off, as on a local copy, approval is a setting of each server ([invites](architecture.md#invites)).
 - **There is no public directory of servers.** No page and no route lists servers to people outside them. The way in is an invite link.
 
 ## Quick start

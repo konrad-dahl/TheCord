@@ -567,7 +567,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
         if (!device) throw new Error("The device is not open");
         if (!group || standingRef.current !== "ready") throw new Error(`This device is not in the server's group (${standingRef.current})`);
         try {
-          const key = await inTurn(groupReads, () => device.voiceKey(group, channelId));
+          const key = await inTurn(groupReads, () => device.voiceKey(group, channelId, serverId));
           // The answer is of a group that was closed meanwhile
           if (groupId.current !== group) throw new Error("The server's group was restarted");
           return key;
@@ -583,7 +583,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
         };
       },
     }),
-    [sawRefusal],
+    [sawRefusal, serverId],
   );
 
   // The page hears that the server was switched (its sealed name arrives with the refreshed data): the key may be on the device already

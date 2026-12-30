@@ -191,6 +191,12 @@ export function createFakeE2eeDb() {
     // The private channels a group can be the readers of, and who is listed on them
     channel: table({ unique: [["id"], ["serverId", "name"]], defaults: () => ({ id: randomUUID(), isPrivate: false, createdAt: now() }) }),
     channelMember: table({ unique: [["channelId", "memberId"]], defaults: () => ({}) }),
+    // Who is in a voice room, which a removal that is owed is told to; a filter goes through the channel to its server
+    voiceParticipant: table({
+      unique: [["id"], ["userId"]],
+      defaults: () => ({ id: randomUUID(), joinedAt: now() }),
+      join: (row): Row => ({ ...row, channel: tables.channel.rows.find((c) => c.id === row.channelId) ?? null }),
+    }),
     // The direct conversations (the pair, as the existing table holds it) and the two tables that bind groups to them
     conversation: table({ unique: [["id"], ["userOneId", "userTwoId"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
     e2eeDirect: table({ unique: [["conversationId"], ["groupId"]], defaults: () => ({ createdAt: now() }) }),

@@ -186,6 +186,7 @@ const person = async (browser, user) => {
 const open = async (context, path = "/") => {
   const page = await context.newPage();
   page.on("pageerror", (e) => console.log("  page error:", e.message));
+  page.on("console", (message) => message.type() === "error" && console.log("  console:", message.text().slice(0, 300)));
   await page.goto(`${origin}${path}`);
   return page;
 };

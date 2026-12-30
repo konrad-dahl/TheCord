@@ -414,12 +414,21 @@ async function hearsNot(page, listener, speaker, when, ms = 9_000) {
 }
 const both = (a, b, when, timeout) => Promise.all([hears(a, "alice", "bob", when, timeout), hears(b, "bob", "alice", when, timeout)]);
 const press = (page, label) => page.locator(".voice-panel").getByRole("button", { name: label, exact: true }).click();
-/** A member's page: the device is set up in the text channel, and the call is joined from the voice channel. */
-async function setUp(page, name) {
+/** The owner's one press that lets somebody into the server's group, on her page of a text channel: it asks her by itself. */
+async function letIn(page, name) {
+  const row = `[data-people-to-let-in] [data-applicant="${PEOPLE[name].id}"]`;
+  if (!(await until(page, `alice's page asks her about ${name} by itself`, (at) => !!document.querySelector(`${at} button`), row, 90_000))) throw new Error("nobody to let in");
+  await page.click("[data-people-to-let-in] summary");
+  check(`with ${name}'s identity in twenty digits`, /^(\d{5} ){3}\d{5}$/.test(await page.textContent(`${row} .identity-line code`)));
+  await page.click(`${row} button`);
+}
+/** A member's page: the device is set up in the text channel, and the call is joined from the voice channel. Whoever is not the owner comes in on a press of hers. */
+async function setUp(page, name, owner) {
   await page.goto(origin);
   if (!(await until(page, `${name}'s device shows its recovery key`, () => !!document.querySelector(".e2ee-recovery code")))) throw new Error("no set-up");
   await page.click(".e2ee-ack input");
   await page.getByRole("button", { name: "Finish set-up" }).click();
+  if (owner) await letIn(owner, name);
   if (!(await until(page, `${name}'s device is in the server's group`, () => !!document.querySelector("textarea.message-input-field"), undefined, 90_000))) throw new Error("not in the group");
 }
 async function enter(page, name) {
@@ -637,7 +646,7 @@ try {
   const bob = await person("bob");
   const carol = await person("carol");
   await setUp(alice, "alice");
-  await setUp(bob, "bob");
+  await setUp(bob, "bob", alice);
   await enter(alice, "alice");
   const lacks = await bob.evaluate(() => {
     if (typeof RTCPeerConnection === "undefined") return "WebRTC";
@@ -687,9 +696,13 @@ try {
   // ---- a client that does not encrypt ----
   const legacy = await ask(carol, "join", null);
   check("a client that does not encrypt is refused at the join", legacy.status === 409 && legacy.code === "end_to_end_required" && !legacy.token, JSON.stringify(legacy));
-  // Carol's device asks into the group. Alice's page lets her in, with a commit: the call goes to a new key
+  // Carol's device asks into the group. Alice lets her in from a second tab, on the text channel, with a commit: the call goes to a new key
   await ask(carol, "device");
+  const desk = await alice.context().newPage();
+  await desk.goto(origin);
+  await letIn(desk, "carol");
   check("carol's device is let into the group while the call runs", await eventually(() => ask(carol, "device"), 60_000));
+  await desk.close();
   await sleep(3_000);
   await ask(carol, "frames", spy);
   await both(alice, bob, "after a commit in the middle of the call");

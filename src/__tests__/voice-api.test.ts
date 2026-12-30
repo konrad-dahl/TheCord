@@ -744,6 +744,20 @@ describe("the calls that run when a version that encrypts them takes over", () =
     expect(events).toEqual([{ type: "voice.left", channelId: "lounge", userId: "bob", audience: null }]);
   });
 
+  it("end for the others also when one of them cannot be ended, and that one is tried again", async () => {
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    let stuck = true;
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      stuck && String(input).endsWith("RemoveParticipant") && JSON.parse(String(init!.body)).identity === "bob" ? new Response("{}", { status: 500 }) : answer(input, init),
+    );
+    await expect(endUnencryptedCalls()).rejects.toThrow("1 unencrypted");
+    expect(removed().map(([, , who]) => who)).toEqual(["carla", "alice"]);
+
+    [calls, stuck] = [[], false];
+    await endUnencryptedCalls();
+    expect(removed().map(([, , who]) => who)).toContain("bob");
+  });
+
   it("end again at no later start: there is nobody left without a device", async () => {
     rooms = { lounge: { dmitri: deviceOf("dmitri") } };
     await endUnencryptedCalls();

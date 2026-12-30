@@ -24,6 +24,9 @@ interface VoicePanelProps {
   connection: VoiceConnection;
 }
 
+/** Whether a device that is not a member's may still have the keys to the call: a note then says so, and the room does not say the opposite. */
+const othersMayHaveKeys = ({ lingering, held }: VoiceConnection) => lingering || held === "owed_removal" || held === "uncertified_device";
+
 /** The sentence for a problem the connection ran into. */
 export function useProblemText() {
   const { t, err } = useI18n();
@@ -189,7 +192,7 @@ export default function VoicePanel({ serverId, channel, channels, voice, members
         {joined && connection.encrypted && (
           <p className="voice-note voice-secured">
             <Icon name="lock" size={14} />
-            <span>{t.voice.encrypted}</span>
+            <span>{othersMayHaveKeys(connection) ? t.voice.encryptedOnly : t.voice.encrypted}</span>
           </p>
         )}
         {here && notes.unlisted && (

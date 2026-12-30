@@ -236,7 +236,11 @@ describe("the media client behind the voice interface", () => {
     it("rejects in a browser that cannot make calls, without making a room", async () => {
       kit.supported.value = false;
       const transport = createLiveKitTransport(handlersFake());
-      await expect(transport.connect("wss://voice.example.test", "tok-1", encryption)).rejects.toThrow("cannot make calls");
+      // By the name the interface answers with "use another browser": without it the person was told to check their connection
+      await expect(transport.connect("wss://voice.example.test", "tok-1", encryption)).rejects.toMatchObject({
+        name: "EncryptionUnsupportedError",
+        message: expect.stringContaining("cannot make calls"),
+      });
       expect(kit.FakeRoom.made).toHaveLength(0);
     });
 

@@ -26,12 +26,27 @@ declare global {
 // Every peer connection the page makes, for what it negotiated and for the number its sound goes out under
 const peers: RTCPeerConnection[] = [];
 const NativePeer = window.RTCPeerConnection;
-window.RTCPeerConnection = class extends NativePeer {
-  constructor(configuration?: RTCConfiguration) {
-    super(configuration);
-    peers.push(this);
-  }
-};
+// A browser without calls has none, and the page is shown as the person there would see it
+if (NativePeer) {
+  window.RTCPeerConnection = class extends NativePeer {
+    constructor(configuration?: RTCConfiguration) {
+      super(configuration);
+      peers.push(this);
+    }
+  };
+}
+
+// Every microphone the browser has handed out, to see that it was asked for and that it is let go of
+const microphones: MediaStreamTrack[] = [];
+const devices = navigator.mediaDevices;
+if (devices) {
+  const ask = devices.getUserMedia.bind(devices);
+  devices.getUserMedia = async (constraints) => {
+    const stream = await ask(constraints);
+    microphones.push(...stream.getAudioTracks());
+    return stream;
+  };
+}
 
 const person = personOf(document.cookie);
 const me = PEOPLE[person];
@@ -48,12 +63,40 @@ async function outgoing() {
   return null;
 }
 
+/** The microphone gives silence, or sound again, while it stays open: a browser's own fake one is a tone that never pauses. */
+async function silent(on: boolean) {
+  for (const peer of peers) for (const { track } of peer.getSenders?.() ?? []) if (track?.kind === "audio") track.enabled = !on;
+}
+
+/**
+ * Breaks what puts the encryption on a sender, the way it can break in a browser that does it by a script transform. The page's own
+ * code is not touched: `transform` is a browser that fails to make one, `chrome` one that gives itself out for Chrome, so that the
+ * library reaches for a way that this browser does not have.
+ */
+function sabotage(how: "transform" | "chrome") {
+  if (how === "chrome") {
+    const agent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36";
+    Object.defineProperty(navigator, "userAgent", { configurable: true, get: () => agent });
+    return;
+  }
+  const Native = window.RTCRtpScriptTransform;
+  window.RTCRtpScriptTransform = class extends Native {
+    constructor(worker: Worker, options?: { kind?: string }, transfer?: Transferable[]) {
+      if (options?.kind === "encode") throw new Error("no transform for a sender (the check's doing)");
+      super(worker, options, transfer);
+    }
+  };
+}
+
+/** What every page answers: how many microphones it was given, and how many are still open. */
+const common = { outgoing, silent, sabotage, microphones: () => ({ given: microphones.length, open: microphones.filter((track) => track.readyState === "live").length }) };
+
 // ---- a member's page ----
 
 function member() {
   const inPath = /^\/servers\/[^/]+\/([^/?]+)/.exec(window.location.pathname)?.[1];
   const everyone = Object.values(PEOPLE).map(({ id, name }) => ({ id, name, avatarId: null }));
-  window.check = { outgoing };
+  window.check = common as Window["check"];
   createRoot(document.getElementById("root")!).render(
     <I18nProvider lang="en">
       <DebugProvider>
@@ -106,6 +149,8 @@ function tools() {
   /** Frames taken from the call as they were sent, and whether they are being sent again. */
   let recorded: Uint8Array<ArrayBuffer>[] = [];
   let playing = false;
+  /** Whether the library said of any connection here that its sound would not be protected. */
+  let refused = false;
 
   /** A room that keeps count of whom it hears, by the sound that comes out. */
   const open = async (options: object, onTrack?: (track: RemoteTrack, from: string, at: number) => void) => {
@@ -117,6 +162,9 @@ function tools() {
     const meter = createSpeakingMeter((userId, speaking) => {
       if (speaking) heard[at].add(userId);
     });
+    room.on(RoomEvent.EncryptionError, (error) => {
+      if (error.name === "UnprotectedCallError") refused = true;
+    });
     room.on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
       onTrack?.(track, participant.identity, at);
       // A remote track gives sound to a meter only while an element plays it
@@ -127,12 +175,15 @@ function tools() {
   };
 
   window.check = {
-    /** This person's device, set up and asking into the server's group; true once it is in. */
+    ...common,
+    /** This person's device, set up unless this browser has it already, and asking into the server's group; true once it is in. */
     device: async () => {
       if (!client) {
         client = await E2eeClient.open({ enabled: true, profile: me.id });
-        await client.beginSetup();
-        await client.completeSetup(true);
+        if (client.state === "setup") {
+          await client.beginSetup();
+          await client.completeSetup(true);
+        }
       }
       return (await client.channels.open(SERVER, { members: Object.values(PEOPLE).map(({ id }) => id), closed: [] })).joined;
     },
@@ -240,6 +291,7 @@ function tools() {
       heard[at].clear();
       return names;
     },
+    refused: () => refused,
     connected: (at: number) => rooms[at].state === "connected",
     close: (at: number) => rooms[at].disconnect(),
   } as Window["check"];

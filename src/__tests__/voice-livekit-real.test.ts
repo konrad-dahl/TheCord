@@ -68,13 +68,16 @@ describe("the patch on the installed media client", () => {
     });
   });
 
-  it("is the whole of it: five changes in the frame cryptor's worker, nine in the client", () => {
+  it("is the whole of it: eight changes in the frame cryptor's worker, nine in the client", () => {
     const expected: [string, RegExp][] = [
       ["dist/livekit-client.e2ee.worker.mjs", /a frame is never sent unencrypted/],
       ["dist/livekit-client.e2ee.worker.mjs", /a frame the server calls unencrypted is dropped/],
       ["dist/livekit-client.e2ee.worker.mjs", /a frame without one is not sent/],
       ["dist/livekit-client.e2ee.worker.mjs", /wasHeard\(this\.participantIdentity, nonce\)/],
       ["dist/livekit-client.e2ee.worker.mjs", /function wasHeard\(/],
+      ["dist/livekit-client.e2ee.worker.mjs", /isVideoFrame\(encodedFrame\) \? body : fillSound\(body\)/],
+      ["dist/livekit-client.e2ee.worker.mjs", /decodedFrame\.data = emptySound\(/],
+      ["dist/livekit-client.e2ee.worker.mjs", /function fillSound\(/],
       ["dist/livekit-client.esm.mjs", /sealAudioSdp\(sdpParsed, true\)/],
       ["dist/livekit-client.esm.mjs", /sealAudioSdp\(sdpParsed, false\)/],
       ["dist/livekit-client.esm.mjs", /function sealAudioSdp\(/],
@@ -85,7 +88,7 @@ describe("the patch on the installed media client", () => {
       ["dist/livekit-client.esm.mjs", /nothing encrypts what the microphone sends/],
       ["dist/livekit-client.esm.mjs", /What fails leaves the sender unmarked/],
     ];
-    expect(expected).toHaveLength(14);
+    expect(expected).toHaveLength(17);
     for (const [file, mark] of expected) {
       expect(hunks.some((hunk) => hunk.file === file && mark.test(hunk.added)), `${file} ${mark}`).toBe(true);
     }

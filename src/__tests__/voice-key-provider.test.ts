@@ -501,6 +501,30 @@ describe.each(["encoded streams", "script transform"] as const)("the keys of an 
       expect(await send(speech, { timestamp: 0 })).not.toBeNull();
     });
 
+    // Firefox does not hold Opus to one rate: a silence came out as 3 bytes and speech as about 120, which the media server can tell apart
+    it("sends frames of one size, whatever the size of the sound in them, and plays them as they were", async () => {
+      const { send, hear } = await pair();
+      const sizes = new Set<number>();
+      for (const length of [2, 3, 16, 103, 120, 121, 200]) {
+        const sound = Uint8Array.from({ length }, (_, i) => (i === 0 ? 0x78 : (i * 7) % 256));
+        const sent = (await send(sound))!;
+        sizes.add(sent.length);
+        // The byte that says how the sound was coded stays as it was: the media server and the listener's browser read it
+        expect(sent[0]).toBe(0x78);
+        expect(await hear(sent), `${length} bytes`).toEqual(sound);
+      }
+      expect([...sizes]).toHaveLength(1);
+    });
+
+    it("sends a frame that is larger than that whole, in the next size up", async () => {
+      const { send, hear } = await pair();
+      const large = Uint8Array.from({ length: 1_000 }, (_, i) => (i === 0 ? 0x78 : i % 251));
+      const [usual, sent] = [(await send(speech))!, (await send(large))!];
+      expect(sent.length).toBeGreaterThan(usual.length);
+      expect(sent.length).toBe((await send(large.slice(0, 999)))!.length);
+      expect(await hear(sent)).toEqual(large);
+    });
+
     it("sends nothing before it has a key", async () => {
       const alice = await device("alice");
       const send = pipe(alice.worker, "encode", "alice");

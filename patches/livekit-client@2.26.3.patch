@@ -1,5 +1,5 @@
 diff --git a/dist/livekit-client.e2ee.worker.mjs b/dist/livekit-client.e2ee.worker.mjs
-index dcb80d45d93e316ca50a0aa043939ed636cd7b2b..2aeff3f9acac5528c815baf46b0abd41f78a1a17 100644
+index dcb80d45d93e316ca50a0aa043939ed636cd7b2b..1ec187895dbaf6860e043371f156e5eed8930796 100644
 --- a/dist/livekit-client.e2ee.worker.mjs
 +++ b/dist/livekit-client.e2ee.worker.mjs
 @@ -7104,8 +7104,8 @@ class FrameCryptor extends BaseFrameCryptor {
@@ -25,7 +25,22 @@ index dcb80d45d93e316ca50a0aa043939ed636cd7b2b..2aeff3f9acac5528c815baf46b0abd41
        if (encryptionKey) {
          let iv = this.makeIV((_a = encodedFrame.getMetadata().synchronizationSource) !== null && _a !== void 0 ? _a : -1, encodedFrame.timestamp);
          let frameInfo = this.getUnencryptedBytes(encodedFrame);
-@@ -7246,8 +7251,8 @@ class FrameCryptor extends BaseFrameCryptor {
+@@ -7144,11 +7149,13 @@ class FrameCryptor extends BaseFrameCryptor {
+           const ppsId = frameInfo.requiresNALUProcessing ? parseH264IdrPpsId(new Uint8Array(encodedFrame.data, sliceStart)) : null;
+           let cipherText;
+           for (let attempt = 1;; attempt++) {
++            // Changed by TheCord: sound is filled up to one size first
++            const body = new Uint8Array(encodedFrame.data, frameInfo.unencryptedBytes);
+             cipherText = yield crypto.subtle.encrypt({
+               name: ENCRYPTION_ALGORITHM,
+               iv,
+               additionalData: frameHeader
+-            }, encryptionKey, new Uint8Array(encodedFrame.data, frameInfo.unencryptedBytes));
++            }, encryptionKey, isVideoFrame(encodedFrame) ? body : fillSound(body));
+             if (ppsId === null || attempt === MAX_PPS_ID_ENCRYPT_ATTEMPTS) {
+               break;
+             }
+@@ -7246,8 +7253,8 @@ class FrameCryptor extends BaseFrameCryptor {
          return;
        }
        if (!encryptionEnabled) {
@@ -36,7 +51,7 @@ index dcb80d45d93e316ca50a0aa043939ed636cd7b2b..2aeff3f9acac5528c815baf46b0abd41
        }
        if (isFrameServerInjected(encodedFrame.data, this.sifTrailer)) {
          encodedFrame.data = encodedFrame.data.slice(0, encodedFrame.data.byteLength - this.sifTrailer.byteLength);
-@@ -7267,8 +7272,13 @@ class FrameCryptor extends BaseFrameCryptor {
+@@ -7267,9 +7274,16 @@ class FrameCryptor extends BaseFrameCryptor {
        }
        if (this.keys.getKeySet(keyIndex)) {
          try {
@@ -48,12 +63,31 @@ index dcb80d45d93e316ca50a0aa043939ed636cd7b2b..2aeff3f9acac5528c815baf46b0abd41
 +            return;
 +          }
            if (decodedFrame) {
++            // Changed by TheCord: what fillSound put after the sound is taken off
++            if (!isVideoFrame(decodedFrame)) decodedFrame.data = emptySound(decodedFrame.data, UNENCRYPTED_BYTES.audio);
              return controller.enqueue(decodedFrame);
            }
-@@ -8060,6 +8070,46 @@ function emitRatchetedKeys(ratchetResult, participantIdentity, keyIndex) {
+         } catch (error) {
+@@ -8060,6 +8074,62 @@ function emitRatchetedKeys(ratchetResult, participantIdentity, keyIndex) {
    };
    postMessage(msg);
  }
++// Changed by TheCord: every frame of sound is encrypted at one size, so that its size says nothing of speech and silence. Opus is asked
++// for one rate as well (sealAudioSdp in the client), which Chromium keeps to and Firefox does not. After the sound come zeros and, in
++// the last two bytes, the length of the sound. A frame that does not fit takes the next multiple of the size.
++const SOUND_SIZE = 256;
++function fillSound(sound) {
++  const filled = new Uint8Array(Math.ceil((sound.byteLength + 2) / SOUND_SIZE) * SOUND_SIZE);
++  filled.set(sound);
++  new DataView(filled.buffer).setUint16(filled.byteLength - 2, sound.byteLength);
++  return filled;
++}
++function emptySound(data, headerLength) {
++  const end = data.byteLength - 2;
++  const length = end < headerLength ? -1 : new DataView(data).getUint16(end);
++  if (length < 0 || headerLength + length > end) throw new Error('a frame of sound that says it is longer than it is');
++  return data.slice(0, headerLength + length);
++}
 +// Changed by TheCord: a frame is played once. For each stream of a sender (the first 4 bytes of the nonce) this keeps the timestamps
 +// (the next 4) heard in the last REPLAY_WINDOW, and refuses one it has, or one older than them. The window is far wider than what a
 +// network puts out of order, and a lost frame is only one that is not kept. A stream silent for REPLAY_FORGET_MS starts afresh, since
@@ -98,7 +132,7 @@ index dcb80d45d93e316ca50a0aa043939ed636cd7b2b..2aeff3f9acac5528c815baf46b0abd41
    sifTrailer = trailer;
    cryptorsByOperation.decode.forEach(c => {
 diff --git a/dist/livekit-client.esm.mjs b/dist/livekit-client.esm.mjs
-index c3d05d7ecbc16937f4be4db27d2dac3a7c9b89a8..ca1ae19b86cf690b3c3c0a8ef9bbf71a320905d2 100644
+index c3d05d7ecbc16937f4be4db27d2dac3a7c9b89a8..9f13e3daf6d17e2bf86591266116a8027a0dff1f 100644
 --- a/dist/livekit-client.esm.mjs
 +++ b/dist/livekit-client.esm.mjs
 @@ -20657,6 +20657,8 @@ class PCTransport extends eventsExports.EventEmitter {

@@ -74,7 +74,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
 
     const body = await readOptionalBody(req, voiceJoinSchema);
     if (!body.ok) {
-      return NextResponse.json({ error: "Calls are end-to-end encrypted: reload the page to join", code: "end_to_end_required" }, { status: 409 });
+      return NextResponse.json({ error: "Calls are end-to-end encrypted: reload the page, accept the update if you are asked, and join again", code: "end_to_end_required" }, { status: 409 });
     }
     const { deviceId } = body.data;
     // One answer for a revoked device, another person's and one outside the group: an id tells nothing

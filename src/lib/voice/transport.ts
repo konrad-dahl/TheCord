@@ -50,7 +50,7 @@ export interface VoiceTransportHandlers {
 export interface VoiceTransport {
   /**
    * Connect to the room the token is for. Rejects when the media server cannot be reached or refuses the token,
-   * in a browser that cannot encrypt the sound (an error named `EncryptionUnsupportedError`) and
+   * in a browser that cannot make calls or cannot encrypt their sound (an error named `EncryptionUnsupportedError`) and
    * when the sound would not be protected, for one because the server gave this connection another name than this person's
    * (`UnprotectedCallError`). It never goes on without encryption, and rejects when it is given none.
    */

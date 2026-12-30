@@ -8,7 +8,8 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Security
 
-- Calls are end-to-end encrypted, always. The sound is locked on the speaker's device with keys from the server's encrypted group, and our voice server passes on packets it cannot open. The client makes no other kind of call whatever the server tells it, the server lets nobody join without the encryption, and the room shows that the call is encrypted. Every member of a server has the keys to its calls, joined or not ([how it works, and its limits](docs/architecture.md#encrypted-calls)). Calls that run when this version starts end, and are joined again from a page that has been reloaded.
+- Calls are end-to-end encrypted, always. The sound is locked on the speaker's device with keys from the server's encrypted group, and our voice server passes on packets it cannot open. The client makes no other kind of call whatever the server tells it, the server lets nobody join without the encryption, and the room shows that the call is encrypted. Every member of a server has the keys to its calls, joined or not ([how it works, and its limits](docs/architecture.md#encrypted-calls)). Calls that run when this version starts end, and are joined again from a page that has been reloaded and has taken the update.
+- Every packet of sound in a call has the same size, so that its size does not show who is speaking.
 - When somebody is removed from a server, a call there goes over to a new key at once, and a device that has no new key within two seconds closes its microphone and says why.
 - A person in a call is told, wherever in the app they are reading, when somebody is connected without being on the list of the call.
 - A browser can only be subscribed to push alerts at the push service of Google, Mozilla, Apple or Microsoft. Any public https host was accepted before, so a person could choose where the server sent a request.
@@ -21,6 +22,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- A browser that cannot make calls at all is told to use another one. It was told to check the connection.
 - A tester who is taken off the list while the beta is closed can still download their data and delete it, from the settings address.
 - The data export also holds your devices, the names of your passkeys, the addresses push alerts go to and the invites you made.
 - The five starter pictures are no longer served or part of the signed build, four database indexes that repeated a unique key are gone, and a live event is written once however many connections it goes to.

@@ -2216,6 +2216,8 @@ const en = {
     soundBlocked: "Your browser is holding back the sound.",
     enableSound: "Turn on sound",
     encrypted: "End-to-end encrypted. Only the members of this server have the keys to this call.",
+    /** Beside a note that somebody else may still have the keys. */
+    encryptedOnly: "End-to-end encrypted.",
     /** The page was given no keys for calls, and there is no call without them. */
     notEncrypted: "Calls are always end-to-end encrypted, and this page has no keys for one. Reload the page and try again.",
     needsDevice: "Calls here are end-to-end encrypted, and this browser is not set up for that yet. Open a text channel, follow the steps there, and then join.",
@@ -3398,6 +3400,7 @@ const sv: Dict = {
     soundBlocked: "Webbläsaren håller tillbaka ljudet.",
     enableSound: "Starta ljudet",
     encrypted: "End-to-end-krypterat. Bara serverns medlemmar har nycklarna till samtalet.",
+    encryptedOnly: "End-to-end-krypterat.",
     notEncrypted: "Samtal är alltid end-to-end-krypterade, och den här sidan har inga nycklar till något. Ladda om sidan och försök igen.",
     needsDevice: "Samtalen här är end-to-end-krypterade och den här webbläsaren är inte inställd för det än. Öppna en textkanal, följ stegen där och gå sedan med.",
     notInGroup: "Samtalen här är end-to-end-krypterade och den här enheten har inte släppts in än. Den släpps in när en ägare eller en moderator öppnar servern. Försök igen efter det.",
@@ -3521,7 +3524,7 @@ const svErrors: Record<string, string> = {
   "Private channels are not available yet on an encrypted server": "Privata kanaler finns inte än på en krypterad server",
   "Private channels are closed for new messages on an encrypted server for now. Write in a public channel instead.": "Privata kanaler är tills vidare stängda för nya meddelanden på en krypterad server. Skriv i en offentlig kanal i stället.",
   "This is not a voice channel": "Det här är ingen röstkanal",
-  "Calls are end-to-end encrypted: reload the page to join": "Samtalen är end-to-end-krypterade: ladda om sidan för att gå med",
+  "Calls are end-to-end encrypted: reload the page, accept the update if you are asked, and join again": "Samtalen är end-to-end-krypterade: ladda om sidan, godkänn uppdateringen om du blir tillfrågad och gå med igen",
   "Voice is not available in private channels on an encrypted server yet": "Det går inte att prata i privata kanaler på en krypterad server än",
   "You are not in this voice channel": "Du är inte i den här röstkanalen",
   "That member is not in a voice channel": "Medlemmen är inte i någon röstkanal",

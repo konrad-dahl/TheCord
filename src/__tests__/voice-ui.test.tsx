@@ -826,6 +826,7 @@ describe("voice in the browser", () => {
         const sentence = dictionary[lang].voice.held[blocked];
         expect(container.querySelector(".voice-footer")!.textContent).toContain(sentence);
         expect(container.querySelector(".voice-dock-status")!.textContent).toBe(dictionary[lang].voice.micHeld);
+        expect(text()).not.toContain(dictionary[lang].voice.encrypted);
         // It is not the browser that refused
         expect(text()).not.toContain(dictionary[lang].voice.microphone);
 
@@ -846,6 +847,9 @@ describe("voice in the browser", () => {
         device.lingering = true;
         await device.tell({ type: "removal" });
         expect(text()).toContain(notice);
+        // The room does not say beside it that only the members have the keys
+        expect(text()).not.toContain(dictionary[lang].voice.encrypted);
+        expect(text()).toContain(dictionary[lang].voice.encryptedOnly);
         expect(mic()).toBe(true);
         expect(media.last().setMicrophone).not.toHaveBeenCalledWith(false);
         expect(seen.connection.held).toBeNull();
@@ -853,6 +857,7 @@ describe("voice in the browser", () => {
         device.lingering = undefined;
         await device.moveTo(device.epoch + 1);
         expect(text()).not.toContain(notice);
+        expect(text()).toContain(dictionary[lang].voice.encrypted);
         await click(buttonByText(dictionary[lang].voice.leave));
       }
     });

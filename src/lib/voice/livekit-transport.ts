@@ -41,6 +41,8 @@ const RESTARTED = "restarted" as TrackEvent.Restarted;
 const SENDER_CREATED = "localSenderCreated" as ParticipantEvent.LocalSenderCreated;
 /** The name of the error the patched library reports when it would send sound that nothing protects. */
 const UNPROTECTED = "UnprotectedCallError";
+/** The name of the error in a browser that cannot make these calls at all. */
+const UNSUPPORTED = "EncryptionUnsupportedError";
 
 const named = (name: string, message: string) => Object.assign(new Error(message), { name });
 
@@ -126,9 +128,9 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
       const kit = await import("livekit-client");
       // Left while the library loaded
       if (closed) throw new Error("The connection was closed before it started");
-      if (!kit.isBrowserSupported()) throw new Error("This browser cannot make calls");
-
-      if (!kit.isE2EESupported()) throw named("EncryptionUnsupportedError", "This browser cannot make encrypted calls");
+      // Both are the browser's own lack, and the person is told to use another one
+      if (!kit.isBrowserSupported()) throw named(UNSUPPORTED, "This browser cannot make calls");
+      if (!kit.isE2EESupported()) throw named(UNSUPPORTED, "This browser cannot make encrypted calls");
       const { VoiceKeyProvider } = await import("./key-provider");
       if (closed) throw new Error("The connection was closed before it started");
       keys = new VoiceKeyProvider(own);

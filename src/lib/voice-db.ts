@@ -113,7 +113,8 @@ export async function closeRooms(channelIds: string[]): Promise<void> {
 /**
  * Ends every connection to this app's rooms that names no device: it was let in by a version of the app that did not encrypt
  * calls, and what it hears and says is open to the media server. A connection to an encrypted call always names one, so the
- * calls that run on through a restart are left alone.
+ * calls that run on through a restart are left alone. One that cannot be ended does not keep the others: they are ended first,
+ * and then it rejects, so that it is tried again.
  */
 export async function endUnencryptedCalls(): Promise<void> {
   const config = readVoiceConfig();
@@ -121,14 +122,25 @@ export async function endUnencryptedCalls(): Promise<void> {
   const channels = await prisma.channel.findMany({ where: { kind: "VOICE" }, select: { id: true, serverId: true } });
   if (channels.length === 0) return;
   const serverOf = new Map(channels.map((channel) => [channel.id, channel.serverId]));
+  const failures: unknown[] = [];
+  const failed = (error: unknown) => void failures.push(error);
   for (const room of await openRooms(config, [...serverOf.keys()])) {
-    for (const { identity, deviceId } of await connectionsIn(config, room)) {
+    const connections = await connectionsIn(config, room).catch((error) => {
+      failed(error);
+      return [];
+    });
+    for (const { identity, deviceId } of connections) {
       if (deviceId || !identity) continue;
-      const { count } = await prisma.voiceParticipant.deleteMany({ where: { userId: identity, channelId: room } });
-      if (count > 0) publish(serverOf.get(room)!, { type: "voice.left", channelId: room, userId: identity, audience: await channelAudience(room) });
-      await removeParticipant(config, room, identity);
+      try {
+        const { count } = await prisma.voiceParticipant.deleteMany({ where: { userId: identity, channelId: room } });
+        if (count > 0) publish(serverOf.get(room)!, { type: "voice.left", channelId: room, userId: identity, audience: await channelAudience(room) });
+      } catch (error) {
+        failed(error);
+      }
+      await removeParticipant(config, room, identity).catch(failed);
     }
   }
+  if (failures.length > 0) throw new AggregateError(failures, `${failures.length} unencrypted connections could not be ended`);
 }
 
 const SWEEP_RETRY_MIN_MS = 5_000;

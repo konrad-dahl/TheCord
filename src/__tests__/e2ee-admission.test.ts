@@ -1718,6 +1718,41 @@ describe("the owner, on the device of a moderator who came after them", () => {
     void dave;
   });
 
+  it("has nobody let in on what an identity they have replaced said, once the moderator confirms the new one", async () => {
+    const { alice, bob, carol } = await world();
+    roleOf("carol", "MODERATOR");
+    says("dave");
+    await person("dave");
+    const decides = async (owner: Person) => {
+      const [shown] = await owner.engine.people.waiting(S, { members: [D] });
+      await owner.engine.people.approve(S, D, shown.key!);
+      await owner.engine.people.tell(S, groupId());
+      await bob.engine.channels.receive(S);
+    };
+    await decides(alice);
+    // She starts over, and it is Carol who lets the new identity in
+    const fresh = { ...alice, browser: newBrowser() };
+    fresh.engine = await tab("alice", fresh.browser);
+    await fresh.engine.open();
+    await fresh.engine.beginSetup();
+    Object.assign(fresh, await fresh.engine.completeSetup({ acknowledged: true }));
+    for (const p of [bob, carol]) await p.engine.forgetKeys();
+    await carol.engine.applyRemovals(groupId());
+    await open(fresh);
+    expect(await press(carol, A)).toEqual({ inside: true });
+    expect((await open(fresh)).joined).toBe(true);
+    await bob.engine.acceptKeyChange(A);
+    await bob.engine.channels.receive(S);
+    const [owner] = await asks(bob);
+    expect(owner.key).toBe((await fresh.engine.ownIdentity()).key);
+    await bob.engine.people.approve(S, A, owner.key!);
+    expect((await bob.engine.applicant(groupId(), D))!.may).toBe(false);
+    await expect(bob.engine.addDevices(groupId(), D)).rejects.toMatchObject({ name: "NotApprovedError" });
+    // What she says with the identity he confirmed does count
+    await decides(fresh);
+    expect((await bob.engine.applicant(groupId(), D))!.may).toBe(true);
+  });
+
   it("gains nothing by the server's word alone: a member it calls the owner lets nobody in, a device of their own neither", async () => {
     const { alice, bob, carol } = await world();
     roleOf("alice", "GUEST");

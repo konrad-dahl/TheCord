@@ -45,6 +45,8 @@ Encryption hides what you say. It does not hide everything, and some of it is st
 - **Older messages can still be readable.** What was written before the encryption was switched on stays readable to the server until that group's owner [clears it](docs/security/legacy-purge.md).
 - **The server knows who and when.** It sees which groups exist, who is in them, who is in a call, when something is sent and roughly how big it is. [The full list](docs/security/server-visible-data.md) is public.
 - **A web page has a limit.** Whoever controls a web server could try to send altered code to a visitor. The checks above exist to make that visible, and [this page](docs/security/web-client-limit.md) says honestly how far they reach.
+- **Whoever runs the server can lie about who somebody is.** So an owner or a moderator lets each person in by comparing twenty digits with them. Skip the comparison and you trust our word for the name. [What a hostile server could still do](docs/security/threat-model.md#what-a-hostile-server-can-still-do-with-the-published-code) is written down.
+- **A stolen device keeps your identity key.** Removing it is not enough: [start over with a new identity](docs/security/lost-keys.md).
 - **Lost keys are gone.** Lose every device and [your history is lost](docs/security/lost-keys.md); lose your recovery key too and your identity is gone. Nobody can restore either, and that includes us.
 
 The [threat model](docs/security/threat-model.md) goes through who might attack, what each of them would get, and what no design can promise.

@@ -12,8 +12,11 @@ A recovery path that lets the server help (a copy of the key, a reset the operat
 |---|---|---|
 | Message history | Gone. It was stored on the lost devices, sealed, and no copy exists anywhere else | Kept on the devices that remain. With the recovery key and no device left it is gone too: the key restores your identity, not your messages |
 | Identity (the key that proves who you are to your contacts) | Gone. You can start over with a new one; every contact is warned that your key changed and has to accept it | Restored with the recovery key: same identity, same safety numbers, no warning to contacts |
+| Your place in a server's encrypted group | An owner or a moderator lets your new identity in | If a device of yours is still in it, a new one is added without a press. If none is, an owner or a moderator lets you in again, with the same digits as before |
 | Account, memberships, roles | Kept. They belong to your sign-in, not to the keys | Kept |
 | Messages others sent you | Others still have theirs; yours cannot be re-sent to you | Kept on the devices that remain |
+
+**A device that was stolen is another matter than one that was lost.** Your identity key is on it, and removing the device does not take the key off. Start over with a new identity then, although you have other devices: open TheCord in another browser, or clear the browser's data for TheCord, and choose to start over. Your contacts are warned, and each server has to let you in again.
 
 A new device starts empty. For direct messages you can ask it to fetch your history from a device of yours that has it, and only you can approve that, on that device.
 

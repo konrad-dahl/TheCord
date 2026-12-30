@@ -374,6 +374,18 @@ describe("a decision carried out by another", () => {
     expect((await alice.engine.people.waiting(S, { members: [D] })).map((a) => a.userId)).toEqual([D]);
   });
 
+  it("counts for the server it names and no other, though it was said in this one's group", async () => {
+    const { alice, bob } = await world();
+    says("dave");
+    const dave = await person("dave");
+    const epoch = (await alice.engine.groups()).find((g) => g.groupId === groupId())!.epoch;
+    const body = encodeBody({ k: "admit", server: S2, epoch, people: [{ user: D, key: (await dave.engine.ownIdentity()).key }], ts: Date.now() });
+    const { signature } = await alice.engine.attest(groupId(), body);
+    await alice.engine.send(groupId(), sealEnvelope(A, body, signature));
+    await bob.engine.channels.receive(S);
+    await expect(bob.engine.addDevices(groupId(), D)).rejects.toMatchObject({ name: "NotApprovedError" });
+  });
+
   it("lapses when nobody has carried it out in time", async () => {
     const { bob } = await decided();
     await bob.engine.channels.receive(S);
@@ -801,6 +813,66 @@ describe("a restart of the group", () => {
     lies = null;
     expect(rows().e2eeMessage.rows.filter((m) => m.groupId === next)).toEqual([]);
     void mallory;
+  });
+
+  /** `by` says that somebody was let in, in signed words that go out whatever their device makes of the group. */
+  async function vouch(by: Person, user: string, key: string) {
+    const epoch = (await by.engine.groups()).find((g) => g.groupId === groupId())!.epoch;
+    const body = encodeBody({ k: "admit", server: S, epoch, people: [{ user, key }], ts: Date.now() });
+    const { signature } = await by.engine.attest(groupId(), body);
+    const spy = vi.spyOn(by.engine as unknown as { unverifiedMembers: () => Promise<string[]> }, "unverifiedMembers").mockResolvedValue([]);
+    expect(await by.engine.send(groupId(), sealEnvelope(by.id, body, signature))).not.toHaveProperty("queued");
+    spy.mockRestore();
+  }
+
+  it("is vouched for by nobody the devices do not know: not by the stranger, whom the server calls the owner", async () => {
+    const { alice, bob, carol } = await world();
+    const mallory = await takeover([alice, bob, carol]);
+    for (const p of [alice, bob, carol]) await open(p, [A, B, C]);
+    await vouch(mallory, D, (await mallory.engine.ownIdentity()).key);
+    await carol.engine.receive(groupId());
+    await saysNothing(carol);
+  });
+
+  it("is vouched for by an owner or a moderator only: a guest's word for the stranger opens nobody's chat", async () => {
+    const { alice, bob, carol } = await world();
+    const mallory = await takeover([alice, bob, carol]);
+    for (const p of [alice, bob, carol]) await open(p, [A, B, C]);
+    await vouch(carol, D, (await mallory.engine.ownIdentity()).key);
+    await bob.engine.receive(groupId());
+    await saysNothing(bob);
+  });
+
+  it("put in the place of the real one under the same id fools no device that had not noted yet who was in it", async () => {
+    const { carol } = await world();
+    await meta(carol, asBefore);
+    says("dave", "OWNER");
+    const dave = await person("dave");
+    // An attacker's module makes a group with the id of the real one, some epochs ahead, and welcomes Carol into it
+    const { loadModule } = await import("./e2ee-browser-fakes");
+    const Mls = await loadModule();
+    const [, state] = readFrames(await new Vault(dave.browser.keys).open("dave", (await dave.browser.store.read("dave"))!));
+    const forged = new Mls(state);
+    const gid = utf8(groupId());
+    forged.create_group(gid);
+    while (Number(forged.epoch(gid)) < 20) {
+      forged.commit(gid);
+      forged.merge_pending(gid);
+    }
+    const claimed = await new E2eeApi(routeFetch("dave")).claim(C, [carol.deviceId]);
+    const [, welcome] = readFrames(forged.add_members(gid, putFrames([fromB64u(claimed.devices[0].keyPackage)])));
+    forged.merge_pending(gid);
+    const epoch = BigInt(21);
+    rows().e2eeGroup.rows.find((g) => g.id === groupId())!.epoch = epoch;
+    rows().e2eeGroupMember.rows = rows().e2eeGroupMember.rows.filter((m) => m.groupId !== groupId());
+    for (const [deviceId, userId] of [[dave.deviceId, D], [carol.deviceId, C]]) rows().e2eeGroupMember.rows.push({ groupId: groupId(), deviceId, userId, addedEpoch: epoch, cursorSeq: BigInt(0), cursorEpoch: BigInt(0), createdAt: new Date() });
+    rows().e2eeWelcome.rows.push({ id: crypto.randomUUID(), groupId: groupId(), deviceId: carol.deviceId, epoch, welcome: Buffer.from(welcome), createdAt: new Date() });
+    // The app is started again: the welcome is what it meets first
+    carol.engine = await tab("carol", carol.browser);
+    await carol.engine.open();
+    await open(carol);
+    expect((await carol.engine.groups()).find((g) => g.groupId === groupId())!.epoch).toBe(21);
+    await saysNothing(carol);
   });
 
   it("asks an owner whose device knows nobody about everybody, one press each", async () => {

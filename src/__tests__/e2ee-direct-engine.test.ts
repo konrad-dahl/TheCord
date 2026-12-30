@@ -183,12 +183,16 @@ describe("a server that puts a third person in a conversation", () => {
     Object.assign(talk(), { userOneId: A, userTwoId: C });
     const { groupId } = await c.dm.open(CONVERSATION, A);
     Object.assign(talk(), before);
-    expect((await a.dm.open(CONVERSATION, B)).groupId).toBe(groupId);
-    await expect(a.dm.send(CONVERSATION, { text: "for Bob alone" })).rejects.toMatchObject({ name: "UnverifiedDeviceError" });
-    expect(db.current.tables.e2eeMessage.rows.filter((m) => m.groupId === groupId)).toEqual([]);
+    // Bob is not in it, so it is not their conversation. The server keeps to it, and Alice's device waits
+    expect(await a.dm.open(CONVERSATION, B)).toEqual({ groupId, joined: false });
+    await expect(a.dm.send(CONVERSATION, { text: "for Bob alone" })).rejects.toMatchObject({ name: "DirectMessageError" });
+    expect(db.current.tables.e2eeMessage.rows).toEqual([]);
     // and nothing of it goes out later
-    await a.dm.receive(CONVERSATION);
-    expect(db.current.tables.e2eeMessage.rows.filter((m) => m.groupId === groupId)).toEqual([]);
+    await a.dm.receive(CONVERSATION).catch(() => undefined);
+    await a.receive(groupId);
+    expect(db.current.tables.e2eeMessage.rows).toEqual([]);
+    // Nor is Bob let into it, where the operator's device would read what the two write
+    expect((await a.groups()).find((g) => g.groupId === groupId)!.devices).not.toContain((await b.whoami()).deviceId);
   });
 });
 

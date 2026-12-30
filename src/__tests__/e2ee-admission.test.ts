@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { people, session, type Who } from "./e2ee-helpers";
 import { bytes, newBrowser, openTab, provision, str, type Browser } from "./e2ee-browser-fakes";
-import { APPROVAL_DAYS } from "@/lib/e2ee/admission";
+import { APPROVAL_DAYS, mayEnter, type EntryFacts, type Known } from "@/lib/e2ee/admission";
 import { ApiError, E2eeApi } from "@/lib/e2ee/api";
 import { fromB64u, putFrames, readFrames, text, toB64u, utf8 } from "@/lib/e2ee/bytes";
 import { encodeBody, sealEnvelope } from "@/lib/e2ee/dm-protocol";
@@ -239,6 +239,31 @@ afterEach(() => {
 // Several real devices, each with a key derivation and a group: seconds on a loaded machine
 vi.setConfig({ testTimeout: 30_000 });
 
+describe("the rule by which a device adds somebody", () => {
+  const DAY = 86_400_000;
+  const seats: Record<string, string> = { [A]: "key-a", [B]: "key-b" };
+  const facts: EntryFacts = { me: A, now: 30 * DAY, admins: [B], seated: (id) => seats[id] };
+  const approved = (by: string, byKey: string, at = facts.now): Known => ({ key: "key-d", how: "approved", by, byKey, at });
+  const seated = (key: string | undefined) => ({ seated: () => key });
+  it.each<[string, Known | undefined, Partial<EntryFacts>, boolean]>([
+    ["nobody decided about", undefined, seated("key-d"), false],
+    ["this person approved", approved(A, "key-a"), {}, true],
+    ["this person approved with an identity they have replaced", approved(A, "key-old"), {}, false],
+    ["this person approved too long ago", approved(A, "key-a", facts.now - APPROVAL_DAYS * DAY - 1), {}, false],
+    ["a moderator in the group approved", approved(B, "key-b"), {}, true],
+    ["somebody approved who is a moderator no more", approved(B, "key-b"), { admins: [] }, false],
+    ["a moderator approved who is out of the group", approved(B, "key-b"), seated(undefined), false],
+    ["a moderator approved with another identity than they are in with", approved(B, "key-old"), {}, false],
+    ["was let in and has a device in the group", { key: "key-d", how: "in" }, seated("key-d"), true],
+    ["was let in and has none in it", { key: "key-d", how: "in" }, {}, false],
+    ["was let in and is in it with another identity", { key: "key-d", how: "in" }, seated("key-x"), false],
+    ["was only found in the group", { key: "key-d", how: "told" }, seated("key-d"), false],
+  ])("for one who (or whom): %s", (_, known, over, enters) => {
+    expect(mayEnter(D, known, "key-d", { ...facts, ...over })).toBe(enters);
+    expect(mayEnter(D, known, "key-other", { ...facts, ...over })).toBe(false);
+  });
+});
+
 describe("a server that names a member nobody approved", () => {
   it("gets nobody in, by any of the ways a device adds people, and what is written stays unread", async () => {
     const { alice, bob } = await world();
@@ -326,6 +351,9 @@ describe("the identity that was approved", () => {
       expect((await open(admin, [A, B, C, D])).skipped).toEqual([D]);
     }
     expect((await alice.engine.people.waiting(S, { members: [D] }))[0]).toMatchObject({ changed: true });
+    // Taking the new key for a contact's, as the direct messages offer, lets nobody in here
+    await alice.engine.acceptKeyChange(D);
+    await expect(alice.engine.addDevices(groupId(), D)).rejects.toMatchObject({ name: "NotApprovedError" });
   });
 
   it("tells an attacker who asks first, under the same name, from the person: their digits differ, and letting one in lets in one", async () => {
@@ -879,15 +907,19 @@ describe("a group that is not the server's, named as the server's", () => {
     expect(await opens(dave, "a secret", made)).toBe(false);
   });
 
-  it("is refused when this device made it for a conversation, and the other person took it out there and let it in again", async () => {
+  it("is refused when this device made it for a conversation, and was taken out there and let in again", async () => {
     const { alice } = await world();
     says("dave");
     const dave = await person("dave");
     const made = await conversation(alice, D);
-    await dave.engine.dm.open("conv1", A);
-    await dave.engine.removeDevices(made, [alice.deviceId]);
+    // Her laptop is in the conversation as well, and takes this device out and in
+    const laptop = await further(alice);
+    await alice.engine.dm.open("conv1", D);
+    expect((await laptop.engine.joinWelcomesNow()).map((g) => g.groupId)).toContain(made);
+    await laptop.engine.removeDevices(made, [alice.deviceId]);
     await alice.engine.receive(made);
-    await dave.engine.addDevices(made, A);
+    expect((await alice.engine.groups()).find((g) => g.groupId === made)).toMatchObject({ removed: true });
+    await laptop.engine.addDevices(made, A);
     expect((await alice.engine.joinWelcomesNow()).find((g) => g.groupId === made)).toMatchObject({ removed: false, serverId: null });
     name(made);
     await expect(open(alice, [A, B, C, D])).rejects.toThrow(/group of another server/);
@@ -1292,6 +1324,30 @@ describe("what every member can see", () => {
   });
 });
 
+describe("somebody whom a device of the version before let in", () => {
+  it("is no more than found there on a moderator's device that came later, and what that one says makes them no more on the owner's", async () => {
+    const { alice, bob } = await world();
+    says("dave");
+    await person("dave");
+    obedient(bob);
+    await bob.engine.addDevices(groupId(), D);
+    const eve = await stranger();
+    rows().member.rows.find((m) => m.userId === eve.id)!.role = "MODERATOR";
+    await press(alice, eve.id);
+    expect((await open(eve)).joined).toBe(true);
+    await eve.engine.channels.receive(S);
+    const laptop = await further(eve);
+    await laptop.engine.requestJoin(groupId());
+    expect((await eve.engine.channels.admit(S)).added).toEqual([laptop.deviceId]);
+    await eve.engine.people.tell(S, groupId());
+    // The word came, and names those Eve's device could add itself
+    const words = (await alice.engine.receive(groupId())).map((m) => str(m.plaintext) ?? "").filter((w) => w.includes('"k":"admit"') && w.includes("u-eve"));
+    expect(words.length).toBeGreaterThan(0);
+    expect((await alice.engine.people.inside(S)).people.find((p) => p.userId === D)).toMatchObject({ state: "unapproved" });
+    expect(await alice.engine.applicant(groupId(), D)).toMatchObject({ may: false });
+  });
+});
+
 describe("what a device remembers of a server, and what a server says a group is", () => {
   const lieAbout = (id: string, change: (data: Record<string, unknown>) => Record<string, unknown>, only?: Who) => {
     lies = (who, path, method, answer) => ((!only || who === only) && method === "GET" && path === `/groups/${id}` && answer.status === 200 ? { status: 200, data: { ...(answer.data as object), ...change(answer.data as Record<string, unknown>) } } : undefined);
@@ -1404,6 +1460,39 @@ describe("what a device remembers of a server, and what a server says a group is
       expect(await opens(bob, "for S only", one)).toBe(true);
       expect(await opens(dave, "for S only", one)).toBe(false);
     }
+  });
+
+  it("sends nothing of what waited for one server to a group that a member's word then shows to be another's", async () => {
+    says("alice", "OWNER");
+    says("bob");
+    says("bob", "OWNER", S2);
+    const [alice, bob] = [await person("alice"), await person("bob")];
+    await open(alice);
+    await press(alice, B);
+    const one = groupId();
+    /** The server calls the group S2's to Bob. At first it keeps the word on whose it is, and takes no commit for a removal it calls owed. */
+    const calls = (atFirst: boolean) => {
+      lies = (who, path, method, answer) => {
+        if (who !== "bob") return;
+        if (method === "GET" && path === `/groups/${one}`) return { status: 200, data: { ...(answer.data as object), serverId: S2, ...(atFirst && { pendingRemovals: [{ deviceId: alice.deviceId, userId: A }] }) } };
+        if (path.startsWith(`/servers/${S2}/groups`)) return { status: 200, data: { groups: [{ groupId: one, channelId: null, epoch: 0 }], restarted: [] } };
+        if (atFirst && method === "POST" && path === `/groups/${one}/commits`) return { status: 429, data: { error: "Too many commits" } };
+        if (atFirst && method === "GET" && path === `/groups/${one}/messages`) return { status: 200, data: { ...(answer.data as object), messages: [], hasMore: false } };
+      };
+    };
+    calls(true);
+    expect(await open(bob, undefined, S2)).toMatchObject({ joined: true, unnamed: true });
+    expect((await bob.engine.channels.send(S2, GENERAL, { text: "for S2" })).queued).toBe(true);
+    const before = stored(one);
+    calls(false);
+    await bob.engine.receive(one);
+    expect(await bob.engine.waiting(one)).toEqual([]);
+    expect(stored(one)).toBe(before);
+    expect(await opens(alice, "for S2", one)).toBe(false);
+    lies = null;
+    await open(bob);
+    await say(bob, "for S");
+    expect(await opens(alice, "for S", one)).toBe(true);
   });
 
   it("keeps the first server of a group when the device is welcomed into it again under another name", async () => {

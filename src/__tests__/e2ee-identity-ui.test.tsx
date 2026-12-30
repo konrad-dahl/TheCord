@@ -243,6 +243,8 @@ describe("the list of the person's devices", () => {
     await flush();
     await click(button(dictionary.en.e2ee.devicesRemove));
     expect(document.activeElement).toBe(button(dictionary.en.e2ee.devicesConfirm));
+    // Taking it off the list does not take the identity key off it, which matters when somebody else has it
+    expect(document.body.textContent).toContain(dictionary.en.e2ee.devicesStolen);
     await click(button(dictionary.en.e2ee.devicesKeep));
     expect(document.activeElement).toBe(button(dictionary.en.e2ee.devicesRemove));
     expect(revokeDevice).not.toHaveBeenCalled();

@@ -1515,7 +1515,8 @@ export class E2eeEngine {
    * cut off is still in the tree, whom any device may take out, or a device that nothing certifies, with the people the server says such
    * devices are of (`unvouched`), since a member can bring that about by leaving a device out of their signed list. The leaf of a revoked device or
    * a deleted account waits for an admin's commit, so it does not block (`lingering`): it is not heard, and could still listen if
-   * the media server let it. In a group that took the place of the one this device knew it does block, as it holds a message there. What this takes in of the chat stays for `receive`.
+   * the media server let it. In a group that took the place of the one this device knew it does block, as it holds a message there, and so
+   * does somebody this device does not know (`unknown_person`). What this takes in of the chat stays for `receive`.
    */
   voiceKey(groupId: string, channelId: string): Promise<VoiceEpochKey> {
     return this.txn("exclusive", async (s) => {
@@ -1549,9 +1550,12 @@ export class E2eeEngine {
       }
       // In a group that took the place of the one this device knew, a revoked device may be who made it
       const uncertified = gm.fresh ? gm.unverified : gm.unverified.filter((id) => !revoked.has(id));
-      const blocked: VoiceBlocked | null = owes ? "owed_removal" : uncertified.length > 0 ? "uncertified_device" : null;
+      // A device on its person's signed list is held back for the person, whom nobody this device knows has let in
+      const keys = new Map(this.leaves(s, groupId).map((l) => [l.deviceId, l.key]));
+      const nameless = uncertified.filter((id) => !looked.has(id) || s.meta.verified[id].deviceKey !== keys.get(id));
+      const blocked: VoiceBlocked | null = owes ? "owed_removal" : nameless.length > 0 ? "uncertified_device" : uncertified.length > 0 ? "unknown_person" : null;
       // Whose it is is the server's word: nothing signed names the device
-      const unvouched = blocked === "uncertified_device" ? [...new Set(uncertified.map((id) => gm.seen?.devices[id]).filter((id) => id !== undefined))] : null;
+      const unvouched = blocked === "uncertified_device" ? [...new Set(nameless.map((id) => gm.seen?.devices[id]).filter((id) => id !== undefined))] : null;
       const lingering = others.some((id) => gone.includes(id) && (revoked.has(id) || looked.has(id)));
       return { groupId, epoch: Number(s.mls.epoch(gid)), key: await exportVoiceKey(s.mls, groupId, channelId), devices, ...(blocked && { blocked }), ...(unvouched && { unvouched }), ...(lingering && { lingering }) };
     });

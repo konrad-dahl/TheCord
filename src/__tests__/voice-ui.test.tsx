@@ -817,7 +817,7 @@ describe("voice in the browser", () => {
       expect(mic()).toBe(true);
     });
 
-    it.each(["owed_removal", "uncertified_device"] as const)("closes the microphone while the key is blocked (%s), says why in both languages, and opens it again by itself", async (blocked) => {
+    it.each(["owed_removal", "uncertified_device", "unknown_person"] as const)("closes the microphone while the key is blocked (%s), says why in both languages, and opens it again by itself", async (blocked) => {
       for (const lang of ["en", "sv"] as const) {
         await start({ lang, withDock: true });
         device.blocked = blocked;

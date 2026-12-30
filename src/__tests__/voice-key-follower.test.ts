@@ -141,7 +141,7 @@ describe("when it asks the device again", () => {
 });
 
 describe("the microphone is held", () => {
-  it.each(["owed_removal", "uncertified_device"] as const)("while the key is blocked by %s, and asked about until it is not", async (why) => {
+  it.each(["owed_removal", "uncertified_device", "unknown_person"] as const)("while the key is blocked by %s, and asked about until it is not", async (why) => {
     await follow();
     blocked = why;
     await tell({ type: "removal" });

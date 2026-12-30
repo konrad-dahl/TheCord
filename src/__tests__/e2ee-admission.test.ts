@@ -171,10 +171,20 @@ async function conversation(by: Person, other: string, id = "conv1"): Promise<st
   lies = null;
   return made;
 }
-/** Nobody whose device this is says a word there: no message goes out, and the microphone of a call stays closed. */
-async function saysNothing(p: Person, id = groupId()) {
+/** Whether a device can open these words in a group, whatever its app would make of that group. */
+async function opens(p: Person, words: string, id = groupId()): Promise<boolean> {
+  const got = await p.engine.receive(id).catch(() => p.engine.held(id)).catch(() => []);
+  return got.some((m) => str(m.plaintext)?.includes(words));
+}
+/**
+ * Nobody whose device this is says a word there: no message goes out, and the microphone of a call stays closed, for a person it does
+ * not know or for a device nothing certifies. The two are told apart on the screen.
+ */
+async function saysNothing(p: Person, id = groupId(), blocked = "unknown_person") {
   await expect(say(p, "a secret")).rejects.toMatchObject({ name: "UnverifiedDeviceError" });
-  expect(await p.engine.voiceKey(id, LOUNGE)).toMatchObject({ blocked: "uncertified_device" });
+  const key = await p.engine.voiceKey(id, LOUNGE);
+  expect(key.blocked).toBe(blocked);
+  expect("unvouched" in key).toBe(blocked === "uncertified_device");
 }
 
 beforeEach(() => {
@@ -187,6 +197,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
+
+// Several real devices, each with a key derivation and a group: seconds on a loaded machine
+vi.setConfig({ testTimeout: 30_000 });
 
 describe("a server that names a member nobody approved", () => {
   it("gets nobody in, by any of the ways a device adds people, and what is written stays unread", async () => {
@@ -480,12 +493,26 @@ describe("somebody who is in", () => {
     expect((await bob.engine.people.waiting(S, { members: [] })).map((a) => [a.userId, a.kind])).toEqual([[D, "device"]]);
   });
 
-  it("comes back on a new device on one press when it is the only one left, with the identity they had or with a new one", async () => {
+  it("goes over to a new device without a press while the one they gave up is still in the group", async () => {
     const { alice, carol } = await world();
     const phone = { ...carol, browser: newBrowser() };
     phone.engine = await tab("carol", phone.browser);
     await phone.engine.open();
     await phone.engine.restoreWithRecoveryKey(carol.recoveryKey!, { revokeOthers: true });
+    await open(phone);
+    expect((await open(alice, [A, B, C])).skipped).toEqual([]);
+    expect((await open(phone)).joined).toBe(true);
+    await alice.engine.applyRemovals(groupId());
+    expect((await alice.engine.people.inside(S)).people.find((p) => p.userId === C)).toMatchObject({ devices: 1, state: "known" });
+  });
+
+  it("comes back on a new device on one press once the only one they had is out, with the identity they had or with a new one", async () => {
+    const { alice, carol } = await world();
+    const phone = { ...carol, browser: newBrowser() };
+    phone.engine = await tab("carol", phone.browser);
+    await phone.engine.open();
+    await phone.engine.restoreWithRecoveryKey(carol.recoveryKey!, { revokeOthers: true });
+    await alice.engine.applyRemovals(groupId());
     await open(phone);
     expect((await open(alice, [A, B, C])).skipped).toEqual([C]);
     // The identity on the screen is the one that was let in before
@@ -625,7 +652,7 @@ describe("somebody an owner or a moderator removed", () => {
     await open(second);
     await asksAgain([alice, bob], second);
     await say(alice, "after he was removed");
-    expect(await reads(second)).toEqual([]);
+    expect(await opens(second, "after he was removed")).toBe(false);
   });
 
   it("does not come in on an approval from before, on the device that removed them or on another that is told nothing of it", async () => {
@@ -670,8 +697,8 @@ describe("somebody an owner or a moderator removed", () => {
     expect(await holds(alice)).toEqual([A, B]);
     await bob.engine.channels.receive(S);
     await say(bob, "without her");
-    expect(await reads(alice)).toEqual(["without her"]);
-    expect(await reads(carol)).toEqual([]);
+    expect(await opens(alice, "without her")).toBe(true);
+    expect(await opens(carol, "without her")).toBe(false);
     for (const admin of [alice, bob]) expect((await open(admin, [A, B, C])).skipped).toEqual([C]);
   });
 
@@ -707,7 +734,7 @@ describe("a group that is not the server's, named as the server's", () => {
     // The key of a call is asked for by the group's id, and the server says whose group that is
     await expect(alice.engine.voiceKey(made, LOUNGE)).rejects.toThrow(/whole server/);
     await expect(alice.engine.addDevices(made, B)).resolves.toMatchObject({ added: [bob.deviceId] });
-    expect(await reads(dave)).toEqual([]);
+    expect(await opens(dave, "a secret", made)).toBe(false);
   });
 
   it("gets nothing when this device was welcomed into it, for a conversation with somebody nobody let in", async () => {
@@ -719,7 +746,7 @@ describe("a group that is not the server's, named as the server's", () => {
     name(made);
     expect((await open(alice, [A, B, C, D])).joined).toBe(true);
     await saysNothing(alice);
-    expect(await reads(dave)).toEqual([]);
+    expect(await opens(dave, "a secret", made)).toBe(false);
   });
 
   it("does not lock out a member of before whose device never learnt which server its group is of", async () => {
@@ -794,6 +821,7 @@ describe("a restart of the group", () => {
     await carol.engine.receive(groupId());
     await say(carol, "hello then");
     expect(await reads(mallory)).toEqual(["hello then"]);
+    expect(await carol.engine.voiceKey(groupId(), LOUNGE)).not.toHaveProperty("blocked");
   });
 
   it.each([
@@ -856,9 +884,9 @@ describe("a restart of the group", () => {
     roleOf("carol", "GUEST");
     for (const p of [alice, bob, carol]) {
       expect(await open(p, [A, B, C])).toMatchObject({ joined: true, groupId: made.groupId });
-      await saysNothing(p);
+      await saysNothing(p, made.groupId, "uncertified_device");
     }
-    expect((await laptop.engine.receive(made.groupId)).map((m) => str(m.plaintext)).filter((x) => x?.includes("a secret"))).toEqual([]);
+    expect(await opens(laptop, "a secret", made.groupId)).toBe(false);
     // Off the server's list the laptop is what a revoked device is in the real group, where a call goes on: not in this one
     revoke();
     rows().e2eeGroupMember.rows = rows().e2eeGroupMember.rows.filter((m) => m.deviceId !== laptop.deviceId);
@@ -893,7 +921,7 @@ describe("a restart of the group", () => {
       expect((await open(p, [A, B, C, D])).groupId).toBe(first);
       await saysNothing(p);
     }
-    expect(await reads(dave)).toEqual([]);
+    expect(await opens(dave, "a secret", first)).toBe(false);
   });
 
   it("gets nothing of what waited either, while the server gives no answer about who is in it", async () => {

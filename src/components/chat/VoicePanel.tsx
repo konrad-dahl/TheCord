@@ -25,7 +25,7 @@ interface VoicePanelProps {
 }
 
 /** Whether a device that is not a member's may still have the keys to the call: a note then says so, and the room does not say the opposite. */
-const othersMayHaveKeys = ({ lingering, held }: VoiceConnection) => lingering || held === "owed_removal" || held === "uncertified_device";
+const othersMayHaveKeys = ({ lingering, held }: VoiceConnection) => lingering || held === "owed_removal" || held === "uncertified_device" || held === "unknown_person";
 
 /** The sentence for a problem the connection ran into. */
 export function useProblemText() {

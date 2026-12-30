@@ -10,10 +10,11 @@ export interface VoiceDevice {
 }
 
 /**
- * Why the microphone has to stay closed: somebody is owed a removal that could not be committed, or the tree holds a
- * device nothing certifies. Either way somebody who should not hear the room might.
+ * Why the microphone has to stay closed: somebody is owed a removal that could not be committed, the tree holds a device
+ * nothing certifies, or the group took the place of the one this device knew and holds somebody it does not know. In each
+ * case somebody who should not hear the room might.
  */
-export type VoiceBlocked = "owed_removal" | "uncertified_device";
+export type VoiceBlocked = "owed_removal" | "uncertified_device" | "unknown_person";
 
 /** What one voice room needs for one epoch of the server's group. */
 export interface VoiceEpochKey {

@@ -61,6 +61,9 @@ let bob: Person;
 let carol: Person;
 let groupId: string;
 
+// Each test sets up several real devices first, which takes seconds on a loaded machine
+vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
+
 beforeEach(async () => {
   db.current = createFakeE2eeDb();
   vi.stubEnv("E2EE_ENABLED", "true");

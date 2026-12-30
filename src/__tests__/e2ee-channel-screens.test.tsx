@@ -29,6 +29,7 @@ import { E2eeClient } from "@/lib/e2ee/client";
 import { HttpFileTransport } from "@/lib/e2ee/dm-http";
 import { E2eeEngine as Engine, type E2eeEngine } from "@/lib/e2ee/engine";
 import { createHandler } from "@/lib/e2ee/handler";
+import { ServerPeople } from "@/lib/e2ee/people";
 import type { Reply, Request } from "@/lib/e2ee/rpc";
 import { Vault } from "@/lib/e2ee/vault";
 import { publishToUsers, subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
@@ -316,6 +317,7 @@ afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
   }
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -843,6 +845,24 @@ describe(`${NAMES[GENERAL]} is not what the server holds`, () => {
     expect(dump).not.toContain("8b17-needle");
     expect(dump).not.toContain(A.name);
     expect(db.current.tables.e2eeMessage.rows.length).toBeGreaterThan(0);
+  });
+});
+
+describe("somebody in the group whom the server leaves off its list", () => {
+  it("is offered to nobody for approval, since there is no name to approve, and is said over the messages", async () => {
+    await provisionBoth();
+    const digits = "12345 12345 12345 12345";
+    const stranger = { userId: "u-ghost", key: "key-ghost" };
+    vi.spyOn(ServerPeople.prototype, "inside").mockResolvedValue({
+      held: false,
+      people: [{ userId: A.id, key: "key-a", devices: 1, state: "known", short: null }, ...[stranger, { userId: B.id, key: "key-b" }].map((p) => ({ ...p, devices: 1, state: "unapproved" as const, short: null }))],
+    });
+    vi.spyOn(ServerPeople.prototype, "waiting").mockResolvedValue([stranger, { userId: B.id, key: "key-b" }].map((p) => ({ ...p, kind: "inside" as const, short: digits, changed: false })));
+    await mount("alice");
+    await settle(() => !!document.querySelector(`[data-applicant="${B.id}"]`) && !!document.querySelector("[data-group-differs]"), "the member to approve, and the note");
+    expect(document.querySelectorAll("[data-applicant]")).toHaveLength(1);
+    expect(document.querySelector("[data-group-differs]")!.textContent).toContain(dictionary.en.groupPeople.unlisted(1));
+    expect(document.querySelector("[data-group-differs]")!.textContent).toContain(dictionary.en.groupPeople.unlistedAdviceOwner);
   });
 });
 

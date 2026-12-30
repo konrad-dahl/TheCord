@@ -2300,6 +2300,7 @@ const en = {
     held: {
       owed_removal: "Your microphone is closed because someone who was removed could still listen in. It opens by itself once they are shut out.",
       uncertified_device: "Your microphone is closed because we could not confirm who one of the devices in this server belongs to. It opens by itself once that is settled.",
+      unknown_person: "Your microphone is closed because the server's encryption was started again with somebody this device does not know. It opens by itself once an owner or a moderator has approved them, or once you say under the member list that you know them.",
       no_key: "Your microphone is closed while this device gets a new key for the call. It opens by itself when the key is here.",
     },
   },
@@ -3540,6 +3541,7 @@ const sv: Dict = {
     held: {
       owed_removal: "Din mikrofon är stängd eftersom någon som har tagits bort fortfarande skulle kunna lyssna. Den öppnas av sig själv så fort personen är utestängd.",
       uncertified_device: "Din mikrofon är stängd eftersom det inte går att bekräfta vem en av enheterna i servern tillhör. Den öppnas av sig själv när det är utrett.",
+      unknown_person: "Din mikrofon är stängd eftersom serverns kryptering har startats om med någon som den här enheten inte känner till. Den öppnas av sig själv när en ägare eller en moderator har godkänt personen, eller när du under medlemslistan säger att du känner till den.",
       no_key: "Din mikrofon är stängd medan den här enheten hämtar en ny nyckel till samtalet. Den öppnas av sig själv när nyckeln är på plats.",
     },
   },

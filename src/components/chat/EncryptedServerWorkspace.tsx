@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useRouter } from "next/navigation";
 import ServerWorkspace, { type ServerWorkspaceProps } from "./ServerWorkspace";
 import BuildWarnings, { type NamedBuildWarning } from "./BuildWarnings";
-import { GroupPeopleNote, PeopleToLetIn, useShowGroup, type GroupView } from "./GroupPeople";
+import { ConfirmOwner, GroupPeopleNote, PeopleToLetIn, useShowGroup, type GroupView } from "./GroupPeople";
 import RefusedChangeNote from "./RefusedChangeNote";
 import RestartNotes, { type Restarted } from "./RestartNotes";
 import { rememberServerName, SealedServerName } from "./SealedNames";
@@ -377,20 +377,48 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
   const checkApplicants = useCallback(async () => {
     if (!client || !groupId.current || (currentMember.role !== "OWNER" && currentMember.role !== "MODERATOR")) return;
     try {
-      setApplicants(await client.people.waiting(serverId, { members: people.current.members.map((m) => m.id) }));
+      const owner = currentMember.role === "MODERATOR" ? Object.entries(rolesNow()).find(([, role]) => role === "OWNER")?.[0] : undefined;
+      setApplicants(await client.people.waiting(serverId, { members: people.current.members.map((m) => m.id), owner }));
     } catch (error) {
       if ((error as Error)?.message !== "closed") console.error("Failed to look up who waits to be let in:", error);
     }
-  }, [client, serverId, currentMember.role]);
+  }, [client, serverId, currentMember.role, rolesNow]);
 
   // Those off the server's list are in `GroupPeopleNote`: nobody is asked to approve somebody without a name
   const listedMembers = inside?.members;
-  const toLetIn = useMemo(() => applicants.filter((a) => a.kind !== "inside" || !listedMembers || listedMembers.some((m) => m.id === a.userId)), [applicants, listedMembers]);
+  const ownerToConfirm = applicants.find((a) => a.kind === "owner") ?? null;
+  const toLetIn = useMemo(() => applicants.filter((a) => a.kind !== "owner").filter((a) => a.kind !== "inside" || !listedMembers || listedMembers.some((m) => m.id === a.userId)), [applicants, listedMembers]);
 
   const letIn = useCallback(async (applicant: Applicant) => {
     if (!client) return;
     try {
       await serial(() => letPersonIn({ people: client.people, serverId, applicant }));
+    } finally {
+      await serial(checkInside);
+      await serial(checkApplicants);
+    }
+  }, [client, serverId, serial, checkInside, checkApplicants]);
+
+  /** After a restart: one press for the people on the list, with the identities it shows. */
+  const letInShown = useCallback(async (shown: Applicant[]) => {
+    if (!client) return;
+    try {
+      await serial(() => client.people.letInShown(serverId, shown.flatMap(({ userId, key }) => (key ? [{ userId, key }] : []))));
+    } finally {
+      await serial(checkInside);
+      await serial(checkApplicants);
+    }
+  }, [client, serverId, serial, checkInside, checkApplicants]);
+
+  /** The owner's identity is the one the moderator compared: this device acts on what the owner approves, and on what is in force now. */
+  const confirmOwner = useCallback(async (applicant: Applicant) => {
+    if (!client) return;
+    try {
+      await serial(async () => {
+        await client.people.approve(serverId, applicant.userId, applicant.key!);
+        await client.channels.syncDevices(serverId, people.current.members.map((m) => m.id));
+        await client.channels.admit(serverId);
+      });
     } finally {
       await serial(checkInside);
       await serial(checkApplicants);
@@ -822,7 +850,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
         <>
           {refused && <RefusedChangeNote serverId={serverId} owner={currentMember.role === "OWNER"} />}
           {inside && standing === "ready" && <GroupPeopleNote view={{ viewerId, ...inside }} owner={currentMember.role === "OWNER"} />}
-          <PeopleToLetIn applicants={toLetIn} nameOf={userOf} onLetIn={letIn} />
+          <ConfirmOwner applicant={ownerToConfirm} name={ownerToConfirm ? userOf(ownerToConfirm.userId).name : ""} avatarId={(ownerToConfirm && userOf(ownerToConfirm.userId).avatarId) ?? null} onConfirm={confirmOwner} />
+          <PeopleToLetIn applicants={toLetIn} nameOf={userOf} onLetIn={letIn} onLetInShown={letInShown} />
           <RestartNotes serverId={serverId} restarts={restarts} />
           {buildWarnings.length > 0 && <BuildWarnings warnings={buildWarnings} />}
         </>
@@ -900,7 +929,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     };
     // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice, stopped, wasSealed, inside, viewerId, toLetIn, userOf, letIn]);
+  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice, stopped, wasSealed, inside, viewerId, toLetIn, ownerToConfirm, confirmOwner, userOf, letIn, letInShown]);
 
   return (
     <SealedServerName name={serverName}>

@@ -25,9 +25,11 @@ export interface Applicant {
    *  - "request": asks to join the server;
    *  - "member": the server calls them a member, and nobody has let them into the group;
    *  - "device": a further device of somebody who is in the group, whom this device has only the server's word about;
-   *  - "inside": in the group already, with no decision this device has seen.
+   *  - "inside": in the group already, with no decision this device has seen;
+   *  - "owner": the server's owner, whom a moderator's device only found in the group when it came. What they approve is carried out by
+   *    it once this person has let them in here, for this identity and this group.
    */
-  kind: "request" | "member" | "device" | "inside";
+  kind: "request" | "member" | "device" | "inside" | "owner";
   /** This device met them, with this identity, in a group of the server that this one took the place of. It is asked about all the same. */
   before?: boolean;
 }
@@ -58,9 +60,10 @@ export class ServerPeople {
   /**
    * Whom this person, an owner or a moderator with a device in the group, has to decide about: `requests` are the people who ask to
    * join the server and `members` those the server calls members. Nobody for anyone else, and nobody while no member has signed for
-   * which server the group is of (`E2eeEngine.boundTo`). A member with no identity yet is left out.
+   * which server the group is of (`E2eeEngine.boundTo`). `owner` is who the server says that is: they are asked about until this
+   * person has let them in on this device. A member with no identity yet is left out.
    */
-  async waiting(serverId: string, asked: { requests?: string[]; members?: string[] }): Promise<Applicant[]> {
+  async waiting(serverId: string, asked: { requests?: string[]; members?: string[]; owner?: string }): Promise<Applicant[]> {
     const groupId = await this.group(serverId);
     const { userId: me } = await this.engine.ownIdentity();
     if (!((await this.api.group(groupId)).admins ?? []).includes(me) || !(await this.engine.boundTo(groupId))) return [];
@@ -71,11 +74,12 @@ export class ServerPeople {
     for (const { userId } of await this.api.pendingJoins(groupId)) kinds.set(userId, inside.has(userId) ? "device" : "member");
     for (const [id, state] of inside) if (state === "unapproved" || state === "changed") kinds.set(id, "inside");
     for (const id of asked.requests ?? []) kinds.set(id, "request");
+    if (asked.owner && inside.get(asked.owner) === "known") kinds.set(asked.owner, "owner");
     kinds.delete(me);
     const out: Applicant[] = [];
     for (const [userId, kind] of kinds) {
       const found = await this.engine.applicant(groupId, userId);
-      if (kind !== "request" && (!found || (found.may && kind !== "inside"))) continue;
+      if (kind === "owner" ? !found?.found : kind !== "request" && (!found || (found.may && kind !== "inside"))) continue;
       out.push({ userId, kind, key: found?.key ?? null, short: found ? await this.engine.shortOf(userId, found.key) : null, changed: found?.changed ?? false, ...(found?.before && kind === "member" ? { before: true } : {}) });
     }
     return out;
@@ -110,13 +114,39 @@ export class ServerPeople {
     try {
       await this.engine.addDevices(groupId, userId);
     } catch (error) {
-      const later = error instanceof NotApprovedError || error instanceof SetupRequiredError || error instanceof DeviceNotCertifiedError || error instanceof KeyChangedError || error instanceof IdentityError || error instanceof ApiError;
-      if (!later) throw error;
+      if (!ServerPeople.later(error)) throw error;
     }
     await this.tell(serverId, groupId);
     // They read from their join on: the key of the server's names is sent again for them
     if (await this.engine.names.hasKey(serverId)) await this.engine.names.publishKey(groupId, serverId).catch(ServerPeople.passing);
     return { inside: (await this.engine.inside(groupId)).people.some((p) => p.userId === userId) };
+  }
+
+  /**
+   * One press for a list that was on the screen, after a restart: exactly these people with exactly these identities. The group is told
+   * once and not for each. When the server takes no more for now, the rest stays approved and is added as their devices ask.
+   */
+  async letInShown(serverId: string, shown: { userId: string; key: string }[]): Promise<{ inside: string[] }> {
+    const groupId = await this.group(serverId);
+    for (const { userId, key } of shown) await this.engine.approvePerson(groupId, userId, key);
+    await this.tell(serverId, groupId);
+    for (const { userId } of shown) {
+      try {
+        await this.engine.addDevices(groupId, userId);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 429) break;
+        if (!ServerPeople.later(error)) throw error;
+      }
+    }
+    await this.tell(serverId, groupId);
+    if (await this.engine.names.hasKey(serverId)) await this.engine.names.publishKey(groupId, serverId).catch(ServerPeople.passing);
+    const people = new Set((await this.engine.inside(groupId)).people.map((p) => p.userId));
+    return { inside: shown.map((p) => p.userId).filter((id) => people.has(id)) };
+  }
+
+  /** What keeps a person's devices from being added for now, and not from being added later. */
+  private static later(error: unknown): boolean {
+    return error instanceof NotApprovedError || error instanceof SetupRequiredError || error instanceof DeviceNotCertifiedError || error instanceof KeyChangedError || error instanceof IdentityError || error instanceof ApiError;
   }
 
   /** What stops a word to the group for now and is no failure of what was done: it is said the next time. */

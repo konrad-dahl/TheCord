@@ -454,8 +454,11 @@ export class ChannelMessages {
       try {
         await this.engine.addDevices(groupId, userId);
       } catch (error) {
+        // The server takes no more for now: whoever is left is added when their device asks, or at the next open
+        if (error instanceof ApiError && error.status === 429) break;
         if (!ChannelMessages.benign(error)) throw error;
-        if (userId !== myUserId) skipped.push(userId);
+        // Somebody in the group whose further devices are not this one's to add is not left out
+        if (userId !== myUserId && !have.has(userId)) skipped.push(userId);
       }
     }
     return skipped;

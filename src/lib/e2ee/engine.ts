@@ -1,4 +1,4 @@
-import { decide, mayEnter, stillStands, type KnownPeople } from "./admission";
+import { accounted, decide, mayEnter, stillStands, type KnownPeople } from "./admission";
 import { ApiError, isGroupClosed, isGroupFull, type CommitBody, type E2eeApi, type GroupState, type StoredCommit } from "./api";
 import { equalBytes, fromB64u, putFrames, readFrames, text, toB64u, utf8 } from "./bytes";
 import { readChange, refusalOf, type Leaf, type Listing } from "./changes";
@@ -2055,7 +2055,11 @@ export class E2eeEngine {
       if (person.user === s.meta.userId || gm.removing?.includes(person.user)) continue;
       const seat = seats.get(person.user);
       if (how === "in") people[person.user] = decide({ key: person.key, by, byKey: key, at }, seat);
-      else if (!people[person.user] || (people[person.user].how === "told" && people[person.user].key !== person.key)) people[person.user] = { key: person.key, how: "told" };
+      else if (!people[person.user] || people[person.user].how === "told") {
+        // Who said it is kept: it counts for more once this person has let them in here
+        const known = people[person.user]?.key === person.key ? people[person.user] : { key: person.key, how: "told" as const };
+        people[person.user] = { ...known, said: { ...known.said, [by]: { key, at } } };
+      }
       if (seat === person.key && people[person.user].key === seat) this.meet(s, gm, person.user, seat);
     }
   }
@@ -2074,9 +2078,12 @@ export class E2eeEngine {
       // The person decided for the server on their screen, and the group may be another's
       if (!this.bound(gm)) throw new NotApprovedError(userId);
       await this.pinShown(s, userId, identityKey);
-      const seat = (await this.seated(s, groupId)).get(userId);
-      people[userId] = decide({ key: identityKey, by: this.userId(s), byKey: toB64u((await this.identity(s)).publicKey), at: this.deps.now?.() ?? Date.now() }, seat);
-      if (seat === identityKey) this.meet(s, gm, userId, seat);
+      const seats = await this.seated(s, groupId);
+      people[userId] = decide({ key: identityKey, by: this.userId(s), byKey: toB64u((await this.identity(s)).publicKey), at: this.deps.now?.() ?? Date.now() }, seats.get(userId));
+      if (seats.get(userId) === identityKey) {
+        this.meet(s, gm, userId, identityKey);
+        accounted(people, userId, identityKey, (id) => seats.get(id));
+      }
       gm.removing = gm.removing?.filter((id) => id !== userId);
       if (gm.untold !== "everyone") gm.untold = [...new Set([...(gm.untold ?? []), userId])];
       await this.save(s);
@@ -2182,13 +2189,18 @@ export class E2eeEngine {
   forgetAbsent(groupId: string, members: readonly string[]): Promise<void> {
     return this.txn("exclusive", async (s) => {
       const people = (await this.peopleOf(s, groupId)) ?? {};
-      const begun = Object.keys(people).filter((id) => people[id].how === "approved" && !people[id].listed && members.includes(id));
+      // Let in and not there yet, also by a word that counts only once its giver is let in here
+      const waits = (k: KnownPeople[string]) => k.how === "approved" || !!k.said;
+      const begun = Object.keys(people).filter((id) => waits(people[id]) && !people[id].listed && members.includes(id));
       for (const id of begun) people[id].listed = true;
-      const gone = Object.keys(people).filter((id) => !members.includes(id) && (people[id].how !== "approved" || people[id].listed));
-      if (begun.length === 0 && gone.length === 0) return;
-      if (gone.length > 0) {
+      const gone = Object.keys(people).filter((id) => !members.includes(id) && (!waits(people[id]) || people[id].listed));
+      const met = s.meta.known?.[this.group(s, groupId).serverId ?? ""] ?? {};
+      const past = Object.keys(met).filter((id) => !members.includes(id));
+      if (begun.length === 0 && gone.length === 0 && past.length === 0) return;
+      if (gone.length > 0 || past.length > 0) {
         const seats = await this.seated(s, groupId);
         for (const id of gone) if (!seats.has(id)) delete people[id];
+        for (const id of past) if (!seats.has(id)) delete met[id];
       }
       await this.save(s);
     });
@@ -2291,10 +2303,11 @@ export class E2eeEngine {
   /**
    * What an owner's or a moderator's screen needs to ask about a person: the identity key their log names now, whether it is another
    * than this device first saw, whether they may enter without being asked about, and whether this device met them with that identity in
-   * a group of the server before (`Meta.known`), which is for the screen. Null for a person with no identity, or whose
+   * a group of the server before (`Meta.known`), which is for the screen. `found` says that they are in the group with that identity, and
+   * that this device only found them there. Null for a person with no identity, or whose
    * log is not given to this one. Nothing of theirs is taken for good.
    */
-  applicant(groupId: string, userId: string): Promise<{ key: string; changed: boolean; may: boolean; before: boolean } | null> {
+  applicant(groupId: string, userId: string): Promise<{ key: string; changed: boolean; may: boolean; before: boolean; found: boolean } | null> {
     return this.txn("exclusive", async (s) => {
       let keys;
       try {
@@ -2312,7 +2325,9 @@ export class E2eeEngine {
       }));
       await this.save(s);
       const gm = this.group(s, groupId);
-      return { key: keys.identityKey, changed, may, before: !changed && !!gm.serverId && s.meta.known?.[gm.serverId]?.[userId] === keys.identityKey };
+      const known = gm.people?.[userId];
+      const found = !changed && known?.how === "told" && known.key === keys.identityKey && (await this.seated(s, groupId)).get(userId) === known.key;
+      return { key: keys.identityKey, changed, may, found, before: !changed && !!gm.serverId && s.meta.known?.[gm.serverId]?.[userId] === keys.identityKey };
     });
   }
 

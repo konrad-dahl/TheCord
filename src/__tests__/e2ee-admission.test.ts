@@ -15,6 +15,7 @@ import { RefusedChangeError } from "@/lib/e2ee/errors";
 import { identityFromSeed, LOG_KIND, newIdentity, sha256, signLogEntry } from "@/lib/e2ee/identity";
 import { Vault } from "@/lib/e2ee/vault";
 import { letPersonIn, LetInRefused } from "@/lib/let-in";
+import { resetLimits } from "@/lib/limits";
 
 const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
 
@@ -78,6 +79,7 @@ async function further(of: Person): Promise<Person> {
 
 /** The press of an owner or a moderator, for the identity their screen shows. */
 async function press(by: Person, whom: string, serverId = S): Promise<{ inside: boolean }> {
+  resetLimits();
   const [applicant] = (await by.engine.people.waiting(serverId, { requests: [whom] })).filter((a) => a.userId === whom);
   await by.engine.people.approve(serverId, whom, applicant.key!);
   return by.engine.people.carryOut(serverId, whom);
@@ -86,7 +88,11 @@ const open = (p: Person, members?: string[], serverId = S) => p.engine.channels.
 const groupId = (serverId = S) => rows().e2eeGroup.rows.find((g) => g.serverId === serverId && !g.channelId && !g.closedAt)!.id as string;
 /** Whose devices a person's own tree holds. */
 const holds = async (p: Person) => (await p.engine.people.inside(S)).people.map((x) => x.userId).sort();
-const say = (p: Person, words: string) => p.engine.channels.send(S, GENERAL, { text: words });
+const say = (p: Person, words: string) => {
+  // What a person writes in one test is not what the server's limits are tested with
+  resetLimits();
+  return p.engine.channels.send(S, GENERAL, { text: words });
+};
 async function reads(p: Person): Promise<string[]> {
   await open(p);
   await p.engine.channels.receive(S).catch(() => undefined);
@@ -195,6 +201,8 @@ async function conversation(by: Person, other: string, id = "conv1"): Promise<st
  * has a "yes" beside it, from a device that is in or from the same one while it was.
  */
 async function opens(p: Person, words: string, id = groupId()): Promise<boolean> {
+  // One whom no welcome has reached was never in it. Every one that waits is taken first
+  if (!(await p.engine.joinWelcomesNow()).some((g) => g.groupId === id)) return false;
   const got = await p.engine.receive(id).catch((error) => {
     if (error instanceof RefusedChangeError || (error instanceof ApiError && error.status === 404)) return p.engine.held(id);
     throw error;
@@ -208,6 +216,7 @@ const stored = (id: string) => rows().e2eeMessage.rows.filter((m) => m.groupId =
  * not know or for a device nothing certifies. The two are told apart on the screen.
  */
 async function saysNothing(p: Person, id = groupId(), blocked = "unknown_person") {
+  resetLimits();
   const before = stored(id);
   await expect(say(p, "a secret")).rejects.toMatchObject({ name: "UnverifiedDeviceError" });
   expect(stored(id)).toBe(before);
@@ -525,13 +534,12 @@ describe("somebody who is in", () => {
   });
 
   it("does not bring a stranger in by a claim on one of their devices", async () => {
-    // Nobody told this moderator's device who is in: it has only the server's word, which gives Carol's leaf to Dave
+    // This moderator's device found the others there: it has only the server's word for whose a leaf is, which gives Carol's to Dave
     says("alice", "OWNER");
     says("bob", "MODERATOR");
     says("carol");
     says("dave");
     const [alice, bob, carol, dave] = [await person("alice"), await person("bob"), await person("carol"), await person("dave")];
-    vi.spyOn(alice.engine.people, "tell").mockResolvedValue();
     await open(alice);
     await press(alice, C);
     await press(alice, B);
@@ -701,8 +709,12 @@ describe("somebody who left", () => {
     unsays("dave");
     rows().e2eeGroup.rows.find((g) => g.id === groupId())!.closedAt = new Date();
     expect((await open(alice, [A, B, C])).made).toBe(true);
+    for (const id of [B, C]) await press(alice, id);
     says("dave");
     expect((await open(alice, [A, B, C, D])).skipped).toEqual([D]);
+    // The device let him go when he was off the list, and does not suggest him either
+    expect(await alice.engine.people.waiting(S, { members: [A, B, C, D] })).toMatchObject([{ userId: D, kind: "member" }]);
+    expect((await alice.engine.applicant(groupId(), D))!.before).toBe(false);
   });
 });
 
@@ -1388,24 +1400,133 @@ describe("what a device remembers of a server, and what a server says a group is
     await open(bob);
     await say(alice, "new group");
     expect(await opens(bob, "new group")).toBe(true);
-    await expect(opens(dave, "new group")).rejects.toThrow();
+    expect(await opens(dave, "new group")).toBe(false);
+  });
+});
+
+describe("the owner, on the device of a moderator who came after them", () => {
+  const asks = async (p: Person, members = [A, B, C, D]) => (await p.engine.people.waiting(S, { members, owner: A })).filter((a) => a.kind === "owner");
+
+  it("is shown with their identity until the moderator confirms it; what they approve, before that and after, is carried out only then", async () => {
+    const { alice, bob } = await world();
+    expect(await asks(bob)).toMatchObject([{ userId: A, short: await alice.engine.people.mine(), changed: false }]);
+    // What Alice decides stands on her device and is said to the group, and her page goes
+    const decides = async (whom: Person) => {
+      const [shown] = await alice.engine.people.waiting(S, { members: [whom.id] });
+      await alice.engine.people.approve(S, whom.id, shown.key!);
+      await alice.engine.people.tell(S, groupId());
+      await open(whom);
+      await bob.engine.channels.receive(S);
+    };
+    says("dave");
+    const dave = await person("dave");
+    await decides(dave);
+    expect((await bob.engine.channels.admit(S)).added).toEqual([]);
+    expect((await open(bob, [A, B, C, D])).skipped).toEqual([D]);
+    // He can let him in himself all the while
+    expect((await bob.engine.people.waiting(S, { members: [A, B, C, D], owner: A })).map((a) => [a.userId, a.kind])).toEqual([[D, "member"], [A, "owner"]]);
+
+    const [owner] = await asks(bob);
+    await bob.engine.people.approve(S, owner.userId, owner.key!);
+    expect((await bob.engine.channels.admit(S)).added).toEqual([dave.deviceId]);
+    expect(await asks(bob)).toEqual([]);
+    const eve = await stranger();
+    await decides(eve);
+    expect((await bob.engine.channels.admit(S)).added).toEqual([eve.deviceId]);
   });
 
-  it("counts a word of somebody the device only found there for no more than that, whatever role the server gives them", async () => {
-    const { bob, carol } = await world();
-    const eve = await stranger();
-    const key = (await eve.engine.ownIdentity()).key;
-    roleOf("carol", "OWNER");
-    const epoch = (await carol.engine.groups()).find((g) => g.groupId === groupId())!.epoch;
-    for (const people of [[{ user: C, key: (await carol.engine.ownIdentity()).key }], [{ user: eve.id, key }]]) {
-      const body = encodeBody({ k: "admit", server: S, epoch, people, ts: Date.now() });
-      const { signature } = await carol.engine.attest(groupId(), body);
-      await carol.engine.send(groupId(), sealEnvelope(C, body, signature));
+  it("is asked about again with another identity, and in another group", async () => {
+    const { alice, bob, carol } = await world();
+    const [owner] = await asks(bob);
+    await bob.engine.people.approve(S, A, owner.key!);
+    expect(await asks(bob)).toEqual([]);
+    says("dave");
+    const dave = await person("dave");
+    const refuses = async () => {
+      await bob.engine.channels.receive(S);
+      await expect(bob.engine.addDevices(groupId(), D)).rejects.toMatchObject({ name: "NotApprovedError" });
+    };
+    // A restart: the same owner with the same identity, who makes the new group and lets Bob in
+    close();
+    await open(alice, [A, B, C]);
+    for (const id of [B, C, D]) {
+      const [shown] = await alice.engine.people.waiting(S, { members: [id] });
+      await alice.engine.people.approve(S, id, shown.key!);
+      if (id !== D) await alice.engine.people.carryOut(S, id);
     }
+    await open(bob);
+    await alice.engine.people.tell(S, groupId());
+    await refuses();
+    expect(await asks(bob)).toMatchObject([{ userId: A, key: owner.key }]);
+    await bob.engine.people.approve(S, A, owner.key!);
+    expect((await bob.engine.applicant(groupId(), D))!.may).toBe(true);
+
+    // And the owner starts over with a new identity, which Bob's device takes in as a contact's changed key and no more
+    const fresh = { ...alice, browser: newBrowser() };
+    fresh.engine = await tab("alice", fresh.browser);
+    await fresh.engine.open();
+    await fresh.engine.beginSetup();
+    Object.assign(fresh, await fresh.engine.completeSetup({ acknowledged: true }));
+    await bob.engine.forgetKeys();
+    await bob.engine.acceptKeyChange(A);
+    await refuses();
+    await expect(bob.engine.people.approve(S, A, owner.key!)).rejects.toMatchObject({ name: "KeyChangedError" });
+    await bob.engine.applyRemovals(groupId());
+    await open(fresh);
+    const [again] = await bob.engine.people.waiting(S, { members: [A], owner: A });
+    expect(again).toMatchObject({ userId: A, kind: "member", short: await fresh.engine.people.mine() });
+    expect(again.key).not.toBe(owner.key);
+    void carol;
+    void dave;
+  });
+
+  it("gains nothing by the server's word alone: a member it calls the owner lets nobody in, a device of their own neither", async () => {
+    const { alice, bob, carol } = await world();
+    roleOf("alice", "GUEST");
+    roleOf("carol", "OWNER");
+    const eve = await stranger();
+    const epoch = (await carol.engine.groups()).find((g) => g.groupId === groupId())!.epoch;
+    const body = encodeBody({ k: "admit", server: S, epoch, people: [{ user: C, key: (await carol.engine.ownIdentity()).key }, { user: eve.id, key: (await eve.engine.ownIdentity()).key }], ts: Date.now() });
+    const { signature } = await carol.engine.attest(groupId(), body);
+    await carol.engine.send(groupId(), sealEnvelope(C, body, signature));
     await bob.engine.channels.receive(S);
     const laptop = await further(carol);
-    for (const id of [eve.id, C]) await expect(bob.engine.addDevices(groupId(), id)).rejects.toMatchObject({ name: "NotApprovedError" });
-    void laptop;
+    for (const p of [laptop, eve]) await open(p);
+    expect((await bob.engine.channels.admit(S)).added).toEqual([]);
+    // She is shown as the owner, with her own digits, which are not the ones the owner reads out
+    const [shown] = await bob.engine.people.waiting(S, { members: [A, B, C], owner: C }).then((l) => l.filter((a) => a.kind === "owner"));
+    expect(shown.short).toBe(await carol.engine.people.mine());
+    expect(shown.short).not.toBe(await alice.engine.people.mine());
+  });
+});
+
+describe("somebody let in with one device that they give up at once", () => {
+  /** Dave is let in, starts over with a new identity before anybody else has read of it, and his only device is gone. */
+  async function gone(told: boolean) {
+    const w = await world();
+    says("dave");
+    const dave = await person("dave");
+    if (!told) vi.spyOn(w.alice.engine.people, "tell").mockResolvedValue();
+    expect(await press(w.alice, D)).toEqual({ inside: true });
+    const fresh = await tab("dave", newBrowser());
+    await fresh.open();
+    await fresh.beginSetup();
+    await fresh.completeSetup({ acknowledged: true });
+    void dave;
+    return w;
+  }
+
+  it("stops nobody from reading where the group was told that they were let in", async () => {
+    const { carol } = await gone(true);
+    await expect(carol.engine.receive(groupId())).resolves.toBeTruthy();
+  });
+
+  it("stops the others until the next change to the group where that word never came, as the changelog says", async () => {
+    const { alice, carol } = await gone(false);
+    await expect(carol.engine.receive(groupId())).rejects.toMatchObject({ name: "RefusedChangeError" });
+    // Alice's next message takes the leaf out first, which is that change
+    await say(alice, "and on");
+    expect(await opens(carol, "and on")).toBe(true);
   });
 });
 
@@ -1415,10 +1536,11 @@ describe("a removal the server does not let through", () => {
     await say(alice, "while she is in");
     expect(await opens(carol, "while she is in")).toBe(true);
     const id = groupId();
-    lies = (who, path, method) => (who === "alice" && method === "POST" && path === `/groups/${id}/commits` ? { status: 403, data: { error: "no" } } : undefined);
+    // The server takes no commit from her, as if she were a guest
+    roleOf("alice", "GUEST");
     await expect(alice.engine.people.putOut(S, C)).rejects.toMatchObject({ status: 403 });
     const before = stored(id);
-    expect((await alice.engine.channels.send(S, GENERAL, { text: "she is gone" })).waiting).toBe(true);
+    expect((await alice.engine.channels.send(S, GENERAL, { text: "she is gone" })).queued).toBe(true);
     await alice.engine.channels.receive(S);
     expect(stored(id)).toBe(before);
     expect(await opens(carol, "she is gone")).toBe(false);
@@ -1428,7 +1550,7 @@ describe("a removal the server does not let through", () => {
     alice.engine = await tab("alice", alice.browser);
     await alice.engine.open();
     expect((await alice.engine.people.inside(S)).removing).toBe(1);
-    lies = null;
+    roleOf("alice", "OWNER");
     await say(alice, "now she is");
     expect((await alice.engine.people.inside(S)).removing).toBe(0);
     expect(await alice.engine.voiceKey(id, LOUNGE)).not.toHaveProperty("blocked");
@@ -1443,13 +1565,13 @@ describe("a removal the server does not let through", () => {
     says("dave");
     await person("dave");
     const id = groupId();
-    lies = (who, path, method) => (who === "alice" && method === "POST" && path === `/groups/${id}/commits` ? { status: 429, data: { error: "Too many commits" } } : undefined);
-    await expect(alice.engine.people.putOut(S, D)).rejects.toMatchObject({ status: 429 });
+    roleOf("alice", "GUEST");
+    await expect(alice.engine.people.putOut(S, D)).rejects.toMatchObject({ status: 403 });
     await say(alice, "meanwhile");
     expect(await opens(bob, "meanwhile")).toBe(true);
     const at = async () => (await alice.engine.groups()).find((g) => g.groupId === id)!.epoch;
     const epoch = await at();
-    lies = null;
+    roleOf("alice", "OWNER");
     await say(alice, "now");
     expect(await at()).toBe(epoch + 1);
     await say(alice, "and no more");
@@ -1495,7 +1617,7 @@ describe("a direct conversation the server names", () => {
     await dave.engine.joinWelcomesNow();
     await say(alice, "own notes");
     expect(await opens(laptop, "own notes", real)).toBe(true);
-    await expect(opens(dave, "own notes", real)).rejects.toThrow();
+    expect(await opens(dave, "own notes", real)).toBe(false);
   });
 
   it("is not made of one in which the other person claims somebody else's device on their list", async () => {

@@ -88,16 +88,16 @@ export function GroupPeopleNote({ view, owner = false }: { view: Pick<GroupView,
  * restart that is everybody: those this device met in the group before stand first, with one press for exactly that list. Somebody
  * in the group whom the server leaves off its list is not offered here: there is no name to approve, and `GroupPeopleNote` says it.
  */
-export function PeopleToLetIn({ applicants, nameOf, onLetIn }: { applicants: Applicant[]; nameOf: (userId: string) => PublicUser; onLetIn: (applicant: Applicant) => Promise<void> }) {
+export function PeopleToLetIn({ applicants, nameOf, onLetIn, onLetInShown }: { applicants: Applicant[]; nameOf: (userId: string) => PublicUser; onLetIn: (applicant: Applicant) => Promise<void>; onLetInShown?: (shown: Applicant[]) => Promise<void> }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   if (applicants.length === 0) return null;
-  const letIn = async (...people: Applicant[]) => {
+  const run = async (work: () => Promise<void>) => {
     setBusy(true);
     setError(false);
     try {
-      for (const applicant of people) await onLetIn(applicant);
+      await work();
     } catch {
       setError(true);
     } finally {
@@ -109,7 +109,7 @@ export function PeopleToLetIn({ applicants, nameOf, onLetIn }: { applicants: App
   const list = (people: Applicant[]) => (
     <ul className="join-requests">
       {people.map((a) => (
-        <ApplicantRow key={a.userId} name={nameOf(a.userId).name} avatarId={nameOf(a.userId).avatarId ?? null} applicant={a} busy={busy} onLetIn={() => void letIn(a)} />
+        <ApplicantRow key={a.userId} name={nameOf(a.userId).name} avatarId={nameOf(a.userId).avatarId ?? null} applicant={a} busy={busy} onLetIn={() => void run(() => onLetIn(a))} />
       ))}
     </ul>
   );
@@ -120,8 +120,8 @@ export function PeopleToLetIn({ applicants, nameOf, onLetIn }: { applicants: App
         <>
           <p>{t.letIn.beforeLead}</p>
           {list(before)}
-          {before.length > 1 && (
-            <button type="button" className="btn btn-sm" onClick={() => void letIn(...before)} disabled={busy} data-let-in-shown>
+          {before.length > 1 && onLetInShown && (
+            <button type="button" className="btn btn-sm" onClick={() => void run(() => onLetInShown(before))} disabled={busy} data-let-in-shown>
               {t.letIn.letInShown(before.length)}
             </button>
           )}
@@ -133,6 +133,43 @@ export function PeopleToLetIn({ applicants, nameOf, onLetIn }: { applicants: App
           {list(others)}
         </>
       )}
+      {error && (
+        <p className="inline-error" role="alert">
+          {t.serverSettings.approvalFailed}
+        </p>
+      )}
+    </details>
+  );
+}
+
+/**
+ * For a moderator, over the messages, while their device only found the server's owner in the group: the owner's identity, to compare
+ * with them, and the press that has this device act on what they approve.
+ */
+export function ConfirmOwner({ applicant, name, avatarId, onConfirm }: { applicant: Applicant | null; name: string; avatarId: string | null; onConfirm: (applicant: Applicant) => Promise<void> }) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  if (!applicant) return null;
+  const confirm = async () => {
+    setBusy(true);
+    setError(false);
+    try {
+      await onConfirm(applicant);
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details className="build-warning" data-confirm-owner>
+      <summary>{t.letIn.ownerTitle(name)}</summary>
+      <p>{t.letIn.ownerWhy(name)}</p>
+      <p>{t.letIn.ownerCompare(name)}</p>
+      <ul className="join-requests">
+        <ApplicantRow name={name} avatarId={avatarId} applicant={applicant} busy={busy} onLetIn={() => void confirm()} />
+      </ul>
       {error && (
         <p className="inline-error" role="alert">
           {t.serverSettings.approvalFailed}

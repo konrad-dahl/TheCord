@@ -13,7 +13,7 @@ import type { Applicant } from "@/lib/e2ee/people";
 export default function ApplicantRow({ name, avatarId, meta, applicant, busy, onLetIn, children }: { name: string; avatarId: string | null; meta?: ReactNode; applicant: Applicant | null; busy: boolean; onLetIn: () => void; children?: ReactNode }) {
   const { t } = useI18n();
   const s = t.letIn;
-  const about = applicant && applicant.kind !== "request" ? (applicant.before ? s.kinds.before : s.kinds[applicant.kind]) : null;
+  const about = applicant && applicant.kind !== "request" && applicant.kind !== "owner" ? (applicant.before ? s.kinds.before : s.kinds[applicant.kind]) : null;
   return (
     <li className="join-request" data-applicant={applicant?.userId}>
       <Avatar className="avatar avatar-sm bg-tertiary" name={name} pictureId={avatarId} />
@@ -39,8 +39,8 @@ export default function ApplicantRow({ name, avatarId, meta, applicant, busy, on
       </div>
       <div className="join-request-actions">
         {applicant?.short && (
-          <button type="button" className="btn btn-sm" onClick={onLetIn} disabled={busy} aria-label={s.letInLabel(name, applicant.short)}>
-            {s.letIn}
+          <button type="button" className="btn btn-sm" onClick={onLetIn} disabled={busy} aria-label={applicant.kind === "owner" ? s.confirmOwnerLabel(name, applicant.short) : s.letInLabel(name, applicant.short)}>
+            {applicant.kind === "owner" ? s.confirmOwner : s.letIn}
           </button>
         )}
         {children}

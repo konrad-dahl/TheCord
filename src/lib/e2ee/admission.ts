@@ -32,6 +32,11 @@ export interface Known {
    *    and nobody is added on it, a device of their own included.
    */
   how: "approved" | "in" | "told";
+  /**
+   * For one who is told of: the owners and moderators who let them in, by words this device could not account for. When its person lets
+   * one of these in here, theirs count (`accounted`).
+   */
+  said?: Record<string, { key: string; at: number }>;
   /** For one who is approved: who decided, and the identity key they decided with. */
   by?: string;
   byKey?: string;
@@ -67,6 +72,17 @@ export function mayEnter(userId: string, known: Known | undefined, key: string, 
 /** Takes in a decision of somebody this device can account for. `seat` is the key the person is in the group with, if they are. */
 export function decide(decision: { key: string; by: string; byKey: string; at: number }, seat: string | undefined): Known {
   return seat === decision.key ? { key: decision.key, how: "in" } : { ...decision, how: "approved" };
+}
+
+/**
+ * This person has let `by` in, who was only told of before: what `by` had decided with that same identity key counts from now on as if it
+ * had been heard now. A decision that a removal or its age has ended is not among them, or is too old to be carried out (`mayEnter`).
+ */
+export function accounted(people: KnownPeople, by: string, byKey: string, seated: (userId: string) => string | undefined): void {
+  for (const [userId, known] of Object.entries(people)) {
+    const word = known.how === "told" ? known.said?.[by] : undefined;
+    if (word?.key === byKey) people[userId] = decide({ key: known.key, by, byKey, at: word.at }, seated(userId));
+  }
 }
 
 /**

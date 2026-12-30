@@ -818,6 +818,28 @@ describe("somebody an owner or a moderator removed", () => {
     expect(await opens(second, "after he was removed")).toBe(false);
   });
 
+  it("is somebody nobody let in, once a moderator who works with the server adds them again: their further devices follow nobody in", async () => {
+    const { alice, bob } = await world();
+    says("dave");
+    const dave = await person("dave");
+    await press(alice, D);
+    await open(dave);
+    const second = await further(dave);
+    const third = await further(second);
+    // He takes the device he was in with off his own list before he is removed, so his log says that it was his once
+    unsays("dave");
+    await second.engine.revokeDevice(dave.deviceId);
+    for (const who of ["dave", "alice", "bob"] as const) says(who, "GUEST", S2);
+    await alice.engine.applyRemovals(groupId());
+    await bob.engine.channels.receive(S);
+    says("dave");
+    obedient(bob);
+    expect((await bob.engine.addDevices(groupId(), D, [second.deviceId])).added).toEqual([second.deviceId]);
+    await alice.engine.receive(groupId());
+    expect((await alice.engine.people.inside(S)).people.find((p) => p.userId === D)).toMatchObject({ state: "unapproved" });
+    await expect(alice.engine.addDevices(groupId(), D, [third.deviceId])).rejects.toMatchObject({ name: "NotApprovedError" });
+  });
+
   it("does not come in on an approval from before, on the device that removed them or on another that is told nothing of it", async () => {
     const { alice, bob, carol } = await world();
     says("dave");
@@ -931,6 +953,31 @@ describe("a group that is not the server's, named as the server's", () => {
     // It is their conversation still
     await alice.engine.dm.send("conv1", { text: "for the two of us" });
     expect(await opens(dave, "for the two of us", made)).toBe(true);
+  });
+
+  it("is no server's either by a signed word of the other person, before this device opens the conversation again after it was let back in", async () => {
+    const { alice } = await world();
+    says("dave");
+    const dave = await person("dave");
+    const made = await conversation(alice, D);
+    const laptop = await further(alice);
+    await alice.engine.dm.open("conv1", D);
+    await laptop.engine.joinWelcomesNow();
+    await laptop.engine.removeDevices(made, [alice.deviceId]);
+    await alice.engine.receive(made);
+    await laptop.engine.addDevices(made, A);
+    await alice.engine.joinWelcomesNow();
+    await dave.engine.joinWelcomesNow();
+    await dave.engine.receive(made);
+    // The server calls the group the server's and Dave its owner, and he signs that it is
+    lies = (_, path, method, answer) => (method === "GET" && path === `/groups/${made}` && answer.status === 200 ? { status: 200, data: { ...(answer.data as object), serverId: S, admins: [D] } } : undefined);
+    const epoch = (await dave.engine.groups()).find((g) => g.groupId === made)!.epoch;
+    const body = encodeBody({ k: "admit", server: S, epoch, people: [{ user: D, key: (await dave.engine.ownIdentity()).key }], ts: Date.now() });
+    const { signature } = await dave.engine.attest(made, body);
+    await dave.engine.send(made, sealEnvelope(D, body, signature));
+    expect((await alice.engine.receive(made)).some((m) => str(m.plaintext)?.includes('"k":"admit"'))).toBe(true);
+    expect(await alice.engine.belongsTo(made, S)).toBe(false);
+    await expect(alice.engine.voiceKey(made, LOUNGE)).rejects.toThrow(/whole server/);
   });
 
   it("gets nothing when this device was welcomed into it, for a conversation with somebody nobody let in", async () => {
@@ -1849,6 +1896,30 @@ describe("a removal the server does not let through", () => {
     expect(await at()).toBe(epoch + 1);
     await say(alice, "and no more");
     expect(await at()).toBe(epoch + 1);
+  });
+});
+
+describe("a guest's word for somebody a moderator's device added without a decision", () => {
+  it("lets nobody in, though the owner let that guest in herself: a moderator's does", async () => {
+    const { alice, bob, carol } = await world();
+    says("dave");
+    const dave = await person("dave");
+    const second = await further(dave);
+    obedient(bob);
+    expect((await bob.engine.addDevices(groupId(), D, [dave.deviceId])).added).toEqual([dave.deviceId]);
+    const vouches = async (by: Person) => {
+      await by.engine.receive(groupId());
+      const epoch = (await by.engine.groups()).find((g) => g.groupId === groupId())!.epoch;
+      const body = encodeBody({ k: "admit", server: S, epoch, people: [{ user: D, key: (await dave.engine.ownIdentity()).key }], ts: Date.now() });
+      const { signature } = await by.engine.attest(groupId(), body);
+      await by.engine.send(groupId(), sealEnvelope(by.id, body, signature));
+      await alice.engine.receive(groupId());
+    };
+    await vouches(carol);
+    expect((await alice.engine.people.inside(S)).people.find((p) => p.userId === D)).toMatchObject({ state: "unapproved" });
+    await expect(alice.engine.addDevices(groupId(), D)).rejects.toMatchObject({ name: "NotApprovedError" });
+    await vouches(bob);
+    expect((await alice.engine.addDevices(groupId(), D)).added).toEqual([second.deviceId]);
   });
 });
 

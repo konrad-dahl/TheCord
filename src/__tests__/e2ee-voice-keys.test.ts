@@ -266,6 +266,13 @@ describe("a revoked device, which only an admin's commit takes out of the group"
     goesOn(await (await later("dave", dave)).voiceKey(groupId, ROOM), tablet.deviceId);
   });
 
+  it("stops nobody's call when it came and went while they were away", async () => {
+    const tablet = await bobsTablet();
+    await bob.engine.receive(groupId);
+    await bob.engine.revokeDevice(tablet.deviceId);
+    goesOn(await carol.engine.voiceKey(groupId, ROOM), tablet.deviceId);
+  });
+
   it("is the same for the device of a deleted account", async () => {
     await bob.engine.voiceKey(groupId, ROOM);
     for (const table of ["e2eeGroupMember", "e2eeDevice", "e2eeKeyLogEntry", "member"] as const) rows()[table].rows = rows()[table].rows.filter((r) => r.userId !== C);

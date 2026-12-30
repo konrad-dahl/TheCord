@@ -2144,20 +2144,21 @@ export class E2eeEngine {
       if (change.added.length > 0 || change.removed.length > 0) {
         const state = await view();
         const rows = new Map(state.devices.map((d) => [d.deviceId, d.userId]));
-        const seen = this.group(s, groupId).seen;
+        const gm = this.group(s, groupId);
+        const seen = gm.seen;
         const why = await refusalOf(change, {
           epoch,
           state,
           me: s.meta.userId,
           tree: readFrames(s.mls.members(gid)).map(text),
           seenAdmins: seen?.admins ?? [],
+          known: Object.keys(s.meta.known?.[gm.channelId ? groupId : (gm.serverId ?? "")] ?? {}),
           ownerOf: (id) => rows.get(id) ?? seen?.devices[id] ?? s.meta.verified[id]?.userId,
           listing: (userId, leaf) => this.listing(s, userId, leaf),
         });
         if (why) throw new RefusedChangeError(groupId, why);
         // Whose the devices are that it adds and takes out, for `noteChange`; the owners and moderators seen before still count
-        const gm = this.group(s, groupId);
-        gm.seen = { admins: gm.seen?.admins ?? [], devices: { ...gm.seen?.devices, ...Object.fromEntries(rows) } };
+        gm.seen = { admins: seen?.admins ?? [], devices: { ...seen?.devices, ...Object.fromEntries(rows) } };
       }
       await this.applyCommit(s, groupId, false, () => void s.mls.merge_staged());
       return kind;

@@ -438,6 +438,45 @@ describe("honest changes, read by a device that was away", () => {
     expect((await standing(carol)).devices).toContain(second.deviceId);
   });
 
+  it("a member's new device, added by the owner and revoked at once, with what was written in between", async () => {
+    const second = await secondDevice();
+    await alice.engine.addDevices(groupId, people.bob.id);
+    await alice.engine.send(groupId, bytes("while it was there"));
+    await bob.engine.receive(groupId);
+    // Bob is a guest: the commit that takes it out is an admin's to make, and none has made it
+    expect(await bob.engine.revokeDevice(second.deviceId)).toEqual({ pending: 1 });
+    const read = await carol.engine.receive(groupId);
+    expect(read.map((m) => str(m.plaintext))).toEqual(["while it was there"]);
+    expect((await standing(carol)).devices).toContain(second.deviceId);
+    // Nothing is sent in front of the revoked device by one that never looked at it: it waits for the owner's commit, and goes then
+    expect(await carol.engine.send(groupId, bytes("not for the revoked one"))).toMatchObject({ queued: true });
+    await alice.engine.send(groupId, bytes("and on"));
+    expect((await standing(alice)).devices).not.toContain(second.deviceId);
+    expect((await carol.engine.receive(groupId)).map((m) => str(m.plaintext))).toEqual(["while it was there", "and on"]);
+    expect((await alice.engine.receive(groupId)).map((m) => str(m.plaintext))).toContain("not for the revoked one");
+    await accepts(bob, alice);
+  });
+
+  it("the same for somebody whom it never saw in the group before", async () => {
+    const dave = await person("dave");
+    await letIn(alice.engine, groupId, people.dave.id);
+    const second = await secondDevice("dave", dave);
+    await alice.engine.addDevices(groupId, people.dave.id);
+    await dave.engine.joinWelcomesNow();
+    expect(await dave.engine.revokeDevice(second.deviceId)).toEqual({ pending: 1 });
+    await carol.engine.receive(groupId);
+    expect((await standing(carol)).devices).toEqual(expect.arrayContaining([dave.deviceId, second.deviceId]));
+  });
+
+  it("but not a member's device that is on their list still, when the server was not told of it", async () => {
+    const second = await secondDevice();
+    const mls = await moduleOf(alice);
+    const claimed = await new E2eeApi(routeFetch("alice")).claim(people.bob.id, [second.deviceId]);
+    const [commit] = readFrames(mls.add_members(gid(), putFrames([fromB64u(claimed.devices[0].keyPackage)])));
+    await post(alice, mls, commit);
+    await refuses(carol, /adds a device the server was not told/);
+  });
+
   it("a device that was revoked before anything took it out of the group", async () => {
     const second = await secondDevice();
     await letThrough("bob", () => bob.engine.addDevices(groupId, people.bob.id));

@@ -62,6 +62,8 @@ export interface ChangeFacts {
   tree: string[];
   /** The owners and moderators as this device last saw them. */
   seenAdmins: readonly string[];
+  /** In a group of a server: the people this device knows to be in it, or to be let in. */
+  known: readonly string[];
   /** Whose a device is, as far as the server lists it or this device remembers. */
   ownerOf(deviceId: string): string | undefined;
   listing(userId: string, leaf: Leaf): Promise<Listing>;
@@ -94,9 +96,9 @@ export async function refusalOf(change: Change, facts: ChangeFacts): Promise<str
       listing = await facts.listing(owner, leaf);
       if (listing === "never") return "it adds a device that is not the one it says";
     } else {
-      // A device the server does not list and this one never saw: it may be its maker's own, this person's, or, between two
-      // people, the other's
-      const people = state.serverId ? [committer, facts.me] : [committer, facts.me, ...facts.tree.map((id) => facts.ownerOf(id))];
+      // A device the server does not list and this one never saw: its maker's own, this person's, or that of anybody else who is in
+      // the group or was let in, who revoked it before this device read of it. Whose log names it with this key has signed for it
+      const people = [committer, facts.me, ...facts.tree.map((id) => facts.ownerOf(id)), ...facts.known];
       for (const person of new Set(people)) {
         if (!person) continue;
         const said = await facts.listing(person, leaf);

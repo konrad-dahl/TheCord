@@ -220,11 +220,18 @@ try {
   await until(alice, "alice: the composer opens once her device is ready", () => !!document.querySelector("textarea.message-input-field"));
   check("both browsers run the device in a worker", (await alice.evaluate(() => window.workersMade)) >= 1);
 
-  // Bob's first device, in his own browser: he asks into the server's group and Alice's open page answers over her stream
+  // Bob's first device, in his own browser: he asks into the server's group
   const bob = await open(contextB);
   if (!(await setUp(bob, "bob"))) throw new Error("bob could not set up");
-  // Alice's open page admits him over her stream, and his page opens by itself with no message sent and no reload
-  await until(bob, "bob's composer opens by itself once Alice's page has admitted him", () => !!document.querySelector("textarea.message-input-field"), undefined, 90 * SECOND);
+  // Alice's open page asks her about him over her stream, with the digits he can read out. Nobody comes in before her press
+  const row = `[data-people-to-let-in] [data-applicant="${PEOPLE.bob.id}"]`;
+  await until(alice, "alice's page asks her about bob by itself", (at) => !!document.querySelector(`${at} button`), row, 90 * SECOND);
+  check("bob is not in before the press", await bob.evaluate(() => !document.querySelector("textarea.message-input-field")));
+  await alice.click("[data-people-to-let-in] summary");
+  check("the row shows twenty digits", /^(\d{5} ){3}\d{5}$/.test(await alice.textContent(`${row} .identity-line code`)));
+  await alice.click(`${row} button`);
+  // And his page opens by itself with no message sent and no reload
+  await until(bob, "bob's composer opens by itself once Alice has let him in", () => !!document.querySelector("textarea.message-input-field"), undefined, 90 * SECOND);
 
   // Alice writes, Bob reads on his own device, from the stream's content-free event
   await send(alice, "hello team, the word is quokka 4f9a");

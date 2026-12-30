@@ -1499,6 +1499,24 @@ describe("what a device remembers of a server, and what a server says a group is
     expect(await opens(alice, "for S", one)).toBe(true);
   });
 
+  it("keeps the first signed word on whose group it is: a member who works with the server cannot say later that it is another's", async () => {
+    const { alice, bob, carol } = await world();
+    expect(await bob.engine.boundTo(groupId())).toBe(true);
+    roleOf("carol", "MODERATOR");
+    const epoch = (await carol.engine.groups()).find((g) => g.groupId === groupId())!.epoch;
+    const body = encodeBody({ k: "admit", server: S2, epoch, people: [{ user: C, key: (await carol.engine.ownIdentity()).key }], ts: Date.now() });
+    const { signature } = await carol.engine.attest(groupId(), body);
+    await carol.engine.send(groupId(), sealEnvelope(C, body, signature));
+    for (const p of [alice, bob]) {
+      await p.engine.receive(groupId());
+      expect(await p.engine.belongsTo(groupId(), S2)).toBe(false);
+      expect(await p.engine.belongsTo(groupId(), S)).toBe(true);
+      expect(await p.engine.boundTo(groupId())).toBe(true);
+    }
+    await say(bob, "still S's");
+    expect(await opens(alice, "still S's")).toBe(true);
+  });
+
   it("keeps the first server of a group when the device is welcomed into it again under another name", async () => {
     const { alice } = await world();
     const laptop = await further(alice);

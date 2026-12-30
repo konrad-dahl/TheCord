@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { MemberRole } from "@prisma/client";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -9,6 +9,7 @@ import type { PublicUser } from "@/lib/public-user";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
 import { participantsIn, type VoiceState } from "@/lib/voice/state";
 import type { VoiceConnection, VoiceProblem } from "./useVoice";
+import { useVoiceNotes } from "./useVoiceNotes";
 import VoiceMember from "./VoiceMember";
 
 interface VoicePanelProps {
@@ -47,6 +48,8 @@ export function useProblemText() {
         return t.voice.lost;
       case "microphone":
         return t.voice.microphone;
+      case "notEncrypted":
+        return t.voice.notEncrypted;
       case "needsDevice":
         return t.voice.needsDevice;
       case "notInGroup":
@@ -59,21 +62,6 @@ export function useProblemText() {
         return t.voice.unprotected;
     }
   };
-}
-
-/** A person comes and goes on the list and in the room at slightly different moments; this long apart is no such moment. */
-const UNLISTED_AFTER_MS = 3_000;
-
-/** The people who are connected to the call and have not been on its list for a while. */
-function useUnlisted(connected: string[], listed: ReadonlySet<string>): string[] {
-  const now = connected.filter((id) => !listed.has(id)).join(" ");
-  const [settled, setSettled] = useState("");
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(now), now ? UNLISTED_AFTER_MS : 0);
-    return () => clearTimeout(timer);
-  }, [now]);
-  const stayed = new Set(settled.split(" "));
-  return now ? now.split(" ").filter((id) => stayed.has(id)) : [];
 }
 
 /**
@@ -94,9 +82,9 @@ export default function VoicePanel({ serverId, channel, channels, voice, members
   const here = connection.channelId === channel.id;
   const joined = here && connection.status === "connected";
   const joining = here && (connection.status === "joining" || connection.status === "reconnecting");
-  const unlisted = useUnlisted(here ? connection.present : [], new Set(people.map((person) => person.userId)));
-  // An encrypted call is not made in a private channel, so nobody can be moved into one
-  const otherRooms = channels.filter((c) => c.kind === "VOICE" && c.id !== channel.id && !(connection.encrypted && c.isPrivate));
+  const notes = useVoiceNotes(connection, voice, members);
+  // No call is made in a private channel, so nobody can be moved into one
+  const otherRooms = channels.filter((c) => c.kind === "VOICE" && c.id !== channel.id && !c.isPrivate);
 
   const moderate = async (memberId: string, userId: string, body: { muted?: boolean; moveTo?: string }) => {
     setActionError(null);
@@ -197,9 +185,16 @@ export default function VoicePanel({ serverId, channel, channels, voice, members
           </p>
         )}
 
-        {unlisted.length > 0 && (
+        {/* This device's own word: it is encrypting this call, and nothing the server says shows or hides it */}
+        {joined && connection.encrypted && (
+          <p className="voice-note voice-secured">
+            <Icon name="lock" size={14} />
+            <span>{t.voice.encrypted}</span>
+          </p>
+        )}
+        {here && notes.unlisted && (
           <p className="notice voice-note" role="alert">
-            {t.voice.unlisted(unlisted.map((id) => userOf(id)?.name ?? t.voice.unknownPerson).join(", "))}
+            {notes.unlisted}
           </p>
         )}
         {joined && connection.lingering && (
@@ -207,9 +202,9 @@ export default function VoicePanel({ serverId, channel, channels, voice, members
             {t.voice.lingering}
           </p>
         )}
-        {connection.held && here && (
+        {here && notes.held && (
           <p className="voice-note" role="status">
-            {t.voice.held[connection.held]}
+            {notes.held}
           </p>
         )}
 

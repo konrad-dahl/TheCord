@@ -26,7 +26,7 @@ vi.mock("@/lib/moderation-db", () => ({ getBan: async () => null, getActiveTimeo
 vi.mock("@/lib/channel-access", () => ({ listReadableChannels: async () => [channel] }));
 vi.mock("@/lib/blocks", () => ({ blockedIdsOf: async () => [] }));
 vi.mock("@/lib/reports", () => ({ openReportCount: async () => 0 }));
-vi.mock("@/lib/voice/config", () => ({ readVoiceConfig: () => null }));
+vi.mock("@/lib/voice/config", () => ({ readVoiceConfig: () => null, voiceAvailable: () => false }));
 vi.mock("@/lib/unread", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/unread")>()),
   unreadByChannel: async () => {

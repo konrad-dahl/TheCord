@@ -1,6 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { VoiceConfig } from "./config";
-import { voiceE2eeEnabled } from "./e2ee-flag";
 
 /**
  * Everything the app says to the LiveKit server and hears from it, without LiveKit's SDK: an access token is an HS256
@@ -8,17 +7,11 @@ import { voiceE2eeEnabled } from "./e2ee-flag";
  */
 
 /**
- * How long a token for joining a room is good for. A token is only needed to connect, but a client that loses its
- * connection for good asks for a new one, so this is also how long a person who was removed (kicked, banned, timed
- * out) could still use a token they already hold. Ten minutes keeps that short.
+ * How long a token for joining a room is good for. The browser has the call's key before it asks for a token and connects at
+ * once, a client that loses its connection for good asks for a new one, and a token that outlives a leave or a removal is a way
+ * to listen without being on the list.
  */
-export const JOIN_TOKEN_TTL_SECONDS = 10 * 60;
-
-/**
- * The same while calls are end-to-end encrypted. The browser has the call's key before it asks for a token and connects at once,
- * and a token that outlives a leave is a way to listen without being on the list.
- */
-export const ENCRYPTED_JOIN_TOKEN_TTL_SECONDS = 60;
+export const JOIN_TOKEN_TTL_SECONDS = 60;
 
 const base64url = (value: string | Buffer) => Buffer.from(value).toString("base64url");
 
@@ -70,10 +63,10 @@ export interface JoinTokenInput {
   /** Whether the person may send sound. A listener (a guest in a restricted server, a muted member) may not. */
   canPublish: boolean;
   /**
-   * What the others in the room are told about this connection: the id of the device it encrypts from, when calls are
-   * encrypted. The person cannot change it, since the token gives no right to.
+   * The id of the device the call is encrypted from. The others in the room are told it (the token's metadata), and the person
+   * cannot change it, since the token gives no right to.
    */
-  metadata?: string;
+  deviceId: string;
 }
 
 /**
@@ -85,8 +78,8 @@ export function mintJoinToken(config: VoiceConfig, input: JoinTokenInput, nowSec
     iss: config.apiKey,
     sub: input.identity,
     name: input.name,
-    ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
-    exp: nowSeconds + (voiceE2eeEnabled() ? ENCRYPTED_JOIN_TOKEN_TTL_SECONDS : JOIN_TOKEN_TTL_SECONDS),
+    metadata: input.deviceId,
+    exp: nowSeconds + JOIN_TOKEN_TTL_SECONDS,
     nbf: nowSeconds,
     video: {
       room: input.room,
@@ -106,6 +99,12 @@ export interface VoiceWebhookEvent {
   room: string | null;
   /** The participant's identity: the user id. */
   identity: string | null;
+  /** The media server's own id of that one connection: a person who connects again gets another. */
+  connection: string | null;
+  /** The device the connection encrypts from (its token's metadata), or null for one that names none. */
+  deviceId: string | null;
+  /** The connection ended because the same person connected again. */
+  replaced: boolean;
   /** When that connection began, in milliseconds since 1970, when the server says. */
   joinedAtMs: number | null;
   /**
@@ -120,6 +119,8 @@ function toNumber(value: unknown): number | null {
   const n = typeof value === "string" ? Number(value) : value;
   return typeof n === "number" && Number.isFinite(n) ? n : null;
 }
+
+const nonEmpty = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
 
 /**
  * Check a webhook request and read it. LiveKit signs the call: the Authorization header is a JWT made with the API
@@ -138,7 +139,7 @@ export function readWebhook(config: VoiceConfig, authorization: string | null, r
   let body: {
     event?: unknown;
     room?: { name?: unknown };
-    participant?: { identity?: unknown; joinedAt?: unknown; joinedAtMs?: unknown };
+    participant?: { sid?: unknown; identity?: unknown; metadata?: unknown; disconnectReason?: unknown; joinedAt?: unknown; joinedAtMs?: unknown };
     track?: { encryption?: unknown };
   };
   try {
@@ -154,6 +155,9 @@ export function readWebhook(config: VoiceConfig, authorization: string | null, r
     event: body.event,
     room: typeof body.room?.name === "string" ? body.room.name : null,
     identity: typeof body.participant?.identity === "string" ? body.participant.identity : null,
+    connection: nonEmpty(body.participant?.sid),
+    deviceId: nonEmpty(body.participant?.metadata),
+    replaced: body.participant?.disconnectReason === "DUPLICATE_IDENTITY",
     joinedAtMs: joinedAtMs ?? (joinedAt === null ? null : joinedAt * 1000),
     ...(body.track ? { trackEncryption: typeof body.track.encryption === "string" ? body.track.encryption : "NONE" } : {}),
   };
@@ -173,14 +177,14 @@ export class MediaServerError extends Error {
 const CALL_TIMEOUT_MS = 5_000;
 
 /**
- * One call of the media server's RoomService. A 404 is the answer "no such room or participant", which for every call
+ * One call of the media server's RoomService, for one room (or, with null, for the list of them). A 404 is the answer "no such room or participant", which for every call
  * made here is as good as done: it returns null. Any other failure throws MediaServerError.
  */
-async function askRoomService(config: VoiceConfig, room: string, action: string, body: Record<string, unknown>): Promise<Response | null> {
+async function askRoomService(config: VoiceConfig, room: string | null, action: string, body: Record<string, unknown>): Promise<Response | null> {
   const token = signJwt(config.apiSecret, {
     iss: config.apiKey,
     exp: Math.floor(Date.now() / 1000) + 60,
-    video: { roomAdmin: true, room },
+    video: room === null ? { roomList: true } : { roomAdmin: true, room },
   });
 
   let response: Response;
@@ -203,18 +207,49 @@ async function askRoomService(config: VoiceConfig, room: string, action: string,
 const callRoomService = async (...args: Parameters<typeof askRoomService>) => (await askRoomService(...args)) !== null;
 
 /**
- * Disconnect a person from a room. False when they were not in it. While calls are end-to-end encrypted the media server is also
- * told to take no token for this person and room that was made before now, so one they kept does not let them back in; one made
- * for a new join is of this second or later.
+ * Disconnect a person from a room. False when they were not in it. The media server is also told to take no token for this
+ * person and room that was made before now, so one they kept does not let them back in; one made for a new join is of this
+ * second or later.
  */
 export function removeParticipant(config: VoiceConfig, room: string, identity: string): Promise<boolean> {
-  return callRoomService(config, room, "RemoveParticipant", { room, identity, ...(voiceE2eeEnabled() && { revoke_token_ts: Math.floor(Date.now() / 1000) }) });
+  return callRoomService(config, room, "RemoveParticipant", { room, identity, revoke_token_ts: Math.floor(Date.now() / 1000) });
 }
 
-/** The device a person is in an encrypted room with (their token's metadata), or null when they are not in it or name none. */
-export async function participantDevice(config: VoiceConfig, room: string, identity: string): Promise<string | null> {
-  const answer = (await (await askRoomService(config, room, "GetParticipant", { room, identity }))?.json()) as { metadata?: unknown } | undefined;
-  return typeof answer?.metadata === "string" && answer.metadata ? answer.metadata : null;
+/** One person's connection to a room, as the media server has it now. */
+export interface RoomConnection {
+  identity: string;
+  /** The media server's own id of the connection (VoiceWebhookEvent.connection). */
+  connection: string | null;
+  /** The device it encrypts from (its token's metadata), or null for one that names none. */
+  deviceId: string | null;
+}
+
+const toConnection = (participant: { sid?: unknown; identity?: unknown; metadata?: unknown }): RoomConnection => ({
+  identity: nonEmpty(participant.identity) ?? "",
+  connection: nonEmpty(participant.sid),
+  deviceId: nonEmpty(participant.metadata),
+});
+
+/** The connection a person has to a room now, or null when they have none. */
+export async function connectionOf(config: VoiceConfig, room: string, identity: string): Promise<RoomConnection | null> {
+  const answer = await askRoomService(config, room, "GetParticipant", { room, identity });
+  return answer && toConnection(await answer.json());
+}
+
+/** Everyone who is connected to a room now. */
+export async function connectionsIn(config: VoiceConfig, room: string): Promise<RoomConnection[]> {
+  const answer = await askRoomService(config, room, "ListParticipants", { room });
+  const { participants } = ((await answer?.json()) ?? {}) as { participants?: Parameters<typeof toConnection>[0][] };
+  return (participants ?? []).map(toConnection);
+}
+
+/** Which of these rooms are open on the media server now. */
+export async function openRooms(config: VoiceConfig, names: string[]): Promise<string[]> {
+  const answer = await askRoomService(config, null, "ListRooms", { names });
+  const { rooms } = ((await answer?.json()) ?? {}) as { rooms?: { name?: unknown }[] };
+  const open = new Set((rooms ?? []).map((room) => room.name));
+  // Held to the names asked for: the media server may carry rooms that are not this app's
+  return names.filter((name) => open.has(name));
 }
 
 /**

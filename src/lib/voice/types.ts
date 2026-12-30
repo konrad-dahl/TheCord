@@ -25,6 +25,8 @@ export interface VoiceEpochKey {
   devices: VoiceDevice[];
   /** Set when this device must not send. */
   blocked?: VoiceBlocked;
+  /** With `uncertified_device`: the people the server says those devices are of. Empty when it names nobody. */
+  unvouched?: string[];
   /**
    * A revoked device or one of a deleted account is still in the tree, which only an owner's or a moderator's device can change.
    * The call goes on: a member could otherwise close everybody's microphone by revoking a device of their own.

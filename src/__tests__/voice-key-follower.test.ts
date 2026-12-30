@@ -9,12 +9,14 @@ import type { VoiceBlocked, VoiceEpochKey, VoiceHold, VoiceKeySignal } from "@/l
 let epoch: number;
 let groupId: string;
 let blocked: VoiceBlocked | undefined;
+let unvouched: string[] | undefined;
 let lingering: true | undefined;
 let lingered: boolean[];
 let answer: () => Promise<void>;
 let asked: number;
 let listeners: Set<(signal: VoiceKeySignal) => void>;
 let holds: (VoiceHold | null)[];
+let people: string[];
 /** What the connection was told, in order: the epoch it was given, or that no key is good. */
 let told: (string | number)[];
 let follower: KeyFollower;
@@ -23,7 +25,7 @@ const source = {
   enter: async () => ({ self: { userId: "me", deviceId: "phone" } }),
   key: async (): Promise<VoiceEpochKey> => {
     asked += 1;
-    const now = { groupId, epoch, key: {} as CryptoKey, devices: [], ...(blocked && { blocked }), ...(lingering && { lingering }) };
+    const now = { groupId, epoch, key: {} as CryptoKey, devices: [], ...(blocked && { blocked }), ...(unvouched && { unvouched }), ...(lingering && { lingering }) };
     await answer();
     return now;
   },
@@ -53,8 +55,11 @@ beforeEach(async () => {
   listeners = new Set();
   holds = [];
   told = [];
-  [lingering, lingered] = [undefined, []];
-  follower = new KeyFollower(source, "lounge", (hold) => holds.push(hold), (now) => lingered.push(now));
+  [lingering, lingered, unvouched, people] = [undefined, [], undefined, []];
+  follower = new KeyFollower(source, "lounge", (hold, whose) => {
+    holds.push(hold);
+    people = whose;
+  }, (now) => lingered.push(now));
 });
 afterEach(() => {
   follower.stop();
@@ -93,6 +98,19 @@ describe("when it asks the device again", () => {
     follower.attach(connection);
     await pass(0);
     expect(told).toEqual([2]);
+  });
+
+  it("does not ask again for an epoch heard of before the connection that the first key already has", async () => {
+    let come = () => {};
+    answer = () => new Promise((resolve) => (come = resolve));
+    const first = follower.start();
+    await tell({ type: "epoch", groupId: "g1", epoch: 1 });
+    come();
+    await first;
+    follower.attach(connection);
+    await pass(10 * PATIENCE_MS);
+    expect(asked).toBe(1);
+    expect(holds).toEqual([]);
   });
 
   it("answers ten commits in a row with two fetches, the last of which has them all", async () => {
@@ -209,19 +227,133 @@ describe("the microphone is held", () => {
     expect(holds).toEqual([]);
   });
 
-  it("in time also when the epoch is heard of while an older question is still open", async () => {
+  describe("while an older question is still open", () => {
+    let comes: (() => void)[];
+    beforeEach(async () => {
+      await follow();
+      comes = [];
+      answer = () => new Promise((resolve) => comes.push(resolve));
+    });
+
+    it("in time also when the epoch is heard of meanwhile, and the older answer is not handed over", async () => {
+      await tell({ type: "changed" });
+      await moved(2);
+      comes[0]();
+      await pass(PATIENCE_MS);
+      expect(told).toEqual(["suspend"]);
+      comes[1]();
+      await pass(0);
+      expect(told).toEqual(["suspend", 2]);
+      expect(held()).toBeNull();
+    });
+
+    it("and stays held when the older answer comes after it was closed, for as long as the newer one takes", async () => {
+      await tell({ type: "removal" });
+      await moved(2);
+      await pass(PATIENCE_MS);
+      expect(told).toEqual(["suspend"]);
+      // The key of epoch 1, which the removed person has
+      comes[0]();
+      await pass(10 * 60_000);
+      expect(told).toEqual(["suspend"]);
+      expect(held()).toBe("no_key");
+      comes[1]();
+      await pass(0);
+      expect(told).toEqual(["suspend", 2]);
+      expect(held()).toBeNull();
+    });
+
+    it("and stays held when the answer crossed the word of a removal, which it shows in nothing", async () => {
+      await moved(2);
+      await pass(PATIENCE_MS);
+      await tell({ type: "removal" });
+      comes[0]();
+      await pass(10 * 60_000);
+      expect(new Set(told)).toEqual(new Set(["suspend"]));
+      expect(held()).toBe("no_key");
+      epoch = 3;
+      comes[1]();
+      await pass(0);
+      expect(held()).toBeNull();
+    });
+
+    it("but an answer that closes it is taken at once", async () => {
+      blocked = "owed_removal";
+      await tell({ type: "changed" });
+      await tell({ type: "removal" });
+      comes[0]();
+      await pass(0);
+      expect(told).toEqual(["blocked 1"]);
+      expect(held()).toBe("owed_removal");
+    });
+  });
+
+  it("and stays held when it was closed while a good key was on its way in", async () => {
     await follow();
-    const comes: (() => void)[] = [];
-    answer = () => new Promise((resolve) => comes.push(resolve));
-    await tell({ type: "changed" });
+    let installed = () => {};
+    connection.rekey.mockImplementationOnce(() => new Promise((resolve) => (installed = () => (told.push("late"), resolve(0)))));
     await moved(2);
-    comes[0]();
     await pass(PATIENCE_MS);
-    expect(told).toEqual([1, "suspend"]);
-    comes[1]();
-    await pass(0);
+    expect(held()).toBe("no_key");
+    answer = () => new Promise(() => {});
+    installed();
+    await pass(60_000);
+    expect(told).toEqual(["suspend", "late", "suspend"]);
+    expect(held()).toBe("no_key");
+  });
+
+  describe("when a removal is heard while the call is being joined", () => {
+    const never = () => new Promise<void>(() => {});
+
+    it.each([
+      ["a removal", () => tell({ type: "removal" })],
+      ["a new epoch", () => moved(2)],
+    ])("within the same time as in a call, though the answer never comes: %s", async (_what, hear) => {
+      await follower.start();
+      await hear();
+      answer = never;
+      follower.attach(connection);
+      await pass(PATIENCE_MS - 1);
+      expect(told).toEqual([]);
+      await pass(1);
+      expect(told).toEqual(["suspend"]);
+      expect(held()).toBe("no_key");
+    });
+
+    it("counted from when it was heard: a join that takes longer opens with the microphone held", async () => {
+      await follower.start();
+      await tell({ type: "removal" });
+      await pass(10 * PATIENCE_MS);
+      answer = never;
+      follower.attach(connection);
+      await pass(0);
+      expect(told).toEqual(["suspend"]);
+      expect(held()).toBe("no_key");
+    });
+
+    it("and not at all once the key has answered it", async () => {
+      await follower.start();
+      await moved(2);
+      follower.attach(connection);
+      await pass(10 * PATIENCE_MS);
+      expect(told).toEqual([2]);
+      expect(holds).toEqual([]);
+    });
+  });
+
+  it("for a device nothing vouches for with the people it is said to be of, and is over the moment they are removed", async () => {
+    await follow();
+    [blocked, unvouched] = ["uncertified_device", ["dave"]];
+    await tell({ type: "changed" });
+    expect([held(), people]).toEqual(["uncertified_device", ["dave"]]);
+    unvouched = ["dave", "erin"];
+    await tell({ type: "changed" });
+    expect(people).toEqual(["dave", "erin"]);
+    [blocked, unvouched, epoch] = [undefined, undefined, 2];
+    // No time passes: the word of the removal is enough
+    await tell({ type: "removal" });
+    expect([held(), people]).toEqual([null, []]);
     expect(told.at(-1)).toBe(2);
-    expect(held()).toBeNull();
   });
 });
 

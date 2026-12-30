@@ -174,7 +174,7 @@ const live = () => microphones.filter((m) => m.readyState === "live" && m.enable
 const plain = () => S.negotiated.filter((sender) => sender.live && !sender.protected);
 
 async function connected(claims: object = { sub: "alice" }) {
-  const handlers = { onSpeaking: vi.fn(), onDisconnected: vi.fn() };
+  const handlers = { onHeard: vi.fn(), onPresent: vi.fn(), onKeyNeeded: vi.fn(), onDisconnected: vi.fn() };
   const transport = createLiveKitTransport(handlers);
   await transport.connect("wss://x.test", token(claims), { self: alice, key: await epochKey(1) });
   return { transport, handlers };
@@ -231,7 +231,7 @@ describe("a microphone that is published", () => {
   ])("is never asked for when the server gives this connection %s name", async (_name, identity, claims) => {
     browser(FIREFOX);
     S.identity = identity;
-    const handlers = { onSpeaking: vi.fn(), onDisconnected: vi.fn() };
+    const handlers = { onHeard: vi.fn(), onPresent: vi.fn(), onKeyNeeded: vi.fn(), onDisconnected: vi.fn() };
     const transport = createLiveKitTransport(handlers);
     await expect(transport.connect("wss://x.test", token(claims), { self: alice, key: await epochKey(1) })).rejects.toMatchObject({ name: "UnprotectedCallError" });
     await transport.disconnect();

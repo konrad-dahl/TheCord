@@ -14,7 +14,6 @@ describe("the real media client the binding is made for", () => {
     expect(kit.RoomEvent.TrackUnsubscribed).toBeTypeOf("string");
     expect(kit.RoomEvent.AudioPlaybackStatusChanged).toBeTypeOf("string");
     expect(kit.RoomEvent.Disconnected).toBeTypeOf("string");
-    expect(kit.ParticipantEvent.IsSpeakingChanged).toBeTypeOf("string");
     expect(kit.Track.Kind.Audio).toBe("audio");
     expect(kit.isBrowserSupported).toBeTypeOf("function");
   });
@@ -24,7 +23,7 @@ describe("the real media client the binding is made for", () => {
       adaptiveStream: false,
       dynacast: false,
       audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      publishDefaults: { stopMicTrackOnMute: true, dtx: true },
+      publishDefaults: { stopMicTrackOnMute: true, dtx: false },
     });
     expect(room.connect).toBeTypeOf("function");
     expect(room.disconnect).toBeTypeOf("function");
@@ -273,7 +272,7 @@ describe("a browser that cannot encrypt frames", () => {
     });
     const made = vi.fn();
     vi.stubGlobal("Worker", made);
-    const transport = createLiveKitTransport({ onSpeaking: vi.fn(), onDisconnected: vi.fn() });
+    const transport = createLiveKitTransport({ onHeard: vi.fn(), onPresent: vi.fn(), onKeyNeeded: vi.fn(), onDisconnected: vi.fn() });
     const key = { groupId: "g1", epoch: 1, key: {} as CryptoKey, devices: [] };
     await expect(transport.connect("wss://voice.example.test", "tok", { self: { userId: "alice", deviceId: "phone" }, key })).rejects.toThrow(
       "cannot make encrypted calls",

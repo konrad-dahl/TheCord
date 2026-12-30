@@ -12,9 +12,8 @@ import type { VoiceDevice, VoiceEpochKey } from "./types";
  * file passes it on. What it keeps is the audio elements the others' sound plays through, which it adds when a track
  * arrives and removes when it goes.
  *
- * A connection made with encryption encrypts every frame in a worker (e2ee.worker.ts) with keys made in
- * key-provider.ts, and measures who is speaking itself (levels.ts). Nothing of that is loaded or set for a connection made
- * without.
+ * Every frame is encrypted in a worker (e2ee.worker.ts) with keys made in key-provider.ts, and who is speaking is measured here
+ * (levels.ts). There is no connection without that: the interface can ask for none, and what the server says changes nothing.
  */
 
 type LiveKit = typeof import("livekit-client");
@@ -62,10 +61,12 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
   // The page's own element for the sound, so it is removed with the connection and never left in the page
   let sink: HTMLElement | null = null;
   const playing = new Map<object, HTMLMediaElement>();
-  // Of an encrypted connection: this device, the newest key it was given, and what turns that key into sound
+  // This device, the newest key it was given, and what turns that key into sound.
   // Not named `self`: a bundler may write the worker's address below against the global of that name
   let device: VoiceDevice | null = null;
   let epochKey: VoiceEpochKey | null = null;
+  // The key held is not good and there is no other: nothing is sent until the next one
+  let suspended = false;
   let keys: VoiceKeyProvider | null = null;
   let cryptor: Worker | null = null;
   let keyNeededAt = 0;
@@ -91,7 +92,7 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
   };
 
   /**
-   * Closes the microphone of an encrypted connection. A track that is on its way to the server is not one the library mutes yet
+   * Closes the microphone. A track that is on its way to the server is not one the library mutes yet
    * (it waits, and gives up after ten seconds), and its sound may already leave: so it is muted here.
    */
   const close = async () => {
@@ -103,7 +104,7 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
 
   /** Starting the sound unmutes every element (the library's doing), also for a person who is deafened. */
   const staySilent = () => {
-    if (device && deafened) for (const element of playing.values()) element.muted = true;
+    if (deafened) for (const element of playing.values()) element.muted = true;
   };
 
   /** What the microphone gives is a new track each time it is opened, and when the library moves to another device by itself. */
@@ -117,28 +118,30 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
 
   const transport: VoiceTransport = {
     async connect(url, token, encryption) {
-      device = encryption?.self ?? null;
-      epochKey = encryption?.key ?? null;
+      // What a caller that is not held to the types may leave out
+      if (!encryption?.self || !encryption.key) throw named(UNPROTECTED, "A call is not made without its encryption");
+      const own = encryption.self;
+      device = own;
+      epochKey = encryption.key;
       const kit = await import("livekit-client");
       // Left while the library loaded
       if (closed) throw new Error("The connection was closed before it started");
       if (!kit.isBrowserSupported()) throw new Error("This browser cannot make calls");
 
-      let encrypted: { keyProvider: VoiceKeyProvider; worker: Worker } | undefined;
-      if (encryption) {
-        if (!kit.isE2EESupported()) throw named("EncryptionUnsupportedError", "This browser cannot make encrypted calls");
-        const { VoiceKeyProvider } = await import("./key-provider");
-        if (closed) throw new Error("The connection was closed before it started");
-        keys = new VoiceKeyProvider(encryption.self);
-        await keys.setEpoch(epochKey!);
-        if (closed) throw new Error("The connection was closed before it started");
-        cryptor = new Worker(new URL("./e2ee.worker.ts", import.meta.url), { type: "module" });
-        encrypted = { keyProvider: keys, worker: cryptor };
-        meter = createSpeakingMeter((userId, speaking) => handlers.onHeard?.(userId, speaking));
-      }
+      if (!kit.isE2EESupported()) throw named("EncryptionUnsupportedError", "This browser cannot make encrypted calls");
+      const { VoiceKeyProvider } = await import("./key-provider");
+      if (closed) throw new Error("The connection was closed before it started");
+      keys = new VoiceKeyProvider(own);
+      await keys.setEpoch(epochKey);
+      if (closed) throw new Error("The connection was closed before it started");
+      // Said before there was a provider to say it to
+      if (suspended) await keys.suspend();
+      if (closed) throw new Error("The connection was closed before it started");
+      cryptor = new Worker(new URL("./e2ee.worker.ts", import.meta.url), { type: "module" });
+      meter = createSpeakingMeter((userId, speaking) => handlers.onHeard(userId, speaking));
 
-      const { Room: MediaRoom, RoomEvent, ParticipantEvent, Track } = kit;
-      // Of an encrypted connection: rejects when its sound turns out not to be protected while it is being made
+      const { Room: MediaRoom, RoomEvent, Track } = kit;
+      // Rejects when the sound turns out not to be protected while it is being made
       let giveUp: (error: Error) => void = () => {};
       const unprotected = new Promise<never>((_resolve, reject) => (giveUp = reject));
       unprotected.catch(() => {});
@@ -148,15 +151,15 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
         dynacast: false,
         audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         // Muting stops the capture, so the browser's recording mark goes out with it, which is what a muted person expects
-        // An encrypted call sends at one rate through speech and silence, so no discontinuous transmission there
-        publishDefaults: { stopMicTrackOnMute: true, dtx: !encrypted },
-        ...(encrypted && { encryption: encrypted }),
+        // The sound is sent at one rate through speech and silence, so the size of a packet says nothing: no discontinuous transmission
+        publishDefaults: { stopMicTrackOnMute: true, dtx: false },
+        encryption: { keyProvider: keys, worker: cryptor },
       });
       room = next;
 
       const seen = (participant: Participant) => void keys?.setPeer(participant.identity, participant.metadata).catch(() => {});
       const present = () => {
-        if (!closed) handlers.onPresent?.([...next.remoteParticipants.values()].map((participant) => participant.identity));
+        if (!closed) handlers.onPresent([...next.remoteParticipants.values()].map((participant) => participant.identity));
       };
       /** The connection is over and says why, once. */
       const drop = (reason: VoiceDrop) => {
@@ -175,11 +178,9 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
 
       next.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
         if (track.kind !== Track.Kind.Audio || !sink) return;
-        if (encrypted) {
-          // A track the server calls unencrypted is not played here, and the worker drops its frames as well
-          if (!publication.isEncrypted) return;
-          seen(participant);
-        }
+        // A track the server calls unencrypted is not played here, and the worker drops its frames as well
+        if (!publication.isEncrypted) return;
+        seen(participant);
         const element = track.attach();
         element.muted = deafened;
         sink.appendChild(element);
@@ -200,47 +201,42 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
         if (closed || room !== next || !connected) return;
         drop(dropReason(kit, reason));
       });
-      if (!encrypted) next.localParticipant.on(ParticipantEvent.IsSpeakingChanged, (speaking) => handlers.onSpeaking(speaking));
-      else {
-        next.localParticipant.on(SENDER_CREATED, (_sender, track) => {
-          // From here the sound may leave, and the library mutes a track only once the server has taken it in
-          ownTrack = track as LocalTrack;
-          ownTrack.on(RESTARTED, measureOwn);
-          if (!wanted) void ownTrack.mute();
-        });
-        next.on(RoomEvent.ParticipantConnected, seen);
-        for (const change of [RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.Reconnected]) next.on(change, present);
-        next.on(RoomEvent.ParticipantMetadataChanged, (_before, participant) => seen(participant));
-        next.on(RoomEvent.ParticipantDisconnected, (participant) => keys?.removePeer(participant.identity));
-        next.on(RoomEvent.Reconnected, () => next.remoteParticipants.forEach(seen));
-        next.on(RoomEvent.EncryptionError, (error) => {
-          if (closed) return;
-          if (error.name === UNPROTECTED) {
-            if (!connected) return giveUp(error);
-            drop("unprotected");
-            next.localParticipant.removeAllListeners();
-            void next.disconnect().catch(() => {});
-            return;
-          }
-          if (!/MissingKey|InvalidKey/.test(error.message) || Date.now() - keyNeededAt < KEY_NEEDED_EVERY_MS) return;
-          keyNeededAt = Date.now();
-          handlers.onKeyNeeded?.();
-        });
-        // Before connect, so nothing is published or asked for in the clear
-        await next.setE2EEEnabled(true);
-        if (closed) throw new Error("The connection was closed before it started");
-      }
+      next.localParticipant.on(SENDER_CREATED, (_sender, track) => {
+        // From here the sound may leave, and the library mutes a track only once the server has taken it in
+        ownTrack = track as LocalTrack;
+        ownTrack.on(RESTARTED, measureOwn);
+        if (!wanted) void ownTrack.mute();
+      });
+      next.on(RoomEvent.ParticipantConnected, seen);
+      for (const change of [RoomEvent.ParticipantConnected, RoomEvent.ParticipantDisconnected, RoomEvent.Reconnected]) next.on(change, present);
+      next.on(RoomEvent.ParticipantMetadataChanged, (_before, participant) => seen(participant));
+      next.on(RoomEvent.ParticipantDisconnected, (participant) => keys?.removePeer(participant.identity));
+      next.on(RoomEvent.Reconnected, () => next.remoteParticipants.forEach(seen));
+      next.on(RoomEvent.EncryptionError, (error) => {
+        if (closed) return;
+        if (error.name === UNPROTECTED) {
+          if (!connected) return giveUp(error);
+          drop("unprotected");
+          next.localParticipant.removeAllListeners();
+          void next.disconnect().catch(() => {});
+          return;
+        }
+        if (!/MissingKey|InvalidKey/.test(error.message) || Date.now() - keyNeededAt < KEY_NEEDED_EVERY_MS) return;
+        keyNeededAt = Date.now();
+        handlers.onKeyNeeded();
+      });
+      // Before connect, so nothing is published or asked for in the clear
+      await next.setE2EEEnabled(true);
+      if (closed) throw new Error("The connection was closed before it started");
 
-      await (encrypted ? Promise.race([next.connect(url, token), unprotected]) : next.connect(url, token));
+      await Promise.race([next.connect(url, token), unprotected]);
       if (closed) throw new Error("The connection was closed before it started");
       // The name in the token is what the library encrypts under, and the server gave it
-      if (encryption && next.localParticipant.identity !== encryption.self.userId) throw named(UNPROTECTED, "The server gave this connection another name");
+      if (next.localParticipant.identity !== own.userId) throw named(UNPROTECTED, "The server gave this connection another name");
       connected = true;
       // The people who were in the room already are not announced
-      if (encrypted) {
-        next.remoteParticipants.forEach(seen);
-        present();
-      }
+      next.remoteParticipants.forEach(seen);
+      present();
       // The tap that joined may still count for the browser, and then the sound starts here; when it does not, the
       // interface is told to ask for a tap. Not waited for: the person is in the room either way.
       void next
@@ -253,10 +249,11 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
     },
 
     async rekey(key) {
-      if (!device) throw new Error("This connection is not encrypted");
+      if (!device) throw new Error("There is no connection to give a key to");
       // An answer that was overtaken by a newer one
       if (epochKey && key.groupId === epochKey.groupId && key.epoch < epochKey.epoch) return;
       epochKey = key;
+      suspended = false;
       // The microphone first: a device that may not send does not wait for the keys to be installed
       const allowed = maySend(key, device);
       // Read before it is closed: a microphone that is closed, or about to be, opens on this epoch and not on the one before
@@ -267,7 +264,7 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
     },
 
     async suspend() {
-      if (!device) throw new Error("This connection is not encrypted");
+      suspended = true;
       await Promise.all([close(), keys?.suspend()]);
       measureOwn();
     },
@@ -275,17 +272,16 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
     async setMicrophone(open) {
       const current = room;
       if (!current) return;
-      if (device && !open) {
+      if (!open) {
         await close();
         measureOwn();
         return;
       }
-      const refused = () => open && !!device && !!epochKey && !maySend(epochKey, device);
-      if (refused()) throw new Error("This device may not send in this room now");
-      wanted = open;
-      await current.localParticipant.setMicrophoneEnabled(open);
+      if (suspended || !device || !epochKey || !maySend(epochKey, device)) throw new Error("This device may not send in this room now");
+      wanted = true;
+      await current.localParticipant.setMicrophoneEnabled(true);
       // While the browser was asking for the microphone, the person may have closed it, or a key have come that forbids it
-      if (device && !wanted) await current.localParticipant.setMicrophoneEnabled(false);
+      if (!wanted) await current.localParticipant.setMicrophoneEnabled(false);
       measureOwn();
     },
 

@@ -22,7 +22,7 @@ import type { SealedServer, SealedUnread } from "./sealed";
 import LegacyChannelMessages from "./LegacyChannelMessages";
 import { Panel, usePanels } from "./Panels";
 import { applyChannelEvent, firstChannel, sortChannels } from "@/lib/realtime/channel";
-import { applyVoiceEvent, emptyVoice, voiceFromList, type VoiceState } from "@/lib/voice/state";
+import { applyVoiceEvent, emptyVoice, voiceFromList, type VoiceHeard, type VoiceState } from "@/lib/voice/state";
 import { createVoiceTransport } from "@/lib/voice/transport";
 import { useVoice } from "./useVoice";
 import VoicePanel from "./VoicePanel";
@@ -66,8 +66,6 @@ export interface ServerWorkspaceProps {
   initialMessageId?: string | null;
   /** Voice is set up on this installation: the owner can make voice channels, and a person can join them. */
   voiceAvailable?: boolean;
-  /** Calls are end-to-end encrypted (the temporary switch, lib/voice/e2ee-flag.ts): their keys come from the device, through `sealed.voice`. */
-  voiceE2ee?: boolean;
   /**
    * The server's channels are end-to-end encrypted (the encryption switch is on): the messages, what is unread, the read marks and
    * the search come from the device through these functions and not from the message routes, and there are no pins. Absent, every
@@ -240,7 +238,7 @@ export default function ServerWorkspace({
   const [unread, setUnread] = useState(initialUnread);
   // How far the person had read the open channel when it was opened, for the New divider
   const [openedAt, setOpenedAt] = useState<{ channelId: string; readAt: string } | null>(start.opened);
-  // Who is in which voice channel and who is speaking; the fetched list replaces it on every (re)connect, the stream's events change it
+  // Who is in which voice channel, and who this device hears speaking; the fetched list replaces it on every (re)connect, the stream's events change it
   const [voice, setVoice] = useState<VoiceState>(emptyVoice);
   // A time-out the person is under: the composer says so while it holds. It ends by itself at its time (one timer set for
   // that instant, not a check that repeats), or earlier when a moderator lifts it (member.timedout with no end).
@@ -525,14 +523,14 @@ export default function ServerWorkspace({
 
   // The person's own voice connection lives here, above the channel on show, so they can read another channel while they talk
   const voiceUserId = currentMember.user.id;
-  const dispatchVoice = useCallback((event: WireEvent) => setVoice((prev) => applyVoiceEvent(prev, event)), []);
+  const dispatchVoice = useCallback((event: WireEvent | VoiceHeard) => setVoice((prev) => applyVoiceEvent(prev, event)), []);
   const voiceConnection = useVoice({
     serverId,
     userId: voiceUserId,
     self: voice.participants[voiceUserId],
     createTransport: createVoiceTransport,
     dispatch: dispatchVoice,
-    encryption: sealed?.voice,
+    encryption: sealed?.voice ?? null,
   });
   const { onServerEvent: onVoiceServerEvent } = voiceConnection;
 
@@ -564,7 +562,6 @@ export default function ServerWorkspace({
         return;
       case "voice.joined":
       case "voice.updated":
-      case "voice.speaking":
         setVoice((prev) => applyVoiceEvent(prev, event));
         return;
       case "voice.left":
@@ -1020,7 +1017,7 @@ export default function ServerWorkspace({
             voiceAvailable={voiceAvailable}
             privateUnavailable={sealed !== undefined}
           />
-          {voiceRoom && <VoiceDock serverId={serverId} channel={voiceRoom} self={voice.participants[currentMember.user.id]} connection={voiceConnection} />}
+          {voiceRoom && <VoiceDock serverId={serverId} channel={voiceRoom} self={voice.participants[currentMember.user.id]} voice={voice} members={members} connection={voiceConnection} />}
         </div>
       </Panel>
 

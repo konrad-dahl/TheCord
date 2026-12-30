@@ -1402,7 +1402,8 @@ export class E2eeEngine {
   /**
    * The key of a voice room (`channelId`) in the epoch the group of its whole server is in now, and the devices that may be heard
    * with it. Catches up first and makes a removal that is owed. `blocked` says this device must not send: somebody the server has
-   * cut off is still in the tree, whom any device may take out, or a device that nothing certifies. The leaf of a revoked device or
+   * cut off is still in the tree, whom any device may take out, or a device that nothing certifies, with the people the server says such
+   * devices are of (`unvouched`), since a member can bring that about by leaving a device out of their signed list. The leaf of a revoked device or
    * a deleted account waits for an admin's commit, so it does not block (`lingering`): it is not heard, and could still listen if
    * the media server let it. What this takes in of the chat stays for `receive`.
    */
@@ -1436,9 +1437,12 @@ export class E2eeEngine {
         const known = s.meta.verified[deviceId];
         if (known && !listed.includes(deviceId) && !gone.includes(deviceId)) devices.push({ userId: known.userId, deviceId });
       }
-      const blocked: VoiceBlocked | null = owes ? "owed_removal" : gm.unverified.some((id) => !revoked.has(id)) ? "uncertified_device" : null;
+      const uncertified = gm.unverified.filter((id) => !revoked.has(id));
+      const blocked: VoiceBlocked | null = owes ? "owed_removal" : uncertified.length > 0 ? "uncertified_device" : null;
+      // Whose it is is the server's word: nothing signed names the device
+      const unvouched = blocked === "uncertified_device" ? [...new Set(uncertified.map((id) => gm.seen?.devices[id]).filter((id) => id !== undefined))] : null;
       const lingering = others.some((id) => gone.includes(id) && (revoked.has(id) || !!s.meta.verified[id]));
-      return { groupId, epoch: Number(s.mls.epoch(gid)), key: await exportVoiceKey(s.mls, groupId, channelId), devices, ...(blocked && { blocked }), ...(lingering && { lingering }) };
+      return { groupId, epoch: Number(s.mls.epoch(gid)), key: await exportVoiceKey(s.mls, groupId, channelId), devices, ...(blocked && { blocked }), ...(unvouched && { unvouched }), ...(lingering && { lingering }) };
     });
   }
 

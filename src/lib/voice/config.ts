@@ -1,3 +1,5 @@
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
+
 /**
  * Where the media server is and how the app proves itself to it. The server is LiveKit, run on the same box as the
  * app (with its TURN relay, so a phone on mobile data and a laptop behind a home router both get through). Nothing
@@ -42,8 +44,7 @@ function clean(value: string | undefined, protocols: string[]): string | null {
 
 /**
  * The media server's settings from the environment, or null when voice is not set up: every one of the address, the
- * key and the secret has to be there. A null makes the voice routes answer 503 and the owner's "voice channel"
- * choice go away, so nobody makes a room that cannot be joined.
+ * key and the secret has to be there. A null makes the voice routes answer 503.
  */
 export function readVoiceConfig(env: Env = process.env): VoiceConfig | null {
   const url = clean(env[VOICE_ENV.url], ["ws:", "wss:", "http:", "https:"]);
@@ -54,4 +55,13 @@ export function readVoiceConfig(env: Env = process.env): VoiceConfig | null {
   const apiUrl = clean(env[VOICE_ENV.apiUrl], ["http:", "https:"]) ?? url.replace(/^ws(s?):/, "http$1:");
   // A browser connects over ws or wss; livekit-client takes an http address too, but the page's own scheme is what it checks.
   return { url: url.replace(/^http(s?):/, "ws$1:"), apiUrl, apiKey, apiSecret };
+}
+
+/**
+ * Whether there are calls here: the media server is set up, and the encryption is on, since the keys of a call are those of the
+ * server's encrypted group and no call is made without them. Without both, the owner's "voice channel" choice goes away, so
+ * nobody makes a room that cannot be joined.
+ */
+export function voiceAvailable(env: Env = process.env): boolean {
+  return readVoiceConfig(env) !== null && e2eeEnabled(env);
 }

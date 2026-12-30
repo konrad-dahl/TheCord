@@ -160,7 +160,6 @@ export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageO
     initialTimeout: data.ownTimeout,
     initialMessageId: data.linkedMessageId,
     voiceAvailable: data.voiceAvailable,
-    voiceE2ee: data.voiceE2ee,
     legacyFrozen: server.legacyFrozen,
   };
 

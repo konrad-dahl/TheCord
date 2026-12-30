@@ -2,7 +2,8 @@
 // The RFC 9420 passive-client test vectors (mlswg/mls-implementations, test-vectors/), run on the wasm build of OpenMLS that
 // the browser loads: the same crate with the same flags, built a second time with its `vectors` feature (wasm/build.sh). A passive
 // client takes a key package, joins from the welcome, takes in every proposal and commit, and after each its epoch authenticator
-// has to be the vector's. Only the vectors for ciphersuite 1 (0x0001), the one this package speaks, are kept in the repository.
+// has to be the vector's. Only the vectors for ciphersuite 1 (0x0001) are kept in the repository.
+// The app speaks the hybrid suite 0x004F, which has no published vectors: these check the protocol the two share, and not its key agreement.
 //
 // The vectors were made in 2024 and 2025 and their key packages have lifetimes that have run out; the clock the module reads
 // (Date.now, through web-time) is set to a day inside each file's lifetimes while it runs, and put back.

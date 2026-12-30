@@ -15,7 +15,7 @@ import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { MAX_CHANNELS_PER_SERVER, TOO_MANY_CHANNELS } from "@/lib/limits";
 import { guardMutation } from "@/lib/same-origin";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
-import { readVoiceConfig } from "@/lib/voice/config";
+import { voiceAvailable } from "@/lib/voice/config";
 import { privateChannelRefusal, privateChannelsBlocked } from "@/lib/e2ee-server/private-channels";
 import { PRIVATE_CHANNELS_UNAVAILABLE } from "@/lib/private-channel-block";
 
@@ -124,7 +124,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     // looked up inside the same locked section as the write.
     const isPrivate = validatedData.isPrivate === true;
     if (isPrivate && privateChannelsBlocked()) return privateChannelRefusal(PRIVATE_CHANNELS_UNAVAILABLE);
-    if (validatedData.kind === "VOICE" && !readVoiceConfig()) {
+    if (validatedData.kind === "VOICE" && !voiceAvailable()) {
       return NextResponse.json({ error: "Voice is not available" }, { status: 503 });
     }
     let channel;

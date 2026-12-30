@@ -14,7 +14,7 @@ TheCord is built so that the people in a group are the only ones who can read wh
 
 ## What is in the code today, and what is still to come
 
-TheCord's end-to-end encryption went on as one cut-over. Its switch (`E2EE_ENABLED`, read in `src/lib/e2ee-server/flag.ts`) is on in production: messages and files are sent as ciphertext, and the plaintext routes refuse anything new with a 409. Voice keys and the deletion of what was stored readable before the switch are not finished; the table says how far each part has come.
+TheCord's end-to-end encryption went on as one cut-over. Its switch (`E2EE_ENABLED`, read in `src/lib/e2ee-server/flag.ts`) is on in production: messages, files and the sound of calls are sent as ciphertext, and the plaintext routes refuse anything new with a 409. The deletion of what was stored readable before the switch is not finished; the table says how far each part has come.
 
 These pages describe the design as it runs where it is built and mark what is not. This table is the short version, and it is kept in step with the code:
 
@@ -25,21 +25,21 @@ These pages describe the design as it runs where it is built and mark what is no
 | The identity key, device certificates, signed key log, safety numbers | Built, tested and live |
 | The recovery key, its blob on the server, passkey unlock, restoring a device, adding a device through an old one | Built, tested and live |
 | The chat origin with no third-party script, a strict policy, the signed build manifest, the service worker that pins it | Built and live: the chat pages run on `chat.thecord.konradsystems.se` |
-| Channel and direct messages, replies, reactions, edits, mentions and files sent through MLS | Live. Pins and reporting a channel message are not encrypted yet |
+| Channel and direct messages, replies, reactions, edits, mentions and files sent through MLS | Live, in public channels and direct conversations. While encryption is on there are no pins, and no private channel can be made or written in ([why](../architecture.md#private-channels-as-groups)) |
 | The owner's switch of one server, the freeze of its readable history and the purge of it ([how](legacy-purge.md)) | Built and tested. No server has been switched in production; the first run waits for a go |
 | The names of a server on encryption kept as sealed bytes, with the row's id as the plain name, and opened on the device | Built and tested, shown by the encrypted app once a server is switched. The forms that make and rename send sealed names, and the owner's device replaces the name key when a member leaves (at once while the server is open there, otherwise the next time it is) |
 | A person's new device reading the same history as their first, on the person's approval | Built, tested and live for direct messages |
 | Dropping the readable columns and deleting every stored readable message and file | Not built as one step. Each owner switches and purges their own server, and the readable columns still exist |
-| Voice keys taken from the MLS group | Not built (card #1083, parked). Calls run and are encrypted only on their way to our voice server, which can hear them |
-| Moderation by signed reports | Built in the server code for direct messages, with no button in the app yet. The report button in the app still files a copy of the reported text, which the server reads |
-| The privacy policy's end-to-end text | Live. It says messages and files are end-to-end encrypted, calls are not yet, and old readable messages stay until a server is purged |
+| Voice keys taken from the MLS group | Built and tested: every call is end-to-end encrypted, and there is no other kind ([how](../architecture.md#encrypted-calls)). Not in private channels, which have no calls yet |
+| Moderation by signed reports | Built in the server code for direct messages, with no button in the app yet. An encrypted channel message has no report button. The flag still drawn on an encrypted direct message files nothing: the server holds no such message and refuses it. What can be reported is the person, with a reason and a line in the reporter's own words. Only a report of a message stored readably keeps a copy of its text |
+| The privacy policy's end-to-end text | Live. It says messages, files and calls are end-to-end encrypted, what the server still sees of them, and that old readable messages stay until a server is purged |
 | Signed native apps | Not built. The web client is the only client; its builds are reproducible (see [verify the build](verify-build.md)) |
 
 If a page and the code disagree, the code is right and the page is a bug: please report it (see [SECURITY.md](../../SECURITY.md) for anything that could hurt someone, or open an issue for a wrong sentence).
 
 ## What is promised, in four plain statements
 
-1. **Messages and files sent encrypted cannot be read from the database, a disk, a backup, a log or the network.** This does not cover calls, messages stored readably before encryption was switched on (until purged) or text copied into a report. It holds against the person who runs the server only while the code they serve is the code published here, and for a new contact once you have compared safety numbers.
+1. **Messages and files sent encrypted cannot be read, and calls cannot be heard, from the database, a disk, a backup, a log, the voice server or the network.** Every member of a server has the keys to its calls, also to one they have not joined. This does not cover messages stored readably before encryption was switched on (until purged) or text copied into a report. It holds against the person who runs the server only while the code they serve is the code published here, and for a new contact once you have compared safety numbers.
 2. **Removing someone stops them reading what comes after.** A person removed from a group gets no key for anything sent after their removal. What they already received stays on their device. Nothing can take readable text back from a device.
 3. **The server still knows who is in which group and when things happen.** It does not know what was said in encrypted messages. What it sees is listed in [server-visible-data.md](server-visible-data.md); anything missing there is a bug.
 4. **A lost key is final.** Lose every device and the message history is gone; lose the recovery key too and the identity is gone. There is no master key and no back door built in. [The decision](lost-keys.md).

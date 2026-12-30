@@ -8,7 +8,7 @@ import { blockAt, derive, item, listAt, sectionOf } from "./derive";
  */
 export const APPLIES = "Applies from 2026-12-29";
 /** The privacy policy has a date of its own: a change to it alone asks nobody to accept again. */
-export const PRIVACY_APPLIES = "Applies from 2026-12-29";
+export const PRIVACY_APPLIES = "Applies from 2026-12-30";
 
 /** Beside every invitation to send us something: holding or viewing such a picture is itself a crime. */
 const CHILD_ABUSE_WARNING = "Never send us a picture, video or file that shows sexual abuse of a child, not even as a screenshot for proof. Tell us where it is. You can also tip off the police (114 14) or ECPAT's hotline (ecpat.se/hotline).";
@@ -78,7 +78,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           "**Recovery:** the recovery blob, which is your identity key sealed in your browser under the recovery key (we never hold that key, so the blob cannot be opened here), a hash of a proof that releases it, the time you confirmed the warning about lost devices and keys, the number of wrong tries and the time a lock ends.",
           item(storeList, 10, "**Pictures:**"),
           "**Read markers and presence:** in a server, for each channel you have read, the time you have read up to; we keep it to show what is new to you. In a direct conversation your read marker is sent as an encrypted message to your own devices, and the server sees only that one arrived. Whether you are online, idle or typing is kept in the memory of the running server while you are connected and is never written to the database or the backups.",
-          "**Voice:** which voice room you are in, for as long as you are in it. The sound is not stored. Calls are not end-to-end encrypted yet, so the voice server handles the audio while a call lasts.",
+          "**Voice:** which voice room you are in, and whether you have muted yourself or turned the sound off, for as long as you are in it. The sound itself is end-to-end encrypted and is not stored.",
           "**Moderation:** when an owner or a moderator bans or times out a member, removes a member, or the owner changes a member's role, hands the server to another member, makes a new invite code or restarts a broken encrypted group, the server writes one entry in its moderation log: what was done, who did it, who it was about, the reason they gave and the time (and, for a time-out, how long it lasts, and for a change of role, the role). A ban also keeps the role the person had, so it can be lifted under the same rules, and a time-out keeps the time it ends. The log holds no message text.",
           "**Blocks:** when you block someone we store the two accounts and the time.",
           "**Reports:** the app has no button yet that sends us a signed copy of an encrypted message. If one reaches us, we check its signature and keep that evidence for 90 days. We keep, for as long as the report exists, who reported, who was reported, the server it concerns if any, for a report of a message the group and its number in the group, the reason you picked from the list, your own line if you wrote one (up to 300 characters), the time, who handled it and when, and a commitment: a hash of the signed message and the head of the key log, which says nothing of the message but lets anyone who still holds it show that it is the one reported. A report of a person holds no message. We keep no other copy of the text of an encrypted message. A report of an older message that we can still read holds a copy of its text. In a server the copy is deleted when the server's old messages are purged; otherwise it stays as long as the report exists.",
@@ -214,6 +214,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       blocks: [
         ...sectionOf(base.privacy, "Changes").blocks,
         "29 December 2026: we corrected this policy to match what the app does. If you lose every device, your message history is gone, even if you have your recovery key. The data export does not contain your encrypted messages, and no button saves them to a file yet. The app cannot yet send us a signed copy of an encrypted message. We also added facts that were missing about notifications to a closed browser, cookies, files, old direct messages, mail to us and requests from authorities.",
+        "30 December 2026: calls are now end-to-end encrypted, and this policy says so. It also says what the server still sees of a call, and that every member of a server has the keys to the calls held there.",
       ],
     },
   },
@@ -222,7 +223,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       {
         title: "What encryption protects, and what it does not",
         blocks: [
-          "TheCord is end-to-end encrypted. Text messages, replies, edits, reactions, deletions and files are encrypted on your device before they leave it, with MLS (RFC 9420, in a library that runs in your browser). The keys live on the devices of the people in a conversation. We hold no master key, and nobody, Konrad Dahl included, can read a message or open a file from the server or its backups. Voice is the exception for now: calls are not end-to-end encrypted yet (see Voice and LiveKit).",
+          "TheCord is end-to-end encrypted. Text messages, replies, edits, reactions, deletions, files and the sound of calls are encrypted on your device before they leave it, with keys from MLS (RFC 9420, in a library that runs in your browser). The keys live on the devices of the people in a conversation. We hold no master key, and nobody, Konrad Dahl included, can read a message, open a file or listen to a call from the server or its backups. A call has the keys of the whole server it is held in, not of the people in the call alone (see Voice and LiveKit).",
           [
             "**Lost devices, lost history.** If you lose every device, your message history is gone and we cannot bring it back, even if you still have your recovery key. The key restores your identity, so the people you talk to keep trusting you; it does not restore messages. You confirm that when you set up your first device.",
             "**No earlier history for new members.** A person who joins sees only what is sent from then on. A device you add later also starts empty; for direct messages you can ask it to fetch your history from a device of yours that has it, and only you can approve that, on that device.",
@@ -244,6 +245,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
             "**Presence and typing:** whether you are online, idle or typing, while you are connected. Only in memory.",
             "**Read markers:** in a server, how far you have read in each channel.",
             "**Timing and size:** that an encrypted message or file of some size arrived in some group at some time, that your devices fetched it, and how far each of them has come. The request comes from your signed-in account, so the server sees who sends at the moment it happens, even though it does not keep the sender with the message. For a file it keeps the account that uploaded it.",
+            "**Calls:** who is in which voice room and when, who has muted themselves or turned the sound off, and the size and timing of the packets that carry the sound. Not what is said.",
             "**Devices and key changes:** how many devices you have, when you add or remove one, and when your key log changes.",
             "**Reports:** what a report holds, as described under What we store.",
             "**IP addresses:** the web server's log sees them, and so does the voice server for a call.",
@@ -257,7 +259,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       {
         title: "Voice and LiveKit",
         blocks: [
-          "Voice runs through LiveKit, a media server that we run ourselves on the same server at Hetzner as the app, with its relay for people on mobile data or behind a home router. It is software we operate, not another company that receives your data. It sees the IP address of everyone in a room, which room they are in and when, and it handles the audio of the call. Calls are not end-to-end encrypted yet: the audio is encrypted on its way between your device and this server, as in any web call, and the server decrypts it to pass it on, so it can hear a call while it lasts. The app stores which voice room you are in while you are in it, and nothing of the sound. End-to-end encryption of voice is planned, and this text changes the day it exists.",
+          "Voice runs through LiveKit, a media server that we run ourselves on the same server at Hetzner as the app, with its relay for people on mobile data or behind a home router. It is software we operate, not another company that receives your data. It sees the IP address of everyone in a room, which room they are in and when, whether their microphone is on, and the size and timing of the packets that carry the sound. It cannot hear the call. The sound is encrypted on your device and opened on the devices of the others, and neither this server nor we have the keys. The keys belong to the server the call is held in, so the device of every member of that server could open the sound of a call there if it got hold of the packets, also when that member has not joined the call. The app stores which voice room you are in and whether you have muted yourself or turned the sound off while you are in it, and nothing of the sound.",
         ],
       },
     ],
@@ -293,7 +295,7 @@ export const terms: LegalDoc = derive(base.terms, {
       title: "Content we may remove, and how we decide",
       blocks: [
         removalBase[0],
-        "**Who decides.** In a server, its owners and moderators decide, according to their roles, and the person who runs TheCord decides for the whole service. Messages and files are end-to-end encrypted and we cannot read them. Calls are not end-to-end encrypted yet. We can see names, descriptions, topics, pictures and who is a member of what. Because we cannot read the conversations, we act on what people report or tell us and on what we can see, such as names and pictures.",
+        "**Who decides.** In a server, its owners and moderators decide, according to their roles, and the person who runs TheCord decides for the whole service. Messages, files and calls are end-to-end encrypted, and we can neither read nor hear them. We can see names, descriptions, topics, pictures and who is a member of what. Because we cannot read the conversations, we act on what people report or tell us and on what we can see, such as names and pictures.",
         `${removalBase[2]} We cannot remove a single message from the devices of the people who have it. We can remove the person, the account or the server the message belongs to, which stops it from being sent on to anyone else. We cannot reach a copy that is already on someone's device.`,
         removalBase[3],
       ],
@@ -322,6 +324,7 @@ export const terms: LegalDoc = derive(base.terms, {
       blocks: [
         ...sectionOf(base.terms, "Changes").blocks,
         "29 December 2026: we corrected these terms to match what the app does. If you lose every device, your history is lost, even if you have the recovery key. There is no export of encrypted messages to a file yet, and a report does not yet carry a signed copy of the message. The community guidelines, which are part of these terms, now say how we act on a report without one.",
+        "30 December 2026: these terms now say that calls are end-to-end encrypted, as messages and files are. Nothing you agreed to has changed, so nobody is asked to accept them again.",
       ],
     },
   },
@@ -401,7 +404,7 @@ export const report: LegalDoc = derive(base.report, {
     "Report inside TheCord": {
       title: "Report inside TheCord",
       blocks: [
-        "You can report a message, or a member, without leaving the app. Press the three dots on a member in the member list or in the bar of a conversation. In a channel that is not encrypted yet you can also press the flag on a message.",
+        "You can report a person without leaving the app. Press the three dots on a member in the member list or in the bar of a conversation. A single encrypted message cannot be reported from the app: report the person who wrote it, and say in your line what was written, where and when.",
         [
           "**What it sends.** A report of a person sends us who you report, the server if you report from one, your reason and your line. It takes nothing from the conversation by itself. A report made with the flag also names the message, and we keep a copy of its text.",
           "**Who reads it.** A report of a message or a member in a server goes to the owner and the moderators of that server, on a page of their own. They see who reported, the reason, your line and, for a flagged message, its text. A report of a direct message, or of a person you met only in a conversation, goes to the person who runs TheCord, and to nobody else.",
@@ -456,11 +459,19 @@ export const notice: LegalDoc = {
       ? {
           title: "What we can see",
           blocks: [
-            "Messages and files are end-to-end encrypted and we cannot read them. Calls are not end-to-end encrypted yet. We can see names, descriptions, topics, pictures and who is a member of what. We cannot read the conversations, so we cannot check a description or a screenshot against the message itself. Send it anyway: say who, where and when. We weigh it together with what else we know.",
+            "Messages, files and calls are end-to-end encrypted, and we can neither read nor hear them. We can see names, descriptions, topics, pictures and who is a member of what. We cannot read the conversations, so we cannot check a description or a screenshot against the message itself. Send it anyway: say who, where and when. We weigh it together with what else we know.",
             CHILD_ABUSE_WARNING,
             "What we can then do is remove a person from a server, suspend or delete an account, or delete a server. We cannot delete the one message from the devices that hold it. We can remove the person, the account or the server the message belongs to, which stops it from being sent on to anyone else. We cannot reach a copy that is already on someone's device.",
           ],
         }
-      : section,
+      : section.title === "Who to tell"
+        ? {
+            title: "Who to tell",
+            blocks: [
+              blockAt(section.blocks, 0, "Write to"),
+              "For an ordinary rule break in a server, its owner or moderators can often act fastest, and you can report a person inside the app, as [Report a problem](report) describes. This page is for content you think is illegal.",
+            ],
+          }
+        : section,
   ),
 };

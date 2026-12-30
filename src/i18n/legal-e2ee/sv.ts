@@ -7,7 +7,7 @@ import { blockAt, derive, listAt, pick, sectionOf } from "./derive";
  */
 export const APPLIES = "Gäller från 2026-12-29";
 /** The privacy policy has a date of its own: a change to it alone asks nobody to accept again. */
-export const PRIVACY_APPLIES = "Gäller från 2026-12-29";
+export const PRIVACY_APPLIES = "Gäller från 2026-12-30";
 
 /** Intill varje uppmaning att skicka oss något: att inneha eller titta på en sådan bild är i sig ett brott. */
 const CHILD_ABUSE_WARNING = "Skicka aldrig bilder, filmer eller filer som visar sexuella övergrepp mot barn, inte heller som skärmbild för att bevisa något. Skriv var de finns. Du kan också tipsa polisen (114 14) eller ECPAT:s hotline (ecpat.se/hotline).";
@@ -79,7 +79,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
           "**Återställning:** återställningsblobben, som är din identitetsnyckel förseglad i din webbläsare under återställningsnyckeln (den nyckeln har vi aldrig, så blobben kan inte öppnas här), ett hashvärde av ett bevis som släpper den, tidpunkten då du bekräftade varningen om förlorade enheter och nycklar, antalet felaktiga försök och tidpunkten då en spärr upphör.",
           pick(storeList, "**Bilder:**"),
           "**Läsmarkörer och närvaro:** i en server, för varje kanal du har läst i, tidpunkten du har läst fram till; vi sparar den för att visa vad som är nytt för dig. I en direktkonversation skickas din läsmarkör som ett krypterat meddelande till dina egna enheter, och servern ser bara att något kom in. Om du är online, inaktiv eller skriver hålls i den körande serverns minne medan du är ansluten och skrivs aldrig till databasen eller säkerhetskopiorna.",
-          "**Röst:** vilket röstrum du är i, så länge du är i det. Ljudet sparas inte. Samtal är inte end-to-end-krypterade än, så röstservern hanterar ljudet medan ett samtal pågår.",
+          "**Röst:** vilket röstrum du är i, och om du har stängt av mikrofonen eller ljudet, så länge du är i rummet. Själva ljudet är end-to-end-krypterat och sparas inte.",
           "**Moderering:** när en ägare eller moderator bannlyser eller tystar en medlem, tar bort en medlem, eller ägaren ändrar en medlems roll, lämnar över servern till en annan medlem, gör en ny inbjudningskod eller startar om en trasig krypterad grupp, skriver servern en post i sin modereringslogg: vad som gjordes, vem som gjorde det, vem det gällde, orsaken som angavs och tidpunkten (och, för en tystning, hur länge den varar, och för en ändrad roll, vilken roll). En bannlysning sparar också vilken roll personen hade, så att den kan hävas enligt samma regler, och en tystning sparar när den upphör. Loggen innehåller ingen meddelandetext.",
           "**Blockeringar:** när du blockerar någon sparar vi de två kontona och tidpunkten.",
           "**Rapporter:** appen har ännu ingen knapp som skickar oss en signerad kopia av ett krypterat meddelande. Kommer en sådan till oss kontrollerar vi signaturen och sparar bevisningen i 90 dagar. Så länge rapporten finns sparar vi vem som rapporterade, vem som rapporterades, servern det gäller om det finns någon, för en rapport om ett meddelande gruppen och dess nummer i gruppen, orsaken du valde i listan, din egen rad om du skrev en (högst 300 tecken), tidpunkten, vem som hanterade den och när, och ett åtagande (commitment): ett hashvärde av det signerade meddelandet och nyckelloggens topp, som inte säger något om meddelandet men låter den som ännu har det visa att det är det som rapporterades. En rapport om en person innehåller inget meddelande. Någon annan kopia av texten i ett krypterat meddelande sparar vi inte. En rapport om ett äldre meddelande som vi fortfarande kan läsa innehåller en kopia av texten. I en server raderas kopian när serverns gamla meddelanden rensas; annars finns den kvar så länge rapporten finns.",
@@ -215,6 +215,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       blocks: [
         ...sectionOf(base.privacy, "Ändringar").blocks,
         "29 december 2026: vi har rättat policyn så att den stämmer med vad appen gör. Förlorar du alla enheter är din meddelandehistorik borta, även om du har kvar återställningsnyckeln. Dataexporten innehåller inte dina krypterade meddelanden, och det finns ännu ingen knapp som sparar dem till en fil. Appen kan ännu inte skicka oss en signerad kopia av ett krypterat meddelande. Vi har också lagt till uppgifter som saknades om aviseringar till en stängd webbläsare, cookies, filer, gamla direktmeddelanden, mejl till oss och begäranden från myndigheter.",
+        "30 december 2026: samtal är nu end-to-end-krypterade, och det står i policyn. Där står också vad servern fortfarande ser av ett samtal, och att alla medlemmar i en server har nycklarna till samtalen där.",
       ],
     },
   },
@@ -223,7 +224,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       {
         title: "Vad krypteringen skyddar, och vad den inte gör",
         blocks: [
-          "TheCord är end-to-end-krypterat. Textmeddelanden, svar, redigeringar, reaktioner, raderingar och filer krypteras på din enhet innan de lämnar den, med MLS (RFC 9420, i ett bibliotek som körs i din webbläsare). Nycklarna finns på enheterna hos personerna i en konversation. Vi har ingen huvudnyckel, och ingen, Konrad Dahl inte heller, kan läsa ett meddelande eller öppna en fil från servern eller dess säkerhetskopior. Röst är undantaget tills vidare: samtal är inte end-to-end-krypterade än (se Röst och LiveKit).",
+          "TheCord är end-to-end-krypterat. Textmeddelanden, svar, redigeringar, reaktioner, raderingar, filer och ljudet i samtal krypteras på din enhet innan de lämnar den, med nycklar från MLS (RFC 9420, i ett bibliotek som körs i din webbläsare). Nycklarna finns på enheterna hos personerna i en konversation. Vi har ingen huvudnyckel, och ingen, Konrad Dahl inte heller, kan läsa ett meddelande, öppna en fil eller avlyssna ett samtal från servern eller dess säkerhetskopior. Ett samtal har samma nycklar som hela servern det hålls i, inte egna för dem som är med i samtalet (se Röst och LiveKit).",
           [
             "**Förlorade enheter, förlorad historik.** Förlorar du alla enheter är din meddelandehistorik borta och vi kan inte få tillbaka den, även om du har kvar återställningsnyckeln. Nyckeln återställer din identitet, så att de du pratar med fortsätter lita på dig; den återställer inte meddelanden. Det bekräftar du när du sätter upp din första enhet.",
             "**Ingen tidigare historik för nya medlemmar.** En person som går med ser bara det som skickas därefter. En enhet du lägger till börjar också tom; för direktmeddelanden kan du be den hämta din historik från en av dina enheter som har den, och bara du kan godkänna det, på den enheten.",
@@ -245,6 +246,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
             "**Närvaro och skrivning:** om du är online, inaktiv eller skriver, medan du är ansluten. Bara i minnet.",
             "**Läsmarkörer:** i en server, hur långt du har läst i varje kanal.",
             "**Tid och storlek:** att ett krypterat meddelande eller en fil av en viss storlek kom in i en viss grupp vid en viss tid, att dina enheter hämtade det och hur långt var och en av dem har kommit. Anropet kommer från ditt inloggade konto, så servern ser vem som skickar i det ögonblick det sker, även om den inte sparar avsändaren med meddelandet. För en fil sparar den kontot som laddade upp den.",
+            "**Samtal:** vem som är i vilket röstrum och när, vem som har stängt av mikrofonen eller ljudet, och hur stora ljudpaketen är och när de skickas. Inte vad som sägs.",
             "**Enheter och nyckelbyten:** hur många enheter du har, när du lägger till eller tar bort en och när din nyckellogg ändras.",
             "**Rapporter:** vad en rapport innehåller, som det beskrivs under Vilka uppgifter vi sparar.",
             "**IP-adresser:** webbserverns logg ser dem, och röstservern gör det för ett samtal.",
@@ -258,7 +260,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
       {
         title: "Röst och LiveKit",
         blocks: [
-          "Röst går genom LiveKit, en mediaserver som vi kör själva på samma server hos Hetzner som appen, med sin relästation för dem som sitter på mobildata eller bakom en hemmarouter. Det är programvara vi driver, inte ett annat företag som tar emot dina uppgifter. Den ser IP-adressen för alla i ett rum, vilket rum de är i och när, och den hanterar ljudet i samtalet. Samtal är inte end-to-end-krypterade än: ljudet är krypterat på vägen mellan din enhet och servern, som i alla webbsamtal, och servern avkodar det för att föra det vidare, så den kan höra ett samtal medan det pågår. Appen sparar vilket röstrum du är i medan du är i det, och inget av ljudet. End-to-end-kryptering av röst är planerad, och den här texten ändras den dag den finns.",
+          "Röst går genom LiveKit, en mediaserver som vi kör själva på samma server hos Hetzner som appen, med sin relästation för dem som sitter på mobildata eller bakom en hemmarouter. Det är programvara vi driver, inte ett annat företag som tar emot dina uppgifter. Den ser IP-adressen för alla i ett rum, vilket rum de är i och när, om deras mikrofon är på, och hur stora ljudpaketen är och när de skickas. Den kan inte höra samtalet. Ljudet krypteras på din enhet och låses upp på de andras enheter, och varken den här servern eller vi har nycklarna. Nycklarna hör till den server som samtalet hålls i. Därför skulle varje medlems enhet i den servern kunna låsa upp ljudet i ett samtal där, om den fick tag i paketen, även när medlemmen inte är med i samtalet. Appen sparar vilket röstrum du är i och om du har stängt av mikrofonen eller ljudet, så länge du är i rummet, och inget av själva ljudet.",
         ],
       },
     ],
@@ -291,7 +293,7 @@ export const terms: LegalDoc = derive(base.terms, {
       title: "Innehåll vi kan ta bort, och hur vi beslutar",
       blocks: [
         removalBase[0],
-        "**Vem som beslutar.** I en server beslutar dess ägare och moderatorer, enligt sina roller, och den som driver TheCord beslutar för hela tjänsten. Meddelanden och filer är end-to-end-krypterade och vi kan inte läsa dem. Samtal är inte end-to-end-krypterade än. Vi kan se namn, beskrivningar, ämnen, bilder och vem som är medlem i vad. Eftersom vi inte kan läsa konversationerna agerar vi på det som rapporteras eller anmäls till oss och på det vi kan se, såsom namn och bilder.",
+        "**Vem som beslutar.** I en server beslutar dess ägare och moderatorer, enligt sina roller, och den som driver TheCord beslutar för hela tjänsten. Meddelanden, filer och samtal är end-to-end-krypterade, och vi kan varken läsa eller höra dem. Vi kan se namn, beskrivningar, ämnen, bilder och vem som är medlem i vad. Eftersom vi inte kan läsa konversationerna agerar vi på det som rapporteras eller anmäls till oss och på det vi kan se, såsom namn och bilder.",
         `${removalBase[2]} Vi kan inte ta bort ett enskilt meddelande från enheterna hos dem som har det. Vi kan ta bort personen, kontot eller servern som meddelandet hör till, vilket hindrar att det skickas vidare till någon annan. Vi kan inte nå en kopia som redan finns på någons enhet.`,
         removalBase[3],
       ],
@@ -320,6 +322,7 @@ export const terms: LegalDoc = derive(base.terms, {
       blocks: [
         ...sectionOf(base.terms, "Ändringar").blocks,
         "29 december 2026: vi har rättat villkoren så att de stämmer med vad appen gör. Förlorar du alla enheter går din historik förlorad, även om du har återställningsnyckeln. Det går ännu inte att exportera krypterade meddelanden till en fil, och en rapport innehåller ännu ingen signerad kopia av meddelandet. Riktlinjerna, som är en del av villkoren, säger nu hur vi agerar på en rapport utan en sådan.",
+        "30 december 2026: villkoren säger nu att samtal är end-to-end-krypterade, precis som meddelanden och filer. Inget av det du har godkänt har ändrats, så ingen behöver godkänna villkoren igen.",
       ],
     },
   },
@@ -399,7 +402,7 @@ export const report: LegalDoc = derive(base.report, {
     "Rapportera i TheCord": {
       title: "Rapportera i TheCord",
       blocks: [
-        "Du kan rapportera ett meddelande, eller en medlem, utan att lämna appen. Tryck på de tre prickarna vid en medlem i medlemslistan eller i fältet överst i en konversation. I en kanal som ännu inte är krypterad kan du också trycka på flaggan på ett meddelande.",
+        "Du kan rapportera en person utan att lämna appen. Tryck på de tre prickarna vid en medlem i medlemslistan eller i fältet överst i en konversation. Ett enskilt krypterat meddelande går inte att rapportera i appen: rapportera den som skrev det och berätta på din rad vad som stod, var och när.",
         [
           "**Vad den skickar.** En rapport om en person skickar oss vem du rapporterar, servern om du rapporterar från en, din orsak och din rad. Den tar inget ur konversationen på egen hand. En rapport som görs med flaggan anger också meddelandet, och vi sparar en kopia av texten.",
           "**Vem som läser den.** En rapport om ett meddelande eller en medlem i en server går till den serverns ägare och moderatorer, på en egen sida. De ser vem som rapporterade, orsaken, din rad och, för ett flaggat meddelande, dess text. En rapport om ett direktmeddelande, eller om en person du bara mött i en konversation, går till den som driver TheCord och till ingen annan.",
@@ -454,11 +457,19 @@ export const notice: LegalDoc = {
       ? {
           title: "Vad vi kan se",
           blocks: [
-            "Meddelanden och filer är end-to-end-krypterade och vi kan inte läsa dem. Samtal är inte end-to-end-krypterade än. Vi kan se namn, beskrivningar, ämnen, bilder och vem som är medlem i vad. Vi kan inte läsa konversationerna, så vi kan inte kontrollera en beskrivning eller skärmbild mot själva meddelandet. Skicka den ändå: skriv vem, var och när. Vi väger den tillsammans med annat vi vet.",
+            "Meddelanden, filer och samtal är end-to-end-krypterade, och vi kan varken läsa eller höra dem. Vi kan se namn, beskrivningar, ämnen, bilder och vem som är medlem i vad. Vi kan inte läsa konversationerna, så vi kan inte kontrollera en beskrivning eller skärmbild mot själva meddelandet. Skicka den ändå: skriv vem, var och när. Vi väger den tillsammans med annat vi vet.",
             CHILD_ABUSE_WARNING,
             "Det vi då kan göra är att ta bort en person ur en server, stänga av eller radera ett konto eller radera en server. Vi kan inte radera det enskilda meddelandet från de enheter som har det. Vi kan ta bort personen, kontot eller servern som meddelandet hör till, vilket hindrar att det skickas vidare till någon annan. Vi kan inte nå en kopia som redan finns på någons enhet.",
           ],
         }
-      : section,
+      : section.title === "Vem du berättar för"
+        ? {
+            title: "Vem du berättar för",
+            blocks: [
+              blockAt(section.blocks, 0, "Skriv till"),
+              "Vid en vanlig regelöverträdelse i en server kan ägaren eller moderatorerna ofta agera snabbast, och du kan rapportera en person i appen, som [Rapportera ett problem](report) beskriver. Den här sidan är till för innehåll som du tycker är olagligt.",
+            ],
+          }
+        : section,
   ),
 };

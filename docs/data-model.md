@@ -208,7 +208,7 @@ Keys and rules:
 
 ## VoiceParticipant
 
-A person in a voice channel. The row is the app's picture of who is in the room: it is written when a member joins and removed when they leave, are moved out, are removed from the server, or the media server says their connection ended (POST /api/voice/webhook). A person is in one voice channel at a time, which the unique userId holds: joining another channel moves the row. joinedAt is when the token for this connection was made; the webhook compares it with the connection that ended, so the end of an old connection cannot remove a newer one. Speaking is not stored: it is a signal on the stream, like typing. A moderator's mute is kept on the membership (Member.voiceMuted), not here. The row goes with the channel and with the account.
+A person in a voice channel. The row is the app's picture of who is in the room: it is written when a member joins and removed when they leave, are moved out, are removed from the server, or the media server says their connection ended (POST /api/voice/webhook). A person is in one voice channel at a time, which the unique userId holds: joining another channel moves the row. joinedAt is when the token for this connection was made; the webhook compares it with the connection that ended, so the end of an old connection cannot remove a newer one. Who is speaking is not known here: each device in a call measures it. A moderator's mute is kept on the membership (Member.voiceMuted), not here. The row goes with the channel and with the account.
 
 | Column | Type | Notes |
 | --- | --- | --- |

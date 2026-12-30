@@ -2,9 +2,8 @@ import { z } from "zod";
 import { uuidSchema } from "@/lib/e2ee-server/schemas";
 
 /**
- * The body of POST /api/servers/[id]/channels/[channelId]/voice while calls are end-to-end encrypted: the device the
- * person joins with, and the version of the call encryption it speaks. A join without it is from a client that cannot
- * encrypt a call.
+ * The body of POST /api/servers/[id]/channels/[channelId]/voice: the device the person joins with, and the version of the
+ * call encryption it speaks. A join without it is from a client that cannot encrypt a call.
  */
 export const voiceJoinSchema = z.object({
   deviceId: uuidSchema,
@@ -13,15 +12,14 @@ export const voiceJoinSchema = z.object({
 
 /**
  * The body of PATCH /api/servers/[id]/channels/[channelId]/voice: what a person says about themselves in the room they
- * are in. Muting and deafening are kept; speaking is a signal (see lib/voice/speaking.ts). At least one is needed.
+ * are in. At least one is needed.
  */
 export const voiceStateSchema = z
   .object({
     muted: z.boolean("muted must be true or false").optional(),
     deafened: z.boolean("deafened must be true or false").optional(),
-    speaking: z.boolean("speaking must be true or false").optional(),
   })
-  .refine((data) => data.muted !== undefined || data.deafened !== undefined || data.speaking !== undefined, {
+  .refine((data) => data.muted !== undefined || data.deafened !== undefined, {
     message: "At least one field must be provided",
   });
 

@@ -3,9 +3,7 @@ import type { MemberRole } from "@prisma/client";
 import { prisma } from "./prisma";
 import { publish, type RealtimeVoiceParticipant } from "./realtime/bus";
 import { readVoiceConfig } from "./voice/config";
-import { voiceE2eeEnabled } from "./voice/e2ee-flag";
-import { deleteRoom, participantDevice, removeParticipant } from "./voice/livekit";
-import { clearSpeaking } from "./voice/speaking";
+import { connectionOf, connectionsIn, deleteRoom, openRooms, removeParticipant } from "./voice/livekit";
 
 /**
  * What the voice routes share: how a row is sent to the clients, the list of a server, and the clean-up that follows a
@@ -56,7 +54,7 @@ function logged(what: string) {
 
 /**
  * Take people out of the voice channels of a server: they were kicked, banned or timed out. Their rows go, the clients
- * are told, and the media server drops their connection. A token they already hold is good for ten minutes at most
+ * are told, and the media server drops their connection. A token they already hold is good for a minute at most
  * (JOIN_TOKEN_TTL_SECONDS), and the join route refuses them again.
  */
 export async function dropVoice(serverId: string, userIds: string[]): Promise<void> {
@@ -71,7 +69,6 @@ export async function dropVoice(serverId: string, userIds: string[]): Promise<vo
 
     const config = readVoiceConfig();
     for (const row of rows) {
-      clearSpeaking(row.userId);
       publish(serverId, { type: "voice.left", channelId: row.channelId, userId: row.userId, audience: await channelAudience(row.channelId) });
       if (config) await removeParticipant(config, row.channelId, row.userId).catch(logged("Removing a person from a voice room failed"));
     }
@@ -81,17 +78,16 @@ export async function dropVoice(serverId: string, userIds: string[]): Promise<vo
 }
 
 /**
- * Ends the encrypted call a device is in: it was revoked. Its key is good until an owner's or a moderator's device has taken it
+ * Ends the call a device is in: it was revoked. Its key is good until an owner's or a moderator's device has taken it
  * out of the group, so until then the connection is what it must not have. The media server knows which device the person is
- * in the room with; when it does not say, the call is ended whichever it is. A call that is not encrypted names no device.
+ * in the room with; when it does not say, the call is ended whichever it is.
  */
 export async function dropVoiceOfDevice(userId: string, deviceId: string): Promise<void> {
-  if (!voiceE2eeEnabled()) return;
   try {
     const row = await prisma.voiceParticipant.findUnique({ where: { userId }, select: { channelId: true, channel: { select: { serverId: true } } } });
     const config = readVoiceConfig();
     if (!row || !config) return;
-    const connected = await participantDevice(config, row.channelId, userId).catch(() => deviceId);
+    const connected = await connectionOf(config, row.channelId, userId).then((connection) => connection?.deviceId, () => deviceId);
     if (connected === deviceId) await dropVoice(row.channel.serverId, [userId]);
   } catch (error) {
     logged("Ending the call of a revoked device failed")(error);
@@ -100,7 +96,6 @@ export async function dropVoiceOfDevice(userId: string, deviceId: string): Promi
 
 /** Disconnect one person from one room on the media server (their account is gone). Their row went with it. */
 export async function hangUp(channelId: string, userId: string): Promise<void> {
-  clearSpeaking(userId);
   const config = readVoiceConfig();
   if (!config) return;
   await removeParticipant(config, channelId, userId).catch(logged("Removing a person from a voice room failed"));
@@ -113,6 +108,51 @@ export async function closeRooms(channelIds: string[]): Promise<void> {
   for (const channelId of channelIds) {
     await deleteRoom(config, channelId).catch(logged("Closing a voice room failed"));
   }
+}
+
+/**
+ * Ends every connection to this app's rooms that names no device: it was let in by a version of the app that did not encrypt
+ * calls, and what it hears and says is open to the media server. A connection to an encrypted call always names one, so the
+ * calls that run on through a restart are left alone.
+ */
+export async function endUnencryptedCalls(): Promise<void> {
+  const config = readVoiceConfig();
+  if (!config) return;
+  const channels = await prisma.channel.findMany({ where: { kind: "VOICE" }, select: { id: true, serverId: true } });
+  if (channels.length === 0) return;
+  const serverOf = new Map(channels.map((channel) => [channel.id, channel.serverId]));
+  for (const room of await openRooms(config, [...serverOf.keys()])) {
+    for (const { identity, deviceId } of await connectionsIn(config, room)) {
+      if (deviceId || !identity) continue;
+      const { count } = await prisma.voiceParticipant.deleteMany({ where: { userId: identity, channelId: room } });
+      if (count > 0) publish(serverOf.get(room)!, { type: "voice.left", channelId: room, userId: identity, audience: await channelAudience(room) });
+      await removeParticipant(config, room, identity);
+    }
+  }
+}
+
+const SWEEP_RETRY_MIN_MS = 5_000;
+const SWEEP_RETRY_MAX_MS = 60_000;
+/**
+ * A release starts the new version beside the old one, which goes on letting people in until it is replaced, with tokens that are
+ * good for ten minutes. So the start's look is repeated once the old version is gone, and once its last token is.
+ */
+const SWEEP_AGAIN_MS = [5 * 60_000, 15 * 60_000];
+
+function sweepUntilDone(wait = SWEEP_RETRY_MIN_MS): void {
+  endUnencryptedCalls().catch((error) => {
+    logged("Ending the calls that are not encrypted failed, and is tried again")(error);
+    setTimeout(() => sweepUntilDone(Math.min(wait * 2, SWEEP_RETRY_MAX_MS)), wait).unref?.();
+  });
+}
+
+/**
+ * Ends the calls that are not encrypted when the process starts (src/instrumentation.ts), which is when a release that encrypts
+ * calls takes over from one that did not, and twice more after it. A media server that does not answer is asked until it has.
+ */
+export function startUnencryptedCallsEnd(): void {
+  sweepUntilDone();
+  for (const wait of SWEEP_AGAIN_MS) setTimeout(() => sweepUntilDone(), wait).unref?.();
 }
 
 /**

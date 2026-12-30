@@ -1,5 +1,5 @@
 // The voice interface in the browser, on a fake media connection: joining and leaving, the microphone that follows the
-// person's own choices and the moderators', the speaking signal, what happens when the connection drops or the server
+// person's own choices and the moderators', who is speaking, what happens when the connection drops or the server
 // moves or removes the person, the room's list with the buttons an owner and a moderator get, and the channel list's
 // voice channels. No media server and no microphone are involved: the transport is a stand-in that records what it is told.
 import { act, useCallback, useState } from "react";
@@ -15,7 +15,7 @@ import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
 import type { PublicUser } from "@/lib/public-user";
 import type { RealtimeChannel, RealtimeVoiceParticipant, WireEvent } from "@/lib/realtime/bus";
-import { applyVoiceEvent, voiceFromList, type VoiceState } from "@/lib/voice/state";
+import { applyVoiceEvent, voiceFromList, type VoiceHeard, type VoiceState } from "@/lib/voice/state";
 import type { VoiceTransport, VoiceTransportFactory, VoiceTransportHandlers } from "@/lib/voice/transport";
 import type { VoiceBlocked, VoiceKeySignal, VoiceKeySource, VoiceRefusal } from "@/lib/voice/types";
 
@@ -49,6 +49,9 @@ const person = (userId: string, channelId: string, role: MemberRole = "GUEST", e
   ...extra,
 });
 
+/** What every connection is made with: this device and the key it holds. */
+const ENCRYPTION = { self: { userId: "me", deviceId: "phone" }, key: expect.objectContaining({ groupId: "g1", epoch: 4 }) };
+
 /** A media connection that does nothing and remembers what it was asked. */
 function fakeMedia() {
   const made: ({ handlers: VoiceTransportHandlers } & Record<"connect" | "rekey" | "suspend" | "setMicrophone" | "setDeafened" | "disconnect", ReturnType<typeof vi.fn>>)[] = [];
@@ -68,12 +71,13 @@ function fakeMedia() {
   return { factory, made, last: () => made[made.length - 1] };
 }
 
-/** The person's device behind an encrypted call: where it stands, the epoch the group is in, and what it is asked. */
+/** The person's device behind a call: where it stands, the epoch the group is in, and what it is asked. */
 function fakeDevice() {
   const listeners = new Set<(signal: VoiceKeySignal) => void>();
   const device = {
     epoch: 4,
     blocked: undefined as VoiceBlocked | undefined,
+    unvouched: undefined as string[] | undefined,
     lingering: undefined as true | undefined,
     refused: undefined as VoiceRefusal | undefined,
     offline: false,
@@ -90,7 +94,7 @@ function fakeDevice() {
     key: async (channelId) => {
       device.asked.push(channelId);
       if (device.offline) throw new Error("offline");
-      return { groupId: "g1", epoch: device.epoch, key: {} as CryptoKey, devices: [], ...(device.blocked && { blocked: device.blocked }), ...(device.lingering && { lingering: device.lingering }) };
+      return { groupId: "g1", epoch: device.epoch, key: {} as CryptoKey, devices: [], ...(device.blocked && { blocked: device.blocked }), ...(device.unvouched && { unvouched: device.unvouched }), ...(device.lingering && { lingering: device.lingering }) };
     },
     subscribe: (listener) => {
       listeners.add(listener);
@@ -103,7 +107,7 @@ function fakeDevice() {
 interface Seen {
   connection: VoiceConnection;
   voice: VoiceState;
-  dispatch: (event: WireEvent) => void;
+  dispatch: (event: WireEvent | VoiceHeard) => void;
 }
 
 describe("voice in the browser", () => {
@@ -111,30 +115,32 @@ describe("voice in the browser", () => {
   let root: Root;
   let seen: Seen;
   let media: ReturnType<typeof fakeMedia>;
+  /** The device of a person who is in the group, which every test has that says nothing else. */
+  let standing: ReturnType<typeof fakeDevice>;
   let requests: { method: string; path: string; body: Record<string, unknown> | null }[];
   // What the server answers to a join
   let joinAnswer: { status: number; body: Record<string, unknown> };
   let moderationStatus = 200;
 
-  function Harness({ factory, initial, role, withDock, encryption }: { factory: VoiceTransportFactory | null; initial: RealtimeVoiceParticipant[]; role: MemberRole; withDock?: boolean; encryption?: VoiceKeySource }) {
+  function Harness({ factory, initial, role, withDock, encryption }: { factory: VoiceTransportFactory | null; initial: RealtimeVoiceParticipant[]; role: MemberRole; withDock?: boolean; encryption: VoiceKeySource | null }) {
     const [voice, setVoice] = useState(() => voiceFromList(initial));
-    const dispatch = useCallback((event: WireEvent) => setVoice((prev) => applyVoiceEvent(prev, event)), []);
+    const dispatch = useCallback((event: WireEvent | VoiceHeard) => setVoice((prev) => applyVoiceEvent(prev, event)), []);
     const connection = useVoice({ serverId: "s1", userId: "me", self: voice.participants.me, createTransport: factory, dispatch, encryption });
     seen = { connection, voice, dispatch };
     const room = connection.channelId ? channels.find((c) => c.id === connection.channelId) : undefined;
     return (
       <>
         <VoicePanel serverId="s1" channel={channels[1]} channels={channels} voice={voice} members={members} currentUserId="me" currentRole={role} connection={connection} />
-        {withDock && room && <VoiceDock serverId="s1" channel={room} self={voice.participants.me} connection={connection} />}
+        {withDock && room && <VoiceDock serverId="s1" channel={room} self={voice.participants.me} voice={voice} members={members} connection={connection} />}
       </>
     );
   }
 
-  async function mount(options: { factory?: VoiceTransportFactory | null; initial?: RealtimeVoiceParticipant[]; role?: MemberRole; lang?: Lang; withDock?: boolean; encryption?: VoiceKeySource } = {}) {
+  async function mount(options: { factory?: VoiceTransportFactory | null; initial?: RealtimeVoiceParticipant[]; role?: MemberRole; lang?: Lang; withDock?: boolean; encryption?: VoiceKeySource | null } = {}) {
     await act(async () =>
       root.render(
         <I18nProvider lang={options.lang ?? "en"}>
-          <Harness factory={options.factory === undefined ? media.factory : options.factory} initial={options.initial ?? []} role={options.role ?? "GUEST"} withDock={options.withDock} encryption={options.encryption} />
+          <Harness factory={options.factory === undefined ? media.factory : options.factory} initial={options.initial ?? []} role={options.role ?? "GUEST"} withDock={options.withDock} encryption={options.encryption === undefined ? standing.source : options.encryption} />
         </I18nProvider>,
       ),
     );
@@ -149,6 +155,7 @@ describe("voice in the browser", () => {
 
   beforeEach(() => {
     media = fakeMedia();
+    standing = fakeDevice();
     requests = [];
     moderationStatus = 200;
     joinAnswer = {
@@ -191,8 +198,8 @@ describe("voice in the browser", () => {
       expect(buttonByText("Join voice")).toBeTruthy();
       await join();
 
-      expect(sent("POST")).toEqual([{ method: "POST", path: "/api/servers/s1/channels/lounge/voice", body: null }]);
-      expect(media.last().connect).toHaveBeenCalledWith("wss://voice.example.test", "tok-1");
+      expect(sent("POST")).toEqual([{ method: "POST", path: "/api/servers/s1/channels/lounge/voice", body: { deviceId: "phone", voiceE2ee: 1 } }]);
+      expect(media.last().connect).toHaveBeenCalledWith("wss://voice.example.test", "tok-1", ENCRYPTION);
       expect(seen.connection).toMatchObject({ channelId: "lounge", status: "connected", canSpeak: true });
       expect(buttonByText("Mute")).toBeTruthy();
       expect(buttonByText("Deafen")).toBeTruthy();
@@ -415,22 +422,14 @@ describe("voice in the browser", () => {
   });
 
   describe("speaking", () => {
-    it("tells the server when the person starts and stops speaking", async () => {
-      await mount();
-      await join();
-      await act(async () => media.last().handlers.onSpeaking(true));
-      await act(async () => media.last().handlers.onSpeaking(false));
-      expect(sent("PATCH").map((r) => r.body)).toEqual([{ speaking: true }, { speaking: false }]);
-    });
-
-    it("rings the picture of whoever the stream says is speaking, and writes it for a screen reader", async () => {
+    it("rings the picture of whoever is heard speaking, and writes it for a screen reader", async () => {
       await mount({ initial: [person("bob", "lounge")] });
       expect(container.querySelector(".voice-member.is-speaking")).toBeNull();
-      await act(async () => seen.dispatch({ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: true }));
+      await act(async () => seen.dispatch({ type: "voice.heard", channelId: "lounge", userId: "bob", speaking: true }));
       const row = container.querySelector(".voice-member.is-speaking")!;
       expect(row.textContent).toContain("Bob");
       expect(row.querySelector(".sr-only")!.textContent).toBe("speaking");
-      await act(async () => seen.dispatch({ type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: false }));
+      await act(async () => seen.dispatch({ type: "voice.heard", channelId: "lounge", userId: "bob", speaking: false }));
       expect(container.querySelector(".voice-member.is-speaking")).toBeNull();
     });
   });
@@ -477,7 +476,7 @@ describe("voice in the browser", () => {
       expect(sent("POST").map((r) => r.path)).toEqual(["/api/servers/s1/channels/lounge/voice", "/api/servers/s1/channels/booth/voice"]);
       expect(first.disconnect).toHaveBeenCalled();
       expect(media.last()).not.toBe(first);
-      expect(media.last().connect).toHaveBeenCalledWith("wss://voice.example.test", "tok-2");
+      expect(media.last().connect).toHaveBeenCalledWith("wss://voice.example.test", "tok-2", ENCRYPTION);
       expect(seen.connection).toMatchObject({ channelId: "booth", status: "connected" });
     });
 
@@ -540,7 +539,7 @@ describe("voice in the browser", () => {
 
       await act(async () => void vi.advanceTimersByTime(2_100));
       expect(sent("POST")).toHaveLength(2);
-      expect(media.last().connect).toHaveBeenCalledWith("wss://voice.example.test", "tok-2");
+      expect(media.last().connect).toHaveBeenCalledWith("wss://voice.example.test", "tok-2", ENCRYPTION);
       expect(seen.connection.status).toBe("connected");
     });
 
@@ -675,7 +674,7 @@ describe("voice in the browser", () => {
     });
   });
 
-  describe("an encrypted call", () => {
+  describe("the encryption of a call", () => {
     let device: ReturnType<typeof fakeDevice>;
     const words = dictionary.en.voice;
     const mic = () => media.last().setMicrophone.mock.calls.at(-1)?.[0];
@@ -685,6 +684,36 @@ describe("voice in the browser", () => {
     };
     beforeEach(() => {
       device = fakeDevice();
+    });
+
+    it("is not a matter of what the page was given: without keys nothing is joined, asked or connected, and the person is told", async () => {
+      for (const lang of ["en", "sv"] as const) {
+        await mount({ encryption: null, lang });
+        await click(buttonByText(dictionary[lang].voice.join));
+        expect(requests).toEqual([]);
+        expect(media.made).toHaveLength(0);
+        expect(seen.connection).toMatchObject({ channelId: null, status: "idle", encrypted: false });
+        expect(text()).toContain(dictionary[lang].voice.notEncrypted);
+        expect(text()).not.toContain(dictionary[lang].voice.encrypted);
+      }
+    });
+
+    it("is shown in the room from the moment this device is connected with its key, until it leaves, in both languages", async () => {
+      for (const lang of ["en", "sv"] as const) {
+        const words = dictionary[lang].voice;
+        let connected!: () => void;
+        const slow: VoiceTransportFactory = (handlers) => {
+          const transport = media.factory(handlers);
+          (transport.connect as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise<void>((resolve) => (connected = resolve)));
+          return transport;
+        };
+        await start({ lang, factory: slow });
+        expect(text()).not.toContain(words.encrypted);
+        await act(async () => connected());
+        expect(container.querySelector(".voice-footer")!.textContent).toContain(words.encrypted);
+        await click(buttonByText(words.leave));
+        expect(text()).not.toContain(words.encrypted);
+      }
     });
 
     it("names the device to the server and is connected with the key it already holds", async () => {
@@ -778,7 +807,7 @@ describe("voice in the browser", () => {
       expect(media.last().rekey).toHaveBeenCalledTimes(3);
       vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 10_000 });
       device.epoch = 6;
-      await act(async () => media.last().handlers.onKeyNeeded?.());
+      await act(async () => media.last().handlers.onKeyNeeded());
       expect(media.last().rekey).toHaveBeenLastCalledWith(expect.objectContaining({ epoch: 6 }));
       expect(new Set(device.asked)).toEqual(new Set(["lounge"]));
       expect(mic()).toBe(true);
@@ -824,6 +853,53 @@ describe("voice in the browser", () => {
       }
     });
 
+    it("names the person whose device nobody vouches for, in the room and in the dock and in both languages, until they are removed", async () => {
+      for (const lang of ["en", "sv"] as const) {
+        const words = dictionary[lang].voice;
+        await start({ lang, withDock: true });
+        [device.blocked, device.unvouched] = ["uncertified_device", ["bob"]];
+        await device.tell({ type: "changed" });
+        expect(mic()).toBe(false);
+        expect(words.unvouched("Bob")).toContain("Bob");
+        expect(container.querySelector(".voice-footer")!.textContent).toContain(words.unvouched("Bob"));
+        expect(container.querySelector<HTMLElement>(".voice-dock-status")!.title).toBe(words.unvouched("Bob"));
+
+        // The owner removes him: the word of it is enough, with no wait
+        [device.blocked, device.unvouched, device.epoch] = [undefined, undefined, device.epoch + 1];
+        await device.tell({ type: "removal" });
+        expect(mic()).toBe(true);
+        expect(text()).not.toContain(words.unvouched("Bob"));
+        await click(buttonByText(words.leave));
+      }
+    });
+
+    it("says it without a name when the server names nobody", async () => {
+      await start();
+      [device.blocked, device.unvouched] = ["uncertified_device", []];
+      await device.tell({ type: "changed" });
+      expect(text()).toContain(words.held.uncertified_device);
+    });
+
+    it("opens the microphone again after a hold that came and went between two draws", async () => {
+      vi.useFakeTimers();
+      await start();
+      const { setMicrophone } = media.last();
+      const before = setMicrophone.mock.calls.length;
+      const key = device.source.key;
+      let tries = 0;
+      device.source.key = async (channelId) => {
+        if (++tries === 1) throw new Error("offline");
+        return key(channelId);
+      };
+      await act(async () => {
+        device.listeners.forEach((listener) => listener({ type: "removal" }));
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(media.last().suspend).toHaveBeenCalled();
+      expect(seen.connection.held).toBeNull();
+      expect(setMicrophone.mock.calls.slice(before)).toEqual([[true]]);
+    });
+
     it("lets a person in as a listener when the key is blocked from the start", async () => {
       device.blocked = "owed_removal";
       await start();
@@ -861,13 +937,11 @@ describe("voice in the browser", () => {
     it("shows who this device hears, and tells the server nothing of it", async () => {
       await start({ initial: [person("bob", "lounge")] });
       await act(async () => {
-        media.last().handlers.onHeard?.("bob", true);
-        media.last().handlers.onHeard?.("me", true);
-        // The library's own measure, should it ever come
-        media.last().handlers.onSpeaking(true);
+        media.last().handlers.onHeard("bob", true);
+        media.last().handlers.onHeard("me", true);
       });
       expect([...container.querySelectorAll(".voice-member.is-speaking")].map((row) => row.querySelector(".voice-member-name")!.textContent)).toEqual(["Bob", "Mona (you)"]);
-      await act(async () => media.last().handlers.onHeard?.("me", false));
+      await act(async () => media.last().handlers.onHeard("me", false));
       expect(container.querySelectorAll(".voice-member.is-speaking")).toHaveLength(1);
       expect(sent("PATCH")).toEqual([]);
 
@@ -880,22 +954,37 @@ describe("voice in the browser", () => {
     it("shows somebody who is connected and not on the list, and not somebody who is only a moment ahead of it", async () => {
       vi.useFakeTimers();
       await start({ initial: [person("bob", "lounge")] });
-      await act(async () => media.last().handlers.onPresent?.(["bob", "carla", "stranger"]));
+      await act(async () => media.last().handlers.onPresent(["bob", "carla", "stranger"]));
       expect(text()).not.toContain("without being on the list");
       await act(async () => seen.dispatch({ type: "voice.joined", participant: person("carla", "lounge") }));
       await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)));
       expect(text()).toContain(words.unlisted(words.unknownPerson));
       expect(text()).not.toContain(words.unlisted("Carla"));
-      await act(async () => media.last().handlers.onPresent?.(["bob", "carla"]));
+      await act(async () => media.last().handlers.onPresent(["bob", "carla"]));
       expect(text()).not.toContain("without being on the list");
     });
 
     it("names a member who listens without being on the list", async () => {
       vi.useFakeTimers();
       await start({ lang: "sv" });
-      await act(async () => media.last().handlers.onPresent?.(["bob"]));
+      await act(async () => media.last().handlers.onPresent(["bob"]));
       await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)));
       expect(text()).toContain(dictionary.sv.voice.unlisted("Bob"));
+    });
+
+    it("warns of them in the dock too, for a person who is reading another channel", async () => {
+      vi.useFakeTimers();
+      for (const lang of ["en", "sv"] as const) {
+        const warning = dictionary[lang].voice.unlisted("Bob");
+        await start({ lang, withDock: true });
+        await act(async () => media.last().handlers.onPresent(["bob"]));
+        expect(container.querySelector(".voice-dock-note")).toBeNull();
+        await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)));
+        expect(container.querySelector(".voice-dock-note")!.textContent).toBe(warning);
+        await act(async () => media.last().handlers.onPresent([]));
+        expect(container.querySelector(".voice-dock-note")).toBeNull();
+        await click(buttonByText(dictionary[lang].voice.leave));
+      }
     });
 
     it("ends the call, and tries nothing again, when its sound is not protected", async () => {
@@ -934,13 +1023,12 @@ describe("voice in the browser", () => {
       expect(seen.connection.status).toBe("connected");
     });
 
-    it("offers no private channel to move somebody to, and does while calls are not encrypted", async () => {
+    it("is not made in a private channel, so none is offered to move somebody to", async () => {
       channels.push({ ...channel("vault", "vault", "VOICE", 9), isPrivate: true });
       const rooms = () => [...container.querySelectorAll<HTMLOptionElement>(".voice-move option")].map((option) => option.textContent);
-      await mount({ role: "OWNER", initial: [person("bob", "lounge")], encryption: device.source });
-      expect(rooms()).not.toContain("vault");
       await mount({ role: "OWNER", initial: [person("bob", "lounge")] });
-      expect(rooms()).toContain("vault");
+      expect(rooms()).toContain("booth");
+      expect(rooms()).not.toContain("vault");
       channels.pop();
     });
   });
@@ -966,7 +1054,7 @@ describe("the channel list with voice channels", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
   const voice = voiceFromList([person("bob", "lounge"), person("carla", "lounge", "MODERATOR", { muted: true }), person("me", "lounge")]);
-  const speaking = applyVoiceEvent(voice, { type: "voice.speaking", channelId: "lounge", userId: "bob", speaking: true });
+  const speaking = applyVoiceEvent(voice, { type: "voice.heard", channelId: "lounge", userId: "bob", speaking: true });
 
   async function mount(props: { voiceAvailable?: boolean; state?: VoiceState; isOwner?: boolean } = {}) {
     await act(async () =>

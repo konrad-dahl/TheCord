@@ -166,8 +166,48 @@ describe("a device that must not send", () => {
     });
     const key = await lied.voiceKey(groupId, ROOM);
     expect(key.blocked).toBe("uncertified_device");
+    expect(key.unvouched).toEqual([C]);
     expect(key.devices.map((d) => d.deviceId)).not.toContain(alice.deviceId);
     expect(await (await later("dave", newcomer)).voiceKey(groupId, ROOM)).not.toHaveProperty("blocked");
+  });
+});
+
+describe("a member who takes a device of theirs off their signed list and tells the server nothing", () => {
+  /** Dave is let in by Alice, whose device checked his then, and signs a list without his device. */
+  let dave: Person;
+  const D = people.dave.id;
+  beforeEach(async () => {
+    rows().member.rows.push({ id: "m4", userId: D, serverId: S, role: "GUEST" });
+    dave = await first("dave");
+    await alice.engine.addDevices(groupId, D);
+    // What his own client offers no button for
+    const inside = dave.engine as unknown as {
+      txn: (mode: string, work: (s: unknown) => Promise<unknown>) => Promise<unknown>;
+      publishList: (s: unknown, identity: unknown, change: (now: { deviceId: string }[]) => { deviceId: string }[]) => Promise<unknown>;
+      identity: (s: unknown) => Promise<unknown>;
+    };
+    await inside.txn("exclusive", async (s) => inside.publishList(s, await inside.identity(s), (now) => now.filter((d) => d.deviceId !== dave.deviceId)));
+  });
+
+  it("closes the others' microphones, and they are told that it is him", async () => {
+    for (const each of [bob, carol]) {
+      const key = await each.engine.voiceKey(groupId, ROOM);
+      expect(key).toMatchObject({ blocked: "uncertified_device", unvouched: [D] });
+      expect(key.devices.map((d) => d.userId)).not.toContain(D);
+    }
+    expect(await alice.engine.voiceKey(groupId, ROOM)).not.toHaveProperty("blocked");
+  });
+
+  it("holds nobody any more once he is removed from the server, with the very next key and no admin's device", async () => {
+    const before = await bob.engine.voiceKey(groupId, ROOM);
+    kick(D);
+    for (const each of [bob, carol]) {
+      const key = await each.engine.voiceKey(groupId, ROOM);
+      expect(key.epoch).toBe(before.epoch + 1);
+      expect(key).not.toHaveProperty("blocked");
+      expect(key).not.toHaveProperty("unvouched");
+    }
+    await expect(dave.engine.voiceKey(groupId, ROOM)).rejects.toThrow();
   });
 });
 

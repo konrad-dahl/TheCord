@@ -62,7 +62,7 @@ const device = () =>
 
 let root: Root;
 const me = { id: "me", name: "Mona", avatarId: null };
-const draw = (voiceE2ee?: boolean) =>
+const draw = (serverSays: Record<string, unknown> = {}) =>
   act(async () =>
     root.render(
       <I18nProvider lang="en">
@@ -76,17 +76,17 @@ const draw = (voiceE2ee?: boolean) =>
           initialMembers={[me]}
           initialUnread={{}}
           otherMentions={0}
-          voiceE2ee={voiceE2ee}
+          {...serverSays}
         />
       </I18nProvider>,
     ),
   );
 const open = async () => {
   page.phase = { kind: "open", client: device() };
-  await draw(true);
+  await draw();
 };
 const stream = (signal: DirectSignal) => act(async () => [...page.listeners].forEach((listener) => listener(signal)));
-const voice = () => page.sealed.voice!;
+const voice = () => page.sealed.voice;
 
 beforeEach(() => {
   page.listeners.clear();
@@ -102,16 +102,16 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-it("hands no keys to calls while the switch is off", async () => {
+it.each([{}, { voiceE2ee: false }, { voiceAvailable: true, voiceE2ee: undefined }])("hands the calls their keys whatever the page data says: %o", async (serverSays) => {
   page.phase = { kind: "open", client: device() };
-  await draw();
-  expect(page.sealed).not.toHaveProperty("voice");
-  expect(voiceKey).not.toHaveBeenCalled();
+  await draw(serverSays);
+  expect(await voice().enter()).toEqual({ self: { userId: "me", deviceId: "phone" } });
+  expect(await voice().key("lounge")).toMatchObject({ groupId: "g1", epoch: 4 });
 });
 
 describe("whether this device may be in a call", () => {
   it("is this device once it is in the server's group, and is waited for until the page knows", async () => {
-    await draw(true);
+    await draw();
     const entered = vi.fn();
     void voice().enter().then(entered);
     await act(async () => {});
@@ -134,7 +134,7 @@ describe("whether this device may be in a call", () => {
 
   it("is refused in a browser that cannot open the device", async () => {
     page.phase = { kind: "failed" };
-    await draw(true);
+    await draw();
     expect(await voice().enter()).toEqual({ refused: "needsDevice" });
   });
 });

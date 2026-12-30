@@ -49,7 +49,7 @@ describe("the encrypted texts", () => {
 
   it("apply from the date of the encrypted service's terms, which is the version a person is asked to accept", () => {
     for (const lang of langs) {
-      for (const key of LEGAL_KEYS) expect(encryptedTexts[lang][key].applies).toContain(key === "privacy" ? "2026-12-29" : E2EE_TERMS_VERSION);
+      for (const key of LEGAL_KEYS) expect(encryptedTexts[lang][key].applies).toContain(key === "privacy" ? "2026-12-30" : E2EE_TERMS_VERSION);
     }
   });
 
@@ -155,23 +155,32 @@ describe("the encrypted texts", () => {
     for (const lang of langs) for (const pattern of gone) expect(everything(lang), `${lang} ${pattern}`).not.toMatch(pattern);
   });
 
-  it("claim no protection for voice that does not exist, and say that calls are not end-to-end encrypted yet", () => {
-    // Voice carries no end-to-end encryption until card #1083 ships; the text must change in the same release
-    const claims = [
-      /voice with keys derived from the same group/i,
-      /files and voice are encrypted on your device/i,
-      /listen to a call from the server/i,
-      /audio that is encrypted on your device/i,
-      /Messages, files and calls are end-to-end encrypted/i,
-      /röst med nycklar som härleds ur samma grupp/i,
-      /filer och röst krypteras på din enhet/i,
-      /lyssna på ett samtal från servern/i,
-      /ljud som är krypterat på din enhet/i,
-      /Meddelanden, filer och samtal är end-to-end-krypterade/i,
-    ];
-    for (const lang of langs) for (const pattern of claims) expect(everything(lang), `${lang} ${pattern}`).not.toMatch(pattern);
-    expect(everything("en")).toMatch(/Calls are not end-to-end encrypted yet/);
-    expect(everything("sv")).toMatch(/Samtal är inte end-to-end-krypterade än/);
+  it("say that calls are end-to-end encrypted, wherever they say it of messages, and nowhere that they are not", () => {
+    for (const lang of langs) {
+      expect(everything(lang), lang).not.toMatch(/calls are not end-to-end|voice is the exception|encryption of voice is planned|samtal är inte end-to-end|röst är undantaget|kryptering av röst är planerad/i);
+      for (const key of ["terms", "notice"] as const) {
+        expect(text(encryptedTexts[lang][key]), `${lang} ${key}`).toContain(lang === "en" ? "Messages, files and calls are end-to-end encrypted, and we can neither read nor hear them." : "Meddelanden, filer och samtal är end-to-end-krypterade, och vi kan varken läsa eller höra dem.");
+      }
+    }
+  });
+
+  it("promise no way to report one encrypted message from the app, which has none", () => {
+    for (const lang of langs) {
+      for (const key of ["report", "notice"] as const) expect(text(encryptedTexts[lang][key]), `${lang} ${key}`).not.toMatch(/you can report a message|du kan rapportera ett meddelande/i);
+      expect(dictionary[lang].landing.abilities.map((row) => row.action).join("\n")).not.toMatch(/report a message|rapportera ett meddelande/i);
+    }
+    expect(text(encryptedTexts.en.report)).toContain("A single encrypted message cannot be reported from the app");
+    expect(text(encryptedTexts.sv.report)).toContain("Ett enskilt krypterat meddelande går inte att rapportera i appen");
+  });
+
+  it("say what the server still sees of a call, and that every member of the server could open one", () => {
+    const part = (lang: Lang, title: string) => encryptedTexts[lang].privacy.sections.find((s) => s.title === title)!.blocks.flat().join("\n");
+    const en = part("en", "Voice and LiveKit");
+    for (const phrase of ["IP address of everyone in a room", "which room they are in and when", "whether their microphone is on", "size and timing of the packets", "cannot hear the call", "every member of that server could open the sound"]) expect(en).toContain(phrase);
+    const sv = part("sv", "Röst och LiveKit");
+    for (const phrase of ["IP-adressen för alla i ett rum", "vilket rum de är i och när", "om deras mikrofon är på", "hur stora ljudpaketen är och när de skickas", "kan inte höra samtalet", "varje medlems enhet i den servern"]) expect(sv).toContain(phrase);
+    expect(part("en", "What the server still sees")).toContain("**Calls:** who is in which voice room and when, who has muted themselves or turned the sound off, and the size and timing");
+    expect(part("sv", "Vad servern fortfarande ser")).toContain("**Samtal:** vem som är i vilket röstrum och när, vem som har stängt av mikrofonen eller ljudet, och hur stora");
   });
 
   it("do not say the old readable messages are deleted until a server's purge has run, and say that they stay readable until then", () => {

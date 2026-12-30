@@ -7137,6 +7137,21 @@ a.attachment-file {
 }
 
 // The dock under the channel list: the room the person is in, and the buttons that act on it
+.voice-secured {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+
+  svg {
+    flex-shrink: 0;
+  }
+}
+
+.voice-dock-note {
+  flex-shrink: 0;
+  margin: var(--space-sm);
+}
+
 .voice-dock {
   flex-shrink: 0;
   display: flex;

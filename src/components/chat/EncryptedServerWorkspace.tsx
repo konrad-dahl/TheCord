@@ -107,8 +107,8 @@ function startOfDay(date: string, plusDays = 0): number {
  * When the server's owner restarts the encrypted group (`e2ee.group.restarted`, or found out after a reconnect), the page opens
  * it again: the device reads what the closed group still holds and moves to the new one, and a note says that it happened.
  *
- * While calls are end-to-end encrypted, their keys come from here too (`sealed.voice`): the call's key for the group's epoch now, and
- * a word to the call whenever the stream or the group says it may be another.
+ * The keys of the server's calls come from here too (`sealed.voice`): the call's key for the group's epoch now, and a word to the
+ * call whenever the stream or the group says it may be another.
  *
  * Nothing here polls: the person's stream says that a message was stored in a group (`e2ee.message`, with its ciphertext, so a
  * device that is up to date asks the server nothing: lib/server-read.ts), that a key log changed (`e2ee.keys.changed`), that a
@@ -119,7 +119,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   /** The server's name sealed on a member's device (base64url), present once the owner switched the server; the name the header shows is this, opened here. */
   serverNameSealed?: string | null;
 }) {
-  const { serverId, currentMember, initialMembers, initialRoles = {}, initialChannels, legacyFrozen = false, voiceE2ee = false } = props;
+  const { serverId, currentMember, initialMembers, initialRoles = {}, initialChannels, legacyFrozen = false } = props;
   const { t } = useI18n();
   const router = useRouter();
   const direct = useDirect();
@@ -723,7 +723,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
             }
           }
         : undefined,
-      ...(voiceE2ee && { voice }),
+      voice,
       // The functions in `channels` read refs only when they are called, not while the page draws
       // eslint-disable-next-line react-hooks/refs
       channels: channels ?? { send: refuse, edit: refuse, remove: refuse, react: refuse, older: refuse, upload: () => ({ promise: refuse(), abort: () => undefined }), openFile: refuse },
@@ -766,7 +766,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     };
     // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice, voiceE2ee]);
+  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice]);
 
   return (
     <SealedServerName name={serverName}>

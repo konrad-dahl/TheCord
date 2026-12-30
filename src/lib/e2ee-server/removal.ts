@@ -9,7 +9,7 @@ import { publishToUsers } from "@/lib/realtime/direct";
  * off the list, the account deleted) is cut off by the server at once, in the same write that changed their standing: every
  * route holds to `mayBeInGroup` before it answers (most through `groupFor`), so no ciphertext, commit or welcome is served to them from that moment. The tree
  * of the group still holds their leaves. Only a device of the group can take them out (the server cannot make a commit), so the
- * server keeps the list of what is owed (`pendingRemovals`) and tells the admins (`announceRemovals`). Any device of the group
+ * server keeps the list of what is owed (`pendingRemovals`) and tells the admins and those in a call (`announceRemovals`). Any device of the group
  * may make the Remove commit: an admin's when it is told, anyone's before it next sends or when it next reads. The group then
  * moves to the next epoch, which the removed person never gets. A leaf the server has no row for any more (a revoked device, a
  * deleted account) is not on that list, and only an admin's device takes it out (the commit route).
@@ -126,6 +126,15 @@ export async function groupAdmins(group: GroupFacts, db: Db = prisma): Promise<s
   return [...ok].filter(([, role]) => isAdminRole(role)).map(([userId]) => userId);
 }
 
+/** The people in a voice room of the server who have a device in this group of the whole server and still qualify for it. */
+async function inCall(group: GroupFacts, db: Db & Pick<Prisma.TransactionClient, "voiceParticipant">): Promise<string[]> {
+  if (!group.serverId || group.channelId) return [];
+  const present = await db.voiceParticipant.findMany({ where: { channel: { serverId: group.serverId } }, select: { userId: true } });
+  if (present.length === 0) return [];
+  const seated = await db.e2eeGroupMember.findMany({ where: { groupId: group.id, userId: { in: present.map((p) => p.userId) } }, select: { userId: true } });
+  return [...(await qualifying(db, group, seated.map((s) => s.userId))).keys()];
+}
+
 /**
  * Closes the group of a channel that stopped being private. It takes no commit and no message from then on, and a pending join
  * to it is dropped; the channel is no longer tied to it, so a channel made private again gets a new group and the people it is
@@ -169,12 +178,16 @@ export function deleteUnreachableGroups(db: Pick<Prisma.TransactionClient, "e2ee
 
 /**
  * Tells the admins of every group of a server that owes a removal that a commit is waiting: `{ type: "e2ee.removal", groupId }`
- * on their own streams, and nothing else (no name, no reason). Call it after the write that changed someone's standing has
+ * on their own streams, and nothing else (no name, no reason). For the group of the whole server, whose keys its calls use, the
+ * people in a voice room who have a device in it are told too, so that a call does not wait for an admin. Call it after the write that changed someone's standing has
  * committed (a kick, a ban, a leave, a role change, a change of a channel's list, an account that went). The device that gets
  * it reads `GET /api/e2ee/groups/[groupId]` and commits what is owed. Nothing polls; a device that was offline asks once when it
  * opens, as it does for everything else.
  */
-export async function announceRemovals(scope: { serverId: string } | { groupIds: readonly string[] }, db: Db = prisma): Promise<number> {
+export async function announceRemovals(
+  scope: { serverId: string } | { groupIds: readonly string[] },
+  db: Db & Pick<Prisma.TransactionClient, "voiceParticipant"> = prisma,
+): Promise<number> {
   // By server: the groups that owe a removal the server can see. By group: the groups a deleted account or a revoked device left
   // (the rows that named its devices went with it, so the server cannot see what is owed and the admin's device compares the tree)
   const named = "groupIds" in scope;
@@ -186,7 +199,7 @@ export async function announceRemovals(scope: { serverId: string } | { groupIds:
   for (const group of groups) {
     if (!named && (await pendingRemovals(group, db)).length === 0) continue;
     const admins = await groupAdmins(group, db);
-    publishToUsers(admins, { type: "e2ee.removal", groupId: group.id });
+    publishToUsers([...admins, ...(await inCall(group, db))], { type: "e2ee.removal", groupId: group.id });
     told += 1;
   }
   return told;

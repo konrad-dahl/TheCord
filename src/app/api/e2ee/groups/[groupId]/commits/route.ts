@@ -77,7 +77,8 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * qualifies and has no device in it: 409 `group_full`, as a commit that would pass MAX_GROUP_DEVICES is.
  * A group that was closed (its channel made public, or restarted by the owner) takes nothing: 409 `group_closed`.
  * A commit made in an epoch the group has left is 409 `epoch_stale` with the commits to apply (see stale.ts).
- * Answers 201 { epoch: <the new epoch> }. When devices were added to the group of a whole server, their people are told on their own
+ * Answers 201 { epoch: <the new epoch> }. Every stored commit is told to the people with a device in the group on their own
+ * stream (`e2ee.epoch`, the group's id and the new epoch), not to one who no longer qualifies. When devices were added to the group of a whole server, their people are told on their own
  * stream (`e2ee.join.admitted`, the server's id only) once the commit is stored.
  *
  * `welcome` is one message for every device in `adds`, and is sent only when `adds` is not empty; it is stored once per device.
@@ -193,6 +194,15 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     } catch (error) {
       if (error instanceof Refused) return error.response;
       throw error;
+    }
+    // Everyone who reads the group is told that it moved, so keys taken from the old epoch are replaced. The commit is stored
+    // whatever happens here, so a failure is logged and the answer stays 201
+    try {
+      const seated = await prisma.e2eeGroupMember.findMany({ where: { groupId }, select: { userId: true } });
+      const fit = await qualifying(prisma, group, seated.map((row) => row.userId));
+      publishToUsers([...fit.keys()], { type: "e2ee.epoch", groupId, epoch: epoch + 1 });
+    } catch (error) {
+      console.error("Failed to announce a commit:", error);
     }
     // The people whose devices were just added are told, so a page that waits to be added opens without a reload: the server's id and nothing else
     if (group.serverId && !group.channelId && incoming.length > 0) {

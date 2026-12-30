@@ -1167,7 +1167,7 @@ export class E2eeEngine {
       }
       s.mls.create_group(utf8(made.groupId));
       // Which server it is for is what was asked, not what is answered: a group of no server takes in people on other rules
-      s.meta.groups[made.groupId] = { serverId: serverId ?? null, channelId: channelId ?? null, cursor: 0, joinedEpoch: 0, removed: false, met: true };
+      s.meta.groups[made.groupId] = { serverId: serverId ?? null, channelId: channelId ?? null, cursor: 0, joinedEpoch: 0, removed: false, ...(serverId ? { met: true } : {}) };
       if (slot) delete s.meta.creating?.[slot];
       await this.save(s);
       // Tells the server the group is stored; if this is lost, the next catch-up says it again
@@ -1263,6 +1263,8 @@ export class E2eeEngine {
     let most = Number.MAX_SAFE_INTEGER;
     let tried = 0;
     const keys = await this.entering(s, groupId, userId);
+    const third = !gm.serverId && gm.joinedEpoch > 0 && userId !== this.userId(s) ? await this.thirdParties(s, groupId, userId) : [];
+    if (third.length > 0) throw new UnverifiedDeviceError(third);
     const build = async () => {
       added = [];
       missing = [];
@@ -1302,6 +1304,23 @@ export class E2eeEngine {
       await this.save(s);
     }
     return { epoch, added, missing };
+  }
+
+  /**
+   * The devices of a group of no server that are neither this person's nor `userId`'s, by what the two have signed. Such a group that
+   * this device was welcomed into is a conversation of two only on the server's word: with somebody else in it, it may be a server's,
+   * and nobody is added to one of those without a decision.
+   */
+  private async thirdParties(s: Session, groupId: string, userId: string): Promise<string[]> {
+    const two = [this.userId(s), userId];
+    const third: string[] = [];
+    for (const leaf of this.leaves(s, groupId)) {
+      const known = s.meta.verified[leaf.deviceId];
+      if (leaf.deviceId === s.meta.deviceId || (known?.deviceKey === leaf.key && two.includes(known.userId))) continue;
+      const said = [await this.listing(s, two[0], leaf), await this.listing(s, two[1], leaf)];
+      if (!said.includes("now") && !said.includes("before")) third.push(leaf.deviceId);
+    }
+    return third;
   }
 
   /** Takes devices out of a group. */
@@ -1485,8 +1504,7 @@ export class E2eeEngine {
       if (!gm.serverId) {
         // Not known when the device joined (`joinWelcomes`), and without it nothing below would look for a removal
         const state = await this.deps.api.group(groupId);
-        gm.serverId = state.serverId;
-        gm.channelId = state.channelId ?? null;
+        if (state.serverId && this.adopt(gm, state.serverId)) gm.channelId = state.channelId ?? null;
       }
       if (!gm.serverId || gm.channelId) throw new Error("A call takes its keys from the group of a whole server");
       await this.pull(s, groupId);
@@ -1541,6 +1559,8 @@ export class E2eeEngine {
   admitPending(groupId: string): Promise<{ added: string[] }> {
     return this.txn("exclusive", async (s) => {
       const gm = this.group(s, groupId);
+      // Which server's it is could not be read yet, and only a server's group is asked into
+      if (!gm.serverId) return { added: [] };
       const me = this.userId(s);
       const admins = (await this.deps.api.group(groupId)).admins ?? [];
       const admin = admins.includes(me);
@@ -1900,17 +1920,26 @@ export class E2eeEngine {
 
   /**
    * Whether the group is of this server. The server says which group is whose: the first word is kept, so a group of one server is
-   * never written to as another's. A group whose server could not be read when the device joined it takes this one.
+   * never written to as another's.
    */
   belongsTo(groupId: string, serverId: string): Promise<boolean> {
     return this.txn("exclusive", async (s) => {
       const gm = this.group(s, groupId);
-      if (gm.serverId === null) {
-        gm.serverId = serverId;
-        await this.save(s);
-      }
-      return gm.serverId === serverId;
+      const unread = gm.serverId === null;
+      const belongs = this.adopt(gm, serverId);
+      if (unread && belongs) await this.save(s);
+      return belongs;
     });
+  }
+
+  /**
+   * A group whose server could not be read when this device was welcomed into it takes the one it is said to be of now. One that this
+   * device made (it was there from epoch 0) takes none: it knows what it made it for, a conversation or its person's own devices, and
+   * whoever is in it was never let into a server.
+   */
+  private adopt(gm: GroupMeta, serverId: string): boolean {
+    if (gm.serverId === null && gm.joinedEpoch > 0) gm.serverId = serverId;
+    return gm.serverId === serverId;
   }
 
   /**

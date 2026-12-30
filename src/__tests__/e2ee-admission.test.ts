@@ -24,11 +24,15 @@ vi.mock("@/lib/auth", () => ({
   getAcceptedUser: vi.fn(async () => (session.person ? { user: session.person, refusal: null } : { user: null, refusal: null })),
 }));
 
+// The in-memory database cannot answer the nested query; whoever writes to whom here shares a server
+vi.mock("@/lib/direct", async (original) => ({ ...(await original<object>()), mayMessage: vi.fn(async () => true) }));
+
 import { routeFetch } from "./e2ee-route-fetch";
 
 const S = "5ca1e100-0000-4000-8000-000000000009";
 const S2 = "5ca1e100-0000-4000-8000-00000000000a";
 const GENERAL = "general";
+const LOUNGE = "lounge";
 const A = people.alice.id;
 const B = people.bob.id;
 const C = people.carol.id;
@@ -117,7 +121,61 @@ async function meta(p: Person, change?: (m: Record<string, any>) => void): Promi
   }
   return m;
 }
+/** The state as a version from before this was kept wrote it: nothing says who was let in, or how a group was joined. */
+const asBefore = (m: Record<string, any>) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+  delete m.known;
+  for (const g of Object.values(m.groups) as Record<string, unknown>[]) for (const field of ["met", "welcomed", "fresh", "untold", "unmet", "vetted", "clearedEpoch"]) delete g[field];
+};
 const identityOf = async (p: Person) => identityFromSeed(fromB64u((await meta(p)).identitySeed));
+
+/** The device of somebody who works with the server: it adds whomever it is told to. */
+const obedient = (p: Person) =>
+  vi.spyOn(p.engine as unknown as { entering: (s: unknown, g: string, u: string) => Promise<unknown> }, "entering").mockImplementation(async function (this: E2eeEngine, s, _g, u) {
+    return (this as unknown as { contactKeys(s: unknown, u: string): Promise<unknown> }).contactKeys(s, u);
+  });
+
+/** The server closes its group, as after a restart. */
+const close = () => {
+  const g = rows().e2eeGroup.rows.find((x) => x.id === groupId())!;
+  Object.assign(g, { closedAt: new Date(), restartedAt: new Date() });
+  rows().e2eePendingJoin.rows = [];
+};
+
+/** The server closes the group and has an account of its own, called the owner, make the next one, with everybody added to it. */
+async function takeover(others: Person[], as: (mallory: Person) => void | Promise<void> = () => undefined) {
+  close();
+  says("dave", "OWNER");
+  const mallory = await person("dave");
+  await open(mallory);
+  await as(mallory);
+  obedient(mallory);
+  for (const p of others) await mallory.engine.addDevices(groupId(), p.id);
+  return mallory;
+}
+
+/** The server names another group as the one the server's messages go to. */
+const name = (id: string) => {
+  close();
+  Object.assign(rows().e2eeGroup.rows.find((g) => g.id === id)!, { serverId: S, channelId: null, closedAt: null });
+};
+/** `by` opens a conversation with somebody, and makes its group. */
+async function conversation(by: Person, other: string, id = "conv1"): Promise<string> {
+  rows().conversation.rows.push({ id, userOneId: by.id, userTwoId: other, createdAt: new Date() });
+  const before = new Set(rows().e2eeGroup.rows.map((g) => g.id));
+  lies = (_, path, method) => {
+    if (method !== "PUT" || path !== `/direct/${id}`) return;
+    rows().e2eeDirect.rows.push({ conversationId: id, groupId: rows().e2eeGroup.rows.find((g) => !before.has(g.id))!.id });
+    return { status: 201, data: {} };
+  };
+  const { groupId: made } = await by.engine.dm.open(id, other);
+  lies = null;
+  return made;
+}
+/** Nobody whose device this is says a word there: no message goes out, and the microphone of a call stays closed. */
+async function saysNothing(p: Person, id = groupId()) {
+  await expect(say(p, "a secret")).rejects.toMatchObject({ name: "UnverifiedDeviceError" });
+  expect(await p.engine.voiceKey(id, LOUNGE)).toMatchObject({ blocked: "uncertified_device" });
+}
 
 beforeEach(() => {
   db.current = createFakeE2eeDb();
@@ -437,10 +495,7 @@ describe("somebody who is in", () => {
     const { alice, bob, carol } = await world();
     // The state as the version before wrote it: who is in the tree has been checked, and nothing says who was let in
     for (const p of [alice, bob, carol]) {
-      await meta(p, (m) => {
-        delete m.known;
-        for (const g of Object.values(m.groups) as Record<string, unknown>[]) for (const field of ["met", "welcomed", "fresh", "untold", "unmet"]) delete g[field];
-      });
+      await meta(p, asBefore);
     }
     const laptop = await further(carol);
     await open(laptop);
@@ -523,13 +578,76 @@ describe("somebody who left", () => {
   });
 });
 
-describe("a restart of the group", () => {
-  const close = () => {
-    const g = rows().e2eeGroup.rows.find((x) => x.id === groupId())!;
-    Object.assign(g, { closedAt: new Date(), restartedAt: new Date() });
-    rows().e2eePendingJoin.rows = [];
-  };
+describe("a group that is not the server's, named as the server's", () => {
+  it.each([
+    ["now", false],
+    ["by the version before", true],
+  ])("is refused when this device made it %s, for a conversation", async (_, before) => {
+    const { alice, bob } = await world();
+    says("dave");
+    const dave = await person("dave");
+    const made = await conversation(alice, D);
+    if (before) await meta(alice, asBefore);
+    name(made);
+    await expect(open(alice, [A, B, C, D])).rejects.toThrow(/group of another server/);
+    await expect(say(alice, "a secret")).rejects.toThrow();
+    // The key of a call is asked for by the group's id, and the server says whose group that is
+    await expect(alice.engine.voiceKey(made, LOUNGE)).rejects.toThrow(/whole server/);
+    await expect(alice.engine.addDevices(made, B)).resolves.toMatchObject({ added: [bob.deviceId] });
+    expect(await reads(dave)).toEqual([]);
+  });
 
+  it("gets nothing when this device was welcomed into it, for a conversation with somebody nobody let in", async () => {
+    const { alice } = await world();
+    says("dave");
+    const dave = await person("dave");
+    const made = await conversation(dave, A);
+    await alice.engine.joinWelcomesNow();
+    name(made);
+    expect((await open(alice, [A, B, C, D])).joined).toBe(true);
+    await saysNothing(alice);
+    expect(await reads(dave)).toEqual([]);
+  });
+
+  it("does not lock out a member of before whose device never learnt which server its group is of", async () => {
+    const { alice, bob, carol } = await world();
+    for (const p of [bob, carol]) {
+      await meta(p, (m) => {
+        asBefore(m);
+        m.groups[groupId()].serverId = null;
+      });
+      expect((await open(p)).joined).toBe(true);
+      expect(await p.engine.voiceKey(groupId(), LOUNGE)).not.toHaveProperty("blocked");
+    }
+    await say(bob, "still here");
+    expect(await reads(carol)).toEqual(["still here"]);
+    expect(await reads(alice)).toEqual(["still here"]);
+  });
+
+  it("takes in nobody when the server calls its own group one of no server, and then a conversation's", async () => {
+    says("alice", "OWNER");
+    says("bob", "MODERATOR");
+    says("carol");
+    const [alice, bob] = [await person("alice"), await person("bob"), await person("carol")];
+    await open(alice);
+    await press(alice, C);
+    await press(alice, B);
+    const real = groupId();
+    lies = (_, path, method, answer) => (method === "GET" && path === `/groups/${real}` ? { status: 200, data: { ...(answer.data as object), serverId: null } } : undefined);
+    await bob.engine.joinWelcomesNow();
+    says("dave");
+    const dave = await person("dave");
+    rows().conversation.rows.push({ id: "conv1", userOneId: B, userTwoId: D, createdAt: new Date() });
+    rows().e2eeDirect.rows.push({ conversationId: "conv1", groupId: real });
+    await expect(bob.engine.dm.open("conv1", D)).rejects.toMatchObject({ name: "UnverifiedDeviceError" });
+    lies = null;
+    await alice.engine.receive(real);
+    expect(await holds(alice)).toEqual([A, B, C]);
+    void dave;
+  });
+});
+
+describe("a restart of the group", () => {
   it("takes along the people who were in, with nobody asked again, and nobody the server adds to the list", async () => {
     const { alice, bob, carol } = await world();
     says("dave");
@@ -542,20 +660,6 @@ describe("a restart of the group", () => {
     expect(await reads(bob)).toEqual(["here again"]);
     expect(await reads(dave)).toEqual([]);
   });
-
-  /** The server closes the group and has an account of its own, called the owner, make the next one, with everybody added to it. */
-  async function takeover(others: Person[], as: (mallory: Person) => void | Promise<void> = () => undefined) {
-    close();
-    says("dave", "OWNER");
-    const mallory = await person("dave");
-    await open(mallory);
-    await as(mallory);
-    vi.spyOn(mallory.engine as unknown as { entering: (s: unknown, g: string, u: string) => Promise<unknown> }, "entering").mockImplementation(async function (this: E2eeEngine, s, _g, u) {
-      return (this as unknown as { contactKeys(s: unknown, u: string): Promise<unknown> }).contactKeys(s, u);
-    });
-    for (const p of others) await mallory.engine.addDevices(groupId(), p.id);
-    return mallory;
-  }
 
   it("made by the server itself gets no message: the devices do not know who is in it", async () => {
     const { alice, bob, carol } = await world();
@@ -605,10 +709,7 @@ describe("a restart of the group", () => {
 
   it("made by the server itself fools no device that had not noted yet who was in the real one", async () => {
     const { alice, carol } = await world();
-    await meta(carol, (m) => {
-      delete m.known;
-      for (const g of Object.values(m.groups) as Record<string, unknown>[]) for (const field of ["met", "welcomed", "fresh", "untold", "unmet"]) delete g[field];
-    });
+    await meta(carol, asBefore);
     await takeover([alice, carol]);
     await open(carol);
     await expect(say(carol, "a secret")).rejects.toMatchObject({ name: "UnverifiedDeviceError" });

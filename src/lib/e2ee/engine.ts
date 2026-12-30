@@ -1369,10 +1369,10 @@ export class E2eeEngine {
   }
 
   /**
-   * Whether a group of no server is this person's conversation with `userId`, so that a device of theirs may be added. It is one
-   * person's: the first it was found to be with. One this device made is with whoever it is opened with first. One it was welcomed into is a conversation only on the server's word, and may be a server's group, until
-   * the other person has signed a message of a conversation in it (`hear`): their signed list says too little, since a list can name
-   * somebody else's device.
+   * Whether a group of no server is this person's conversation with `userId`, so that a device of theirs may be added. It is one person's:
+   * the first it was found to be with. One this device made is with whoever it is opened with first. One it was welcomed into is a
+   * conversation only on the server's word, and may be a server's group, until the other person has signed a message of a conversation in
+   * it (`hear`): their signed list says too little, since a list can name somebody else's device.
    */
   private async conversing(s: Session, groupId: string, userId: string): Promise<boolean> {
     const gm = this.group(s, groupId);

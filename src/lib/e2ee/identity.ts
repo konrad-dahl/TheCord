@@ -258,6 +258,15 @@ export async function safetyNumber(a: { userId: string; identityKey: Uint8Array 
   return ordered.match(/.{5}/g)!.join(" ");
 }
 
+/**
+ * The short form of one person's identity: the first twenty of their thirty digits. It is the same whoever asks, so a person reads
+ * their own to whoever is about to let them into a server. Finding another key with the same twenty digits takes some 2^66 tries of
+ * 5200 hashes each.
+ */
+export async function shortIdentity(userId: string, identityKey: Uint8Array): Promise<string> {
+  return (await fingerprint(userId, identityKey)).slice(0, 20).match(/.{5}/g)!.join(" ");
+}
+
 const QR_PREFIX = "TC-SN1:";
 
 /** What the QR code of a safety number holds: both identities, in an order both phones agree on. About 180 bytes, which the encoder takes. */

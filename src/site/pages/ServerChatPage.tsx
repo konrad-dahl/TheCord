@@ -9,6 +9,7 @@ import { ServerIcon, ServerNameText } from "@/components/chat/SealedNames";
 import ServerRail from "@/components/chat/ServerRail";
 import ServerMenu from "@/components/chat/ServerMenu";
 import { Panel, PanelTrack } from "@/components/chat/Panels";
+import GroupPeople, { GroupPeopleProvider } from "@/components/chat/GroupPeople";
 import MembersList from "@/components/chat/MembersList";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
@@ -188,6 +189,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
     <BlocksProvider initial={data.blockedIds}>
     <PresenceProvider>
       {/* Three columns on a wide screen; on a phone a row of panels to swipe between: drawer, chat, members */}
+      <GroupPeopleProvider>
       <PanelTrack className="server-chat-page has-panels">
         {/* Channel column (server name on top) and the chat; the workspace holds the live connection for both */}
         {encrypted ? (
@@ -210,10 +212,12 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
               timeouts={timeouts}
             />
 
+            {encrypted && <GroupPeople />}
             <DebugToggle />
           </div>
         </Panel>
       </PanelTrack>
+      </GroupPeopleProvider>
     </PresenceProvider>
     </BlocksProvider>
   );

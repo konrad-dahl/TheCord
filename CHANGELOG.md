@@ -8,6 +8,9 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Security
 
+- The server can no longer put a member of its own making into a server's encrypted group. An owner or a moderator lets a person in with one press, on their own device, for the identity shown on the screen, which two people can compare. The decision is signed, so another owner's or moderator's device can carry it out without trusting the server. A person who was taken out needs a new one; a member's further device does not. Everybody who is in stays in.
+- Every member can see who can really read a server's messages, from the encryption keys on their own device, under the member list, and is told when that list and the server's differ.
+- A device that knew a server's group sends nothing to a group that takes its place while it holds somebody the device does not know, and checks the key of every device in it.
 - A browser can only be subscribed to push alerts at the push service of Google, Mozilla, Apple or Microsoft. Any public https host was accepted before, so a person could choose where the server sent a request.
 - Adding a passkey or an authenticator app to an account that already has a second step asks for one shown in the last ten minutes, as removing a passkey does.
 - The chat no longer lets the server decide whether it encrypts. An answer that called a chat unencrypted made the published, unchanged client send readable messages, in channels and in direct conversations, and nobody was told. It now always encrypts, holds no code that sends a readable message, and stops with a clear sentence when the server says otherwise.

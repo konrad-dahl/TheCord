@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { people, session, type Who } from "./e2ee-helpers";
-import { newBrowser, openTab, provision, type Browser } from "./e2ee-browser-fakes";
+import { newBrowser, openTab, provision, type Browser, approve } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
 import { E2eeApi } from "@/lib/e2ee/api";
 import { NameError, ServerNames, openName, sealName, versionOf } from "@/lib/e2ee/names";
@@ -68,6 +68,7 @@ async function admit(who: Who, groupId: string, aliceNames: ServerNames) {
   const alice = await tab("alice");
   const member = await tab(who);
   await member.requestJoinServer(SERVER);
+  await approve(alice, groupId, (await member.whoami()).userId);
   await alice.admitPending(groupId);
   await member.joinWelcomesNow();
   await aliceNames.publishKey(groupId, SERVER);
@@ -163,6 +164,7 @@ describe("the names on the owner's device and on a member's", () => {
     // Dave is admitted and the owner has not sent the key again yet
     const dave = await tab("dave");
     await dave.requestJoinServer(SERVER);
+    await approve(alice, groupId, people.dave.id);
     await alice.admitPending(groupId);
     await dave.joinWelcomesNow();
     // Carol, a guest, makes a key of her own and sends it into the group, signed by her

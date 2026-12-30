@@ -6,7 +6,7 @@ import { withStorableParams } from "@/lib/path-params";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { encodeBytes } from "@/lib/e2ee-server/bytes";
 import { KEY_LOG_PAGE_MAX } from "@/lib/e2ee-server/limits";
-import { notFound, num, queryInt, refuse, serverError, sharesServer, unauthorized } from "@/lib/e2ee-server/access";
+import { mayReadKeyLog, notFound, num, queryInt, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
 
 interface RouteContext {
   params: Promise<{ userId: string }>;
@@ -14,8 +14,8 @@ interface RouteContext {
 
 /**
  * GET /api/e2ee/users/[userId]/key-log?after=<seq>&limit=<n>
- * A person's key log in order, from the entry after `after` (default 0), for the person and for those who share a server
- * with them: { entries: [{ seq, prevHash, entry, hash, createdAt }], hasMore }. The reader checks the chain and the signatures;
+ * A person's key log in order, from the entry after `after` (default 0), for the person, for those who share a server
+ * with them and for the owner and the moderators of a server they ask to join: { entries: [{ seq, prevHash, entry, hash, createdAt }], hasMore }. The reader checks the chain and the signatures;
  * the server only keeps the bytes.
  */
 export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
@@ -31,7 +31,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
     const after = queryInt(url, "after", 0, Number.MAX_SAFE_INTEGER);
     const limit = queryInt(url, "limit", KEY_LOG_PAGE_MAX, KEY_LOG_PAGE_MAX);
     if (after === null || limit === null || limit < 1) return refuse("Invalid query", 400);
-    if (!(await sharesServer(user.id, userId))) return notFound("Person not found");
+    if (!(await mayReadKeyLog(user.id, userId))) return notFound("Person not found");
 
     const rows = await prisma.e2eeKeyLogEntry.findMany({ where: { userId, seq: { gt: BigInt(after) } }, orderBy: { seq: "asc" }, take: limit + 1 });
     return NextResponse.json({

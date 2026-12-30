@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { people, session } from "./e2ee-helpers";
-import { bytes, newBrowser, openTab, provision, str, type Browser } from "./e2ee-browser-fakes";
+import { bytes, newBrowser, openTab, provision, str, type Browser, approve, letIn } from "./e2ee-browser-fakes";
 
 const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
 
@@ -44,8 +44,8 @@ describe("the engine on the real routes", () => {
     await provision(a);
     const { deviceId: bobDevice } = await provision(b);
     const { groupId } = await a.createGroup("s1");
-    const added = await a.addDevices(groupId, people.bob.id);
-    expect(added).toMatchObject({ epoch: 1, added: [bobDevice], missing: [] });
+    const added = await letIn(a, groupId, people.bob.id);
+    expect(added).toEqual({ added: [bobDevice] });
     await b.joinWelcomesNow();
 
     await a.send(groupId, bytes("hello Bob"));
@@ -71,7 +71,7 @@ describe("the engine on the real routes", () => {
     const { deviceId: aliceDevice } = await provision(a);
     await provision(b);
     const { groupId } = await a.createGroup("s1");
-    await a.addDevices(groupId, people.bob.id);
+    await letIn(a, groupId, people.bob.id);
     await b.joinWelcomesNow();
     await expect(b.removeDevices(groupId, [aliceDevice])).rejects.toThrow(/403/);
     await b.send(groupId, bytes("the group still works"));
@@ -88,7 +88,7 @@ describe("the engine on the real routes", () => {
     await provision(a);
     await provision(b);
     const { groupId } = await a.createGroup("s1");
-    await a.addDevices(groupId, people.bob.id);
+    await letIn(a, groupId, people.bob.id);
     await b.joinWelcomesNow();
     const commitsAsked = async () => {
       asked.length = 0;
@@ -115,7 +115,7 @@ describe("the engine on the real routes", () => {
     await provision(a);
     await provision(b);
     const { groupId } = await a.createGroup("s1");
-    await a.addDevices(groupId, people.bob.id);
+    await letIn(a, groupId, people.bob.id);
     await b.joinWelcomesNow();
     for (let i = 0; i < 3; i++) await a.commit(groupId);
     await a.send(groupId, bytes("three epochs on"));
@@ -133,8 +133,9 @@ describe("the engine on the real routes", () => {
     // Adding someone else is for the admins of the server: both who race here are
     db.current.tables.member.rows.find((m) => m.userId === people.bob.id)!.role = "MODERATOR";
     const { groupId } = await a.createGroup("s1");
-    await a.addDevices(groupId, people.bob.id);
+    await letIn(a, groupId, people.bob.id);
     await b.joinWelcomesNow();
+    for (const admin of [a, b]) await approve(admin, groupId, people.carol.id);
     const both = await Promise.all([a.addDevices(groupId, people.carol.id), b.addDevices(groupId, people.carol.id)]);
     expect(both.map((r) => r.added.length).sort()).toEqual([0, 1]);
     await c.joinWelcomesNow();
@@ -150,6 +151,7 @@ describe("the engine on the real routes", () => {
     const { deviceId } = await provision(b);
     const { groupId } = await a.createGroup("s1");
     await b.requestJoin(groupId);
+    await approve(a, groupId, people.bob.id);
     expect(await a.admitPending(groupId)).toEqual({ added: [deviceId] });
     await b.joinWelcomesNow();
     await b.send(groupId, bytes("let me in, thanks"));
@@ -162,7 +164,7 @@ describe("the engine on the real routes", () => {
     await provision(a);
     await provision(b);
     const { groupId } = await a.createGroup("s1");
-    await a.addDevices(groupId, people.bob.id);
+    await letIn(a, groupId, people.bob.id);
     await b.joinWelcomesNow();
     await a.send(groupId, bytes("one"));
     const reloaded = await alice();
@@ -177,7 +179,7 @@ describe("the engine on the real routes", () => {
     await provision(a);
     await provision(b);
     const { groupId } = await a.createGroup("s1");
-    await a.addDevices(groupId, people.bob.id);
+    await letIn(a, groupId, people.bob.id);
     await b.joinWelcomesNow();
     await a.send(groupId, bytes("a sentence nobody else may read"));
     const dump = db.current.dump();

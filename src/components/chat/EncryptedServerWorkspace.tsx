@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useRouter } from "next/navigation";
 import ServerWorkspace, { type ServerWorkspaceProps } from "./ServerWorkspace";
 import BuildWarnings, { type NamedBuildWarning } from "./BuildWarnings";
+import { GroupPeopleNote, PeopleToLetIn, useShowGroup, type GroupView } from "./GroupPeople";
 import RefusedChangeNote from "./RefusedChangeNote";
 import RestartNotes, { type Restarted } from "./RestartNotes";
 import { rememberServerName, SealedServerName } from "./SealedNames";
@@ -21,6 +22,8 @@ import { isInlineImage, UNKNOWN_TYPE } from "@/lib/file-type";
 import type { ChannelMessageView } from "@/lib/e2ee/channels";
 import type { Delivered } from "@/lib/e2ee/engine";
 import type { FileRef } from "@/lib/e2ee/dm-protocol";
+import type { Applicant, ShownPerson } from "@/lib/e2ee/people";
+import { letPersonIn } from "@/lib/let-in";
 import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 import { renewServerNames, sealNewServer } from "@/lib/server-names";
 import { readServerGroup } from "@/lib/server-read";
@@ -95,6 +98,10 @@ function startOfDay(date: string, plusDays = 0): number {
  * (`saysOpen`), or that gives a readable name to a server whose sealed name this device has opened, stops the composer with a
  * sentence, and no name is sent readable.
  *
+ * Who is in the group is read from the device's own tree and never from the server's member list: a note says when the two differ, and
+ * the member panel shows who the group holds (GroupPeople.tsx). Nobody enters on the server's word (src/lib/e2ee/admission.ts): an
+ * owner or a moderator is told here of members whom nobody has let in, each with the press that does.
+ *
  * A message the group cannot take yet (a removal is owed that this device could not commit) is drawn as waiting, never as sent.
  *
  * A change to the group that this device refuses (src/lib/e2ee/changes.ts) leaves it where it was: a note says so and offers the
@@ -131,6 +138,9 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
   const [restarts, setRestarts] = useState<Restarted[]>([]);
   // The device would not apply a change to the group (lib/e2ee/changes.ts)
   const [refused, setRefused] = useState(false);
+  // Who the group holds, from the device's own tree, and the members an owner or a moderator has still to decide about
+  const [inside, setInside] = useState<{ people: ShownPerson[]; held: boolean; members: PublicUser[] } | null>(null);
+  const [applicants, setApplicants] = useState<Applicant[]>([]);
   // The build this client runs, as the service worker pinned it, and the members whose reported build does not match it
   const pin = useBuildPin();
   const pinRef = useRef(pin);
@@ -333,6 +343,46 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     }
   }, [client, serverId, viewerId, userOf]);
 
+  /**
+   * Who is in the group, read from the device. Somebody the page's member list does not have may only have joined since: the server is
+   * asked for its list once more before the two are said to differ.
+   */
+  const checkInside = useCallback(async () => {
+    if (!client || !groupId.current) return;
+    try {
+      const now = await client.people.inside(serverId);
+      let members = [currentMember.user, ...people.current.members.filter((m) => m.id !== viewerId)];
+      if (now.people.some((p) => p.userId && !members.some((m) => m.id === p.userId))) {
+        const res = await fetch(`/api/servers/${serverId}/members`, { credentials: "include" });
+        if (res.ok) members = ((await res.json()) as { members: { user: PublicUser }[] }).members.map((m) => m.user);
+      }
+      const next = { ...now, members };
+      setInside((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    } catch (error) {
+      if ((error as Error)?.message !== "closed") console.error("Failed to read who is in the server's group:", error);
+    }
+  }, [client, serverId, viewerId, currentMember.user]);
+
+  /** The members nobody has let into the group, for an owner or a moderator. */
+  const checkApplicants = useCallback(async () => {
+    if (!client || !groupId.current || (currentMember.role !== "OWNER" && currentMember.role !== "MODERATOR")) return;
+    try {
+      setApplicants(await client.people.waiting(serverId, { members: people.current.members.map((m) => m.id) }));
+    } catch (error) {
+      if ((error as Error)?.message !== "closed") console.error("Failed to look up who waits to be let in:", error);
+    }
+  }, [client, serverId, currentMember.role]);
+
+  const letIn = useCallback(async (applicant: Applicant) => {
+    if (!client) return;
+    try {
+      await serial(() => letPersonIn({ people: client.people, serverId, applicant }));
+    } finally {
+      await serial(checkInside);
+      await serial(checkApplicants);
+    }
+  }, [client, serverId, serial, checkInside, checkApplicants]);
+
   /** Whether the device's work failed on a change it refused, which the page then says. */
   const sawRefusal = useCallback((error: unknown): boolean => {
     if ((error as Error)?.name !== "RefusedChangeError") return false;
@@ -361,13 +411,14 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     try {
       await serial(() => readServerGroup({ device: client, serverId, delivered, takeNames, privateChannels, closedChannels, renewNames, checkBuilds, roles: rolesNow }));
       notify();
+      await serial(checkInside);
     } catch (error) {
       // What came before a refused change was read, and is drawn
       if (sawRefusal(error)) notify();
       // A page that was left while it read closed the device under it; any other failure is read again with the next event
       else if ((error as Error)?.message !== "closed") console.error("Failed to read the server's encrypted channels:", error);
     }
-  }, [client, serverId, serial, notify, takeNames, checkBuilds, privateChannels, closedChannels, renewNames, rolesNow, sawRefusal]);
+  }, [client, serverId, serial, notify, takeNames, checkBuilds, privateChannels, closedChannels, renewNames, rolesNow, sawRefusal, checkInside]);
 
   /** Admits the devices that asked into the group: an owner's or a moderator's page. */
   const admit = useCallback(() => {
@@ -378,9 +429,11 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
       if (admitted && admitted.added.length > 0) {
         await publishNameKey();
         await publishBuild();
+        await checkInside();
       }
+      await checkApplicants();
     });
-  }, [client, serverId, serial, sawRefusal, publishNameKey, publishBuild]);
+  }, [client, serverId, serial, sawRefusal, publishNameKey, publishBuild, checkInside, checkApplicants]);
 
   /** Makes the server's group or asks into it, adds the members' devices that are missing, and reads. */
   const openGroup = useCallback(async () => {
@@ -411,13 +464,14 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
         await serial(() => client.dm.syncDevices().catch(() => undefined));
         await serial(publishBuild);
         await receive();
+        await serial(checkApplicants);
       }
     } catch (error) {
       if ((error as Error)?.message === "closed") return;
       if (!(error as { name?: string })?.name?.includes("SetupRequired")) console.error("Failed to open the server's encrypted channels:", error);
       setStanding("failed");
     }
-  }, [client, serverId, serial, receive, takeKey, showName, publishNameKey, sealNames, publishBuild, closedChannels, currentMember.role]);
+  }, [client, serverId, serial, receive, takeKey, showName, publishNameKey, sealNames, publishBuild, closedChannels, checkApplicants, currentMember.role]);
 
   /** The group this page reads was restarted: the chat waits behind the gate while the device moves to the new one. */
   const reopen = useCallback(() => {
@@ -495,11 +549,12 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
           void serial(async () => {
             await client.applyRemovals(signal.groupId).catch(sawRefusal);
             await renewNames();
+            await checkInside();
           });
         }
       }
     });
-  }, [client, ready, direct, serverId, receive, openGroup, reopen, serial, notify, admit, currentMember.role, renewNames, sealNames, sawRefusal]);
+  }, [client, ready, direct, serverId, receive, openGroup, reopen, serial, notify, admit, currentMember.role, renewNames, sealNames, sawRefusal, checkInside]);
 
   // The worker pinned a build, or a new one (the person accepted an update): the group is told, and what it holds is compared again
   useEffect(() => {
@@ -604,6 +659,24 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
 
   const subscribeIdentity = useCallback<Subscribe>((handler) => direct.subscribe((signal) => handler(signal as IdentityEvent)), [direct]);
 
+  // Of the group this page reads; none while the device moves to another
+  const view = useMemo<GroupView | null>(
+    () =>
+      client && inside && standing === "ready"
+        ? {
+            viewerId,
+            ...inside,
+            load: async () => (await client.people.inside(serverId, { shorts: true })).people,
+            recognise: async (userId, key) => {
+              await serial(() => client.people.recognise(serverId, userId, key));
+              await serial(checkInside);
+            },
+          }
+        : null,
+    [client, inside, standing, viewerId, serverId, serial, checkInside],
+  );
+  useShowGroup(view);
+
   let gate: ReactNode = null;
   if (stopped && (!client || !ready || standing !== "ready")) {
     // Nobody is asked to set anything up for a server that says this
@@ -646,6 +719,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
       notice: (
         <>
           {refused && <RefusedChangeNote serverId={serverId} owner={currentMember.role === "OWNER"} />}
+          {inside && standing === "ready" && <GroupPeopleNote view={{ viewerId, ...inside }} />}
+          <PeopleToLetIn applicants={applicants} nameOf={userOf} onLetIn={letIn} />
           <RestartNotes serverId={serverId} restarts={restarts} />
           {buildWarnings.length > 0 && <BuildWarnings warnings={buildWarnings} />}
         </>
@@ -722,7 +797,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     };
     // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, stopped, wasSealed]);
+  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, stopped, wasSealed, inside, viewerId, applicants, userOf, letIn]);
 
   return (
     <SealedServerName name={serverName}>

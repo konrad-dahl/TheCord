@@ -12,6 +12,8 @@ export const METHODS = [
   "admitPending",
   "applyRemovals",
   "syncChannel",
+  "applicant",
+  "approvePerson",
   "send",
   "receive",
   "deliver",
@@ -95,13 +97,17 @@ export type NamesMethod = (typeof NAMES_METHODS)[number];
 export const BUILDS_METHODS = ["publish", "warnings"] as const;
 export type BuildsMethod = (typeof BUILDS_METHODS)[number];
 
+/** The methods about the people of a server's group the page may call (`people.<name>`, answered by `engine.people`). */
+export const PEOPLE_METHODS = ["mine", "inside", "waiting", "approve", "withdraw", "recognise", "carryOut"] as const;
+export type PeopleMethod = (typeof PEOPLE_METHODS)[number];
+
 export interface StartOptions {
   enabled: boolean;
   profile: string;
   apiBase?: string;
 }
 
-export type Request = { id: number; method: "start"; args: [StartOptions] } | { id: number; method: Method | `dm.${DmMethod}` | `channels.${ChannelMethod}` | `names.${NamesMethod}` | `builds.${BuildsMethod}`; args: unknown[] };
+export type Request = { id: number; method: "start"; args: [StartOptions] } | { id: number; method: Method | `dm.${DmMethod}` | `channels.${ChannelMethod}` | `names.${NamesMethod}` | `builds.${BuildsMethod}` | `people.${PeopleMethod}`; args: unknown[] };
 
 export interface Reply {
   id: number;

@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { b64, call, noise, people, session, type Who } from "./e2ee-helpers";
-import { loadModule, newBrowser, provision, type Browser } from "./e2ee-browser-fakes";
+import { loadModule, newBrowser, provision, type Browser, openApproved, approve } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
 import { ApiError, E2eeApi } from "@/lib/e2ee/api";
 import { E2eeEngine as Engine, type E2eeEngine } from "@/lib/e2ee/engine";
@@ -65,9 +65,10 @@ async function world() {
   const b = await device("bob");
   const c = await device("carol");
   for (const engine of [a, b, c]) await provision(engine);
-  const { groupId } = await a.channels.open(S, { members: [A, B, C] });
+  const { groupId } = await openApproved(a, S, [A, B, C]);
   await b.channels.open(S);
   await c.channels.open(S);
+  before = db.current.tables.e2eeMessage.rows.length;
   return { a, b, c, groupId: groupId! };
 }
 
@@ -76,7 +77,9 @@ async function addDave(a: E2eeEngine) {
   const d = await device("dave");
   await provision(d);
   await d.channels.open(S);
+  await approve(a, await a.channels.groupOf(S), D);
   await a.channels.admit(S);
+  before = db.current.tables.e2eeMessage.rows.length;
   return d;
 }
 
@@ -111,7 +114,9 @@ async function post(who: Who, groupId: string, clientId: string = randomUUID()) 
     body: { deviceId, epoch, clientId, ciphertext: b64(noise(64)) },
   });
 }
-const stored = () => db.current.tables.e2eeMessage.rows.length;
+/** The messages stored since the group was set up: letting somebody in says so to the group, which is a message too. */
+let before = 0;
+const stored = () => db.current.tables.e2eeMessage.rows.length - before;
 
 describe("the encrypted message route of a server's group", () => {
   it("refuses a guest of a read-only server, and takes the owner's and a moderator's", async () => {

@@ -2,6 +2,7 @@ import Link from "next/link";
 import Icon from "@/components/Icon";
 import LocalTime from "@/components/LocalTime";
 import UnbanButton from "@/components/server/UnbanButton";
+import DeviceJoinApproval from "@/components/server/DeviceJoinApproval";
 import JoinApproval from "@/components/server/JoinApproval";
 import ServerIdentityForm from "@/components/settings/ServerIdentityForm";
 import ServerTransferForm from "@/components/settings/ServerTransferForm";
@@ -41,7 +42,8 @@ export function ServerSettingsNoAccess({ lang }: { lang: Lang }) {
  * A server's settings, drawn from its data (lib/chat-page-data/settings): the old page and the chat client draw this one body.
  * The moderation log pages by link (`?before=`), so the address of each page is the page's own. `openDevice` is given by the chat client
  * only, the page that runs the encryption: the owner's switch of a server with history that is not switched yet opens the person's device through it.
- * The main origin's page gives none, and its switch button stays off.
+ * The main origin's page gives none, and its switch button stays off. With it, letting somebody in is a decision of that device
+ * (DeviceJoinApproval).
  */
 export default function ServerSettingsView({ lang, data, openDevice }: { lang: Lang; data: ServerSettingsOk; openDevice?: OpenDevice }) {
   const { t } = getT(lang);
@@ -134,7 +136,11 @@ export default function ServerSettingsView({ lang, data, openDevice }: { lang: L
         <h2 id="approval-heading" className="settings-heading">
           {s.approvalTitle}
         </h2>
-        <JoinApproval serverId={serverId} requireApproval={server.requireApproval} pending={data.pending} />
+        {openDevice ? (
+          <DeviceJoinApproval serverId={serverId} pending={data.pending} profile={data.viewerId} openDevice={openDevice} />
+        ) : (
+          <JoinApproval serverId={serverId} requireApproval={server.requireApproval} pending={data.pending} />
+        )}
       </section>
 
       <section className="settings-section" aria-labelledby="audit-heading">

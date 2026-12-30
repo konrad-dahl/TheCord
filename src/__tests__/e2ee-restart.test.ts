@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { b64, call, noise, people, session, type Who } from "./e2ee-helpers";
-import { bytes, newBrowser, openTab, provision, str, type Browser } from "./e2ee-browser-fakes";
+import { bytes, newBrowser, openTab, provision, str, type Browser, openApproved, approve } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
 import type { E2eeEngine } from "@/lib/e2ee/engine";
 import { requireFreshProof } from "@/lib/second-factor/gate";
@@ -68,7 +68,7 @@ const restart = (who: Who, groupId: string, body: Record<string, unknown> = { ac
 /** Alice makes the server's group with everyone in it; Bob and Carol join from their welcome. */
 async function serverWorld() {
   const [a, b, c] = [await device("alice"), await device("bob"), await device("carol")];
-  const { groupId } = await a.channels.open(S, { members: MEMBERS });
+  const { groupId } = await openApproved(a, S, MEMBERS);
   await b.channels.open(S);
   await c.channels.open(S);
   return { a, b, c, old: groupId! };
@@ -190,7 +190,9 @@ describe("the server's group, restarted", () => {
     await b.channels.markRead(S, GENERAL);
     await restart("alice", old);
     await reopen(a, b);
-    expect((await b.channels.unread(S)).pending).toBe(0);
+    // Who is in the new group was said to it, and is not a message to read
+    await read(b);
+    expect(await b.channels.unread(S)).toMatchObject({ pending: 0, channels: {} });
     await say(a, "two");
     await read(b);
     expect((await b.channels.unread(S)).channels[GENERAL]).toMatchObject({ count: 1 });
@@ -308,6 +310,7 @@ describe("a private channel's group, restarted", () => {
   async function channelWorld() {
     const [a, b, c] = [await device("alice"), await device("bob"), await device("carol")];
     const { groupId } = await a.createGroup(S, PRIVATE);
+    await approve(a, groupId, id("bob"), id("carol"));
     await a.syncChannel(groupId, [id("bob"), id("carol")]);
     for (const engine of [b, c]) await engine.joinWelcomesNow();
     await a.send(groupId, bytes("before"));
@@ -327,6 +330,7 @@ describe("a private channel's group, restarted", () => {
     await expect(a.commit(old)).rejects.toMatchObject({ status: 409 });
 
     const { groupId } = await a.createGroup(S, PRIVATE);
+    await approve(a, groupId, id("bob"), id("carol"));
     await a.syncChannel(groupId, [id("bob"), id("carol")]);
     for (const engine of [b, c]) await engine.joinWelcomesNow();
     await a.send(groupId, bytes("after"));

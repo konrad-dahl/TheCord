@@ -10,7 +10,7 @@ import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { noise, people, session, type Who } from "./e2ee-helpers";
-import { bytes, newBrowser, openTab, provision, str, WASM_DIR, type Browser } from "./e2ee-browser-fakes";
+import { bytes, newBrowser, openTab, provision, str, WASM_DIR, type Browser, openApproved, letIn } from "./e2ee-browser-fakes";
 import { E2eeApi } from "@/lib/e2ee/api";
 import { fromB64u, putFrames, readFrames, text, toB64u, utf8 } from "@/lib/e2ee/bytes";
 import type { E2eeEngine } from "@/lib/e2ee/engine";
@@ -70,8 +70,8 @@ beforeEach(async () => {
   bob = await person("bob");
   carol = await person("carol");
   groupId = (await alice.engine.createGroup("s1")).groupId;
-  await alice.engine.addDevices(groupId, people.bob.id);
-  await alice.engine.addDevices(groupId, people.carol.id);
+  await letIn(alice.engine, groupId, people.bob.id);
+  await letIn(alice.engine, groupId, people.carol.id);
   await bob.engine.joinWelcomesNow();
   await carol.engine.joinWelcomesNow();
   await alice.engine.receive(groupId);
@@ -285,7 +285,7 @@ describe("what a refusal leaves", () => {
   });
 
   it("lets the server's page open and read, and says the change was refused from the read", async () => {
-    await alice.engine.channels.open("s1", { members: [people.alice.id, people.bob.id, people.carol.id] });
+    await openApproved(alice.engine, "s1", [people.alice.id, people.bob.id, people.carol.id]);
     await alice.engine.channels.send("s1", "c1", { text: "before" });
     await carol.engine.channels.open("s1");
     await carol.engine.channels.receive("s1");
@@ -338,7 +338,7 @@ describe("a device that was taken out of the group and is let in again", () => {
       expect((await standing(carol)).removed).toBe(true);
     }
     await alice.engine.send(groupId, bytes("while she was out"));
-    await alice.engine.addDevices(groupId, people.carol.id);
+    await letIn(alice.engine, groupId, people.carol.id);
     await carol.engine.joinWelcomesNow();
     await alice.engine.send(groupId, bytes("after"));
     expect(await read(carol)).toEqual(["before", "after"]);
@@ -361,7 +361,7 @@ describe("honest changes, read by a device that was away", () => {
 
   it("a person added and removed again while it was away", async () => {
     const dave = await person("dave");
-    await alice.engine.addDevices(groupId, people.dave.id);
+    await letIn(alice.engine, groupId, people.dave.id);
     await alice.engine.removeDevices(groupId, [dave.deviceId]);
     await accepts(carol, alice);
   });
@@ -371,7 +371,7 @@ describe("honest changes, read by a device that was away", () => {
     // Carol's device sends once, and so has seen who the moderators are
     await carol.engine.send(groupId, bytes("morning"));
     const dave = await person("dave");
-    await bob.engine.addDevices(groupId, people.dave.id);
+    await letIn(bob.engine, groupId, people.dave.id);
     member("bob").role = "GUEST";
     await accepts(carol, bob);
     expect((await standing(carol)).devices).toContain(dave.deviceId);
@@ -384,7 +384,7 @@ describe("honest changes, read by a device that was away", () => {
   it("a moderator's addition, read after the moderator was demoted and the group went on, by a device that never saw them as one", async () => {
     member("bob").role = "MODERATOR";
     const dave = await person("dave");
-    await bob.engine.addDevices(groupId, people.dave.id);
+    await letIn(bob.engine, groupId, people.dave.id);
     member("bob").role = "GUEST";
     await letThrough("bob", () => bob.engine.commit(groupId));
     await accepts(carol, bob);
@@ -402,7 +402,7 @@ describe("honest changes, read by a device that was away", () => {
 
   it("the second device of somebody who joined and left again, none of whose devices it ever saw", async () => {
     const dave = await person("dave");
-    await alice.engine.addDevices(groupId, people.dave.id);
+    await letIn(alice.engine, groupId, people.dave.id);
     await dave.engine.joinWelcomesNow();
     const second = await secondDevice("dave", dave);
     await letThrough("dave", () => dave.engine.addDevices(groupId, people.dave.id));

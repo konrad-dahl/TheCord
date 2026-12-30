@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { call, people, session, type Who } from "./e2ee-helpers";
-import { bytes, newBrowser, openTab, provision, str, type Browser } from "./e2ee-browser-fakes";
+import { bytes, newBrowser, openTab, provision, str, type Browser, letIn } from "./e2ee-browser-fakes";
 
 const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
 
@@ -63,7 +63,7 @@ async function aliceAndBob() {
   const alice = await tab("alice");
   const bob = await tab("bob");
   const { groupId } = await alice.createGroup(SERVER);
-  await alice.addDevices(groupId, id("bob"));
+  await letIn(alice, groupId, id("bob"));
   await bob.joinWelcomesNow();
   return { alice, bob, groupId };
 }
@@ -127,7 +127,7 @@ describe("what every device has passed goes, after 30 days", () => {
     await alice.receive(groupId);
     await bob.receive(groupId);
     await tab("carol");
-    await alice.addDevices(groupId, id("carol"));
+    await letIn(alice, groupId, id("carol"));
     // Carol's device has not opened the group: it holds back the commit that came after it joined, and nothing before
     await alice.commit(groupId);
     await alice.receive(groupId);

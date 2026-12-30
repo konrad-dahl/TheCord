@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { call, people, session, type Who } from "./e2ee-helpers";
-import { bytes, newBrowser, openTab, provision, str, type Browser } from "./e2ee-browser-fakes";
+import { bytes, newBrowser, openTab, provision, str, type Browser, approve } from "./e2ee-browser-fakes";
 
 const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
 
@@ -78,6 +78,7 @@ async function groupOf(channelId: string, listed: Who[]) {
   const alice = await tab("alice");
   for (const who of listed) await tab(who);
   const { groupId } = await alice.createGroup(SERVER, channelId);
+  await approve(alice, groupId, ...listed.map(id));
   await alice.syncChannel(groupId, listed.map(id));
   return { alice, groupId };
 }
@@ -121,6 +122,7 @@ describe("each private channel is its own group", () => {
     for (const t of [alice, bob, carol]) await provision(t);
     const { groupId } = await alice.createGroup(SERVER, C1);
     await alice.send(groupId, bytes("said before anyone joined"));
+    await approve(alice, groupId, ...[id("bob"), id("carol")]);
     const synced = await alice.syncChannel(groupId, [id("bob"), id("carol")]);
     expect(synced.added).toHaveLength(2);
     for (const t of [bob, carol]) await t.joinWelcomesNow();
@@ -145,11 +147,13 @@ describe("owners and moderators read a private channel only when they are listed
     expect(listing.data.groups.map((g: { channelId: string | null }) => g.channelId)).not.toContain(C3);
     expect(status(await bob.requestJoin(groupId).catch((e) => e))).toBe(404);
     // nobody adds them: not the owner who is in the group, and the commit is refused by the server, not by a client's rule
+    await approve(alice, groupId, id("bob"));
     const refused = await alice.addDevices(groupId, id("bob")).catch((e) => e);
     expect(status(refused)).toBe(403);
     expect(db.current.tables.e2eeGroupMember.rows.some((r) => r.deviceId === bobDevice)).toBe(false);
     // Listed, they are in: the owner's sync adds them and they read what is sent after
     list("bob", C3);
+    await approve(alice, groupId, ...[id("carol"), id("bob")]);
     await alice.syncChannel(groupId, [id("carol"), id("bob")]);
     await bob.joinWelcomesNow();
     await alice.send(groupId, bytes("welcome, moderator"));
@@ -176,6 +180,7 @@ describe("who may commit: the admins", () => {
     const dave = await tab("dave");
     await provision(dave);
     // Carol is a guest on the list: she may not add Dave, though Dave is listed too
+    for (const admin of [carol, bob]) await approve(admin, groupId, id("dave"));
     const refused = await carol.addDevices(groupId, id("dave")).catch((e) => e);
     expect(status(refused)).toBe(403);
     // Bob is a moderator: he may
@@ -247,6 +252,7 @@ describe("a loss of access removes the leaf, and nobody reads past the commit", 
     await carol.joinWelcomesNow();
     list("dave", C1);
     const dave = await tab("dave");
+    await approve(alice, groupId, ...[id("dave")]);
     await alice.syncChannel(groupId, [id("dave")]);
     await dave.joinWelcomesNow();
     unlist("dave", C1);
@@ -301,6 +307,7 @@ describe("a loss of access removes the leaf, and nobody reads past the commit", 
     const first = await groupOf(C1, ["bob", "carol"]);
     const { alice } = first;
     const second = await alice.createGroup(SERVER, C2);
+    await approve(alice, second.groupId, ...[id("bob")]);
     await alice.syncChannel(second.groupId, [id("bob")]);
     const bob = await tab("bob");
     await bob.joinWelcomesNow();
@@ -326,6 +333,7 @@ describe("a loss of access removes the leaf, and nobody reads past the commit", 
     list("dave", C1);
     const dave = await tab("dave");
     await provision(dave);
+    for (const person of [alice, bob]) await approve(person, first.groupId, id("dave"));
     expect(status(await bob.addDevices(first.groupId, id("dave")).catch((e) => e))).toBe(403);
     expect((await alice.addDevices(first.groupId, id("dave"))).added).toHaveLength(1);
   });
@@ -471,6 +479,7 @@ describe("a channel that stops being private closes its group", () => {
     const dave = await tab("dave");
     await provision(dave);
     list("dave", C1);
+    await approve(alice, reborn.groupId, ...[id("dave")]);
     await alice.syncChannel(reborn.groupId, [id("dave")]);
     await dave.joinWelcomesNow();
     expect((await dave.groups()).map((g) => g.groupId)).toEqual([reborn.groupId]);
@@ -499,6 +508,7 @@ describe("joining a server: a request, an approval, then a place in the groups",
     expect(await eve.requestJoinServer(SERVER)).toEqual([groupId]);
     stop();
     expect(heard).toEqual([{ type: "e2ee.join.requested", groupId }]);
+    await approve(alice, groupId, id("dave"), id("carol"));
     expect((await alice.admitPending(groupId)).added).toHaveLength(1);
     await eve.joinWelcomesNow();
     await alice.send(groupId, bytes("after the approval"));
@@ -521,6 +531,7 @@ describe("joining a server: a request, an approval, then a place in the groups",
     expect(Object.values(heard).flat()).toEqual([]);
 
     // Carol's device is admitted: she hears it, and the owner who committed, Bob and Dave (still waiting for nothing) do not
+    await approve(alice, groupId, id("dave"), id("carol"));
     expect((await alice.admitPending(groupId)).added).toHaveLength(1);
     expect(heard.carol).toEqual([{ type: "e2ee.join.admitted", serverId: SERVER }]);
     expect([...heard.alice, ...heard.bob, ...heard.dave]).toEqual([]);
@@ -528,6 +539,7 @@ describe("joining a server: a request, an approval, then a place in the groups",
     // a commit that is refused tells nobody: a guest's device may not add someone else's
     await dave.requestJoin(groupId);
     await carol.joinWelcomesNow();
+    await approve(carol, groupId, id("dave"));
     expect(await carol.admitPending(groupId)).toEqual({ added: [] });
     expect(status(await carol.addDevices(groupId, id("dave")).catch((e) => e))).toBe(403);
     stops.forEach((stop) => stop());

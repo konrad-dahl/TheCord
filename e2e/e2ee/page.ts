@@ -25,7 +25,10 @@ const api = {
   async createGroup(serverId: string) {
     return client!.createGroup(serverId);
   },
+  /** The press of an owner or a moderator, and the addition it allows. */
   async addDevices(groupId: string, userId: string) {
+    const found = await client!.applicant(groupId, userId);
+    if (found) await client!.approvePerson(groupId, userId, found.key);
     return client!.addDevices(groupId, userId);
   },
   async removeDevices(groupId: string, deviceIds: string[]) {

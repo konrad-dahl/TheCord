@@ -8520,6 +8520,77 @@ input.sf-backup-input {
   gap: var(--space-sm);
 }
 
+// The short form of an identity, under a name: digits two people read to each other
+.identity-line {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+  color: var(--color-text-secondary);
+
+  code {
+    font-family: var(--font-mono);
+    color: var(--color-text-primary);
+    user-select: all;
+  }
+}
+
+// Who the encrypted group holds, under the member list (GroupPeople.tsx)
+.group-people {
+  flex-shrink: 0;
+  max-height: 50%;
+  overflow-y: auto;
+  padding: var(--space-sm) var(--space-md);
+  border-top: 1px solid var(--color-border);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+
+  summary {
+    padding: var(--space-xs) 0;
+    cursor: pointer;
+    color: var(--color-text-primary);
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: grid;
+    gap: 2px;
+    padding: var(--space-sm) 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  code {
+    font-family: var(--font-mono);
+    user-select: all;
+  }
+
+  .btn {
+    justify-self: start;
+    margin-top: var(--space-xs);
+  }
+}
+
+.group-person-name {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.group-person-odd {
+  color: var(--color-error);
+}
+
+@media (max-width: 768px) {
+  .group-people summary,
+  .group-people .btn {
+    min-height: 44px;
+  }
+}
+
 // ----------------------------------------------------------------------------
 // The closed beta: the banner, the newsletter sign-up and the testers' link (src/lib/beta.ts)
 // ----------------------------------------------------------------------------

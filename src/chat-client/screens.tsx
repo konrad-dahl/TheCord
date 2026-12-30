@@ -16,6 +16,7 @@ import LeaveServerButton from "@/components/LeaveServerButton";
 import ServersList from "@/components/ServersList";
 import SealedNamesDevice from "@/components/chat/SealedNamesDevice";
 import EncryptedServerWorkspace from "@/components/chat/EncryptedServerWorkspace";
+import GroupPeople, { GroupPeopleProvider } from "@/components/chat/GroupPeople";
 import MembersList from "@/components/chat/MembersList";
 import { Panel, PanelTrack } from "@/components/chat/Panels";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
@@ -168,6 +169,7 @@ export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageO
     <BlocksProvider initial={data.blockedIds}>
       <PresenceProvider>
         {/* Three columns on a wide screen; on a phone a row of panels to swipe between: drawer, chat, members */}
+        <GroupPeopleProvider>
         <PanelTrack className="server-chat-page has-panels">
           {/* Channel column (server name on top) and the chat; the workspace holds the live connection for both */}
           <E2eeProvider enabled profile={data.viewer.id} open={() => openDevice(data.viewer.id)}>
@@ -178,10 +180,12 @@ export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageO
           <Panel name="members">
             <div className="chat-sidebar">
               <MembersList members={data.members} currentUserId={data.viewer.id} currentUserRole={member.role} serverId={serverId} timeouts={timeouts} />
+              <GroupPeople />
               <DebugToggle />
             </div>
           </Panel>
         </PanelTrack>
+        </GroupPeopleProvider>
       </PresenceProvider>
     </BlocksProvider>
   );

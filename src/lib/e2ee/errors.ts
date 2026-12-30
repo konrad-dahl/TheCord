@@ -25,6 +25,14 @@ export class UnverifiedDeviceError extends Error {
   }
 }
 
+/** Nobody this device can believe has approved this person, with the identity key they have now, for the server's group (admission.ts). */
+export class NotApprovedError extends Error {
+  constructor(public userId: string) {
+    super("No owner or moderator has approved this person for the server's encrypted group");
+    this.name = "NotApprovedError";
+  }
+}
+
 /**
  * A change to a group that this device would not apply: made by someone who may not make it, saying something that is not so, or
  * not a change at all. The group stays where it was on this device, which follows it no further.

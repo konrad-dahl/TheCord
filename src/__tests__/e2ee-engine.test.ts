@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { MockE2eeService } from "@/lib/e2ee/mock-service";
 import { StaleStateError } from "@/lib/e2ee/store";
 import { Vault } from "@/lib/e2ee/vault";
-import { asUser, bytes, newBrowser, openTab, provision, str, type Browser } from "./e2ee-browser-fakes";
+import { asUser, bytes, newBrowser, openTab, provision, str, type Browser, approve, letIn } from "./e2ee-browser-fakes";
 
 let service: MockE2eeService;
 let aliceBrowser: Browser;
@@ -30,7 +30,7 @@ async function twoInAGroup() {
   const { deviceId: aliceDevice } = await provision(a);
   const { deviceId: bobDevice } = await provision(b);
   const { groupId } = await a.createGroup("s1");
-  await a.addDevices(groupId, "bob");
+  await letIn(a, groupId, "bob");
   await b.joinWelcomesNow();
   return { a, b, groupId, aliceDevice, bobDevice };
 }
@@ -139,6 +139,7 @@ describe("three people and a lost race", () => {
     await provision(c);
     // Alice and Bob, a moderator, each add Carol's device at once; the group takes one commit per epoch.
     service.addMember("s1", "bob", "MODERATOR");
+    for (const admin of [a, b]) await approve(admin, groupId, "carol");
     const results = await Promise.allSettled([a.addDevices(groupId, "carol"), b.addDevices(groupId, "carol")]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);
     const added = results.map((r) => (r as PromiseFulfilledResult<{ added: string[] }>).value.added.length).sort();
@@ -229,6 +230,7 @@ describe("a device that is not the person's own", () => {
     const c = await openTab(newBrowser(), asUser(service, "carol"), { profile: "carol" });
     await provision(c);
     const { groupId } = await a.createGroup("s1");
+    await approve(a, groupId, "bob");
     // The server answers Bob's claim with a key package of Carol's device.
     const real = service.fetch;
     const carolDevice = (await (await asUser(service, "alice")("/api/e2ee/users/carol/devices")).json()).devices[0].deviceId as string;

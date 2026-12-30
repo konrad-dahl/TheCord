@@ -19,7 +19,7 @@ import {
 import { SearchIndex, type SearchIndexData } from "./dm-search";
 import type { E2eeEngine } from "./engine";
 import { decryptFile, encryptFile } from "./files";
-import { DeviceNotCertifiedError, IdentityReplacedError, KeyChangedError, RefusedChangeError, SetupRequiredError } from "./errors";
+import { DeviceNotCertifiedError, IdentityReplacedError, KeyChangedError, NotApprovedError, RefusedChangeError, SetupRequiredError } from "./errors";
 import { IdentityError } from "./identity";
 import { MAX_MENTIONS, tokenIds } from "@/lib/mentions";
 import { outranks } from "@/lib/moderation";
@@ -230,7 +230,7 @@ export interface OpenResult {
   joined: boolean;
   /** This call made the group. */
   made: boolean;
-  /** Members this device could not add (no device, a key that changed, a device no signed list stands behind). */
+  /** Members this device did not add (nobody approved them, no device, a key that changed, a device no signed list stands behind). */
   skipped: string[];
   /** The devices that had asked to join and were added by this call. */
   admitted?: string[];
@@ -280,15 +280,24 @@ export class ChannelMessages {
     });
   }
 
+  /** The group this device reads the server from. */
+  async groupOf(serverId: string): Promise<string> {
+    return (await this.local(serverId)).groupId;
+  }
+
   // ---- opening a server, and the devices in its group ----
 
-  private async inGroup(groupId: string): Promise<boolean> {
+  private async inGroup(groupId: string, serverId: string): Promise<boolean> {
     await this.engine.joinWelcomesNow();
-    return (await this.engine.groups()).some((g) => g.groupId === groupId && !g.removed);
+    if (!(await this.engine.groups()).some((g) => g.groupId === groupId && !g.removed)) return false;
+    // A server that gives one server's group for another's would have what is written in the one read in the other
+    if (!(await this.engine.belongsTo(groupId, serverId))) throw new ChannelMessageError("The server gave the group of another server");
+    return true;
   }
 
   private static benign(error: unknown): boolean {
     return (
+      error instanceof NotApprovedError ||
       error instanceof SetupRequiredError ||
       error instanceof DeviceNotCertifiedError ||
       error instanceof KeyChangedError ||
@@ -304,7 +313,7 @@ export class ChannelMessages {
    * made it. A group that was made and never stored (a page closed half way) is finished, or replaced, by a device of the account
    * that made it. With a group this device is not in, it asks to be added (the admins are told; nothing polls) and takes its welcome
    * when it arrives. A device in the group that may commit (an owner's or a moderator's) adds the devices of members that are not in
-   * it yet, makes the commit for whoever has left and admits the devices that asked while no page of an admin's was open
+   * it yet and were approved (admission.ts), makes the commit for whoever has left and admits the devices that asked while no page of an admin's was open
    * (`admitted`); any other device adds nothing, unless no admin has a device in the group: then the other devices of its own
    * person. `members` are the server's members' ids
    * (the page has the list). Where the group this device read from has been restarted, what it still holds is read first
@@ -318,7 +327,7 @@ export class ChannelMessages {
     await this.readReplaced(serverId, standing?.groupId ?? null, me.userId, options.closed);
     let groupId = standing?.groupId ?? null;
     let made = false;
-    if (!standing || (standing.unfinished && !(await this.inGroup(standing.groupId)))) {
+    if (!standing || (standing.unfinished && !(await this.inGroup(standing.groupId, serverId)))) {
       try {
         groupId = (await this.engine.createGroup(serverId, null, standing?.groupId)).groupId;
         made = true;
@@ -329,7 +338,7 @@ export class ChannelMessages {
       }
     }
     if (!groupId) return { groupId: null, joined: false, made: false, skipped: [], ...told };
-    const joined = await this.inGroup(groupId);
+    const joined = await this.inGroup(groupId, serverId);
     if (!joined) {
       try {
         await this.engine.requestJoin(groupId);
@@ -343,6 +352,7 @@ export class ChannelMessages {
       if (error instanceof RefusedChangeError) return otherwise;
       throw error;
     };
+    if (options.members) await this.engine.forgetAbsent(groupId, options.members);
     const skipped = await this.addMissing(groupId, me.userId, options.members ?? [], false).catch((error) => unlessRefused(error, [] as string[]));
     const state = await this.api.group(groupId);
     if ((state.pendingRemovals?.length ?? 0) > 0 && (state.admins ?? []).includes(me.userId)) await this.engine.applyRemovals(groupId).catch((error) => unlessRefused(error, null));
@@ -370,6 +380,7 @@ export class ChannelMessages {
       return { data: this.encode({ ...kept, groupId: groupId!, admins, applied: from, lastSeq: from, own: [], previous: kept.groupId }), result: { previous: kept.groupId, followed: true } };
     });
     if (followed) await this.engine.names.groupReplaced(serverId);
+    if (admins.includes(me.userId)) await this.engine.people.tell(serverId, groupId).catch((error) => unlessRefused(error, undefined));
     if (previous) await this.moveWaiting(serverId, previous, groupId, me.userId, options.closed);
     return { groupId, joined: true, made, skipped, ...told, ...(admitted.length ? { admitted } : {}), ...(from ? { replaced: true as const } : {}) };
   }
@@ -450,8 +461,10 @@ export class ChannelMessages {
    */
   async admit(serverId: string): Promise<{ added: string[] }> {
     const conv = await this.local(serverId);
-    if (!(await this.inGroup(conv.groupId))) throw new ServerGroupUnavailableError();
-    return this.engine.admitPending(conv.groupId);
+    if (!(await this.inGroup(conv.groupId, serverId))) throw new ServerGroupUnavailableError();
+    const admitted = await this.engine.admitPending(conv.groupId);
+    if (admitted.added.length > 0) await this.engine.people.tell(serverId, conv.groupId);
+    return admitted;
   }
 
   /**
@@ -461,10 +474,11 @@ export class ChannelMessages {
   async syncDevices(serverId: string, members: string[]): Promise<{ skipped: string[] }> {
     const me = await this.engine.whoami();
     const conv = await this.local(serverId);
-    if (!(await this.inGroup(conv.groupId))) throw new ServerGroupUnavailableError();
+    if (!(await this.inGroup(conv.groupId, serverId))) throw new ServerGroupUnavailableError();
     const skipped = await this.addMissing(conv.groupId, me.userId, members, true);
     const state = await this.api.group(conv.groupId);
     if ((state.pendingRemovals?.length ?? 0) > 0 && (state.admins ?? []).includes(me.userId)) await this.engine.applyRemovals(conv.groupId);
+    if ((state.admins ?? []).includes(me.userId)) await this.engine.people.tell(serverId, conv.groupId);
     return { skipped };
   }
 

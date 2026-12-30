@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { people, session, type Who } from "./e2ee-helpers";
-import { loadModule, newBrowser, provision, type Browser } from "./e2ee-browser-fakes";
+import { loadModule, newBrowser, provision, type Browser, approve, letIn } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
 import EncryptedServerWorkspace from "@/components/chat/EncryptedServerWorkspace";
 import { ServerNameText } from "@/components/chat/SealedNames";
@@ -268,7 +268,9 @@ async function switched(options: { addBob: boolean; publish: boolean }) {
   await alice.open();
   const { groupId } = await alice.createGroup(S);
   const payload = await alice.names.switchNames({ id: S, name: SERVER_NAME }, Object.entries(NAMES).map(([id, name]) => ({ id, name })));
-  if (options.addBob) await alice.addDevices(groupId, B.id);
+  // Alice has decided; without `addBob` her page is what carries it out
+  if (options.addBob) await letIn(alice, groupId, B.id);
+  else await approve(alice, groupId, B.id);
   if (options.publish) await alice.names.publishKey(groupId, S);
   SERVER_SEALED = payload.server;
   CHANNELS = Object.keys(NAMES).map((id, position) => ({ id, name: id, nameSealed: payload.channels[id], position, topic: null, isPrivate: false, kind: "TEXT", serverId: S, createdAt: "2026-12-14T09:00:00.000Z" }));

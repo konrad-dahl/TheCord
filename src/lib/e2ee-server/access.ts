@@ -33,6 +33,17 @@ export async function sharesServer(a: string, b: string): Promise<boolean> {
 }
 
 /**
+ * Whether one person may read another's key log: those who share a server, and an owner or a moderator of a server the other asks to
+ * join, whose device shows whom they are about to let in by the key in it. A request that was refused gives nobody that.
+ */
+export async function mayReadKeyLog(reader: string, userId: string): Promise<boolean> {
+  if (await sharesServer(reader, userId)) return true;
+  const asked = await prisma.joinRequest.findMany({ where: { userId, status: "PENDING" }, select: { serverId: true } });
+  if (asked.length === 0) return false;
+  return (await prisma.member.findFirst({ where: { userId: reader, serverId: { in: asked.map((r) => r.serverId) }, role: { in: ["OWNER", "MODERATOR"] } }, select: { id: true } })) !== null;
+}
+
+/**
  * The group, for a person who is allowed to read it: one of their devices is in it and, when the group belongs to a server,
  * they are still a member of that server and, when it is the group of a private channel, still listed on the channel (a person
  * who was removed from the server or taken off the list is shut out at once, before any commit has taken their devices out of

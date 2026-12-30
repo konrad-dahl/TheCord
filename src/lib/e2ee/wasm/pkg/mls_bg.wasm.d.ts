@@ -18,6 +18,7 @@ export const mls_init_identity: (a: number, b: number, c: number, d: number) => 
 export const mls_inspect_key_package: (a: number, b: number, c: number, d: number) => void;
 export const mls_join: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const mls_key_packages: (a: number, b: number, c: number, d: number) => void;
+export const mls_leaves: (a: number, b: number, c: number, d: number) => void;
 export const mls_members: (a: number, b: number, c: number, d: number) => void;
 export const mls_merge_pending: (a: number, b: number, c: number, d: number) => void;
 export const mls_merge_staged: (a: number, b: number) => void;

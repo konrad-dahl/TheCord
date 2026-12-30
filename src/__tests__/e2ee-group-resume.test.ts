@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { people, session, type Who } from "./e2ee-helpers";
-import { bytes, newBrowser, openTab, provision, str, type Browser } from "./e2ee-browser-fakes";
+import { bytes, newBrowser, openTab, provision, str, type Browser, letIn } from "./e2ee-browser-fakes";
 
 const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
 
@@ -87,7 +87,7 @@ async function orphanOfOlderCode(who: Who, deviceId: string) {
 /** The group works: the owner adds Bob and he reads what she says. */
 async function talk(alice: Awaited<ReturnType<typeof person>>["engine"], groupId: string) {
   const bob = await person("bob");
-  await alice.addDevices(groupId, id("bob"));
+  await letIn(alice, groupId, id("bob"));
   await bob.engine.joinWelcomesNow();
   await alice.send(groupId, bytes("it works"));
   expect((await bob.engine.receive(groupId)).map((m) => str(m.plaintext))).toEqual(["it works"]);

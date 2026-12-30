@@ -8,7 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { call, people, session, type Who } from "./e2ee-helpers";
-import { loadModule, newBrowser, provision, type Browser } from "./e2ee-browser-fakes";
+import { loadModule, newBrowser, provision, type Browser, openApproved, approve } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
 import { pushService, vapidEnv } from "./e2ee-push-fakes";
 import { pushesSettled } from "@/lib/e2ee-server/push";
@@ -106,7 +106,7 @@ async function world() {
   await provision(a);
   await provision(b);
   await provision(c);
-  const opened = await a.channels.open(S, { members: MEMBERS });
+  const opened = await openApproved(a, S, MEMBERS);
   const joined = [await b.channels.open(S), await c.channels.open(S)];
   return { a, b, c, opened, joined };
 }
@@ -143,6 +143,7 @@ describe("the server's group", () => {
     const made = await a.channels.open(S, { members: [A, B] });
     expect(made.made).toBe(true);
     expect(await c.channels.open(S)).toMatchObject({ groupId: made.groupId, joined: false });
+    await approve(a, made.groupId!, C);
     expect(await a.channels.admit(S)).toMatchObject({ added: [expect.any(String)] });
     expect(await c.channels.open(S)).toMatchObject({ groupId: made.groupId, joined: true });
   });
@@ -157,6 +158,7 @@ describe("the server's group", () => {
     expect(one.groupId).toBe(two.groupId);
     expect([one.made, two.made].filter(Boolean)).toHaveLength(1);
     // The loser asked into the winner's group, which the winner admits
+    for (const [admin, other] of [[a, B], [b, A]] as const) if ((await admin.groups()).some((g) => g.groupId === one.groupId)) await approve(admin, one.groupId!, other);
     await a.channels.admit(S).catch(() => undefined);
     await b.channels.admit(S).catch(() => undefined);
     expect((await a.channels.open(S, { members: [A, B] })).joined).toBe(true);
@@ -488,6 +490,7 @@ describe("who reads what", () => {
     const d = await device("dave");
     await provision(d);
     expect((await d.channels.open(S)).joined).toBe(false);
+    await approve(a, await a.channels.groupOf(S), D);
     expect((await a.channels.admit(S)).added).toHaveLength(1);
     expect((await d.channels.open(S)).joined).toBe(true);
     const caught = await d.channels.receive(S);
@@ -686,6 +689,8 @@ describe("what the live stream carries", () => {
 describe("what the server holds", () => {
   it("is ciphertext only: a dump of the database holds no word of any channel, name, file or mention", async () => {
     const { a, b, c } = await world();
+    // Who was let in is said to the group before anybody writes
+    const setUp = db.current.tables.e2eeMessage.rows.length;
     const secrets = ["the launch codes are 4-8-15-16-23-42", "quarterly-plan.pdf", "Dinner at Bistro Kronan", "an edited secret", "mention-bait"];
     const ref = await a.channels.attach(S, GENERAL, "quarterly-plan.pdf", "application/pdf", new TextEncoder().encode("contents of the plan"));
     const m1 = (await a.channels.send(S, GENERAL, { text: secrets[0], files: [ref] })).message!;
@@ -710,7 +715,7 @@ describe("what the server holds", () => {
     expect(dump).not.toContain(Buffer.from("🔥").toString("hex"));
     // What it does hold is the group's ciphertext, one row for each of the six things sent: two messages, a reaction, an edit, a message and its delete (read markers go to another group)
     const stored = db.current.tables.e2eeMessage.rows.filter((r) => r.groupId === db.current.tables.e2eeGroup.rows[0].id);
-    expect(stored.length).toBe(6);
+    expect(stored.length - setUp).toBe(6);
     for (const row of stored) {
       expect(Object.keys(row).sort()).toEqual(["ciphertext", "clientId", "createdAt", "epoch", "groupId", "id", "seq"]);
       expect(Buffer.isBuffer(row.ciphertext)).toBe(true);

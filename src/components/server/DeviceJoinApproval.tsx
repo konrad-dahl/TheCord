@@ -1,0 +1,138 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import LocalTime from "@/components/LocalTime";
+import ApplicantRow from "@/components/e2ee/ApplicantRow";
+import E2eeProvider, { useE2ee } from "@/components/e2ee/E2eeProvider";
+import type { OpenDevice } from "@/components/settings/DeviceEncryptionPanel";
+import { useI18n } from "@/i18n/I18nProvider";
+import type { Applicant } from "@/lib/e2ee/people";
+import { LetInRefused, letPersonIn } from "@/lib/let-in";
+import type { PendingPerson } from "./JoinApproval";
+
+/**
+ * The people waiting to join a server on end-to-end encryption, on the page that runs the encryption. Every join is decided here, so
+ * there is no switch. Each person is shown with the short form of the identity their devices answer for, and one press lets exactly
+ * that identity in: into the server and into its encrypted group (lib/let-in.ts). Refusing needs no device.
+ */
+export default function DeviceJoinApproval({ serverId, pending, profile, openDevice }: { serverId: string; pending: PendingPerson[]; profile: string; openDevice: OpenDevice }) {
+  // Nobody waits: no device is opened for the page
+  if (pending.length === 0) return <Waiting serverId={serverId} pending={pending} />;
+  return (
+    <E2eeProvider enabled profile={profile} open={() => openDevice(profile)}>
+      <Waiting serverId={serverId} pending={pending} />
+    </E2eeProvider>
+  );
+}
+
+function Waiting({ serverId, pending }: { serverId: string; pending: PendingPerson[] }) {
+  const { t, err } = useI18n();
+  const s = t.serverSettings;
+  const phase = useE2ee();
+  const client = phase?.kind === "open" ? phase.client : null;
+  const [waiting, setWaiting] = useState(pending);
+  const [applicants, setApplicants] = useState<Applicant[] | null>(null);
+  // Why nobody can be let in from this page now
+  const [blocked, setBlocked] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  const look = useCallback(async () => {
+    if (!client) return;
+    try {
+      if (client.state !== "ready") return setBlocked(t.letIn.needsIdentity);
+      const opened = await client.channels.open(serverId);
+      if (!opened.joined) return setBlocked(t.letIn.notInGroup);
+      setApplicants(await client.people.waiting(serverId, { requests: pending.map((p) => p.userId) }));
+      setBlocked(null);
+    } catch (failure) {
+      if ((failure as Error)?.message === "closed") return;
+      console.error("Failed to look up the people who ask to join:", failure);
+      setBlocked(t.letIn.failed);
+    }
+  }, [client, serverId, pending, t]);
+
+  useEffect(() => {
+    // The device answers, an external system: the state is set after the await
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void look();
+  }, [look]);
+
+  const decide = (person: PendingPerson, decision: "accept" | "refuse") =>
+    fetch(`/api/servers/${serverId}/join-requests/${encodeURIComponent(person.userId)}`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }) });
+
+  const act = async (person: PendingPerson, work: () => Promise<string>) => {
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    try {
+      const said = await work();
+      setWaiting((list) => list.filter((entry) => entry.userId !== person.userId));
+      setDone(said);
+    } catch (failure) {
+      if (failure instanceof LetInRefused) setError(failure.message ? err(failure.message) : s.approvalFailed);
+      else if ((failure as Error)?.name === "KeyChangedError") {
+        // Not the identity that was on the screen any more: it is shown again, and nobody was let in
+        setError(t.letIn.changedMeanwhile(person.name));
+        await look();
+      } else setError(s.approvalFailed);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const letIn = (person: PendingPerson, applicant: Applicant) =>
+    act(person, async () => {
+      const { inside } = await letPersonIn({ people: client!.people, serverId, applicant, accept: () => decide(person, "accept") });
+      return inside ? t.letIn.done(person.name) : t.letIn.later(person.name);
+    });
+  const refuse = (person: PendingPerson) =>
+    act(person, async () => {
+      const answer = await decide(person, "refuse");
+      if (!answer.ok) throw new LetInRefused(String(((await answer.json().catch(() => ({}))) as { error?: string }).error ?? ""));
+      return t.letIn.refused(person.name);
+    });
+
+  const unavailable = phase?.kind === "failed" ? t.letIn.failed : blocked;
+  return (
+    <div className="settings-body">
+      <p className="settings-lead">{t.letIn.lead}</p>
+      <p className="audit-empty" role="status">
+        {s.approvalPending(waiting.length)}
+      </p>
+      {waiting.length > 0 && (
+        <>
+          <p className="settings-lead">{t.letIn.compare}</p>
+          {unavailable && (
+            <p className="inline-error" role="alert">
+              {unavailable}
+            </p>
+          )}
+          {!unavailable && !applicants && <p role="status">{t.letIn.looking}</p>}
+          <ul className="join-requests" aria-label={s.approvalList}>
+            {waiting.map((person) => {
+              const applicant = (!unavailable && applicants?.find((a) => a.userId === person.userId)) || null;
+              return (
+                <ApplicantRow key={person.userId} name={person.name} avatarId={person.avatarId} meta={<LocalTime iso={person.requestedAt} />} applicant={applicant} busy={busy} onLetIn={() => void letIn(person, applicant!)}>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => void refuse(person)} disabled={busy} aria-label={`${s.approvalRefuse} ${person.name}`}>
+                    {s.approvalRefuse}
+                  </button>
+                </ApplicantRow>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      {error && (
+        <p className="inline-error" role="alert">
+          {error}
+        </p>
+      )}
+      {done && (
+        <p className="factor-notice" role="status">
+          {done}
+        </p>
+      )}
+    </div>
+  );
+}

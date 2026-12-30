@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextResponse } from "next/server";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { b64, people, session } from "./e2ee-helpers";
-import { bytes, newBrowser, openTab, provision, str, type Browser } from "./e2ee-browser-fakes";
+import { bytes, newBrowser, openTab, provision, str, type Browser, approve, letIn } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
 import { ApiError, type Fetch } from "@/lib/e2ee/api";
 import { fromB64u, toB64u } from "@/lib/e2ee/bytes";
@@ -157,7 +157,7 @@ describe("losing every device", () => {
     const first = await provision(a);
     await provision(b);
     const { groupId } = await a.createGroup("s1");
-    await a.addDevices(groupId, B);
+    await letIn(a, groupId, B);
     await b.joinWelcomesNow();
     await a.send(groupId, bytes("before the loss"));
     await b.receive(groupId);
@@ -194,6 +194,7 @@ describe("losing every device", () => {
     // (a server has one open group of its own, so the first one is closed before Bob makes the group the new device is added to)
     for (const row of db.current.tables.e2eeGroup.rows) row.closedAt = new Date();
     const g2 = await b.createGroup("s1");
+    await approve(b, g2.groupId, A);
     expect((await b.addDevices(g2.groupId, A)).added).toEqual([opened.deviceId]);
     await fresh.joinWelcomesNow();
     await b.send(g2.groupId, bytes("welcome back"));
@@ -388,7 +389,7 @@ describe("a new device certified by a device the person has", () => {
     const b = await tab(bobBrowser, "bob");
     await provision(b);
     const { groupId } = await b.createGroup("s1");
-    const added = await b.addDevices(groupId, A);
+    const added = await letIn(b, groupId, A);
     expect(added.added).toHaveLength(2);
     await a1.joinWelcomesNow();
     await a2.joinWelcomesNow();
@@ -444,7 +445,7 @@ describe("a device that is revoked", () => {
     await provision(b);
     const { groupId } = await a1.createGroup("s1");
     await a1.addDevices(groupId, A);
-    await a1.addDevices(groupId, B);
+    await letIn(a1, groupId, B);
     await a2.joinWelcomesNow();
     await b.joinWelcomesNow();
     return { a1, a2, b, groupId, first: first.deviceId, lost };
@@ -512,6 +513,7 @@ describe("a server that lies to a client", () => {
     const carol = await tab(newBrowser(), "carol");
     await provision(carol);
     const { groupId } = await a.createGroup("s1");
+    await approve(a, groupId, B);
     void b;
     // The answer to the claim for Bob carries the key package the server holds for Carol's device
     const carolPackage = (await noted("alice")("/api/e2ee/users/" + people.carol.id + "/key-packages/claim", { method: "POST", body: "{}", headers: { origin: "http://localhost" } }).then((r) => r.json())).devices[0].keyPackage as string;
@@ -529,6 +531,7 @@ describe("a server that lies to a client", () => {
   it("is caught when it keeps Bob's device id and swaps in a key package of the attacker's own key: the certificate says another key", async () => {
     const { a, bobDevice } = await pair();
     const { groupId } = await a.createGroup("s1");
+    await approve(a, groupId, B);
     // An attacker device, made as a real engine, publishes a key package under Bob's device id by editing what the server answers.
     const attackerBrowser = newBrowser();
     const attacker = await tab(attackerBrowser, "carol");
@@ -548,6 +551,7 @@ describe("a server that lies to a client", () => {
   it("is caught when it lists a device for Bob that has no valid certificate, and nothing is committed", async () => {
     const { a } = await pair();
     const { groupId } = await a.createGroup("s1");
+    await approve(a, groupId, B);
     const invented = "00000000-0000-4000-8000-0000000000aa";
     for (const certificate of [b64(randomBytes(120)), "AAAA"]) {
       const lying = await tab(aliceBrowser, "alice", (path, method, response) => {
@@ -562,6 +566,7 @@ describe("a server that lies to a client", () => {
   it("is caught when it lists a device with a certificate the attacker signed with a key of their own", async () => {
     const { a } = await pair();
     const { groupId } = await a.createGroup("s1");
+    await approve(a, groupId, B);
     const attacker = await newIdentity();
     const invented = "00000000-0000-4000-8000-0000000000bb";
     const forged = await issueCertificate(attacker, { userId: B, deviceId: invented, deviceKey: new Uint8Array(32).fill(3), issuedAt: Date.now() });
@@ -575,6 +580,7 @@ describe("a server that lies to a client", () => {
   it("is caught when it names a device in a request to add (a pending join) that the person's signed list does not name", async () => {
     const { a } = await pair();
     const { groupId } = await a.createGroup("s1");
+    await approve(a, groupId, B);
     const invented = "00000000-0000-4000-8000-0000000000cc";
     // a device Bob never had, registered by the server itself with a certificate Bob's identity did not sign
     db.current.tables.e2eeDevice.rows.push({ id: invented, userId: B, certificate: Buffer.from(randomBytes(100)), createdAt: new Date(), revokedAt: null });
@@ -604,7 +610,7 @@ describe("a server that lies to a client", () => {
     row.revokedAt = null;
     expect((await logOf(B)).devices.map((d) => d.deviceId)).toEqual([first.deviceId]);
     expect(keys.devices).toHaveLength(2);
-    const added = await a.addDevices(groupId, B);
+    const added = await letIn(a, groupId, B);
     expect(added.added).toEqual([first.deviceId]);
   });
 
@@ -614,7 +620,7 @@ describe("a server that lies to a client", () => {
     const seen = await a.contact(B);
     expect(seen).toMatchObject({ status: "new", verified: false });
     expect(seen.safetyNumber).toMatch(/^(\d{5} ){11}\d{5}$/);
-    await a.addDevices(groupId, B);
+    await letIn(a, groupId, B);
 
     // the server replaces Bob's log with one the attacker made, with a genesis of their own
     const attacker = await newIdentity();
@@ -641,6 +647,7 @@ describe("a server that lies to a client", () => {
     const { groupId } = await a.createGroup("s1");
     const before = await a.contact(B);
     expect(before.status).toBe("new");
+    await approve(a, groupId, B);
     // Bob loses everything and starts over, or the server appends a reset of its own: the log is valid and names a new identity
     const attacker = await newIdentity();
     const keys = await logOf(B);
@@ -682,7 +689,7 @@ describe("a server that lies to a client", () => {
   it("refuses to send to a group that holds a device no signed list stands behind", async () => {
     const { a, b } = await pair();
     const { groupId } = await a.createGroup("s1");
-    await a.addDevices(groupId, B);
+    await letIn(a, groupId, B);
     // the server tells Bob that Alice's device belongs to nobody he can check
     const bobFresh = await tab(bobBrowser, "bob", (path, method, response) => {
       if (method === "GET" && path === `/groups/${groupId}`) {

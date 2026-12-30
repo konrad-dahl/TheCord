@@ -1,6 +1,6 @@
 import type { E2eeEngine } from "./engine";
 import { requireE2ee } from "./flag";
-import { BUILDS_METHODS, CHANNEL_METHODS, DM_METHODS, METHODS, NAMES_METHODS, type BuildsMethod, type ChannelMethod, type DmMethod, type NamesMethod, type Method, type Reply, type Request, type StartOptions } from "./rpc";
+import { BUILDS_METHODS, CHANNEL_METHODS, DM_METHODS, METHODS, NAMES_METHODS, PEOPLE_METHODS, type BuildsMethod, type ChannelMethod, type DmMethod, type NamesMethod, type PeopleMethod, type Method, type Reply, type Request, type StartOptions } from "./rpc";
 
 /**
  * What the worker does with a request, apart from the worker itself, so it can be run and tested anywhere. `start` makes the
@@ -45,6 +45,13 @@ export function createHandler(start: (options: StartOptions) => Promise<E2eeEngi
       if (!BUILDS_METHODS.includes(name as BuildsMethod)) throw new Error(`Unknown method ${request.method}`);
       const builds = engine.builds as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
       return builds[name].apply(engine.builds, request.args);
+    }
+    // Who is in a server's group is the engine's `people`: "people.approve" is `engine.people.approve`
+    if (request.method.startsWith("people.")) {
+      const name = request.method.slice(7);
+      if (!PEOPLE_METHODS.includes(name as PeopleMethod)) throw new Error(`Unknown method ${request.method}`);
+      const people = engine.people as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+      return people[name].apply(engine.people, request.args);
     }
     if (!METHODS.includes(request.method as Method)) throw new Error(`Unknown method ${request.method}`);
     const call = engine[request.method as Method] as (...args: unknown[]) => Promise<unknown>;

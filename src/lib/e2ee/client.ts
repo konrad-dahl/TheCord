@@ -3,7 +3,8 @@ import type { ConversationView, ExportDocument, MessageView, ReportEvidence, Sea
 import type { FileRef } from "./dm-protocol";
 import type { ChannelMessageView, ChannelSearchHit, OpenResult, ServerUnread } from "./channels";
 import type { BuildPin, BuildWarning } from "./builds";
-import type { BuildsMethod, ChannelMethod, DmMethod, NamesMethod } from "./rpc";
+import type { BuildsMethod, ChannelMethod, DmMethod, NamesMethod, PeopleMethod } from "./rpc";
+import type { Applicant, ShownPerson } from "./people";
 import type { ListedChannel, NamedChannel, NameKind, Resealed, SealedList, SwitchNames } from "./names";
 import { E2eeDisabledError, requireE2ee } from "./flag";
 import type { Reply, Request } from "./rpc";
@@ -149,6 +150,26 @@ export class E2eeClient {
     publish: (groupId: string, pin: BuildPin) => this.callBuilds("publish", groupId, pin) as Promise<void>,
     warnings: (serverId: string, mine: BuildPin | null) => this.callBuilds("warnings", serverId, mine) as Promise<BuildWarning[]>,
   };
+
+  /** Who is in a server's group, who asks to be, and the press that lets somebody in (src/lib/e2ee/people.ts). */
+  readonly people = {
+    /** The short form of this person's own identity, to read out to whoever lets them in. */
+    mine: () => this.callPeople("mine") as Promise<string>,
+    /** From this device's own tree. `held`: nothing is sent, because the group took the place of the one known and holds somebody unknown. */
+    inside: (serverId: string, options?: { shorts?: boolean }) => this.callPeople("inside", serverId, options) as Promise<{ people: ShownPerson[]; held: boolean }>,
+    /** Whom an owner or a moderator has to decide about. */
+    waiting: (serverId: string, asked: { requests?: string[]; members?: string[] }) => this.callPeople("waiting", serverId, asked) as Promise<Applicant[]>,
+    /** Decides for the identity key that was shown, and for no other. */
+    approve: (serverId: string, userId: string, key: string) => this.callPeople("approve", serverId, userId, key) as Promise<void>,
+    withdraw: (serverId: string, userId: string) => this.callPeople("withdraw", serverId, userId) as Promise<void>,
+    recognise: (serverId: string, userId: string, key: string) => this.callPeople("recognise", serverId, userId, key) as Promise<void>,
+    /** Tells the group of the decision and adds the person's devices. */
+    carryOut: (serverId: string, userId: string) => this.callPeople("carryOut", serverId, userId) as Promise<{ inside: boolean }>,
+  };
+
+  private callPeople(method: PeopleMethod, ...args: unknown[]): Promise<unknown> {
+    return this.call({ method: `people.${method}`, args });
+  }
 
   private callBuilds(method: BuildsMethod, ...args: unknown[]): Promise<unknown> {
     return this.call({ method: `builds.${method}`, args });
@@ -310,7 +331,14 @@ export class E2eeClient {
   }
   /** Brings a private channel's group in line with the people listed on it: adds who is missing, removes who is owed. */
   syncChannel(groupId: string, listedUserIds: string[]) {
-    return this.call({ method: "syncChannel", args: [groupId, listedUserIds] }) as Promise<{ epoch: number; added: string[]; removed: string[] }>;
+    return this.call({ method: "syncChannel", args: [groupId, listedUserIds] }) as Promise<{ epoch: number; added: string[]; removed: string[]; waiting: string[] }>;
+  }
+  /** The identity somebody would enter a group with, and the decision for exactly that one: for a private channel's group (a server's is `people`). */
+  applicant(groupId: string, userId: string) {
+    return this.call({ method: "applicant", args: [groupId, userId] }) as Promise<{ key: string; changed: boolean; may: boolean } | null>;
+  }
+  approvePerson(groupId: string, userId: string, identityKey: string) {
+    return this.call({ method: "approvePerson", args: [groupId, userId, identityKey] }) as Promise<void>;
   }
   send(groupId: string, plaintext: Uint8Array, notify: string[] = []) {
     return this.call({ method: "send", args: [groupId, plaintext, notify] }) as Promise<{ clientId: string; seq: number; queued?: boolean }>;

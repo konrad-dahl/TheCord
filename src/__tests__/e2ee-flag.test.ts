@@ -83,6 +83,7 @@ describe("the page's entry point", () => {
       expect((await client.refresh()).state).toBe("ready");
     }
     const { groupId } = await a.createGroup("s1");
+    await a.approvePerson(groupId, "bob", (await a.applicant(groupId, "bob"))!.key);
     expect((await a.addDevices(groupId, "bob")).added).toEqual([b.deviceId]);
     await b.joinWelcomes();
     await a.send(groupId, bytes("through the worker"));
@@ -178,14 +179,18 @@ describe("nothing visible changes", () => {
     // encrypted messages workspace names the package's types (a type import is erased: nothing of the package is loaded through it).
     // So do what renews a server's sealed names and what an open server page reads on an event, which are handed the open device
     // and load nothing themselves
+    // and the parts that show who is in a server's group and let somebody in
     expect(importers.map((file) => path.relative(src, file)).sort()).toEqual([
       path.join("components", "chat", "EncryptedServerWorkspace.tsx"),
+      path.join("components", "chat", "GroupPeople.tsx"),
       path.join("components", "direct", "EncryptedDirectWorkspace.tsx"),
+      path.join("components", "server", "DeviceJoinApproval.tsx"),
       path.join("lib", "e2ee-server", "report-evidence.ts"),
+      path.join("lib", "let-in.ts"),
       path.join("lib", "server-names.ts"),
       path.join("lib", "server-read.ts"),
     ]);
-    for (const file of [path.join("components", "chat", "EncryptedServerWorkspace.tsx"), path.join("components", "direct", "EncryptedDirectWorkspace.tsx"), path.join("lib", "server-names.ts"), path.join("lib", "server-read.ts")]) {
+    for (const file of [path.join("components", "chat", "EncryptedServerWorkspace.tsx"), path.join("components", "chat", "GroupPeople.tsx"), path.join("components", "direct", "EncryptedDirectWorkspace.tsx"), path.join("components", "server", "DeviceJoinApproval.tsx"), path.join("lib", "let-in.ts"), path.join("lib", "server-names.ts"), path.join("lib", "server-read.ts")]) {
       const workspace = readFileSync(path.join(src, file), "utf8");
       const imports = [...workspace.matchAll(/^import\s+(type\s+)?[^;]*?from\s+["']@\/lib\/e2ee(\/[^"']*)?["'];?$/gm)];
       expect(imports.length, file).toBeGreaterThan(0);
@@ -213,10 +218,14 @@ describe("nothing visible changes", () => {
       path.join("chat-client", "frame.tsx"),
       path.join("chat-client", "screens.tsx"),
       path.join("components", "chat", "EncryptedServerWorkspace.tsx"),
+      // One row of a person to let in, which opens nothing
+      path.join("components", "chat", "GroupPeople.tsx"),
       // The names of the servers in a list: the read-only hook of the open device, and the one conditional provider of the server list
       path.join("components", "chat", "SealedNames.tsx"),
       path.join("components", "chat", "SealedNamesDevice.tsx"),
       path.join("components", "direct", "EncryptedDirectWorkspace.tsx"),
+      // Opens the device of an owner or a moderator while somebody asks to join
+      path.join("components", "server", "DeviceJoinApproval.tsx"),
       path.join("components", "settings", "DeviceEncryptionPanel.tsx"),
       path.join("components", "settings", "SealedSettingsName.tsx"),
       // The rename form reads the device SealedSettingsName opened, and opens none

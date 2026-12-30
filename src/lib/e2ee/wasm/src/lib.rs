@@ -330,6 +330,17 @@ impl Mls {
         Ok(out)
     }
 
+    /// The leaves of the group's tree (two frames each, see `put_leaf`): the device a leaf's credential names is only a name, and
+    /// the key says whether it is that device.
+    pub fn leaves(&self, group_id: &[u8]) -> Result<Vec<u8>, JsError> {
+        let group = self.load(group_id)?;
+        let mut out = Vec::new();
+        for m in group.members() {
+            put_leaf(&mut out, &m.credential, &m.signature_key)?;
+        }
+        Ok(out)
+    }
+
     /// Stages a commit that adds the given key packages (frames). Answer: two frames, the commit and the
     /// welcome. The group is not in the new epoch until `merge_pending`; if the server turned the commit
     /// down, `discard_pending`.

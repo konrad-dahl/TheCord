@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { call, people, session, type Who } from "./e2ee-helpers";
-import { loadModule, newBrowser, provision, type Browser } from "./e2ee-browser-fakes";
+import { loadModule, newBrowser, provision, type Browser, approve, openApproved } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
 import EncryptedServerWorkspace from "@/components/chat/EncryptedServerWorkspace";
 import { PanelTrack } from "@/components/chat/Panels";
@@ -286,6 +286,8 @@ async function provisionBoth() {
     browsers.set(person, newBrowser());
     await provision(await engineFor(person, browsers.get(person)!));
   }
+  // Alice, the owner, has let Bob in: the press itself is tested in letting-in.test.tsx
+  await openApproved(await engineFor("alice", browsers.get("alice")!), S, [A.id, B.id]);
 }
 
 beforeEach(() => {
@@ -464,7 +466,7 @@ describe("a departure that has not been committed", () => {
     const devices = { alice: await engineFor("alice", browsers.get("alice")!), bob: await engineFor("bob", browsers.get("bob")!), carol: await engineFor("carol", browsers.get("carol")!) };
     await provision(devices.carol);
     await devices.alice.open();
-    await devices.alice.channels.open(S, { members: [A.id, B.id, C.id] });
+    await openApproved(devices.alice, S, [A.id, B.id, C.id]);
     for (const device of [devices.bob, devices.carol]) {
       await device.open();
       await device.channels.open(S);
@@ -485,7 +487,8 @@ describe("a departure that has not been committed", () => {
     // It can be neither edited nor deleted before it has gone: there is nothing on the server to change
     await focusMessage("4ab2-needle");
     expect(document.querySelector(".chat-feed .message-actions")).toBeNull();
-    expect(db.current.tables.e2eeMessage.rows).toHaveLength(0);
+    // Only who was let in has been said to the group
+    const setUp = db.current.tables.e2eeMessage.rows.length;
     await bob.unmount();
 
     // A new page still says so
@@ -498,7 +501,7 @@ describe("a departure that has not been committed", () => {
     const later = await mount("bob", { lang });
     await settle(() => /4ab2-needle/.test(feed()) && !document.querySelector(".message-waiting") && allSent(), "the message, sent");
     expect(ownWords("4ab2-needle")).toHaveLength(1);
-    expect(db.current.tables.e2eeMessage.rows).toHaveLength(1);
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(setUp + 1);
     expect(inGroup()).toEqual([A.id, B.id]);
     await later.unmount();
   });
@@ -582,7 +585,7 @@ describe("search, mentions and unread from the decrypted text", () => {
     await provisionBoth();
     const aliceDevice = await engineFor("alice", browsers.get("alice")!);
     await aliceDevice.open();
-    await aliceDevice.channels.open(S, { members: [A.id, B.id] });
+    await openApproved(aliceDevice, S, [A.id, B.id]);
     await aliceDevice.channels.send(S, GENERAL, { text: "first line, the word is quokka" });
     await aliceDevice.channels.send(S, RANDOM, { text: `look at this <@${B.id}> it is about the okapi` });
 
@@ -616,7 +619,7 @@ describe("search, mentions and unread from the decrypted text", () => {
     await provisionBoth();
     const aliceDevice = await engineFor("alice", browsers.get("alice")!);
     await aliceDevice.open();
-    await aliceDevice.channels.open(S, { members: [A.id, B.id] });
+    await openApproved(aliceDevice, S, [A.id, B.id]);
     await aliceDevice.channels.send(S, GENERAL, { text: "first line, the word is quokka" });
     await aliceDevice.channels.send(S, RANDOM, { text: `look at this <@${B.id}> it is about the okapi` });
     const inRandom = await mount("bob", { channel: RANDOM });
@@ -690,7 +693,9 @@ describe("a member whose device is not in the group yet", () => {
     browsers.set("alice", newBrowser());
     const aliceDevice = await engineFor("alice", browsers.get("alice")!);
     await provision(aliceDevice);
-    await aliceDevice.channels.open(S, { members: [A.id, B.id] });
+    await openApproved(aliceDevice, S, [A.id, B.id]);
+    // Nothing is said to the group either: it is the word of the addition alone that opens the page
+    vi.spyOn(aliceDevice.people, "tell").mockResolvedValue();
     browsers.set("bob", newBrowser());
     await provision(await engineFor("bob", browsers.get("bob")!));
     const bob = await mount("bob");
@@ -698,6 +703,7 @@ describe("a member whose device is not in the group yet", () => {
     expect(composer()).toBeNull();
 
     // the owner's device admits him (the page does this on e2ee.join.requested); nothing is posted
+    await approve(aliceDevice, await aliceDevice.channels.groupOf(S), B.id);
     expect((await aliceDevice.channels.admit(S)).added).toHaveLength(1);
     await settle(() => !!composer(), "the composer, opened by the stream");
     expect(text()).not.toContain(dictionary.en.sealedChannels.joining);
@@ -740,7 +746,7 @@ describe("a server whose owner restarts its group", () => {
   it.each(["en", "sv"] as const)("tells a member whose page is open, who reads again once an owner's device has added them (%s)", async (lang) => {
     await provisionBoth();
     const aliceDevice = await engineFor("alice", browsers.get("alice")!);
-    await aliceDevice.channels.open(S, { members: [A.id, B.id] });
+    await openApproved(aliceDevice, S, [A.id, B.id]);
     const bob = await mount("bob", { lang });
     await settle(() => !!composer(), "Bob's composer");
     await aliceDevice.channels.send(S, GENERAL, { text: "before the restart" });

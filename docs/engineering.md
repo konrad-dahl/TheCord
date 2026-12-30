@@ -53,7 +53,7 @@ What a person can do, and the rules they meet. How each works is in [architectur
 
 A change has to keep both.
 
-- **Every join is approved by a person.** An owner or a moderator accepts each request before the one who asked is a member. The code holds this while `E2EE_ENABLED=true`; with it off, as on a local copy, approval is a setting of each server ([invites](architecture.md#invites)).
+- **Every join is approved by a person.** An owner or a moderator accepts each request before the one who asked is a member. The code holds this while `E2EE_ENABLED=true`, and there the approval is for the person's identity key and made on the approver's own device ([how](security/design.md#who-is-let-into-a-servers-group)), so the server cannot let anybody in by itself; with it off, as on a local copy, approval is a setting of each server ([invites](architecture.md#invites)).
 - **There is no public directory of servers.** No page and no route lists servers to people outside them. The way in is an invite link.
 
 ## Quick start

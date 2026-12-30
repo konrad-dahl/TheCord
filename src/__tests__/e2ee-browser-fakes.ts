@@ -107,3 +107,31 @@ export async function provision(engine: E2eeEngine): Promise<{ deviceId: string;
   await engine.completeSetup({ acknowledged: true });
   return { deviceId: first.deviceId, recoveryKey };
 }
+
+/**
+ * The press of an owner or a moderator, for tests about something else: `engine`'s person approves these people for the group, each
+ * for the identity key their log names. Somebody with no identity yet is passed over, as the screen has nothing to approve.
+ */
+export async function approve(engine: E2eeEngine, groupId: string, ...userIds: string[]): Promise<void> {
+  for (const userId of userIds) {
+    const found = await engine.applicant(groupId, userId);
+    if (found) await engine.approvePerson(groupId, userId, found.key);
+  }
+}
+
+/** Approves people and adds the devices they have: what a press does. */
+export async function letIn(engine: E2eeEngine, groupId: string, ...userIds: string[]) {
+  await approve(engine, groupId, ...userIds);
+  const added: string[] = [];
+  for (const userId of userIds) added.push(...(await engine.addDevices(groupId, userId)).added);
+  return { added };
+}
+
+/** Opens a server whose members the person at this device has approved, every one. */
+export async function openApproved(engine: E2eeEngine, serverId: string, members: string[]) {
+  const first = await engine.channels.open(serverId);
+  if (!first.joined) return first;
+  const { userId: me } = await engine.whoami();
+  await approve(engine, first.groupId!, ...members.filter((id) => id !== me));
+  return { ...(await engine.channels.open(serverId, { members })), made: first.made };
+}

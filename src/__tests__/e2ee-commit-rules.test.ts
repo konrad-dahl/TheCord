@@ -8,7 +8,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { b64, call, makeDevice, noise, people, session, type Who } from "./e2ee-helpers";
-import { bytes, newBrowser, openTab, provision, str, type Browser } from "./e2ee-browser-fakes";
+import { bytes, newBrowser, openTab, provision, str, type Browser, openApproved, approve } from "./e2ee-browser-fakes";
 
 const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
 
@@ -358,7 +358,7 @@ describe("the engine under these rules", () => {
   it("has a member's new device admitted by an admin's, and it reads what is sent from then on", async () => {
     const alice = await first("alice");
     const bob = await first("bob");
-    const { groupId } = await alice.engine.channels.open(S, { members: [A, B] });
+    const { groupId } = await openApproved(alice.engine, S, [A, B]);
     await bob.engine.channels.open(S);
     const laptop = await further("bob", bob.engine);
 
@@ -381,7 +381,7 @@ describe("the engine under these rules", () => {
   it("lets a member's device add their own other one when no admin is in the group", async () => {
     const alice = await first("alice");
     const bob = await first("bob");
-    const { groupId } = await alice.engine.channels.open(S, { members: [A, B] });
+    const { groupId } = await openApproved(alice.engine, S, [A, B]);
     await bob.engine.channels.open(S);
     rows().member.rows.find((m) => m.userId === A)!.role = "GUEST";
     const laptop = await further("bob", bob.engine);
@@ -392,13 +392,14 @@ describe("the engine under these rules", () => {
   it("removes what is owed before it admits", async () => {
     const alice = await first("alice");
     const bob = await first("bob");
-    const { groupId } = await alice.engine.channels.open(S, { members: [A, B] });
+    const { groupId } = await openApproved(alice.engine, S, [A, B]);
     await bob.engine.channels.open(S);
     rows().member.rows.push({ id: "m3", userId: C, serverId: S, role: "GUEST" });
     const carol = await first("carol");
     await carol.engine.requestJoin(groupId!);
     leaveServer(B);
     const before = commitCount();
+    await approve(alice.engine, groupId!, C);
     expect((await alice.engine.admitPending(groupId!)).added).toEqual([carol.deviceId]);
     expect(commitCount()).toBe(before + 2);
     expect(rows().e2eeWelcome.rows.map((w) => w.deviceId)).toEqual([carol.deviceId]);
@@ -417,6 +418,7 @@ describe("the engine under these rules", () => {
     await carol.engine.requestJoin(groupId);
     // Two seats left for two people: bob's two devices would take carol's
     fillTo(groupId, MAX_GROUP_DEVICES - 2);
+    await approve(alice.engine, groupId, B, C);
     expect((await alice.engine.admitPending(groupId)).added).toHaveLength(2);
     const users = rows().e2eeGroupMember.rows.filter((r) => r.groupId === groupId).map((r) => r.userId);
     expect(users.filter((u) => u === B)).toHaveLength(1);
@@ -467,7 +469,7 @@ describe("the engine under these rules", () => {
   it("holds a member's message while a revoked device they never saw is in the tree, and sends it once an admin's took it out", async () => {
     const alice = await first("alice");
     const bob = await first("bob");
-    const { groupId } = await alice.engine.channels.open(S, { members: [A, B] });
+    const { groupId } = await openApproved(alice.engine, S, [A, B]);
     await bob.engine.channels.open(S);
     const phone = await further("alice", alice.engine);
     await alice.engine.addDevices(groupId!, A);
@@ -476,9 +478,10 @@ describe("the engine under these rules", () => {
     await alice.engine.revokeDevice(phone.deviceId);
 
     const before = commitCount();
+    const stored = rows().e2eeMessage.rows.length;
     expect(await bob.engine.send(groupId!, bytes("later"))).toMatchObject({ queued: true });
     expect(commitCount()).toBe(before);
-    expect(rows().e2eeMessage.rows).toHaveLength(0);
+    expect(rows().e2eeMessage.rows).toHaveLength(stored);
     await alice.engine.receive(groupId!);
     await bob.engine.receive(groupId!);
     expect((await alice.engine.receive(groupId!)).map((m) => str(m.plaintext))).toContain("later");

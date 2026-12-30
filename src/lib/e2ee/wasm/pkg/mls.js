@@ -366,6 +366,32 @@ export class Mls {
         }
     }
     /**
+     * The leaves of the group's tree (two frames each, see `put_leaf`): the device a leaf's credential names is only a name, and
+     * the key says whether it is that device.
+     * @param {Uint8Array | number[]} group_id
+     * @returns {Uint8Array}
+     */
+    leaves(group_id) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const ptr0 = passArray8ToWasm0(group_id, wasm.__wbindgen_export3);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.mls_leaves(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            if (r3) {
+                throw takeFromExternrefTable0(r2);
+            }
+            var v2 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+            return v2;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * The identities (device ids) in the group, one frame each.
      * @param {Uint8Array | number[]} group_id
      * @returns {Uint8Array}

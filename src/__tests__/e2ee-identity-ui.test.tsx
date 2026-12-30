@@ -227,6 +227,9 @@ describe("the device that approves", () => {
   });
 });
 
+/** The person's own identity in its short form, above the list. */
+const people = { mine: async () => "11111 22222 33333 44444" };
+
 describe("the list of the person's devices", () => {
   const two = [
     { deviceId: "aaaaaaaa-1111", addedAt: "2026-12-01T10:00:00.000Z", current: true },
@@ -236,7 +239,7 @@ describe("the list of the person's devices", () => {
   it("asks before it removes, keeps the device when told to, and says what could not be done", async () => {
     const revokeDevice = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ pending: 1 });
     const devices = vi.fn().mockResolvedValueOnce(two).mockResolvedValueOnce(two).mockResolvedValue(two.slice(0, 1));
-    show(<DeviceList client={{ devices, revokeDevice }} refresh={0} />);
+    show(<DeviceList client={{ devices, revokeDevice, people }} refresh={0} />);
     await flush();
     await click(button(dictionary.en.e2ee.devicesRemove));
     expect(document.activeElement).toBe(button(dictionary.en.e2ee.devicesConfirm));
@@ -259,7 +262,7 @@ describe("the list of the person's devices", () => {
 
   it("says the list could not be read, in Swedish too, and reads it again when asked", async () => {
     const devices = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(two);
-    show(<DeviceList client={{ devices, revokeDevice: vi.fn() }} refresh={0} />, "sv");
+    show(<DeviceList client={{ devices, revokeDevice: vi.fn(), people }} refresh={0} />, "sv");
     await flush();
     expect(document.querySelector("[role=alert]")?.textContent).toBe(dictionary.sv.e2ee.devicesReadFailed);
     await click(button(dictionary.sv.e2ee.devicesTryAgain));

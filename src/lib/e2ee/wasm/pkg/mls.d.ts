@@ -54,6 +54,11 @@ export class Mls {
      */
     key_packages(count: number, last_resort: boolean): Uint8Array;
     /**
+     * The leaves of the group's tree (two frames each, see `put_leaf`): the device a leaf's credential names is only a name, and
+     * the key says whether it is that device.
+     */
+    leaves(group_id: Uint8Array | number[]): Uint8Array;
+    /**
      * The identities (device ids) in the group, one frame each.
      */
     members(group_id: Uint8Array | number[]): Uint8Array;
@@ -102,6 +107,7 @@ export interface InitOutput {
     readonly mls_inspect_key_package: (a: number, b: number, c: number, d: number) => void;
     readonly mls_join: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly mls_key_packages: (a: number, b: number, c: number, d: number) => void;
+    readonly mls_leaves: (a: number, b: number, c: number, d: number) => void;
     readonly mls_members: (a: number, b: number, c: number, d: number) => void;
     readonly mls_merge_pending: (a: number, b: number, c: number, d: number) => void;
     readonly mls_merge_staged: (a: number, b: number) => void;

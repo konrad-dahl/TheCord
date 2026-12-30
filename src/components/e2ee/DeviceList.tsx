@@ -24,6 +24,19 @@ export default function DeviceList({ client, refresh }: { client: DevicesClient;
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const heading = useRef<HTMLHeadingElement>(null);
   const kept = useRef<string | null>(null);
+  const [identity, setIdentity] = useState<string | null>(null);
+
+  // What the person reads out to whoever lets them into a server
+  useEffect(() => {
+    let current = true;
+    client.people.mine().then(
+      (mine) => current && setIdentity(mine),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [client]);
 
   useEffect(() => {
     let current = true;
@@ -74,6 +87,15 @@ export default function DeviceList({ client, refresh }: { client: DevicesClient;
 
   return (
     <div className="factor-form" data-device-list>
+      {identity && (
+        <>
+          <h3 className="settings-subheading">{t.letIn.mine}</h3>
+          <p className="settings-lead">{t.letIn.mineLead}</p>
+          <p className="e2ee-digits" data-own-identity>
+            <code>{identity}</code>
+          </p>
+        </>
+      )}
       <h3 className="settings-subheading" ref={heading} tabIndex={-1}>
         {s.devicesTitle}
       </h3>

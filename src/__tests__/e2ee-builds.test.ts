@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { people, session, type Who } from "./e2ee-helpers";
-import { loadModule, newBrowser, provision, type Browser } from "./e2ee-browser-fakes";
+import { loadModule, newBrowser, provision, type Browser, openApproved } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
 import { E2eeApi } from "@/lib/e2ee/api";
 import { compareBuild, type BuildPin } from "@/lib/e2ee/builds";
@@ -57,7 +57,7 @@ async function world() {
   const b = await device("bob");
   const c = await device("carol");
   for (const d of [a, b, c]) await provision(d);
-  const { groupId } = await a.channels.open(S, { members: [A, B, C] });
+  const { groupId } = await openApproved(a, S, [A, B, C]);
   await b.channels.open(S);
   await c.channels.open(S);
   return { a, b, c, groupId: groupId! };

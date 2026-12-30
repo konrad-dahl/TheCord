@@ -185,6 +185,7 @@ export function createFakeE2eeDb() {
     e2eeEnrolment: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), answer: null, approvedAt: null, createdAt: now() }) }),
     passkey: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), prfEnabled: false }) }),
     member: table({ unique: [["id"], ["userId", "serverId"]], defaults: () => ({ id: randomUUID(), role: "GUEST" }) }),
+    joinRequest: table({ unique: [["id"], ["serverId", "userId"]], defaults: () => ({ id: randomUUID(), status: "PENDING", createdAt: now() }) }),
     // What a send to a server's group is checked against: whether the server is read-only, and who is timed out in it
     server: table({ unique: [["id"]], defaults: () => ({ isRestricted: false }) }),
     timeout: table({ unique: [["serverId", "userId"]], defaults: () => ({ reason: "" }) }),
@@ -245,7 +246,7 @@ export function createFakeE2eeDb() {
   function dump(): string {
     const lines: string[] = [];
     for (const [name, t] of Object.entries(tables)) {
-      if (name === "member" || name === "passkey" || name === "conversation" || name === "channel" || name === "channelMember" || name === "notificationSetting" || name === "server" || name === "timeout") continue; // the existing table of server memberships, which is not part of this store
+      if (name === "member" || name === "passkey" || name === "conversation" || name === "channel" || name === "channelMember" || name === "notificationSetting" || name === "server" || name === "timeout" || name === "joinRequest") continue; // the existing table of server memberships, which is not part of this store
       for (const row of t.rows) {
         lines.push(Object.values(row).map((v) => (Buffer.isBuffer(v) ? v.toString("hex") : v instanceof Date ? v.toISOString() : String(v))).join("\t"));
       }

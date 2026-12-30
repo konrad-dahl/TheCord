@@ -13,7 +13,7 @@ type Card =
   | { state: "error" }
   | { state: "invalid" }
   | { state: "banned"; serverName: string; reason: string }
-  | { state: "pending"; serverName: string }
+  | { state: "pending"; serverName: string; encrypted?: boolean }
   | { state: "ok"; serverId: string; serverName: string; memberCount: number; needsApproval: boolean; sealed?: boolean };
 
 /**
@@ -116,7 +116,7 @@ export default function InviteRedeem() {
       } else if (data.outcome === "pending") {
         // A sealed server answers no name: the one the card was opened with is the name
         const known = card.secret === secret && card.value.state === "ok" ? card.value.serverName : "";
-        setCard({ secret, value: { state: "pending", serverName: String(data.serverName || known) } });
+        setCard({ secret, value: { state: "pending", serverName: String(data.serverName || known), encrypted: data.encrypted === true } });
       } else if (data.outcome === "banned") {
         setCard({ secret, value: { state: "banned", serverName: String(data.serverName ?? ""), reason: String(data.reason ?? "") } });
       } else {
@@ -201,7 +201,17 @@ export default function InviteRedeem() {
           </span>
           <h1 className="state-title">{t.invite.pendingTitle}</h1>
           <p className="state-text">{t.invite.pendingText(nameOf(shown.serverName))}</p>
-          {home}
+          {/* They are let in by their identity (lib/e2ee/admission.ts), which a person in no server may not have set up */}
+          {shown.encrypted ? (
+            <>
+              <p className="state-text">{t.invite.pendingIdentity}</p>
+              <Link href={pathTo(lang, "messages")} className="btn">
+                {t.invite.pendingOpen}
+              </Link>
+            </>
+          ) : (
+            home
+          )}
         </div>
       </div>
     );

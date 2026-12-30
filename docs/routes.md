@@ -103,7 +103,7 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | PUT | `/api/e2ee/self-group` | Records the group of the caller's own devices, once. |
 | GET | `/api/e2ee/servers/[serverId]/groups` | The open groups of a server the caller may ask to join, for a person who is a member of it: { groups: [{ groupId, channelId, epoch }] }, the group of the whole server (`channelId: null`, the oldest one) and the group of each private channel the caller is listed on. |
 | GET | `/api/e2ee/users/[userId]/devices` | The live devices, with their certificates, of a person who shares a server with the caller (or is the caller): { devices: [{ deviceId, certificate }] }. |
-| GET | `/api/e2ee/users/[userId]/key-log` | A person's key log in order, from the entry after `after` (default 0), for the person and for those who share a server with them: { entries: [{ seq, prevHash, entry, hash, createdAt }], hasMore }. |
+| GET | `/api/e2ee/users/[userId]/key-log` | A person's key log in order, from the entry after `after` (default 0), for the person, for those who share a server with them and for the owner and the moderators of a server they ask to join: { entries: [{ seq, prevHash, entry, hash, createdAt }], hasMore }. |
 | POST | `/api/e2ee/users/[userId]/key-packages/claim` | Takes one key package for each live device of a person who shares a server with the caller (or is the caller), to add those devices to a group. |
 | GET | `/api/e2ee/welcomes` | The welcomes waiting for one of the caller's devices, oldest first: { welcomes: [{ id, groupId, epoch, welcome, createdAt }] }. |
 | DELETE | `/api/e2ee/welcomes/[id]` | The device the welcome is for has joined with it and is done with it. |

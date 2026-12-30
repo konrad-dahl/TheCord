@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeSwitchedDb } from "./fake-switched-db";
 import { call, people, session, type Who } from "./e2ee-helpers";
-import { loadModule, newBrowser, provision, type Browser } from "./e2ee-browser-fakes";
+import { loadModule, newBrowser, provision, type Browser, openApproved } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
 import { E2eeApi, type Fetch } from "@/lib/e2ee/api";
 import { E2eeEngine as Engine, type E2eeEngine } from "@/lib/e2ee/engine";
@@ -135,7 +135,7 @@ async function switched() {
   const bob = await device("bob");
   const carol = await device("carol");
   for (const engine of [alice, bob, carol]) await provision(engine);
-  const { groupId } = await alice.channels.open(S, { members: [A, B, C] });
+  const { groupId } = await openApproved(alice, S, [A, B, C]);
   await bob.channels.open(S);
   await carol.channels.open(S);
   await alice.names.createKey(S);
@@ -231,7 +231,7 @@ describe("a server switched to end-to-end encryption", () => {
 
     // The owner opens the server later, on a page that has seen none of it
     const alice = await device("alice");
-    await alice.channels.open(S, { members: [A, B] });
+    await openApproved(alice, S, [A, B]);
     await renew(alice, groupId);
     expect(versions()).toEqual([2, 2, 2]);
     await bob.names.receiveKeys(groupId, S);

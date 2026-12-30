@@ -123,6 +123,14 @@ async function create(): Promise<{ serverId: string; general: string }> {
   return { serverId, general: db.current.tables.channel.rows.find((c) => c.serverId === serverId)!.id };
 }
 
+/** Alice lets Bob in, as her press does: the decision, his devices, and the name key for them. */
+async function letBobIn(serverId: string) {
+  const alice = await engineFor("alice");
+  const [bob] = await alice.people.waiting(serverId, { members: [A.id, B.id] });
+  await alice.people.approve(serverId, B.id, bob.key!);
+  expect(await alice.people.carryOut(serverId, B.id)).toEqual({ inside: true });
+}
+
 const serverRow = () => db.current.servers[0];
 const channelRows = () => db.current.tables.channel.rows;
 const onWire = (bytes: Buffer | null | undefined) => (bytes ? Buffer.from(bytes).toString("base64url") : null);
@@ -276,6 +284,7 @@ describe("a server made while the encryption is on", () => {
     expect(title()).toBe(SERVER_NAME);
     await close();
 
+    await letBobIn(serverRow().id);
     // The member's page takes the key from the group and draws both names
     const closeBob = await mount("bob");
     await settle(() => title() === SERVER_NAME && listed().join() === "general", "the member's names");
@@ -305,6 +314,7 @@ describe("a server made while the encryption is on", () => {
     await settle(() => router.refresh.mock.calls.length > 0, "the switch");
     expectSealed();
     await again();
+    await letBobIn(serverRow().id);
 
     await mount("bob");
     await settle(() => title() === SERVER_NAME && listed().join() === "general", "the member's names");

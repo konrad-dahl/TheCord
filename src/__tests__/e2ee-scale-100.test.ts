@@ -9,7 +9,7 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { people, session, type Who } from "./e2ee-helpers";
-import { newBrowser, openTab, provision } from "./e2ee-browser-fakes";
+import { newBrowser, openTab, provision, openApproved } from "./e2ee-browser-fakes";
 import { resetLimits } from "@/lib/limits";
 import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
 import { readServerGroup } from "@/lib/server-read";
@@ -112,7 +112,7 @@ beforeAll(async () => {
     });
   }
   const owner = pages[0];
-  owner.groupId = (await owner.engine.channels.open(SERVER, { members: [...new Set(pages.map((p) => p.userId))] })).groupId!;
+  owner.groupId = (await openApproved(owner.engine, SERVER, [...new Set(pages.map((p) => p.userId))])).groupId!;
   for (const page of pages.slice(1)) page.groupId = (await page.engine.channels.open(SERVER)).groupId!;
   await owner.engine.names.createKey(SERVER);
   await owner.engine.names.publishKey(owner.groupId, SERVER);

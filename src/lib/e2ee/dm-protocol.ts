@@ -66,7 +66,18 @@ export type Body =
   | { k: "nkey"; server: string; v: number; key: string; ts: number }
   // The build a client runs (builds.ts): the sequence and hash of the manifest its service worker pinned and a hash of the key that
   // signed it, sent into a server's group so the other members' clients can compare it with their own.
-  | { k: "build"; seq: number; hash: string; key: string; ts: number };
+  | { k: "build"; seq: number; hash: string; key: string; ts: number }
+  // Who an owner or a moderator has let into a server's group (admission.ts): each person with the identity key it was decided for,
+  // and the epoch of the group it was decided in.
+  | { k: "admit"; server: string; epoch: number; people: AdmittedPerson[]; ts: number };
+
+/** A person and the identity key (base64url, 32 bytes) they were let in with. */
+export interface AdmittedPerson {
+  user: string;
+  key: string;
+}
+/** The people one `admit` message names; more go in further messages. */
+export const MAX_ADMITTED = 150;
 
 /** One encrypted piece of a history bundle: the id of the blob that holds it and its size. */
 export interface HistoryPiece {
@@ -143,6 +154,11 @@ function digest(value: unknown, what: string): string {
   if (typeof value !== "string" || !/^sha384-[A-Za-z0-9+/]{64}$/.test(value)) return fail(`${what} is not a sha384 hash`);
   return value;
 }
+/** An id of a row on the server. */
+function rowId(value: unknown, what: string): string {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(value)) return fail(`${what} is out of range`);
+  return value;
+}
 function channelOf(value: unknown): { ch?: string } {
   if (value === undefined) return {};
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(value)) return fail("a channel id out of range");
@@ -211,6 +227,18 @@ export function parseBody(value: unknown): Body {
       const seq = value.seq;
       if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0 || seq > 2 ** 42) return fail("a build sequence out of range");
       return { k: "build", seq: seq as number, hash: digest(value.hash, "a build hash"), key: digest(value.key, "a build key hash"), ts: time(value.ts) };
+    }
+    case "admit": {
+      const epoch = value.epoch;
+      if (typeof epoch !== "number" || !Number.isSafeInteger(epoch) || epoch < 0) return fail("an epoch out of range");
+      if (!Array.isArray(value.people) || value.people.length < 1 || value.people.length > MAX_ADMITTED) return fail("nobody is let in, or too many at once");
+      const people = value.people.map((person: unknown): AdmittedPerson => {
+        if (!isObject(person)) return fail("a person is not an object");
+        const key = person.key;
+        if (typeof key !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(key)) return fail("an identity key is not 32 bytes");
+        return { user: rowId(person.user, "a person's id"), key };
+      });
+      return { k: "admit", server: rowId(value.server, "a server id"), epoch, people, ts: time(value.ts) };
     }
     default:
       return fail("an unknown kind of message");

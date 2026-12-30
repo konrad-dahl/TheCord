@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { people, session, type Who } from "./e2ee-helpers";
-import { loadModule, newBrowser, provision, type Browser } from "./e2ee-browser-fakes";
+import { loadModule, newBrowser, provision, type Browser, letIn } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
 import EncryptedServerWorkspace from "@/components/chat/EncryptedServerWorkspace";
 import { PanelTrack } from "@/components/chat/Panels";
@@ -248,7 +248,7 @@ async function grouped() {
   const alice = await engineFor("alice", browsers.get("alice")!);
   await alice.open();
   const { groupId } = await alice.createGroup(S);
-  await alice.addDevices(groupId, B.id);
+  await letIn(alice, groupId, B.id);
   CHANNELS = Object.keys(NAMES).map((id, position) => ({ id, name: NAMES[id], position, topic: null, isPrivate: false, kind: "TEXT", serverId: S, createdAt: "2026-12-14T09:00:00.000Z" }));
   for (const c of CHANNELS) db.current.tables.channel.rows.push({ id: c.id, serverId: S, name: c.name, isPrivate: false });
   // Bob's device, the one a rigged client is: in the group, with no page of its own

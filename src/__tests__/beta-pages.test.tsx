@@ -10,7 +10,7 @@ import { dictionary, type Lang } from "@/i18n/dictionary";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const session = vi.hoisted(() => ({ state: { user: null, betaClosed: false } as { user: unknown; betaClosed: boolean }, clerkSession: false }));
+const session = vi.hoisted(() => ({ state: { user: null, betaClosed: false } as { user: unknown; betaClosed: boolean; turnedAway?: unknown }, clerkSession: false }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }), redirect: vi.fn((to: string) => { throw new Error(`redirect:${to}`); }) }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 // Clerk's own components: the sign-in button wraps whatever it is given, the way the real one does
@@ -31,6 +31,9 @@ vi.mock("@/lib/auth", () => ({
   redirectToSignIn: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+vi.mock("@/lib/second-factor/store", () => ({ factorStatus: async () => ({ totp: true, passkeys: 0, backupCodesLeft: 10 }) }));
+const barrier = vi.hoisted(() => ({ shown: null as unknown }));
+vi.mock("@/site/pages/SecondFactorBarrier", () => ({ secondFactorBarrier: async () => barrier.shown }));
 // The pages run on Clerk here: the demo login is a constant fixed when the module loads, and the tests run on it by default
 vi.mock("@/lib/auth-mode", () => ({ isDemoAuth: false, DEMO_SIGNED_OUT: "signed-out" }));
 
@@ -41,6 +44,8 @@ import BetaClosedScreen from "@/site/pages/BetaClosedScreen";
 import HomePage from "@/site/pages/HomePage";
 import Landing from "@/site/pages/Landing";
 import InvitePage from "@/site/pages/InvitePage";
+import OwnDataScreen from "@/site/pages/OwnDataScreen";
+import SettingsPage from "@/site/pages/SettingsPage";
 import { pathTo } from "@/site/routes";
 
 const langs: Lang[] = ["sv", "en"];
@@ -50,6 +55,7 @@ const count = (html: string, pattern: RegExp) => html.match(pattern)?.length ?? 
 beforeEach(() => {
   session.state = { user: null, betaClosed: false };
   session.clerkSession = false;
+  barrier.shown = null;
   vi.stubEnv("NEXT_PUBLIC_AUTH_MODE", "clerk");
   vi.stubEnv("BETA_CLOSED", "true");
 });
@@ -155,6 +161,40 @@ describe("the plain screen for a signed-in person who is not a tester", () => {
 
   it("is the same component the pages render", () => {
     expect(markup("sv", <BetaClosedScreen lang="sv" />)).toContain(dictionary.sv.landing.beta.closedText);
+  });
+});
+
+describe("a tester who was taken off the list and has an account", () => {
+  const account = { id: "u1", email: "anna@example.test" };
+  beforeEach(() => {
+    session.state = { user: null, betaClosed: true, turnedAway: account };
+    session.clerkSession = true;
+  });
+
+  it.each(langs)("is shown the way to their data on the start, about and invite pages in %s, and a stranger is not", async (lang) => {
+    const t = dictionary[lang].landing.beta;
+    for (const page of [await HomePage({ lang }), await AboutPage({ lang }), await InvitePage({ lang })]) {
+      const html = markup(lang, page);
+      expect(html).toContain(t.closedDataLink);
+      expect(html).toContain(`href="${pathTo(lang, "settings")}"`);
+    }
+    session.state = { user: null, betaClosed: true };
+    expect(markup(lang, await HomePage({ lang }))).not.toContain(t.closedDataLink);
+  });
+
+  it.each(langs)("gets the export and both deletions on the settings address in %s, and no other setting", async (lang) => {
+    const page = (await SettingsPage({ lang })) as ReactElement<Parameters<typeof OwnDataScreen>[0]>;
+    expect(page.type).toBe(OwnDataScreen);
+    const html = markup(lang, await OwnDataScreen(page.props));
+    const t = dictionary[lang].settings;
+    for (const text of [t.offListLead, t.exportButton, t.deleteDataButton, t.deleteButton]) expect(html).toContain(text);
+    expect(html).toContain("sign-out");
+    expect(html).not.toContain(t.profileTitle);
+  });
+
+  it("is asked for the second factor there first", async () => {
+    barrier.shown = <p>second factor</p>;
+    expect(markup("en", (await SettingsPage({ lang: "en" })) as ReactElement)).toBe("<p>second factor</p>");
   });
 });
 

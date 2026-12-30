@@ -35,7 +35,7 @@ const bodySchema = z.discriminatedUnion("method", [
  * that gets a person in, and the lock after the fifth wrong code, are written to the security log and mailed (in the store).
  */
 export const POST = guardMutation(withKeyCheck(async function POST(request: NextRequest) {
-  const { user, session, hasFactor, refusal } = await getFactorUser(request.headers, { unproven: true });
+  const { user, session, hasFactor, refusal } = await getFactorUser(request.headers, { unproven: true, ownData: true });
   if (refusal) return refusal;
   if (!user) return unauthorized();
   if (!hasFactor) return NextResponse.json({ error: "no_factor" }, { status: 409 });

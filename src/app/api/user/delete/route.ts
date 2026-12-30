@@ -19,12 +19,13 @@ import { ownerRefusal, removeUserData } from "@/lib/account-delete";
  * 502 `sign_in_not_deleted`), the data is gone and only the sign-in is left: the person signs in again and deletes it once
  * more. (Direction 2: Clerk → DB via webhook on `user.deleted`, not yet implemented.)
  *
- * Open to a person who has not accepted the current terms: it reads the user with getVerifiedUser. It needs a proof of the
+ * Open to a person who has not accepted the current terms, and to one the closed beta turned away (`ownData`): it reads
+ * the user with getVerifiedUser. It needs a proof of the
  * second factor younger than ten minutes (403 `reverification_required`, which the client answers with its prompt and a
  * retry) and refuses a session whose token carries an `act` claim (403 `impersonation_refused`).
  */
 export const DELETE = guardMutation(async function DELETE(request: NextRequest) {
-  const { user, refusal } = await getVerifiedUser(request.headers);
+  const { user, refusal } = await getVerifiedUser(request.headers, { ownData: true });
   if (refusal) return refusal;
 
   if (!user) {

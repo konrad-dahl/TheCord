@@ -17,11 +17,11 @@ import { ownerRefusal, removeUserData } from "@/lib/account-delete";
  * The session the request came in on is ended at Clerk once the rows are gone. The page signs out on its own too, but the
  * chat origin has no Clerk to do that with. A session Clerk could not end is logged and the deletion stands.
  *
- * The same gates as the other deletion: open before the terms, a proof of the second factor younger than ten minutes, and
+ * The same gates as the other deletion: open before the terms and to a person the closed beta turned away, a proof of the second factor younger than ten minutes, and
  * no impersonated session.
  */
 export const DELETE = guardMutation(async function DELETE(request: NextRequest) {
-  const { user, refusal } = await getVerifiedUser(request.headers);
+  const { user, refusal } = await getVerifiedUser(request.headers, { ownData: true });
   if (refusal) return refusal;
 
   if (!user) {

@@ -464,11 +464,26 @@ describe("the pages", () => {
 // ---- the closed beta ---------------------------------------------------------------------------------------------------
 
 // BETA_CLOSED (src/lib/beta.ts) comes before the second factor: a signed-in person who is not a tester is 403 beta_closed on every
-// route, whatever their factor and proof, and nothing of the data is read. Every route of the table above is walked, and
-// the ones the table leaves out because they are the factor's own are walked too: those are refused as well.
+// route but the ones below, whatever their factor and proof, and nothing of the data is read. Every route of the table above is
+// walked, and the ones the table leaves out because they are the factor's own are walked too.
 describe("the closed beta", () => {
   // The routes that read no person have no tester to turn away (the media server's webhook proves itself by its signature)
-  const everyRoute = entries.filter((e) => e.path !== "/api/health" && e.path !== "/api/waitlist" && e.path !== "/api/voice/webhook");
+  const readsAPerson = entries.filter((e) => e.path !== "/api/health" && e.path !== "/api/waitlist" && e.path !== "/api/voice/webhook");
+  /** What stays open to a person who has an account and is off the list: their data, and the second factor it asks for. */
+  const OWN_DATA = [
+    "DELETE /api/user/data",
+    "DELETE /api/user/delete",
+    "GET /api/user/export",
+    "POST /api/user/second-factor/passkeys/authenticate/options",
+    "POST /api/user/second-factor/passkeys/register/options",
+    "POST /api/user/second-factor/passkeys/register/verify",
+    "POST /api/user/second-factor/totp/confirm",
+    "POST /api/user/second-factor/totp/setup",
+    "POST /api/user/second-factor/verify",
+  ];
+  const ownData = readsAPerson.filter((e) => OWN_DATA.includes(e.name));
+  const everyRoute = readsAPerson.filter((e) => !OWN_DATA.includes(e.name));
+  const gatedForTesters = gated.filter((e) => !OWN_DATA.includes(e.name));
   const asPerson = (email: string) => {
     session.person = { ...person(), email };
   };
@@ -481,8 +496,19 @@ describe("the closed beta", () => {
   });
 
   it("walks every route, the factor's own and the uploads included", () => {
-    expect(everyRoute.length).toBeGreaterThan(gated.length);
-    expect(everyRoute.map((e) => e.path)).toEqual(expect.arrayContaining(["/api/user/avatar", "/api/user/second-factor/verify", "/api/me/stream", "/api/servers/[id]/stream"]));
+    expect(ownData.map((e) => e.name).sort()).toEqual([...OWN_DATA].sort());
+    expect(everyRoute.length).toBeGreaterThan(gatedForTesters.length);
+    expect(everyRoute.map((e) => e.path)).toEqual(expect.arrayContaining(["/api/user/avatar", "/api/user/second-factor/totp/disable", "/api/me/stream", "/api/servers/[id]/stream"]));
+  });
+
+  it.each(ownData.map((e) => [e.name, e] as const))("%s: a person off the list who has an account is not turned away", async (_name, entry) => {
+    const outcome = await run(entry, cookieHeader(null));
+    expect(outcome.body.error).not.toBe("beta_closed");
+  });
+
+  it.each(ownData.filter((e) => e.path in NOT_GATED === false).map((e) => [e.name, e] as const))("%s: a person off the list still has to show the second factor", async (_name, entry) => {
+    giveFactor();
+    expect((await run(entry, cookieHeader(null))).body).toEqual({ error: "second_factor_required", step: "verify" });
   });
 
   it.each(everyRoute.map((e) => [e.name, e] as const))("%s: a person who is not a tester is 403 beta_closed, before any data", async (_name, entry) => {
@@ -500,13 +526,13 @@ describe("the closed beta", () => {
     expect(outcome.status).toBe(403);
   });
 
-  it.each(gated.map((e) => [e.name, e] as const))("%s: a tester by address, in any case, is let on to the second factor", async (_name, entry) => {
+  it.each(gatedForTesters.map((e) => [e.name, e] as const))("%s: a tester by address, in any case, is let on to the second factor", async (_name, entry) => {
     asPerson("Tester@EXAMPLE.test");
     const outcome = await run(entry, cookieHeader(null));
     expect(outcome.body).toEqual({ error: "second_factor_required", step: "enrol" });
   });
 
-  it.each(gated.map((e) => [e.name, e] as const))("%s: a tester by domain, in any case, is let on to the data with a proof", async (_name, entry) => {
+  it.each(gatedForTesters.map((e) => [e.name, e] as const))("%s: a tester by domain, in any case, is let on to the data with a proof", async (_name, entry) => {
     asPerson("proof-1@KonradSystems.SE");
     giveFactor();
     const outcome = await run(entry, cookieHeader(proofOf()));

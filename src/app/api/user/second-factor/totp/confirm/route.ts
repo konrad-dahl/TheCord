@@ -18,7 +18,7 @@ import { guardMutation } from "@/lib/same-origin";
  * (lib/second-factor/events.ts). A wrong code writes nothing here.
  */
 export const POST = guardMutation(withKeyCheck(async function POST(request: NextRequest) {
-  const { user, session, hasFactor, refusal } = await getFactorUser(request.headers);
+  const { user, session, hasFactor, refusal } = await getFactorUser(request.headers, { ownData: true });
   if (refusal) return refusal;
   if (!user) return unauthorized();
   // The first factor has no earlier one to prove

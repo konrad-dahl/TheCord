@@ -13,7 +13,7 @@ import { guardMutation } from "@/lib/same-origin";
  * so it is open to a session that has no proof yet. 409 when the person has no passkey.
  */
 export const POST = guardMutation(withKeyCheck(async function POST(request: NextRequest) {
-  const { user, refusal } = await getFactorUser(request.headers, { unproven: true });
+  const { user, refusal } = await getFactorUser(request.headers, { unproven: true, ownData: true });
   if (refusal) return refusal;
   if (!user) return unauthorized();
 

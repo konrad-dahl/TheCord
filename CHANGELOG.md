@@ -18,6 +18,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- A tester who is taken off the list while the beta is closed can still download their data and delete it, from the settings address.
 - The data export also holds your devices, the names of your passkeys, the addresses push alerts go to and the invites you made.
 - The five starter pictures are no longer served or part of the signed build, four database indexes that repeated a unique key are gone, and a live event is written once however many connections it goes to.
 - An edit of an encrypted message that is sent again no longer takes a newer edit back.

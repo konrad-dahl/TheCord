@@ -17,10 +17,10 @@ import type { Lang } from "@/i18n/dictionary";
  */
 export default async function InvitePage({ lang }: { lang: Lang }) {
   const headersList = await headers();
-  const { user, betaClosed } = await getSessionState(headersList);
+  const { user, betaClosed, turnedAway } = await getSessionState(headersList);
 
   // A person Clerk signed in who is not a tester (BETA_CLOSED, src/lib/beta.ts) gets the plain screen, never the invite
-  if (betaClosed) return <BetaClosedScreen lang={lang} />;
+  if (betaClosed) return <BetaClosedScreen lang={lang} hasData={Boolean(turnedAway)} />;
   if (!user) return <InviteSignIn closed={isBetaClosed() && !betaExempt()} />;
 
   // The second factor comes before the terms: a session that has not shown it sees the check, not the page

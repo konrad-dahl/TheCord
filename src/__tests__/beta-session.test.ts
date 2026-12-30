@@ -61,14 +61,15 @@ describe("a stranger the store refused", () => {
 describe("a stranger who has an account already", () => {
   it("is turned away by the address on it, and a tester is not", async () => {
     kit.result = row("stranger@example.test");
-    expect(await getSessionState(headers)).toEqual({ user: null, betaClosed: true });
+    expect(await getSessionState(headers)).toEqual({ user: null, betaClosed: true, turnedAway: row("stranger@example.test") });
+    expect(await getAuthenticatedUser(headers)).toBeNull();
     kit.result = row("ANNA@example.se");
     expect(await getSessionState(headers)).toMatchObject({ betaClosed: false, user: { id: "u1" } });
   });
 
   it("is turned away on a route outside the proxy as well", async () => {
     kit.result = row("stranger@example.test");
-    expect(await getSessionState(headers, { outsideProxy: true })).toEqual({ user: null, betaClosed: true });
+    expect(await getSessionState(headers, { outsideProxy: true })).toMatchObject({ user: null, betaClosed: true });
   });
 });
 

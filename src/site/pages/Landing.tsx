@@ -19,7 +19,7 @@ const roles = ["OWNER", "MODERATOR", "GUEST"] as const;
  * `refused` is a Clerk session the app could not connect to an account; the page then says so and offers a sign-out.
  * `closed` is the closed beta (BETA_CLOSED, src/lib/beta.ts): a visitor then gets the banner and the newsletter sign-up with a
  * small tester sign-in link and no other way into Clerk, and `turnedAway` is a signed-in person who is not a tester, who gets the
- * plain screen with a sign-out button in place of the page.
+ * plain screen with a sign-out button in place of the page; `hasData` says that this person has an account.
  */
 export default function Landing({
   lang,
@@ -27,17 +27,19 @@ export default function Landing({
   refused,
   closed = false,
   turnedAway = false,
+  hasData = false,
 }: {
   lang: Lang;
   signedIn: boolean;
   refused: boolean;
   closed?: boolean;
   turnedAway?: boolean;
+  hasData?: boolean;
 }) {
   const { t } = getT(lang);
   const { steps, abilities } = t.landing;
 
-  if (turnedAway) return <BetaClosedScreen lang={lang} />;
+  if (turnedAway) return <BetaClosedScreen lang={lang} hasData={hasData} />;
   const visitorClosed = closed && !signedIn && !refused;
 
   return (

@@ -34,7 +34,7 @@ const bodySchema = z.object({
  * person is collected with what follows it into one mail.
  */
 export const POST = guardMutation(withKeyCheck(async function POST(request: NextRequest) {
-  const { user, session, hasFactor, refusal } = await getFactorUser(request.headers);
+  const { user, session, hasFactor, refusal } = await getFactorUser(request.headers, { ownData: true });
   if (refusal) return refusal;
   if (!user) return unauthorized();
   const stale = hasFactor ? await requireFreshProof(user, request.headers) : null;

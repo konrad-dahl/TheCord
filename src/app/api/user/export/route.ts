@@ -41,7 +41,7 @@ import { encryptedConversationsExport } from "@/lib/e2ee-server/export";
  * session ended, a step-up used; no id of a browser and no address), the person's devices for end-to-end encryption (the id, when
  * it was added and when it was removed), their passkeys (the name and when it was added and last used; no key), the addresses
  * push alerts are sent to (not the keys that encrypt them) and the invites the person made (the server, the times and the uses;
- * not the token, which still lets people in while the invite lasts), and stays open to a person who has not accepted the current terms: it reads the user with getVerifiedUser (the second factor still applies).
+ * not the token, which still lets people in while the invite lasts), and stays open to a person who has not accepted the current terms: it reads the user with getVerifiedUser (the second factor still applies). It is open to a person the closed beta turned away too (`ownData`).
  *
  * The file holds everything the person wrote, so it asks what the deletions ask: a proof of the second factor younger than
  * ten minutes (403 `reverification_required`, which the client answers with its prompt and a retry), and no impersonated
@@ -55,7 +55,7 @@ const serverText = (server: { name: string; nameSealed?: Uint8Array | null }) =>
 const channelText = (channel: { name: string; nameSealed?: Uint8Array | null }) => (channel.nameSealed ? SEALED_CHANNEL_TEXT : channel.name);
 
 export async function GET(request: NextRequest) {
-  const { user, refusal } = await getVerifiedUser(request.headers);
+  const { user, refusal } = await getVerifiedUser(request.headers, { ownData: true });
   if (refusal) return refusal;
 
   if (!user) {

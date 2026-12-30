@@ -165,10 +165,15 @@ export async function getAuthenticatedUser(headers: Headers, options: SessionOpt
   return (await resolveUser(headers, options)).user;
 }
 
-/** Who the request is: the user, or null with `betaClosed` when the closed beta turned a signed-in person away. */
+/**
+ * Who the request is: the user, or null with `betaClosed` when the closed beta turned a signed-in person away. A person who
+ * is turned away and has an account (they were a tester, and were taken off the list) is in `turnedAway`: what is in it stays
+ * theirs to download and delete, and nothing else reads that field.
+ */
 export interface SessionState {
   user: User | null;
   betaClosed: boolean;
+  turnedAway?: User;
 }
 
 /**
@@ -191,7 +196,7 @@ async function resolveUser(headers: Headers, options: SessionOptions): Promise<S
   }
   // An account that exists (a tester's from before, or one made while the beta was open) is held to the list as well, by the
   // address Clerk last reported as verified (session-sync copies it at the first request of every session)
-  if (user && isBetaRefused(user.email)) return { user: null, betaClosed: true };
+  if (user && isBetaRefused(user.email)) return { user: null, betaClosed: true, turnedAway: user };
   return { user, betaClosed: false };
 }
 
@@ -233,7 +238,8 @@ export type AcceptedUser =
  * The gates of the API. Every route that acts for a signed-in person reads the person through this and not
  * through getAuthenticatedUser. The second factor comes first (see secondFactorRefusalFor below): a session that has
  * not shown it gets 403 { error: "second_factor_required" } and no `user`. Before that comes the closed beta (BETA_CLOSED, see
- * src/lib/beta.ts): a person who is not a tester gets 403 { error: "beta_closed" } and no `user`, whatever else holds. Then the terms: a person who has not accepted the current terms version (TERMS_VERSION) gets
+ * src/lib/beta.ts): a person who is not a tester gets 403 { error: "beta_closed" } and no `user`, whatever else holds (but
+ * see getVerifiedUser for their own data). Then the terms: a person who has not accepted the current terms version (TERMS_VERSION) gets
  * `refusal`, a 403 { error: "terms_required" }, and no `user`. No session gives `user` null and no refusal, so
  * the route keeps its own 401. Only the routes that must stay open to a person who has not accepted call
  * getVerifiedUser (the second factor, without the terms): POST /api/user/terms (the way through the gate), GET
@@ -288,11 +294,26 @@ async function secondFactorRefusalFor(user: User, headers: Headers, options: Ses
 }
 
 /**
- * The same as getAcceptedUser without the terms gate, for the routes that stay open to a person who has not accepted
- * (the data export and the account deletion): the session still has to hold a proof of the second factor.
+ * For the routes a person takes their data out by: the export, the two deletions and the second factor those ask for. The
+ * closed beta does not stand in front of an account that exists, so a tester who was taken off the list can still do both.
+ * A stranger has no account, and is turned away here as everywhere.
  */
-export async function getVerifiedUser(headers: Headers, options: SessionOptions = {}): Promise<AcceptedUser> {
-  const { user, betaClosed } = await resolveUser(headers, options);
+export interface OwnDataOptions extends SessionOptions {
+  ownData?: boolean;
+}
+
+async function resolveFor(headers: Headers, options: OwnDataOptions): Promise<SessionState> {
+  const state = await resolveUser(headers, options);
+  return options.ownData && state.turnedAway ? { user: state.turnedAway, betaClosed: false } : state;
+}
+
+/**
+ * The same as getAcceptedUser without the terms gate, for the routes that stay open to a person who has not accepted
+ * (the data export and the account deletion): the session still has to hold a proof of the second factor. With `ownData`
+ * those are open to a person the closed beta turned away as well.
+ */
+export async function getVerifiedUser(headers: Headers, options: OwnDataOptions = {}): Promise<AcceptedUser> {
+  const { user, betaClosed } = await resolveFor(headers, options);
   if (betaClosed) return { user: null, refusal: betaClosedRefusal() };
   if (!user) return { user: null, refusal: null };
   const second = await secondFactorRefusalFor(user, headers, options);
@@ -311,10 +332,12 @@ export type FactorUser =
  * their factor). A person who already has a factor must hold a proof to change anything about it, unless the route is
  * the one that takes the proof (`unproven`). A person who has none is let through to set up the first one.
  * `save` is for the routes that start a set-up: they are the first thing a new person saves, so their row is written here.
+ * `ownData` is for the routes that set up and show a factor: a person the closed beta turned away needs one to download or
+ * delete their data.
  */
-export async function getFactorUser(headers: Headers, options: SessionOptions & { unproven?: boolean; save?: boolean } = {}): Promise<FactorUser> {
+export async function getFactorUser(headers: Headers, options: OwnDataOptions & { unproven?: boolean; save?: boolean } = {}): Promise<FactorUser> {
   const none = (refusal: NextResponse | null): FactorUser => ({ user: null, session: null, hasFactor: false, refusal });
-  const { user, betaClosed } = await resolveUser(headers, options);
+  const { user, betaClosed } = await resolveFor(headers, options);
   if (betaClosed) return none(betaClosedRefusal());
   if (!user) return none(null);
   try {

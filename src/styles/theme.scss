@@ -10339,6 +10339,7 @@ input.sf-backup-input {
 }
 
 .beta-closed-actions {
+  flex-direction: column;
   justify-content: center;
   width: 100%;
   margin-top: var(--space-sm);
@@ -10432,6 +10433,16 @@ input.sf-backup-input {
 
 .settings-page {
   max-width: 62rem;
+}
+
+// One column with no section list: the data of a person who is off the tester list
+.own-data-page {
+  max-width: 42rem;
+}
+
+.own-data-signout {
+  display: flex;
+  justify-content: center;
 }
 
 .settings-layout {

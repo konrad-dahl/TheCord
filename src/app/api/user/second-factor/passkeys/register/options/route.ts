@@ -19,7 +19,7 @@ import { guardMutation } from "@/lib/same-origin";
  * is a lasting way in, and a session left open is not enough to add one. 409 `too_many_passkeys` at ten.
  */
 export const POST = guardMutation(withKeyCheck(async function POST(request: NextRequest) {
-  const { user, hasFactor, refusal } = await getFactorUser(request.headers, { save: true });
+  const { user, hasFactor, refusal } = await getFactorUser(request.headers, { save: true, ownData: true });
   if (refusal) return refusal;
   if (!user) return unauthorized();
   // The first factor has no earlier one to prove

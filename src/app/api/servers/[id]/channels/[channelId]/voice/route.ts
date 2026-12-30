@@ -6,15 +6,19 @@ import { Prisma } from "@prisma/client";
 import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getServerMember, getVoiceAccess } from "@/lib/rbac";
+import { liveDevice } from "@/lib/e2ee-server/access";
+import { privateChannelRefusal } from "@/lib/e2ee-server/private-channels";
+import { readOptionalBody } from "@/lib/read-body";
 import { timeoutRefusal } from "@/lib/moderation-db";
 import { displayName } from "@/lib/display-name";
 import { publish } from "@/lib/realtime/bus";
 import { toVoiceWire } from "@/lib/voice-db";
 import { readVoiceConfig } from "@/lib/voice/config";
+import { voiceE2eeEnabled } from "@/lib/voice/e2ee-flag";
 import { mintJoinToken, removeParticipant } from "@/lib/voice/livekit";
 import { clearSpeaking, noteSpeaking, SPEAKING_INTERVAL_MS } from "@/lib/voice/speaking";
 import { micOpen } from "@/lib/voice/state";
-import { voiceStateSchema } from "@/lib/validations/voice";
+import { voiceJoinSchema, voiceStateSchema } from "@/lib/validations/voice";
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -29,6 +33,9 @@ interface RouteContext {
  * A person is in one voice channel at a time: joining another moves them, and the room they left is told to drop them.
  * Joining the channel the person is already in gives a new token and changes nothing else, so a reload or a lost
  * connection can ask again. 503 when voice is not set up on this installation.
+ * While calls are end-to-end encrypted (lib/voice/e2ee-flag.ts) the body is `{ deviceId, voiceE2ee: 1 }` and the token
+ * carries the device's id as its metadata. 409 for a private channel; 409 `end_to_end_required` for a join without
+ * that body; 409 `device_not_in_group` for a device that is revoked, not the person's or not in the server's group.
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -50,7 +57,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     if (timedOut) return timedOut;
 
     // The channel has to be a voice channel of this server's
-    const channel = await prisma.channel.findFirst({ where: { id: channelId, serverId }, select: { id: true, kind: true } });
+    const channel = await prisma.channel.findFirst({ where: { id: channelId, serverId }, select: { id: true, kind: true, isPrivate: true } });
     // A private channel is a missing one to everyone who may not read it
     if (!channel || !(await canReadChannel(user.id, channelId))) {
       return NextResponse.json({ error: "Channel not found" }, { status: 404 });
@@ -62,6 +69,26 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     const config = readVoiceConfig();
     if (!config) {
       return NextResponse.json({ error: "Voice is not available" }, { status: 503 });
+    }
+
+    // The device the call is encrypted from, while calls are encrypted; every refusal comes before anything is written
+    let deviceId: string | undefined;
+    if (voiceE2eeEnabled()) {
+      // The keys of a call are the server's group's, which every member holds, listed on a private channel or not
+      if (channel.isPrivate) return privateChannelRefusal("Voice is not available in private channels on an encrypted server yet");
+
+      const body = await readOptionalBody(req, voiceJoinSchema);
+      if (!body.ok) {
+        return NextResponse.json({ error: "Calls are end-to-end encrypted: reload the page to join", code: "end_to_end_required" }, { status: 409 });
+      }
+      deviceId = body.data.deviceId;
+      // One answer for a revoked device, another person's and one outside the group: an id tells nothing
+      const inGroup =
+        (await liveDevice(user.id, deviceId)) &&
+        (await prisma.e2eeGroupMember.findFirst({ where: { deviceId, userId: user.id, group: { serverId, channelId: null, closedAt: null } } }));
+      if (!inGroup) {
+        return NextResponse.json({ error: "This device is not in the server's encrypted group yet", code: "device_not_in_group" }, { status: 409 });
+      }
     }
 
     // One row per person: the unique userId makes a second join move the first
@@ -102,6 +129,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
       identity: user.id,
       name: displayName(user),
       canPublish: access.canSpeak,
+      metadata: deviceId,
     });
 
     return NextResponse.json({ url: config.url, token, canSpeak: access.canSpeak, canSpeakIfUnmuted: access.canSpeakIfUnmuted, participant });
@@ -151,6 +179,7 @@ export const DELETE = guardMutation(withStorableParams(async function DELETE(req
  * microphone is closed (muted, deafened or muted by a moderator) is never speaking: such a signal is ignored, and
  * closing the microphone ends the speaking at once. A "started speaking" faster than one every 250 ms answers 429 with
  * Retry-After; a "stopped" is never held back. 404 when the person is not in this room.
+ * While calls are end-to-end encrypted `speaking` is ignored: the server is not told who speaks when.
  */
 export const PATCH = guardMutation(withStorableParams(async function PATCH(req: NextRequest, context: RouteContext) {
   try {
@@ -209,7 +238,7 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(req: 
       if (!open && clearSpeaking(user.id)) publish(serverId, { type: "voice.speaking", channelId, userId: user.id, speaking: false, audience: await channelAudience(channelId) });
     }
 
-    if (speaking !== undefined && (open || !speaking)) {
+    if (speaking !== undefined && (open || !speaking) && !voiceE2eeEnabled()) {
       const outcome = noteSpeaking(user.id, speaking);
       if (outcome === "limited") {
         return NextResponse.json(

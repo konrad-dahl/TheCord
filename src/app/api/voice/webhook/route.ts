@@ -3,13 +3,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { publish } from "@/lib/realtime/bus";
 import { readVoiceConfig } from "@/lib/voice/config";
-import { readWebhook } from "@/lib/voice/livekit";
+import { voiceE2eeEnabled } from "@/lib/voice/e2ee-flag";
+import { readWebhook, removeParticipant } from "@/lib/voice/livekit";
 import { clearSpeaking } from "@/lib/voice/speaking";
 
 /**
  * The media server's own report of what happened in a room. This is the safety net under the leave route: a phone that
  * loses its network, a tab that is killed, a battery that dies end a connection without the browser saying so, and the
- * media server notices. Only participant_left is read; every other event is acknowledged and ignored.
+ * media server notices. participant_left is read, and, while calls are end-to-end encrypted (lib/voice/e2ee-flag.ts),
+ * track_published: whoever publishes a track that is not encrypted with GCM is removed from the room (a removal that
+ * fails answers 500, so the media server sends the event again). Every other event is acknowledged and ignored.
  *
  * POST /api/voice/webhook
  * Not for a person: the call is signed with the API secret (an Authorization header that is a JWT carrying the digest
@@ -31,6 +34,11 @@ export async function POST(request: NextRequest) {
     const event = readWebhook(config, request.headers.get("authorization"), body);
     if (!event) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    if (event.event === "track_published" && voiceE2eeEnabled() && event.room && event.identity && event.trackEncryption !== "GCM") {
+      await removeParticipant(config, event.room, event.identity);
+      return NextResponse.json({ ok: true });
     }
 
     if (event.event !== "participant_left" || !event.room || !event.identity) {

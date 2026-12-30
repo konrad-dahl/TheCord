@@ -122,6 +122,12 @@ interface GroupMeta {
   met?: boolean;
   /** Devices that were in the group then and could not be checked: whose they are is taken as it is once they can. */
   unmet?: string[];
+  /**
+   * The devices whose place in their person's signed list was looked up for this group. One that was found good for another group, or
+   * at another time, may have been revoked since, and whoever makes a group can put it there. Absent in a group from before this was
+   * kept: what had been checked then counts.
+   */
+  vetted?: string[];
   /** The group took the place of one this device knew: nothing is sent to it while it holds somebody the device does not know. */
   fresh?: boolean;
   /** What the others have not been told yet of who was let in: these people, or everyone in the group (a device was added). */
@@ -1117,7 +1123,7 @@ export class E2eeEngine {
           if (again) s.meta.outbox = s.meta.outbox.filter((o) => o.groupId !== id);
           // The server and the channel the group belongs to are the server's to say (best effort: a failure leaves them unknown, as before)
           const state = await api.group(id).catch(() => null);
-          s.meta.groups[id] = { serverId: state?.serverId ?? null, channelId: state?.channelId ?? null, cursor: 0, joinedEpoch: Number(s.mls.epoch(utf8(id))), removed: false, welcomed: true };
+          s.meta.groups[id] = { serverId: state?.serverId ?? null, channelId: state?.channelId ?? null, cursor: 0, joinedEpoch: Number(s.mls.epoch(utf8(id))), removed: false, welcomed: true, vetted: [] };
           if (state) this.remember(s.meta.groups[id], state);
           await this.save(s);
         } catch (error) {
@@ -1203,12 +1209,21 @@ export class E2eeEngine {
     return leaves;
   }
 
+  /** The devices of a group that this device has checked for it (`GroupMeta.vetted`). */
+  private looked(s: Session, groupId: string): Set<string> {
+    const gm = this.group(s, groupId);
+    gm.vetted ??= this.leaves(s, groupId).map((l) => l.deviceId).filter((id) => s.meta.verified[id]);
+    return new Set(gm.vetted.filter((id) => s.meta.verified[id]));
+  }
+
   /**
    * Applies a commit to the group's tree (`apply`), notes the epoch when it took a device out, and keeps who was let in in step with
-   * it. `current` says that no later commit is known: what a person's own log says now was true when it was made.
+   * it. `current` says that no later commit is known: what a person's own log says now was true when it was made. A device that
+   * somebody else's commit adds is checked before anything is sent; one that this device added (`own`) it checked then.
    */
-  private async applyCommit(s: Session, groupId: string, current: boolean, apply: () => void): Promise<void> {
+  private async applyCommit(s: Session, groupId: string, { current, own }: { current: boolean; own: boolean }, apply: () => void): Promise<void> {
     const before = this.leaves(s, groupId);
+    const looked = this.looked(s, groupId);
     apply();
     // A commit that removed this device leaves it no tree to read
     let after: Leaf[];
@@ -1219,6 +1234,8 @@ export class E2eeEngine {
     }
     const without = (from: Leaf[], other: Leaf[]) => from.filter((l) => !other.some((o) => o.deviceId === l.deviceId && o.key === l.key));
     const removed = without(before, after);
+    for (const { deviceId } of without(after, before)) own ? looked.add(deviceId) : looked.delete(deviceId);
+    this.group(s, groupId).vetted = [...looked];
     if (removed.length > 0) this.group(s, groupId).removalEpoch = Number(s.mls.epoch(utf8(groupId)));
     await this.noteChange(s, groupId, without(after, before), removed, current);
   }
@@ -1463,7 +1480,8 @@ export class E2eeEngine {
     }
     // A leaf left by a deleted account or a revoked device, which the server no longer lists, does not hold a send, unless this
     // device never looked at it: the check of every leaf would refuse the message, so it waits for an admin's commit instead
-    gm.updatePending = left.some((id) => pending.includes(id) || !s.meta.verified[id]);
+    const looked = this.looked(s, groupId);
+    gm.updatePending = left.some((id) => pending.includes(id) || !looked.has(id));
     return { listed: left.filter((id) => pending.includes(id)), gone: left.filter((id) => !pending.includes(id)) };
   }
 
@@ -1496,7 +1514,7 @@ export class E2eeEngine {
    * cut off is still in the tree, whom any device may take out, or a device that nothing certifies, with the people the server says such
    * devices are of (`unvouched`), since a member can bring that about by leaving a device out of their signed list. The leaf of a revoked device or
    * a deleted account waits for an admin's commit, so it does not block (`lingering`): it is not heard, and could still listen if
-   * the media server let it. What this takes in of the chat stays for `receive`.
+   * the media server let it. In a group that took the place of the one this device knew it does block, as it holds a message there. What this takes in of the chat stays for `receive`.
    */
   voiceKey(groupId: string, channelId: string): Promise<VoiceEpochKey> {
     return this.txn("exclusive", async (s) => {
@@ -1518,20 +1536,22 @@ export class E2eeEngine {
         if (!owes) throw error;
         return gm.unverified ?? [];
       });
-      const unknown = gone.filter((id) => !s.meta.verified[id]);
+      const looked = this.looked(s, groupId);
+      const unknown = gone.filter((id) => !looked.has(id));
       const revoked = unknown.length > 0 ? await this.revokedSince(s, groupId, unknown) : new Set<string>();
       await this.save(s);
 
       const devices: VoiceDevice[] = [{ userId: this.userId(s), deviceId: s.meta.deviceId }];
       for (const deviceId of others) {
         const known = s.meta.verified[deviceId];
-        if (known && !listed.includes(deviceId) && !gone.includes(deviceId)) devices.push({ userId: known.userId, deviceId });
+        if (known && !listed.includes(deviceId) && !gone.includes(deviceId) && !gm.unverified.includes(deviceId)) devices.push({ userId: known.userId, deviceId });
       }
-      const uncertified = gm.unverified.filter((id) => !revoked.has(id));
+      // In a group that took the place of the one this device knew, a revoked device may be who made it
+      const uncertified = gm.fresh ? gm.unverified : gm.unverified.filter((id) => !revoked.has(id));
       const blocked: VoiceBlocked | null = owes ? "owed_removal" : uncertified.length > 0 ? "uncertified_device" : null;
       // Whose it is is the server's word: nothing signed names the device
       const unvouched = blocked === "uncertified_device" ? [...new Set(uncertified.map((id) => gm.seen?.devices[id]).filter((id) => id !== undefined))] : null;
-      const lingering = others.some((id) => gone.includes(id) && (revoked.has(id) || !!s.meta.verified[id]));
+      const lingering = others.some((id) => gone.includes(id) && (revoked.has(id) || looked.has(id)));
       return { groupId, epoch: Number(s.mls.epoch(gid)), key: await exportVoiceKey(s.mls, groupId, channelId), devices, ...(blocked && { blocked }), ...(unvouched && { unvouched }), ...(lingering && { lingering }) };
     });
   }
@@ -1609,17 +1629,18 @@ export class E2eeEngine {
    * The devices in a group that no signed device list stands behind: each leaf of the group's tree is looked up with its person (the
    * server says whose it is, and the signed list and the certificate decide whether it is). A leaf counts as a device only with the
    * key that device signs with: whoever makes a group can write any name on a leaf, this device's own included. A device found good
-   * is not asked about again. With `departed`, the devices of a person whose log is given no more (they left the server while this
+   * is not asked about again for the same group (`looked`). With `departed`, the devices of a person whose log is given no more (they left the server while this
    * device was away) are answered with the others, instead of the server's 404 being thrown.
    */
   private async checkLeaves(s: Session, groupId: string, { departed = false }: { departed?: boolean } = {}): Promise<string[]> {
     const mine = toB64u(this.deviceKey(s));
     const bad: string[] = [];
     const unknown: Leaf[] = [];
+    const looked = this.looked(s, groupId);
     for (const leaf of this.leaves(s, groupId)) {
       if (leaf.deviceId === s.meta.deviceId) {
         if (leaf.key !== mine) bad.push(leaf.deviceId);
-      } else if (!s.meta.verified[leaf.deviceId]) unknown.push(leaf);
+      } else if (!looked.has(leaf.deviceId)) unknown.push(leaf);
       else if (s.meta.verified[leaf.deviceId].deviceKey !== leaf.key) bad.push(leaf.deviceId);
     }
     if (unknown.length === 0) return bad;
@@ -1644,6 +1665,7 @@ export class E2eeEngine {
           }
           s.meta.verified[deviceId] = { userId, deviceKey: key };
           const gm = this.group(s, groupId);
+          gm.vetted = [...new Set([...(gm.vetted ?? []), deviceId])];
           if (!gm.unmet?.includes(deviceId)) continue;
           const people = s.meta.known?.[gm.channelId ? groupId : (gm.serverId ?? "")];
           if (people && userId !== s.meta.userId) people[userId] ??= { key: keys.identityKey, how: "told" };
@@ -1736,6 +1758,20 @@ export class E2eeEngine {
     gm.unmet = this.leaves(s, groupId).filter((l) => l.deviceId !== s.meta.deviceId && !s.meta.verified[l.deviceId]).map((l) => l.deviceId);
     await this.save(s);
     return people;
+  }
+
+  /**
+   * This device goes over to another group of the server than the one it read. Whichever that is, one from before a restart
+   * included, who is in it is held against who this device knows now, and every device in it is looked up again.
+   */
+  moveTo(groupId: string): Promise<void> {
+    return this.txn("exclusive", async (s) => {
+      if (!(await this.peopleOf(s, groupId))) return;
+      const gm = this.group(s, groupId);
+      gm.fresh = true;
+      gm.vetted = [];
+      await this.save(s);
+    });
   }
 
   /** The key log of somebody whose devices are to be added, once this device may add them (`mayEnter`); otherwise `NotApprovedError`. */
@@ -2068,7 +2104,7 @@ export class E2eeEngine {
         const gm = this.group(s, groupId);
         gm.seen = { admins: gm.seen?.admins ?? [], devices: { ...gm.seen?.devices, ...Object.fromEntries(rows) } };
       }
-      await this.applyCommit(s, groupId, current, () => void s.mls.merge_staged());
+      await this.applyCommit(s, groupId, { current, own: false }, () => void s.mls.merge_staged());
       return kind;
     } finally {
       s.mls.discard_staged();
@@ -2144,7 +2180,7 @@ export class E2eeEngine {
         throw error;
       }
       if (result.ok) {
-        await this.applyCommit(s, groupId, true, () => void s.mls.merge_pending(gid));
+        await this.applyCommit(s, groupId, { current: true, own: true }, () => void s.mls.merge_pending(gid));
         gm.pending = undefined;
         await this.save(s);
         return Number(s.mls.epoch(gid));
@@ -2177,7 +2213,7 @@ export class E2eeEngine {
         mine = false;
       }
     }
-    if (mine) await this.applyCommit(s, groupId, true, () => void s.mls.merge_pending(gid));
+    if (mine) await this.applyCommit(s, groupId, { current: true, own: true }, () => void s.mls.merge_pending(gid));
     else s.mls.discard_pending(gid);
     gm.pending = undefined;
     await this.save(s);
@@ -2428,10 +2464,12 @@ export class E2eeEngine {
       const gm = this.group(s, groupId);
       await this.pull(s, groupId);
       const waits = !gm.removed && (await this.settleRemovals(s, groupId));
-      if (!gm.removed) gm.unverified = await this.unverifiedMembers(s, groupId).catch(() => gm.unverified ?? []);
+      // Null when it could not be found out: then nothing goes out either
+      const bad = gm.removed ? null : await this.unverifiedMembers(s, groupId).catch(() => null);
+      if (bad) gm.unverified = bad;
       await this.save(s);
       // What is waiting in the outbox goes only to a group every device of which is certified and that owes no removal still to be made.
-      if ((gm.unverified ?? []).length === 0 && !gm.removed && !waits) await this.drain(s, groupId);
+      if (bad?.length === 0 && !waits) await this.drain(s, groupId);
       await this.save(s);
       return this.inbox(s, groupId);
     });

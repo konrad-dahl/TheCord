@@ -666,7 +666,7 @@ describe("a restart of the group", () => {
     const mallory = await takeover([alice, bob, carol]);
     for (const p of [alice, bob, carol]) {
       await open(p, [A, B, C]);
-      await expect(say(p, "a secret")).rejects.toMatchObject({ name: "UnverifiedDeviceError" });
+      await saysNothing(p);
       const view = await p.engine.people.inside(S);
       expect(view.held).toBe(true);
       expect(view.people.find((x) => x.userId === D)).toMatchObject({ state: "unapproved" });
@@ -713,6 +713,94 @@ describe("a restart of the group", () => {
     await takeover([alice, carol]);
     await open(carol);
     await expect(say(carol, "a secret")).rejects.toMatchObject({ name: "UnverifiedDeviceError" });
+  });
+
+  /** Carol revokes her laptop, which every device had checked, and the server has it make the next group, with everybody in it. */
+  async function revokedMaker() {
+    const w = await world();
+    const laptop = await further(w.carol);
+    await open(laptop);
+    await w.alice.engine.channels.admit(S);
+    await open(laptop);
+    for (const p of [w.alice, w.bob, w.carol]) await say(p, `one from ${p.who}`);
+    await w.carol.engine.revokeDevice(laptop.deviceId);
+    await w.alice.engine.applyRemovals(groupId());
+    for (const p of [w.alice, w.bob, w.carol]) await p.engine.channels.receive(S);
+    const row = rows().e2eeDevice.rows.find((d) => d.id === laptop.deviceId)!;
+    const revokedAt = row.revokedAt;
+    row.revokedAt = null;
+    return { ...w, laptop, revoke: () => void (row.revokedAt = revokedAt) };
+  }
+
+  it("made by a device that was revoked gets no message and no call, though each had checked that device while it was good", async () => {
+    const { alice, bob, carol, laptop, revoke } = await revokedMaker();
+    close();
+    roleOf("carol", "OWNER");
+    const made = await laptop.engine.createGroup(S);
+    obedient(laptop);
+    for (const id of [A, B]) await laptop.engine.addDevices(made.groupId, id);
+    await laptop.engine.addDevices(made.groupId, C, [carol.deviceId]);
+    roleOf("carol", "GUEST");
+    for (const p of [alice, bob, carol]) {
+      expect(await open(p, [A, B, C])).toMatchObject({ joined: true, groupId: made.groupId });
+      await saysNothing(p);
+    }
+    expect((await laptop.engine.receive(made.groupId)).map((m) => str(m.plaintext)).filter((x) => x?.includes("a secret"))).toEqual([]);
+    // Off the server's list the laptop is what a revoked device is in the real group, where a call goes on: not in this one
+    revoke();
+    rows().e2eeGroupMember.rows = rows().e2eeGroupMember.rows.filter((m) => m.deviceId !== laptop.deviceId);
+    expect(await carol.engine.voiceKey(made.groupId, LOUNGE)).toMatchObject({ blocked: "uncertified_device" });
+  });
+
+  it("does not let such a device into a direct conversation either", async () => {
+    const { alice, carol, laptop } = await revokedMaker();
+    const made = await conversation(laptop, A);
+    expect(await alice.engine.dm.open("conv1", C)).toMatchObject({ groupId: made, joined: true });
+    await expect(alice.engine.dm.send("conv1", { text: "a secret" })).rejects.toMatchObject({ name: "UnverifiedDeviceError" });
+    void carol;
+  });
+
+  it("undone by the server, which names the group of before again, gives nothing to somebody who has been removed since", async () => {
+    const { alice, bob, carol } = await world();
+    says("dave");
+    const dave = await person("dave");
+    await press(alice, D);
+    await open(dave);
+    for (const p of [alice, bob, carol]) await p.engine.channels.receive(S);
+    const first = groupId();
+    close();
+    await open(alice, [A, B, C, D]);
+    for (const p of [bob, carol]) await open(p);
+    unsays("dave");
+    await alice.engine.applyRemovals(groupId());
+    for (const p of [alice, bob, carol]) await p.engine.channels.receive(S);
+    name(first);
+    says("dave");
+    for (const p of [alice, bob, carol]) {
+      expect((await open(p, [A, B, C, D])).groupId).toBe(first);
+      await saysNothing(p);
+    }
+    expect(await reads(dave)).toEqual([]);
+  });
+
+  it("gets nothing of what waited either, while the server gives no answer about who is in it", async () => {
+    const { alice, bob, carol } = await world();
+    const mallory = await takeover([alice, bob, carol]);
+    await open(carol, [A, B, C]);
+    const next = groupId();
+    // A removal is owed and its commit is not taken, so the message waits
+    lies = (who, path, method, answer) => {
+      if (who !== "carol") return;
+      if (method === "GET" && path === `/groups/${next}`) return { status: 200, data: { ...(answer.data as object), pendingRemovals: [{ deviceId: bob.deviceId, userId: B }] } };
+      if (method === "POST" && path === `/groups/${next}/commits`) return { status: 429, data: { error: "Too many commits" } };
+    };
+    expect(await carol.engine.send(next, bytes("a secret"))).toMatchObject({ queued: true });
+    // Nothing is owed now, and whose the devices are is a question the server fails on
+    lies = (who, path) => (who === "carol" && path.startsWith("/users/") ? { status: 500, data: { error: "Internal error" } } : undefined);
+    await carol.engine.receive(next).catch(() => undefined);
+    lies = null;
+    expect(rows().e2eeMessage.rows.filter((m) => m.groupId === next)).toEqual([]);
+    void mallory;
   });
 
   it("asks an owner whose device knows nobody about everybody, one press each", async () => {

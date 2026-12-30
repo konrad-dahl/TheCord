@@ -347,6 +347,8 @@ export class ChannelMessages {
       }
       return { groupId, joined: false, made, skipped: [], ...told };
     }
+    const kept = this.decode<ServerState>(await this.engine.localRead(this.record(serverId)));
+    if (kept && kept.groupId !== groupId && !made) await this.engine.moveTo(groupId);
     // A change this device refuses stops it from committing, not from reading what it holds: `receive` says that it was refused
     const unlessRefused = <T,>(error: unknown, otherwise: T): T => {
       if (error instanceof RefusedChangeError) return otherwise;

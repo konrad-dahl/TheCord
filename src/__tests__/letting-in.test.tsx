@@ -4,7 +4,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import GroupPeople, { GroupPeopleNote, GroupPeopleProvider, PeopleToLetIn, useShowGroup, type GroupView } from "@/components/chat/GroupPeople";
+import GroupPeople, { ConfirmOwner, GroupPeopleNote, GroupPeopleProvider, PeopleToLetIn, useShowGroup, type GroupView } from "@/components/chat/GroupPeople";
 import DeviceJoinApproval from "@/components/server/DeviceJoinApproval";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
@@ -33,12 +33,12 @@ let log: string[];
 let listed: Applicant[];
 let answer: { ok: boolean; status: number; body: unknown };
 
-function device(options: { state?: string; joined?: boolean; approve?: () => Promise<void> } = {}) {
+function device(options: { state?: string; joined?: boolean; unnamed?: true; approve?: () => Promise<void> } = {}) {
   const say = (line: string) => void log.push(line);
   return {
     state: options.state ?? "ready",
     close: () => undefined,
-    channels: { open: async () => ({ groupId: "g", joined: options.joined ?? true, made: false, skipped: [] }) },
+    channels: { open: async () => ({ groupId: "g", joined: options.joined ?? true, made: false, skipped: [], ...(options.unnamed && { unnamed: true }) }) },
     people: {
       waiting: async () => listed,
       approve: async (_: string, userId: string, key: string) => {
@@ -149,6 +149,7 @@ describe("a press that does not go through", () => {
   it.each([
     ["has no identity of its own", { state: "setup" }, t.letIn.needsIdentity],
     ["is not in the group", { joined: false }, t.letIn.notInGroup],
+    ["has nobody's signed word yet on which server the group is of", { unnamed: true as const }, t.letIn.unnamed],
   ])("is not offered on a device that %s, where a person can still be refused", async (_, options, why) => {
     await settings(device(options));
     expect(text()).toContain(why);
@@ -186,6 +187,23 @@ describe("who is in the group", () => {
   it("is said to stop the messages while a group that was made anew holds a stranger", async () => {
     await show(<GroupPeopleNote view={view({ held: true, people: [person("me"), person("mallory", "unapproved")] })} />, "sv");
     expect(text()).toContain(dictionary.sv.groupPeople.held);
+  });
+
+  it.each([
+    ["en", 1],
+    ["en", 3],
+    ["sv", 1],
+    ["sv", 3],
+  ] as const)("is said to stop the messages while somebody this person removed can still read (%s, %i)", async (lang, removing) => {
+    const s = dictionary[lang].groupPeople;
+    await show(<GroupPeopleNote view={view({ removing })} />, lang);
+    expect(document.querySelector("[data-group-differs]")?.getAttribute("role")).toBe("alert");
+    expect(document.querySelector("[data-group-differs] strong")?.textContent).toBe(s.heldTitle);
+    // One line: the list under the members shows nobody who is not on the server's
+    expect([...document.querySelectorAll("[data-group-differs] li")].map((li) => li.textContent)).toEqual([s.removing(removing)]);
+    if (removing > 1) expect(s.removing(removing)).toContain(String(removing));
+    await show(<GroupPeopleNote view={view({ removing: 0 })} />, lang);
+    expect(document.querySelector("[data-group-differs]")).toBeNull();
   });
 
   it("is listed under the members from the device's own tree, with who is missing from it, and an identity can be recognised", async () => {
@@ -227,5 +245,65 @@ describe("who is in the group", () => {
     expect(text()).toContain(t.letIn.changed);
     await press(t.letIn.letInLabel("Bob", EVE));
     expect(letIn).toHaveBeenCalledExactlyOnceWith(applicant);
+  });
+});
+
+describe.each(["en", "sv"] as const)("the owner's page after a restart (%s)", (lang) => {
+  const t = dictionary[lang];
+  const names: Record<string, string> = { bob: "Bob", cay: "Cay", dan: "Dan" };
+  const nameOf = (id: string) => ({ id, name: names[id], avatarId: null });
+  const met = (userId: string, short: string): Applicant => ({ userId, key: `key-${userId}`, short, changed: false, kind: "member", before: true });
+  const [bob, cay] = [met("bob", EVE), met("cay", FAY)];
+  const dan: Applicant = { userId: "dan", key: "key-dan", short: "99999 88888 77777 66666", changed: false, kind: "member" };
+  const all = () => document.querySelector<HTMLButtonElement>("[data-let-in-shown]");
+
+  it("shows the people the device met before with their identities, and lets in exactly those with one press", async () => {
+    const [one, shown] = [vi.fn(async () => undefined), vi.fn(async () => undefined)];
+    await show(<PeopleToLetIn applicants={[dan, bob, cay]} nameOf={nameOf} onLetIn={one} onLetInShown={shown} />, lang);
+    expect(document.querySelector<HTMLDetailsElement>("[data-people-to-let-in]")!.open).toBe(true);
+    expect(text()).toContain(t.letIn.beforeLead);
+    // Dan was not in it: he stands by himself, under the words on how to compare, and after the press for the others
+    expect([...document.querySelectorAll("[data-applicant]")].map((n) => n.getAttribute("data-applicant"))).toEqual(["bob", "cay", "dan"]);
+    expect(all()!.textContent).toBe(t.letIn.letInShown(2));
+    expect(all()!.compareDocumentPosition(document.querySelector('[data-applicant="dan"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.querySelector('[data-applicant="bob"]')!.textContent).toContain(t.letIn.kinds.before);
+    expect(document.querySelector('[data-applicant="bob"] .identity-line code')!.textContent).toBe(EVE);
+    await act(async () => all()!.click());
+    expect(shown).toHaveBeenCalledExactlyOnceWith([bob, cay]);
+    expect(one).not.toHaveBeenCalled();
+    await press(t.letIn.letInLabel("Cay", FAY));
+    expect(one).toHaveBeenCalledExactlyOnceWith(cay);
+  });
+
+  it("has no press for a list of one, nor for people it did not meet, and says when it did not work", async () => {
+    await show(<PeopleToLetIn applicants={[dan, bob]} nameOf={nameOf} onLetIn={async () => undefined} onLetInShown={async () => undefined} />, lang);
+    expect(all()).toBeNull();
+    await show(<PeopleToLetIn applicants={[bob, cay]} nameOf={nameOf} onLetIn={async () => undefined} onLetInShown={async () => Promise.reject(new Error("offline"))} />, lang);
+    await act(async () => all()!.click());
+    expect(document.querySelector("[data-people-to-let-in] [role=alert]")!.textContent).toBe(t.serverSettings.approvalFailed);
+    expect(all()!.disabled).toBe(false);
+  });
+
+  it("is a moderator's block on the owner: their digits, how to compare them, and a press that confirms that identity", async () => {
+    const owner: Applicant = { userId: "ann", key: "key-ann", short: EVE, changed: false, kind: "owner" };
+    let fails = true;
+    const confirm = vi.fn(async () => {
+      if (fails) throw new Error("changed");
+    });
+    await show(<ConfirmOwner applicant={null} name="" avatarId={null} onConfirm={confirm} />, lang);
+    expect(document.querySelector("[data-confirm-owner]")).toBeNull();
+    await show(<ConfirmOwner applicant={owner} name="Ann" avatarId={null} onConfirm={confirm} />, lang);
+    const block = document.querySelector("[data-confirm-owner]")!;
+    expect(block.querySelector("summary")!.textContent).toBe(t.letIn.ownerTitle("Ann"));
+    for (const words of [t.letIn.ownerWhy("Ann"), t.letIn.ownerCompare("Ann")]) expect(block.textContent).toContain(words);
+    expect(block.querySelector(".identity-line code")!.textContent).toBe(EVE);
+    // It is not the press that lets somebody in
+    expect(block.querySelector(".join-request .btn")!.textContent).toBe(t.letIn.confirmOwner);
+    await press(t.letIn.confirmOwnerLabel("Ann", EVE));
+    expect(block.querySelector("[role=alert]")!.textContent).toBe(t.serverSettings.approvalFailed);
+    fails = false;
+    await press(t.letIn.confirmOwnerLabel("Ann", EVE));
+    expect(block.querySelector("[role=alert]")).toBeNull();
+    expect(confirm.mock.calls).toEqual([[owner], [owner]]);
   });
 });

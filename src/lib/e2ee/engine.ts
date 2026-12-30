@@ -1366,16 +1366,17 @@ export class E2eeEngine {
   }
 
   /**
-   * Whether a group of no server is this person's conversation with `userId`, so that a device of theirs may be added. One this device
-   * made is what it made it for. One it was welcomed into is a conversation only on the server's word, and may be a server's group, until
+   * Whether a group of no server is this person's conversation with `userId`, so that a device of theirs may be added. It is one
+   * person's: the first it was found to be with. One this device made is with whoever it is opened with first. One it was welcomed into is a conversation only on the server's word, and may be a server's group, until
    * the other person has signed a message of a conversation in it (`hear`): their signed list says too little, since a list can name
    * somebody else's device.
    */
   private async conversing(s: Session, groupId: string, userId: string): Promise<boolean> {
     const gm = this.group(s, groupId);
     if (gm.serverId || gm.named) return false;
-    if (gm.own || (gm.joinedEpoch === 0 && !gm.welcomed) || gm.direct === userId) return true;
-    if (!gm.spoke?.[userId] || gm.spoke[userId] !== (await this.contactKeys(s, userId)).identityKey) return false;
+    if (gm.direct) return gm.direct === userId;
+    const made = gm.own || (gm.joinedEpoch === 0 && !gm.welcomed);
+    if (!made && (!gm.spoke?.[userId] || gm.spoke[userId] !== (await this.contactKeys(s, userId)).identityKey)) return false;
     if ((await this.thirdParties(s, groupId, userId)).length > 0) return false;
     gm.direct = userId;
     await this.save(s);
@@ -1904,9 +1905,24 @@ export class E2eeEngine {
     if (!known) throw new NotApprovedError(userId);
     const keys = await this.contactKeys(s, userId);
     const seats = await this.seated(s, groupId);
-    const admins = known.how === "approved" && known.by !== s.meta.userId ? ((await this.deps.api.group(groupId)).admins ?? []) : [];
+    const by = known.how === "approved" && known.by !== s.meta.userId ? known.by : undefined;
+    const admins = by ? ((await this.deps.api.group(groupId)).admins ?? []) : [];
+    if (by && !(await this.holdsStill(s, by, known.byKey))) seats.delete(by);
     if (!mayEnter(userId, known, keys.identityKey, { me: this.userId(s), now: this.deps.now?.() ?? Date.now(), admins, seated: (id) => seats.get(id) })) throw new NotApprovedError(userId);
     return keys;
+  }
+
+  /**
+   * Whether a person's key log names this identity now. A device of theirs can be in the group with one they have replaced since, and
+   * whoever holds that device signs with it. A log that is not given, or that does not check, names none.
+   */
+  private async holdsStill(s: Session, userId: string, key: string | undefined): Promise<boolean> {
+    try {
+      return !!key && (await this.personKeys(s, userId))?.identityKey === key;
+    } catch (error) {
+      if (error instanceof IdentityError || (error instanceof ApiError && error.status === 404)) return false;
+      throw error;
+    }
   }
 
   /** After a commit: who was approved and is in now, and who is no longer let in. */
@@ -2033,6 +2049,8 @@ export class E2eeEngine {
       const admins = (await this.deps.api.group(groupId)).admins ?? [];
       if (!admins.includes(by) && !gm.seen?.admins.includes(by)) return;
     }
+    // An identity that this device knows to be replaced says nothing any more, though a device that holds it is in the group
+    if (by !== s.meta.userId && s.meta.logs[by] && s.meta.logs[by].identityKey !== key) return;
     if (!(await signed(key))) return;
     const place = this.placeOf(body.server, body.channel);
     if (!gm.named && (gm.welcomed || gm.claimed || !gm.serverId)) {

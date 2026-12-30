@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeSwitchedDb } from "./fake-switched-db";
 import { call, people, session, type Who } from "./e2ee-helpers";
-import { loadModule, newBrowser, provision, type Browser, openApproved } from "./e2ee-browser-fakes";
+import { loadModule, newBrowser, provision, type Browser, openApproved, saysWhose, approve } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
 import { E2eeApi, type Fetch } from "@/lib/e2ee/api";
 import { E2eeEngine as Engine, type E2eeEngine } from "@/lib/e2ee/engine";
@@ -246,8 +246,12 @@ describe("a server switched to end-to-end encryption", () => {
     const { alice, bob, groupId } = await switched();
     await send("carol", "DELETE", `/api/servers/${S}/members/m-carol`);
     await bob.applyRemovals(groupId);
-    // The new device joins after she is gone, and a moderator's device admits it and sends it the key of the time
+    // The new device joins after she is gone, and a moderator's device, whose person has confirmed the owner, admits it and sends it the
+    // key of the time
     const laptop = await secondDevice(alice);
+    await saysWhose(alice, S, groupId, bob);
+    expect((await bob.admitPending(groupId)).added).toEqual([]);
+    await approve(bob, groupId, people.alice.id);
     await bob.admitPending(groupId);
     await laptop.joinWelcomesNow();
     await bob.names.publishKey(groupId, S);

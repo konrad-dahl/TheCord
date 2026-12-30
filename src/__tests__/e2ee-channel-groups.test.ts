@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { call, people, session, type Who } from "./e2ee-helpers";
-import { bytes, newBrowser, openTab, provision, str, type Browser, approve } from "./e2ee-browser-fakes";
+import { bytes, newBrowser, openTab, provision, str, type Browser, approve, saysWhose } from "./e2ee-browser-fakes";
 
 const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
 
@@ -179,6 +179,7 @@ describe("who may commit: the admins", () => {
     list("dave", C1);
     const dave = await tab("dave");
     await provision(dave);
+    await saysWhose(alice, SERVER, groupId, bob, carol);
     // Carol is a guest on the list: she may not add Dave, though Dave is listed too
     for (const admin of [carol, bob]) await approve(admin, groupId, id("dave"));
     const refused = await carol.addDevices(groupId, id("dave")).catch((e) => e);
@@ -333,6 +334,7 @@ describe("a loss of access removes the leaf, and nobody reads past the commit", 
     list("dave", C1);
     const dave = await tab("dave");
     await provision(dave);
+    await saysWhose(alice, SERVER, first.groupId, bob);
     for (const person of [alice, bob]) await approve(person, first.groupId, id("dave"));
     expect(status(await bob.addDevices(first.groupId, id("dave")).catch((e) => e))).toBe(403);
     expect((await alice.addDevices(first.groupId, id("dave"))).added).toHaveLength(1);
@@ -540,6 +542,7 @@ describe("joining a server: a request, an approval, then a place in the groups",
     // a commit that is refused tells nobody: a guest's device may not add someone else's
     await dave.requestJoin(groupId);
     await carol.joinWelcomesNow();
+    await saysWhose(alice, SERVER, groupId, carol);
     await approve(carol, groupId, id("dave"));
     expect(await carol.admitPending(groupId)).toEqual({ added: [] });
     expect(status(await carol.addDevices(groupId, id("dave")).catch((e) => e))).toBe(403);

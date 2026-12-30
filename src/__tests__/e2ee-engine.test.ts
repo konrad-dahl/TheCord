@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { MockE2eeService } from "@/lib/e2ee/mock-service";
 import { StaleStateError } from "@/lib/e2ee/store";
 import { Vault } from "@/lib/e2ee/vault";
-import { asUser, bytes, newBrowser, openTab, provision, str, type Browser, approve, letIn } from "./e2ee-browser-fakes";
+import { asUser, bytes, newBrowser, openTab, provision, str, type Browser, approve, letIn, saysWhose } from "./e2ee-browser-fakes";
 
 let service: MockE2eeService;
 let aliceBrowser: Browser;
@@ -139,6 +139,7 @@ describe("three people and a lost race", () => {
     await provision(c);
     // Alice and Bob, a moderator, each add Carol's device at once; the group takes one commit per epoch.
     service.addMember("s1", "bob", "MODERATOR");
+    await saysWhose(a, "s1", groupId, b);
     for (const admin of [a, b]) await approve(admin, groupId, "carol");
     const results = await Promise.allSettled([a.addDevices(groupId, "carol"), b.addDevices(groupId, "carol")]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(2);

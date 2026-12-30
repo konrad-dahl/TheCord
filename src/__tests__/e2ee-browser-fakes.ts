@@ -127,6 +127,19 @@ export async function letIn(engine: E2eeEngine, groupId: string, ...userIds: str
   return { added };
 }
 
+/**
+ * What a press ends with: `engine`'s device says in the group which server it is of and who is in, and the others read it. Before that a
+ * device that was welcomed has only the server's word for it, and adds nobody.
+ */
+export async function saysWhose(engine: E2eeEngine, serverId: string, groupId: string, ...readers: E2eeEngine[]): Promise<void> {
+  await engine.people.tell(serverId, groupId);
+  for (const reader of readers) {
+    const read = await reader.receive(groupId);
+    if (!(await reader.boundTo(groupId))) throw new Error("The word on whose group it is was not heard");
+    await reader.ack(groupId, Math.max(0, ...read.map((m) => m.seq)));
+  }
+}
+
 /** Opens a server whose members the person at this device has approved, every one. */
 export async function openApproved(engine: E2eeEngine, serverId: string, members: string[]) {
   const first = await engine.channels.open(serverId);

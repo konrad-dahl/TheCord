@@ -153,7 +153,7 @@ describe("the key", () => {
   it("is asked of the device for the group the page reads", async () => {
     await open();
     expect(await voice().key("lounge")).toMatchObject({ groupId: "g1", epoch: 4 });
-    expect(voiceKey).toHaveBeenCalledExactlyOnceWith("g1", "lounge");
+    expect(voiceKey).toHaveBeenCalledExactlyOnceWith("g1", "lounge", "s1");
   });
 
   it("is not made while the chat is in the middle of reading the group, which would lose what it takes in", async () => {

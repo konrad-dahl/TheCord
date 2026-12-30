@@ -232,7 +232,8 @@ export class DirectMessages {
     await this.engine.joinWelcomesNow();
     const holds = async (id: string) => (await this.engine.groups()).some((g) => g.groupId === id && !g.removed);
     let joined = await holds(groupId);
-    let standing = joined ? await this.engine.conversationWith(groupId, otherUserId, !!known) : "no";
+    // The person's own group holds their devices and is nobody's conversation, whatever the server says
+    let standing = joined && (known || (await this.index()).selfGroupId !== groupId) ? await this.engine.conversationWith(groupId, otherUserId, !!known) : "no";
     if (joined && standing === "no" && !known) {
       // The server gives a group this device was let into for something else, a server's group say, or one the other person is not in: they
       // are not added to it, and it gets no message. A new one is made, once for each group given; an honest server keeps the one that

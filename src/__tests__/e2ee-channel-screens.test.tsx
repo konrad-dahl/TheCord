@@ -123,6 +123,8 @@ const plaintext = {
   sent: [] as string[],
   /** The channels the server lists, per person: what each of them may read. */
   lists: {} as Partial<Record<Who, RealtimeChannel[]>>,
+  /** The members of the server, as it lists them. */
+  crew: [] as { user: ReturnType<typeof publicUser>; role: "OWNER" | "MODERATOR" | "GUEST" }[],
 };
 
 let who: Who = "alice";
@@ -139,7 +141,7 @@ function pageFetch(person: Who) {
     if (url.startsWith("/api/e2ee")) return e2ee(url, init as never);
     const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
     if (url === `/api/servers/${S}/channels`) return json({ channels: plaintext.lists[person] ?? CHANNELS });
-    if (url === `/api/servers/${S}/members`) return json({ members: [{ user: publicUser(A), role: "OWNER" }, { user: publicUser(B), role: "GUEST" }] });
+    if (url === `/api/servers/${S}/members`) return json({ members: plaintext.crew });
     if (url === `/api/servers/${S}/voice`) return json({ participants: [] });
     if (url.startsWith(`/api/servers/${S}/channels/${GENERAL}/messages`) && method === "GET") {
       return json({ messages: plaintext.legacy.map((m) => ({ ...m, clientId: m.id, status: "SENT", sequence: 1, serverId: S, channelId: GENERAL, createdAt: m.sentAt, member: null, editedAt: null, attachments: [], reactions: [] })) });
@@ -206,10 +208,10 @@ async function mount(person: Who, options: { channel?: string; lang?: Lang; list
                       header={<h1>Crew</h1>}
                       initialChannels={options.list ?? plaintext.lists[person] ?? CHANNELS}
                       channelId={options.channel ?? GENERAL}
-                      currentMember={{ id: `member-${person}`, role: person === "alice" ? "OWNER" : "GUEST", user: me }}
+                      currentMember={{ id: `member-${person}`, role: plaintext.crew.find((m) => m.user.id === me.id)!.role, user: me }}
                       isRestricted={false}
-                      initialMembers={[publicUser(A), publicUser(B)]}
-                      initialRoles={{ [A.id]: "OWNER", [B.id]: "GUEST" }}
+                      initialMembers={plaintext.crew.map((m) => m.user)}
+                      initialRoles={Object.fromEntries(plaintext.crew.map((m) => [m.user.id, m.role]))}
                       initialUnread={{}}
                       otherMentions={0}
                     />
@@ -305,6 +307,10 @@ beforeEach(() => {
   plaintext.files.clear();
   plaintext.sent = [];
   plaintext.lists = {};
+  plaintext.crew = [
+    { user: publicUser(A), role: "OWNER" },
+    { user: publicUser(B), role: "GUEST" },
+  ];
   vi.stubGlobal("EventSource", BusEventSource);
   vi.stubGlobal("alert", vi.fn());
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
@@ -759,7 +765,11 @@ describe("a server whose owner restarts its group", () => {
     expect(composer()).toBeNull();
     expect(document.querySelector("[data-restart-note]")).not.toBeNull();
 
+    // Alice's device makes the new group, and it takes her press to have him in it
     await aliceDevice.channels.open(S, { members: [A.id, B.id] });
+    const [shown] = await aliceDevice.people.waiting(S, { members: [A.id, B.id] });
+    expect(shown).toMatchObject({ userId: B.id, before: true });
+    await aliceDevice.people.letInShown(S, [{ userId: B.id, key: shown.key! }]);
     await settle(() => !!composer() && /before the restart/.test(feed()), "Bob, added again, with his history");
     await aliceDevice.channels.send(S, GENERAL, { text: "after the restart" });
     await settle(() => /after the restart/.test(feed()), "a message of the new group");
@@ -863,6 +873,53 @@ describe("somebody in the group whom the server leaves off its list", () => {
     expect(document.querySelectorAll("[data-applicant]")).toHaveLength(1);
     expect(document.querySelector("[data-group-differs]")!.textContent).toContain(dictionary.en.groupPeople.unlisted(1));
     expect(document.querySelector("[data-group-differs]")!.textContent).toContain(dictionary.en.groupPeople.unlistedAdviceOwner);
+  });
+});
+
+describe("letting people in, over the messages", () => {
+  const C = people.carol;
+  const seats = () => db.current.tables.e2eeGroupMember.rows.filter((m) => m.groupId === db.current.tables.e2eeGroup.rows.find((g) => g.serverId === S && !g.closedAt)?.id).map((m) => m.userId).sort();
+  /** Carol is a member as well, with a device of her own. */
+  async function withCarol(bobs: "GUEST" | "MODERATOR") {
+    await provisionBoth();
+    browsers.set("carol", newBrowser());
+    await provision(await engineFor("carol", browsers.get("carol")!));
+    db.current.tables.member.rows.push({ id: "m3", userId: C.id, serverId: S, role: "GUEST" });
+    db.current.tables.member.rows.find((m) => m.userId === B.id)!.role = bobs;
+    plaintext.crew = [plaintext.crew[0], { user: publicUser(B), role: bobs }, { user: publicUser(C), role: "GUEST" }];
+    return engineFor("alice", browsers.get("alice")!);
+  }
+
+  it("has a moderator confirm the owner by their digits, and then carries out what the owner had approved", async () => {
+    const alice = await withCarol("MODERATOR");
+    const [asked] = await alice.people.waiting(S, { members: [C.id] });
+    await alice.people.approve(S, C.id, asked.key!);
+    await alice.people.tell(S, (await alice.groups())[0].groupId);
+    await mount("bob");
+    await settle(() => !!document.querySelector("[data-confirm-owner] .btn") && !!document.querySelector(`[data-people-to-let-in] [data-applicant="${C.id}"]`), "the owner to confirm, and Carol to let in");
+    expect(document.querySelector("[data-confirm-owner] .identity-line code")!.textContent).toBe(await alice.people.mine());
+    // The owner is asked about in one place, and not among those to let in
+    expect(document.querySelectorAll(`[data-applicant="${A.id}"]`)).toHaveLength(1);
+    expect(seats()).toEqual([A.id, B.id]);
+    await click(document.querySelector("[data-confirm-owner] .btn"));
+    await settle(() => !document.querySelector("[data-confirm-owner]") && !document.querySelector("[data-people-to-let-in]"), "both blocks to go");
+    expect(seats()).toEqual([A.id, B.id, C.id].sort());
+    await idle();
+  });
+
+  it("lets in the list an owner is shown after a restart with one press", async () => {
+    const alice = await withCarol("GUEST");
+    await openApproved(alice, S, [A.id, B.id, C.id]);
+    expect(seats()).toEqual([A.id, B.id, C.id].sort());
+    db.current.tables.e2eeGroup.rows.find((g) => g.serverId === S)!.closedAt = new Date();
+    await mount("alice");
+    await settle(() => !!document.querySelector("[data-let-in-shown]"), "the press for the list");
+    expect(seats()).toEqual([A.id]);
+    expect(document.querySelector("[data-let-in-shown]")!.textContent).toBe(dictionary.en.letIn.letInShown(2));
+    await click(document.querySelector("[data-let-in-shown]"));
+    await settle(() => !document.querySelector("[data-people-to-let-in]"), "nobody left to let in");
+    expect(seats()).toEqual([A.id, B.id, C.id].sort());
+    await idle();
   });
 });
 

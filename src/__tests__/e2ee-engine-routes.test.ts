@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { people, session } from "./e2ee-helpers";
-import { bytes, newBrowser, openTab, provision, str, type Browser, approve, letIn } from "./e2ee-browser-fakes";
+import { bytes, newBrowser, openTab, provision, str, type Browser, approve, letIn, saysWhose } from "./e2ee-browser-fakes";
 
 const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
 
@@ -135,6 +135,7 @@ describe("the engine on the real routes", () => {
     const { groupId } = await a.createGroup("s1");
     await letIn(a, groupId, people.bob.id);
     await b.joinWelcomesNow();
+    await saysWhose(a, "s1", groupId, b);
     for (const admin of [a, b]) await approve(admin, groupId, people.carol.id);
     const both = await Promise.all([a.addDevices(groupId, people.carol.id), b.addDevices(groupId, people.carol.id)]);
     expect(both.map((r) => r.added.length).sort()).toEqual([0, 1]);

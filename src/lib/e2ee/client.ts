@@ -156,8 +156,11 @@ export class E2eeClient {
   readonly people = {
     /** The short form of this person's own identity, to read out to whoever lets them in. */
     mine: () => this.callPeople("mine") as Promise<string>,
-    /** From this device's own tree. `held`: nothing is sent, because the group took the place of the one known and holds somebody unknown. */
-    inside: (serverId: string, options?: { shorts?: boolean }) => this.callPeople("inside", serverId, options) as Promise<{ people: ShownPerson[]; held: boolean }>,
+    /**
+     * From this device's own tree. `held`: nothing is sent, because the group took the place of the one known and holds somebody unknown.
+     * `removing`: how many people this person removed have a device in it still, which holds everything back as well.
+     */
+    inside: (serverId: string, options?: { shorts?: boolean }) => this.callPeople("inside", serverId, options) as Promise<{ people: ShownPerson[]; held: boolean; removing: number }>,
     /** Whom an owner or a moderator has to decide about. */
     waiting: (serverId: string, asked: { requests?: string[]; members?: string[]; owner?: string }) => this.callPeople("waiting", serverId, asked) as Promise<Applicant[]>,
     /** Decides for the identity key that was shown, and for no other. */

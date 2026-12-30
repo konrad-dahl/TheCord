@@ -74,9 +74,12 @@ async function serverWorld() {
   return { a, b, c, old: groupId! };
 }
 
-/** After a restart: Alice opens (which makes the new group), the others join it. */
+/** After a restart: Alice opens (which makes the new group), lets in the people she is shown with one press, and they join it. */
 async function reopen(a: E2eeEngine, ...others: E2eeEngine[]) {
   const made = await a.channels.open(S, { members: MEMBERS });
+  const shown = (await a.people.waiting(S, { members: MEMBERS })).filter((p) => p.before);
+  expect(shown.map((p) => p.userId)).toEqual(MEMBERS.filter((m) => m !== id("alice")));
+  await a.people.letInShown(S, shown.map(({ userId, key }) => ({ userId, key: key! })));
   const joined = [];
   for (const other of others) joined.push(await other.channels.open(S));
   return { made, joined };
@@ -235,6 +238,8 @@ describe("the server's group, restarted", () => {
     void c;
 
     await a.channels.open(S, { members: [id("alice"), id("bob")] });
+    await approve(a, openGroups()[0].id as string, id("bob"));
+    await a.people.carryOut(S, id("bob"));
     await b.channels.open(S);
     expect(await b.waiting(old)).toEqual([]);
     await read(a);

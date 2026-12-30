@@ -55,7 +55,7 @@ export interface EntryFacts {
   now: number;
   /** The owners and moderators in the group now, as the server lists them. */
   admins: readonly string[];
-  /** The identity key a person is in the group with, as this device's own tree has it. */
+  /** The identity key a person is in the group with, as this device's own tree has it. None for one who has replaced that identity since. */
   seated(userId: string): string | undefined;
 }
 
@@ -65,8 +65,9 @@ export function mayEnter(userId: string, known: Known | undefined, key: string, 
   if (known.how === "told") return false;
   if (known.how === "in") return facts.seated(userId) === key;
   if (facts.now - (known.at ?? 0) > APPROVAL_DAYS * 86_400_000) return false;
-  // A decision counts for as long as whoever made it is an owner or a moderator, and still in the group with the identity they signed with
-  return known.by === facts.me || (!!known.by && !!known.byKey && facts.admins.includes(known.by) && facts.seated(known.by) === known.byKey);
+  // A decision counts for as long as whoever made it is an owner or a moderator, and in the group with the identity they signed with. This
+  // person's own identity is the one their device holds now
+  return !!known.by && !!known.byKey && (known.by === facts.me || facts.admins.includes(known.by)) && facts.seated(known.by) === known.byKey;
 }
 
 /** Takes in a decision of somebody this device can account for. `seat` is the key the person is in the group with, if they are. */

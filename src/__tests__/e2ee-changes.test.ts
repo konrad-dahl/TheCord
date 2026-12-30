@@ -10,7 +10,7 @@ import path from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { noise, people, session, type Who } from "./e2ee-helpers";
-import { bytes, newBrowser, openTab, provision, str, WASM_DIR, type Browser, openApproved, letIn } from "./e2ee-browser-fakes";
+import { bytes, newBrowser, openTab, provision, str, WASM_DIR, type Browser, openApproved, letIn, saysWhose } from "./e2ee-browser-fakes";
 import { E2eeApi } from "@/lib/e2ee/api";
 import { fromB64u, putFrames, readFrames, text, toB64u, utf8 } from "@/lib/e2ee/bytes";
 import type { E2eeEngine } from "@/lib/e2ee/engine";
@@ -77,9 +77,7 @@ beforeEach(async () => {
   await letIn(alice.engine, groupId, people.carol.id);
   await bob.engine.joinWelcomesNow();
   await carol.engine.joinWelcomesNow();
-  await alice.engine.receive(groupId);
-  await bob.engine.receive(groupId);
-  await carol.engine.receive(groupId);
+  await saysWhose(alice.engine, "s1", groupId, bob.engine, carol.engine);
 });
 afterEach(() => vi.unstubAllEnvs());
 

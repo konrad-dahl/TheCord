@@ -228,6 +228,49 @@ export class Mls {
         }
     }
     /**
+     * The MLS exporter (RFC 9420, section 8.5): `length` secret bytes of the epoch the group is in, bound to `label` and
+     * `context`. Every member of that epoch gets the same bytes. A commit that is only staged does not move the epoch, and a
+     * device that was taken out of the group gets an error.
+     * @param {Uint8Array | number[]} group_id
+     * @param {string} label
+     * @param {Uint8Array | number[]} context
+     * @param {number} length
+     * @returns {Uint8Array}
+     */
+    export_secret(group_id, label, context, length) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const val4 = +length;
+            let ptr0, len0, ptr1, len1, ptr2, len2;
+            try {
+                ptr0 = passArray8ToWasm0(group_id, wasm.__wbindgen_export2);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passStringToWasm0(label, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+                len1 = WASM_VECTOR_LEN;
+                ptr2 = passArray8ToWasm0(context, wasm.__wbindgen_export2);
+                len2 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr2) { wasm.__wbindgen_export4(ptr2, len2 * 1, 1); }
+                if (ptr1) { wasm.__wbindgen_export4(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_export4(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            wasm.mls_export_secret(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, val4);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+            var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+            if (r3) {
+                throw takeFromExternrefTable0(r2);
+            }
+            var v5 = getArrayU8FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+            return v5;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+        }
+    }
+    /**
      * The whole state as one blob. The caller encrypts it before it is kept anywhere.
      * @returns {Uint8Array}
      */
@@ -924,7 +967,7 @@ function __wbg_get_imports() {
                     const a = state0.a;
                     state0.a = 0;
                     try {
-                        return __wasm_bindgen_func_elem_1444(a, state0.b, arg0, arg1);
+                        return __wasm_bindgen_func_elem_1446(a, state0.b, arg0, arg1);
                     } finally {
                         state0.a = a;
                     }
@@ -1057,7 +1100,7 @@ function __wbg_get_imports() {
         },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
             // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 76, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_1405);
+            const ret = makeMutClosure(arg0, arg1, __wasm_bindgen_func_elem_1407);
             return ret;
         },
         __wbindgen_generic_0000000000000002: function(arg0) {
@@ -1090,14 +1133,14 @@ function __wbg_get_imports() {
     };
 }
 
-function __wasm_bindgen_func_elem_1444(arg0, arg1, arg2, arg3) {
-    wasm.__wasm_bindgen_func_elem_1444(arg0, arg1, arg2, arg3);
+function __wasm_bindgen_func_elem_1446(arg0, arg1, arg2, arg3) {
+    wasm.__wasm_bindgen_func_elem_1446(arg0, arg1, arg2, arg3);
 }
 
-function __wasm_bindgen_func_elem_1405(arg0, arg1, arg2) {
+function __wasm_bindgen_func_elem_1407(arg0, arg1, arg2) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.__wasm_bindgen_func_elem_1405(retptr, arg0, arg1, arg2);
+        wasm.__wasm_bindgen_func_elem_1407(retptr, arg0, arg1, arg2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         if (r1) {

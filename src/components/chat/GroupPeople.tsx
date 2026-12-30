@@ -152,7 +152,7 @@ export function ConfirmOwner({ applicant, nameOf, onConfirm }: { applicant: Appl
   const [error, setError] = useState(false);
   if (!applicant) return null;
   const { name, avatarId } = nameOf(applicant.userId);
-  const confirm = async () => {
+  const confirmOwner = async () => {
     setBusy(true);
     setError(false);
     try {
@@ -169,7 +169,7 @@ export function ConfirmOwner({ applicant, nameOf, onConfirm }: { applicant: Appl
       <p>{t.letIn.ownerWhy(name)}</p>
       <p>{t.letIn.ownerCompare(name)}</p>
       <ul className="join-requests">
-        <ApplicantRow name={name} avatarId={avatarId ?? null} applicant={applicant} busy={busy} onLetIn={() => void confirm()} />
+        <ApplicantRow name={name} avatarId={avatarId ?? null} applicant={applicant} busy={busy} onLetIn={() => void confirmOwner()} />
       </ul>
       {error && (
         <p className="inline-error" role="alert">

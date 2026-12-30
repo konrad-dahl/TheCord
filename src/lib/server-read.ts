@@ -14,7 +14,7 @@ import type { Delivered } from "@/lib/e2ee/engine";
 export interface ServerPageDevice {
   deliver(message: Delivered): Promise<boolean>;
   dm: { receiveMarkers(): Promise<unknown> };
-  channels: { receive(serverId: string, options: { closed: string[]; held?: boolean; keep?: boolean; roles?: Record<string, string> }): Promise<{ behind?: boolean }> };
+  channels: { receive(serverId: string, options: { closed: string[]; held?: boolean; keep?: boolean; roles?: Record<string, string> }): Promise<{ behind?: boolean; keys?: boolean }> };
 }
 
 export interface ServerRead {
@@ -41,12 +41,14 @@ export async function readServerGroup({ device, serverId, delivered, takeNames, 
   // taken, nothing is acknowledged, so the next read finds it
   let keep = !(await takeNames(held));
   // The channel reader opens every message of the group, the members' build reports among them
-  const read = await device.channels.receive(serverId, { closed: held ? privateChannels() : await closedChannels(), held, keep, roles: roles?.() });
+  let read = await device.channels.receive(serverId, { closed: held ? privateChannels() : await closedChannels(), held, keep, roles: roles?.() });
   if (read.behind) {
     held = false;
     keep = !(await takeNames(held));
-    await device.channels.receive(serverId, { closed: await closedChannels(), keep, roles: roles?.() });
+    read = await device.channels.receive(serverId, { closed: await closedChannels(), keep, roles: roles?.() });
   }
+  // A key that came between the two reads was taken by the channel reader: the server's name is drawn with it
+  if (read.keys) await takeNames(true);
   await renewNames(held);
   await checkBuilds();
 }

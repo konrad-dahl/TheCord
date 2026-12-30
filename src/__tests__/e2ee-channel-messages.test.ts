@@ -666,6 +666,43 @@ describe("what the live stream carries", () => {
     expect(await c.names.hasKey(S)).toBe(true);
   });
 
+  it.each([
+    ["is taken and drawn when it comes between the read of the keys and the read of the channels", false],
+    ["waits for the next read when it comes there and cannot be taken", true],
+  ])("a name key %s", async (_title, fails) => {
+    const { a, c, stop, groupId } = await listening();
+    stop();
+    await a.names.createKey(S);
+    let looks = 0;
+    let offline: { mockRestore(): void } | undefined;
+    const read = () =>
+      readServerGroup({
+        device: c,
+        serverId: S,
+        takeNames: async (held) => {
+          await c.names.receiveKeys(groupId, S, { held });
+          // The owner's device sends the key just after the page looked for one
+          if (looks++ === 0) {
+            await a.names.publishKey(groupId, S);
+            const real = c.names.receiveKeys.bind(c.names);
+            if (fails) offline = vi.spyOn(c.names, "receiveKeys").mockRejectedValueOnce(new Error("offline")).mockImplementation(real);
+          }
+          return true;
+        },
+        privateChannels: () => [],
+        closedChannels: async () => [],
+        renewNames: async () => {},
+        checkBuilds: async () => {},
+      });
+    await read();
+    expect(await c.names.hasKey(S)).toBe(!fails);
+    // The second look is the one that draws the name
+    expect(looks).toBe(fails ? 1 : 2);
+    offline?.mockRestore();
+    await read();
+    expect(await c.names.hasKey(S)).toBe(true);
+  });
+
   it("is checked against the key read before only until the key log is said to have changed", async () => {
     const { a, c, heard, asked, stop, general } = await listening();
     // Alice's log gets a reset with another identity: the pages are told, and what her old key signs is no longer hers

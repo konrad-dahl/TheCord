@@ -508,9 +508,12 @@ export class ChannelMessages {
    *
    * With `keep`, nothing is acknowledged: something else that reads the group has not had its turn at these messages yet.
    *
+   * What is acknowledged is never read again, so a name key is taken before it is, also one that came after the caller last looked
+   * for keys: the answer then says `keys`, and the caller draws the names again. When it cannot be taken, nothing is acknowledged.
+   *
    * `roles` are the members' roles as the page has them now, for the ladder a delete follows.
    */
-  async receive(serverId: string, options: { closed?: string[]; held?: boolean; keep?: boolean; roles?: Record<string, string> } = {}): Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean }> {
+  async receive(serverId: string, options: { closed?: string[]; held?: boolean; keep?: boolean; roles?: Record<string, string> } = {}): Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean; keys?: boolean }> {
     const me = await this.engine.whoami();
     const conv = await this.local(serverId);
     if (!(await this.engine.groups()).some((g) => g.groupId === conv.groupId && !g.removed)) throw new ServerGroupUnavailableError();
@@ -527,7 +530,7 @@ export class ChannelMessages {
   }
 
   /** `receive`, past the fetching: what the device holds of `conv`'s group is folded into the channels. */
-  private async fold(serverId: string, conv: ServerState, userId: string, options: { closed?: string[]; held?: boolean; keep?: boolean; roles?: Record<string, string> }): Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean }> {
+  private async fold(serverId: string, conv: ServerState, userId: string, options: { closed?: string[]; held?: boolean; keep?: boolean; roles?: Record<string, string> }): Promise<{ channels: string[]; changes: number; rejected: number; behind?: boolean; keys?: boolean }> {
     const me = { userId };
     const { held } = options;
     const late = await this.takeLate(serverId, conv.groupId, me.userId);
@@ -603,9 +606,18 @@ export class ChannelMessages {
       state.own = (state.own ?? []).filter((s) => s > state.applied);
       return n;
     });
-    if (top > 0 && !options.keep) await this.engine.ack(conv.groupId, top);
+    let keys = false;
+    if (top > 0 && !options.keep) {
+      try {
+        keys = (await this.engine.names.receiveKeys(conv.groupId, serverId, { held: true })).versions.length > 0;
+        await this.engine.ack(conv.groupId, top);
+      } catch (error) {
+        // The messages stay on the device, so the next read finds the key
+        console.error("Failed to take the name key before acknowledging the group's messages:", error);
+      }
+    }
     for (const id of orphans) await this.files?.remove(id).catch(() => undefined);
-    return { channels: [...touched], changes, rejected };
+    return { channels: [...touched], changes, rejected, keys };
   }
 
   // ---- sending ----

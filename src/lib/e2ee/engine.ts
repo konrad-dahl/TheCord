@@ -125,6 +125,8 @@ interface OutboxItem {
   plaintext: string;
   /** The people to alert with a push to a closed browser; goes with the message to the server and no further. */
   notify?: string[];
+  /** Whose devices alone may be in the group when it goes out (a direct conversation's two, or this person); absent for a server's group. */
+  people?: string[];
   epoch?: number;
   ciphertext?: string;
   /** The caller was told this one waits (`queued`): it stays until the group takes it, and is then handed back (`sentLate`). */
@@ -1472,6 +1474,16 @@ export class E2eeEngine {
     return bad;
   }
 
+  /**
+   * The devices in a group of named people that are nobody's of theirs. A signed list can stand behind a device and the device still be
+   * a third person's, whom the server put there: the two people of a conversation, or a person alone, are who this device says they are.
+   */
+  private async strangers(s: Session, groupId: string, people: string[]): Promise<string[]> {
+    const bad = await this.unverifiedMembers(s, groupId);
+    const theirs = (id: string) => id === s.meta.deviceId || people.includes(s.meta.verified[id]?.userId ?? "");
+    return [...new Set([...bad, ...readFrames(s.mls.members(utf8(groupId))).map(text).filter((id) => !theirs(id))])];
+  }
+
   private remember(gm: GroupMeta, state: GroupState) {
     gm.seen = { admins: state.admins ?? [], devices: Object.fromEntries(state.devices.map((d) => [d.deviceId, d.userId])) };
   }
@@ -1765,6 +1777,14 @@ export class E2eeEngine {
     for (const item of s.meta.outbox.filter((o) => o.groupId === groupId)) {
       for (let attempt = 0; ; attempt++) {
         if (attempt === TRIES) throw new Error("The group kept changing; try again");
+        const strangers = item.people ? await this.strangers(s, groupId, item.people) : [];
+        if (strangers.length > 0) {
+          // What waits goes on waiting, as it was told
+          if (item.clientId !== sending) break;
+          s.meta.outbox = s.meta.outbox.filter((o) => o !== item);
+          await this.save(s);
+          throw new UnverifiedDeviceError(strangers);
+        }
         if (!item.ciphertext) {
           item.epoch = Number(s.mls.epoch(gid));
           item.ciphertext = toB64u(s.mls.encrypt(gid, fromB64u(item.plaintext)));
@@ -1805,12 +1825,12 @@ export class E2eeEngine {
   // ---- messages ----
 
   /** Seals a message for the group and sends it. Sending the same `clientId` again stores nothing new. */
-  send(groupId: string, plaintext: Uint8Array, notify: string[] = []): Promise<{ clientId: string; seq: number; at?: number; queued?: boolean }> {
+  send(groupId: string, plaintext: Uint8Array, notify: string[] = [], people?: string[]): Promise<{ clientId: string; seq: number; at?: number; queued?: boolean }> {
     return this.txn("exclusive", async (s) => {
       const gm = this.group(s, groupId);
       this.alive(gm);
       const clientId = this.uuid();
-      const item: OutboxItem = { groupId, clientId, plaintext: toB64u(plaintext), ...(notify.length ? { notify } : {}) };
+      const item: OutboxItem = { groupId, clientId, plaintext: toB64u(plaintext), ...(notify.length ? { notify } : {}), ...(people ? { people } : {}) };
       s.meta.outbox.push(item);
       await this.save(s);
       try {

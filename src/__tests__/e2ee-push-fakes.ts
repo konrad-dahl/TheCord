@@ -6,7 +6,9 @@ import { vi } from "vitest";
 export function vapidEnv(): Record<string, string> {
   const ecdh = createECDH("prime256v1");
   ecdh.generateKeys();
-  return { VAPID_PUBLIC_KEY: ecdh.getPublicKey().toString("base64url"), VAPID_PRIVATE_KEY: ecdh.getPrivateKey().toString("base64url"), VAPID_SUBJECT: "mailto:ops@thecord.example" };
+  // Node leaves out a private key's leading zeros, about one key in 256, and the app takes 32 bytes only
+  const privateKey = Buffer.from(ecdh.getPrivateKey("hex").padStart(64, "0"), "hex");
+  return { VAPID_PUBLIC_KEY: ecdh.getPublicKey().toString("base64url"), VAPID_PRIVATE_KEY: privateKey.toString("base64url"), VAPID_SUBJECT: "mailto:ops@thecord.example" };
 }
 
 /** Where the test subscriptions point: a known push service's host, under a path no real subscription has. */

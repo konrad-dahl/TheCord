@@ -14,7 +14,7 @@ import ServerEncryptionPanel from "@/components/settings/ServerEncryptionPanel";
 import RestartEncryption from "@/components/settings/RestartEncryption";
 import { getT, type Lang } from "@/i18n/dictionary";
 import type { ServerSettingsOk } from "@/lib/chat-page-data/types";
-import { hasHistory } from "@/lib/server-names";
+import { hasHistory, namesWereSealed } from "@/lib/server-names";
 import { pathTo } from "@/site/routes";
 
 /** What a person who may not open a server's settings reads: the same page whether the server exists or not. */
@@ -85,7 +85,7 @@ export default function ServerSettingsView({ lang, data, openDevice }: { lang: L
             ) : (
               <>
                 <p className="settings-lead">{s.nameLead}</p>
-                <ServerRenameForm serverId={serverId} serverName={server.name} sealed={sealed} />
+                <ServerRenameForm serverId={serverId} serverName={server.name} sealed={sealed} wasSealed={openDevice && (() => namesWereSealed(() => openDevice(data.viewerId), serverId))} />
               </>
             )}
           </div>

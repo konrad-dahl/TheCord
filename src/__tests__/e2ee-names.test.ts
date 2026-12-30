@@ -194,6 +194,28 @@ describe("the names on the owner's device and on a member's", () => {
   });
 });
 
+describe("what a device remembers of a server's names", () => {
+  it("is that one was sealed, from the first it opens on, whatever the server lists after that", async () => {
+    const { aliceNames, groupId, payload, listed } = await owned();
+    // A key alone says nothing: the switch it was made for may have failed
+    expect(await aliceNames.hasKey(SERVER)).toBe(true);
+    expect(await aliceNames.wasSealed(SERVER)).toBe(false);
+    await admit("carol", groupId, aliceNames);
+    const carolNames = await namesOf("carol");
+    // Nor does a name that does not open, or one that was sent readable
+    expect(await carolNames.serverName(SERVER, payload.server)).toBeNull();
+    await carolNames.channelNames(SERVER, [{ id: "c1", name: "general", nameSealed: null }]);
+    expect(await carolNames.wasSealed(SERVER)).toBe(false);
+    await carolNames.receiveKeys(groupId, SERVER);
+    await carolNames.channelNames(SERVER, listed);
+    expect(await carolNames.wasSealed(SERVER)).toBe(true);
+    // The memory is the browser's: a page opened later has it too
+    expect(await (await namesOf("carol")).wasSealed(SERVER)).toBe(true);
+    await aliceNames.serverName(SERVER, payload.server);
+    expect(await aliceNames.wasSealed(SERVER)).toBe(true);
+  });
+});
+
 describe("what the server holds", () => {
   it("names nothing: the dump of the encryption store holds no name, and the sealed bytes are not the names", async () => {
     const { payload, groupId, aliceNames } = await owned();

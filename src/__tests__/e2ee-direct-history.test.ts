@@ -224,7 +224,8 @@ describe("a second device and the history", () => {
     // Bob is in the conversation's group and can post any kind of message there; Alice's devices read these kinds in their own group only
     const asked2 = await phone.dm.requestHistory();
     const { groupId } = await b.dm.open(CONVERSATION, A);
-    const post = (b.dm as unknown as { post: (groupId: string, body: unknown) => Promise<number> }).post.bind(b.dm);
+    const send = (b.dm as unknown as { post: (groupId: string, body: unknown, notify: string[], people: string[]) => Promise<number> }).post.bind(b.dm);
+    const post = (to: string, body: unknown) => send(to, body, [], [A, B]);
     await post(groupId, { k: "hreq", id: "99999999-9999-4999-8999-999999999999", device: (await phone.whoami()).deviceId, ts: Date.now() });
     await post(groupId, { k: "hsend", id: asked2.id, to: (await phone.whoami()).deviceId, key: "A".repeat(43), blobs: [{ id: blob.id, size: 10 }], ts: Date.now() });
     expect((await phone.dm.receive(CONVERSATION)).messages.map((m) => m.from)).toEqual([]);

@@ -12,6 +12,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { useMentionTitle } from "@/components/useMentionTitle";
 import { useSealedServerNames } from "@/components/chat/SealedNames";
 import { pathTo } from "@/site/routes";
+import { ENCRYPTED_ONLY } from "@/lib/encrypted-only";
 import type { ServerSummary } from "@/lib/chat-page-data/types";
 
 export type { ServerSummary };
@@ -222,13 +223,15 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                     </p>
                     {server.last ? (
                       <p className="server-row-last">
+                        {/* The line comes from the server, which reads only what was written before the encryption */}
+                        {ENCRYPTED_ONLY && <span className="direct-row-legacy">{t.direct.legacy}</span>}
                         <span className="server-row-last-text">
                           <span className="server-row-last-author">{server.last.author}:</span> {server.last.text}
                         </span>
                         <span className="server-row-last-time">{server.last.ago}</span>
                       </p>
                     ) : (
-                      <p className="server-row-last server-row-last-empty">{server.encrypted ? t.servers.encryptedMessages : t.servers.noMessages}</p>
+                      <p className="server-row-last server-row-last-empty">{ENCRYPTED_ONLY || server.encrypted ? t.servers.encryptedMessages : t.servers.noMessages}</p>
                     )}
                   </div>
                   <Link href={pathTo(lang, "server", { id: server.id })} className="btn btn-sm server-row-open">
@@ -323,7 +326,13 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                       maxLength={100}
                       disabled={working}
                       autoFocus
+                      aria-describedby={ENCRYPTED_ONLY ? "server-name-note" : undefined}
                     />
+                    {ENCRYPTED_ONLY && (
+                      <p className="channel-hint" id="server-name-note">
+                        {t.sealedChannels.newServerNameReadable}
+                      </p>
+                    )}
                   </div>
 
                   <fieldset className="type-field">

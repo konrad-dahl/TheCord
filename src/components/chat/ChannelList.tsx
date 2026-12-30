@@ -9,6 +9,7 @@ import { NotificationChoices, levelOfChannel, useServerNotifications } from "@/c
 import ChannelAccessFields from "./ChannelAccessFields";
 import { useDebug } from "@/contexts/DebugContext";
 import { useI18n } from "@/i18n/I18nProvider";
+import { ENCRYPTED_ONLY } from "@/lib/encrypted-only";
 import { createChannelSchema, typedChannelName } from "@/lib/validations/channel";
 import { participantsIn, type VoiceState } from "@/lib/voice/state";
 import VoiceMember from "./VoiceMember";
@@ -33,7 +34,7 @@ interface ChannelListProps {
   roles?: Record<string, MemberRole>;
   /** The list after a change this person made. The stream carries the same change to everyone else. */
   onChange: (channels: RealtimeChannel[]) => void;
-  /** Given for a server on end-to-end encryption: seals a channel's name on this device, and only the sealed name is sent. */
+  /** Given for a server on end-to-end encryption, or one this device could not find out about: seals a channel's name on this device, and only the sealed name is sent. */
   sealName?: (channelId: string, name: string) => Promise<string>;
   /** What is unread in each channel: a channel with unread messages shows a dot, and its mentions a mustard count. */
   unread?: UnreadMap;
@@ -158,6 +159,8 @@ export default function ChannelList({
   }
 
   const channelsPath = `/api/servers/${serverId}/channels`;
+  // A server that is not switched: its names are the one thing typed here that the server reads, and the person is told where they type it
+  const nameNote = ENCRYPTED_ONLY && !sealName ? t.sealedChannels.nameReadable : null;
 
   /** The server cannot read sealed names, so here is where two channels are kept from having one name. */
   const refuseTaken = (name: string, ownId?: string) => {
@@ -455,6 +458,7 @@ export default function ChannelList({
           </div>
           <p className="channel-hint" id="new-channel-hint">
             {t.channels.nameHint}
+            {nameNote && ` ${nameNote}`}
           </p>
           {voiceAvailable && (
             <fieldset className="channel-kind">
@@ -539,6 +543,7 @@ export default function ChannelList({
                     className="input-sm"
                     data-channel-field
                     aria-label={t.channels.renameLabel(channel.name)}
+                    aria-describedby={nameNote ? "rename-channel-note" : undefined}
                     value={renameName}
                     onChange={(e) => setRenameName(typedChannelName(e.target.value))}
                     onKeyDown={(e) => {
@@ -556,6 +561,11 @@ export default function ChannelList({
                   <button type="submit" className="btn btn-sm" disabled={busy || !renameName.trim()}>
                     {t.channels.save}
                   </button>
+                  {nameNote && (
+                    <p className="channel-hint" id="rename-channel-note">
+                      {nameNote}
+                    </p>
+                  )}
                 </form>
               ) : isEditingTopic ? (
                 <form

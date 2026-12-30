@@ -150,6 +150,48 @@ describe("opening a conversation", () => {
   });
 });
 
+describe("the group of a person's own devices", () => {
+  it("is made once, however many things ask for it at the same moment", async () => {
+    const a = await device(aliceBrowser, "alice");
+    const { deviceId } = await provision(a);
+    await Promise.all([a.dm.receiveMarkers(), a.dm.syncDevices(), a.dm.receiveMarkers()]);
+    expect(db.current.tables.e2eeGroupMember.rows.filter((m) => m.deviceId === deviceId)).toHaveLength(1);
+  });
+});
+
+describe("a server that puts a third person in a conversation", () => {
+  const C = people.carol.id;
+  const talk = () => db.current.tables.conversation.rows[0];
+
+  it("cannot say that it is with somebody else once this device knows who it is with", async () => {
+    const { a } = await pair();
+    const c = await device(newBrowser(), "carol");
+    await provision(c);
+    Object.assign(talk(), { userOneId: A, userTwoId: C });
+    await expect(a.dm.open(CONVERSATION, C)).rejects.toMatchObject({ name: "ConversationChangedError" });
+    await expect(a.dm.syncDevices()).resolves.toEqual({ added: [] });
+    expect((await c.groups()).filter((g) => !g.removed && g.groupId === db.current.tables.e2eeDirect.rows[0].groupId)).toEqual([]);
+  });
+
+  it("gets nothing from a first conversation whose group it filled with a device of its own making", async () => {
+    const a = await device(aliceBrowser, "alice");
+    const b = await device(bobBrowser, "bob");
+    const c = await device(newBrowser(), "carol");
+    for (const one of [a, b, c]) await provision(one);
+    // Carol's account is the operator's: her device makes the group and lets Alice in, and the server then calls it Alice's and Bob's
+    const before = { ...talk() };
+    Object.assign(talk(), { userOneId: A, userTwoId: C });
+    const { groupId } = await c.dm.open(CONVERSATION, A);
+    Object.assign(talk(), before);
+    expect((await a.dm.open(CONVERSATION, B)).groupId).toBe(groupId);
+    await expect(a.dm.send(CONVERSATION, { text: "for Bob alone" })).rejects.toMatchObject({ name: "UnverifiedDeviceError" });
+    expect(db.current.tables.e2eeMessage.rows.filter((m) => m.groupId === groupId)).toEqual([]);
+    // and nothing of it goes out later
+    await a.dm.receive(CONVERSATION);
+    expect(db.current.tables.e2eeMessage.rows.filter((m) => m.groupId === groupId)).toEqual([]);
+  });
+});
+
 describe("a closed browser", () => {
   it("is told of a new message by Web Push, and of an edit, a reaction, a delete or a read marker by none", async () => {
     for (const [key, value] of Object.entries(vapidEnv())) vi.stubEnv(key, value);

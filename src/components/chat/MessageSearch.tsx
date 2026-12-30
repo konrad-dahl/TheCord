@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
+import { ReadableRefusedError } from "@/lib/encrypted-only";
 import type { PublicMessage, PublicUser } from "@/lib/public-user";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
 import { MIN_QUERY_LENGTH, type SnippetPart } from "@/lib/search";
@@ -183,6 +184,8 @@ export function SearchPanel({ id, serverId, state, members, channels, inputRef, 
         let data: { results?: SearchHit[]; nextCursor?: string | null };
         if (source) {
           data = await source(state, null);
+        } else if (process.env.THECORD_ENCRYPTED_ONLY === "1") {
+          throw new ReadableRefusedError();
         } else {
           const res = await fetch(searchUrl(serverId, state, null), { credentials: "include", signal: controller.signal });
           if (!res.ok) throw new Error(String(res.status));
@@ -217,6 +220,8 @@ export function SearchPanel({ id, serverId, state, members, channels, inputRef, 
       let data: { results?: SearchHit[]; nextCursor?: string | null };
       if (source) {
         data = await source(state, current.next);
+      } else if (process.env.THECORD_ENCRYPTED_ONLY === "1") {
+        throw new ReadableRefusedError();
       } else {
         const res = await fetch(searchUrl(serverId, state, current.next), { credentials: "include" });
         if (!res.ok) throw new Error(String(res.status));

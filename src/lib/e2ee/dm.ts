@@ -62,6 +62,14 @@ export class DirectMessageError extends Error {
   }
 }
 
+/** The server names another person, or another group, for a conversation this device already holds. */
+export class ConversationChangedError extends Error {
+  constructor() {
+    super("The server says this conversation is with somebody else than it is on this device");
+    this.name = "ConversationChangedError";
+  }
+}
+
 interface IndexRecord {
   v: 1;
   /** Newest read number per conversation, as far as this device knows (its own and its person's other devices'). */
@@ -204,6 +212,12 @@ export class DirectMessages {
     const me = await this.engine.whoami();
     const list = await this.api.directList();
     let groupId = list.conversations.find((c) => c.conversationId === conversationId)?.groupId ?? null;
+    // Who a conversation is with, and its group, are settled once: another answer later would let a stranger's device into it
+    const known = (await this.index()).conversations[conversationId];
+    if (known) {
+      if (known.otherUserId !== otherUserId || (groupId && known.groupId !== groupId)) throw new ConversationChangedError();
+      groupId = known.groupId;
+    }
     let made = false;
     if (!groupId) {
       const created = await this.engine.createGroup(null);
@@ -258,8 +272,17 @@ export class DirectMessages {
     return { added };
   }
 
-  /** The person's own group: found on the server, or made and bound here. Null when it exists but this device is not in it yet. */
-  private async ensureSelfGroup(me: { userId: string; deviceId: string }): Promise<string | null> {
+  private selfGroupAsked: Promise<string | null> | null = null;
+  /**
+   * The person's own group: found on the server, or made and bound here. Null when it exists but this device is not in it yet. Callers
+   * at the same moment share one look, or each would make a group and all but one would be left over.
+   */
+  private ensureSelfGroup(me: { userId: string; deviceId: string }): Promise<string | null> {
+    return (this.selfGroupAsked ??= this.findSelfGroup(me).finally(() => {
+      this.selfGroupAsked = null;
+    }));
+  }
+  private async findSelfGroup(me: { userId: string; deviceId: string }): Promise<string | null> {
     const index = await this.index();
     let groupId = index.selfGroupId ?? (await this.api.selfGroup());
     if (!groupId) {
@@ -620,13 +643,22 @@ export class DirectMessages {
     if ((await this.engine.contact(other)).status === "changed") throw new KeyChangedError(other);
   }
 
-  /** Signs, pads and sends a body to a group; answers its number and when the server stored it. */
-  private async post(groupId: string, body: Body, notify: string[] = []): Promise<{ seq: number; at?: number }> {
+  /** The two people of a conversation: a message goes to their devices, and to no group that holds anybody else's. */
+  private async pair(conversationId: string): Promise<string[]> {
+    const other = (await this.index()).conversations[conversationId]?.otherUserId;
+    return [(await this.engine.whoami()).userId, ...(other ? [other] : [])];
+  }
+
+  /**
+   * Signs, pads and sends a body to a group; answers its number and when the server stored it. `people` are whose devices may be in the
+   * group: the two of a conversation, and for the person's own group (when it is left out) the person alone.
+   */
+  private async post(groupId: string, body: Body, notify: string[] = [], people?: string[]): Promise<{ seq: number; at?: number }> {
     // The same checks a receiver makes: a body this device would not take is never sent
     const checked = parseBody(JSON.parse(JSON.stringify(body)));
     const bytes = encodeBody(checked);
     const { userId, signature } = await this.engine.attest(groupId, bytes);
-    const { seq, at } = await this.engine.send(groupId, sealEnvelope(userId, bytes, signature), notify);
+    const { seq, at } = await this.engine.send(groupId, sealEnvelope(userId, bytes, signature), notify, people ?? [userId]);
     return { seq, at };
   }
 
@@ -650,7 +682,7 @@ export class DirectMessages {
     };
     // A new message alerts the other person's closed browsers (Web Push, content-free); an edit, a reaction or a delete alerts nobody
     const other = (await this.index()).conversations[conversationId]?.otherUserId;
-    const { seq, at } = await this.post(conv.groupId, body, other && other !== me.userId ? [other] : []);
+    const { seq, at } = await this.post(conv.groupId, body, other && other !== me.userId ? [other] : [], await this.pair(conversationId));
     for (const f of files) await this.files?.sent(f.id);
     await this.updateLocal(conversationId, (state, index) => {
       apply(state, me.userId, seq, body, index, undefined, at);
@@ -670,7 +702,7 @@ export class DirectMessages {
     // Newer than the edit it replaces, even where this device's clock is behind the one that made that edit
     const ts = Math.max(this.now(), (message.editedAt ?? 0) + 1);
     const body: Body = { k: "edit", id: messageId, ts, text: cleanText(newText) };
-    const { seq } = await this.post(conv.groupId, body);
+    const { seq } = await this.post(conv.groupId, body, [], await this.pair(conversationId));
     await this.updateLocal(conversationId, (state, index) => {
       apply(state, me.userId, seq, body, index);
       state.own = [...(state.own ?? []), seq];
@@ -685,7 +717,7 @@ export class DirectMessages {
     if (message?.from !== me.userId) throw new DirectMessageError("Only the sender deletes a message");
     await this.requireKey(conversationId);
     const body: Body = { k: "del", id: messageId, ts: this.now() };
-    const { seq } = await this.post(conv.groupId, body);
+    const { seq } = await this.post(conv.groupId, body, [], await this.pair(conversationId));
     await this.updateLocal(conversationId, (state, index) => {
       apply(state, me.userId, seq, body, index);
       state.own = [...(state.own ?? []), seq];
@@ -700,7 +732,7 @@ export class DirectMessages {
     if (!conv.messages[messageId]) throw new DirectMessageError("That message is not in this conversation");
     await this.requireKey(conversationId);
     const body: Body = { k: "react", id: messageId, ts: this.now(), emoji, on };
-    const { seq } = await this.post(conv.groupId, body);
+    const { seq } = await this.post(conv.groupId, body, [], await this.pair(conversationId));
     await this.updateLocal(conversationId, (state, index) => {
       apply(state, me.userId, seq, body, index);
       state.own = [...(state.own ?? []), seq];

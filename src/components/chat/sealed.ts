@@ -58,8 +58,8 @@ export interface SealedServer {
   /** The names of the channels of a server that was switched; absent where nothing is sealed. */
   names?: SealedNames;
   /**
-   * Present once the server is switched: seals a channel's name under the newest name key this device holds, for the routes that
-   * make and rename channels. Throws, with words for the person, while this device cannot.
+   * Seals a channel's name under the newest name key this device holds, for the routes that make and rename channels. Throws, with
+   * words for the person, while this device cannot. Absent only for a server that is not switched, as far as this device knows too.
    */
   sealChannelName?: (channelId: string, name: string) => Promise<string>;
   /**
@@ -67,6 +67,11 @@ export interface SealedServer {
    * no message is read and none can be sent. Null once the device can read and write.
    */
   gate: ReactNode | null;
+  /**
+   * Set while the server says something this device knows to be untrue: that its chat is not encrypted, or that a server whose sealed
+   * name this device has opened has a readable one. These words stand in the composer's place, and nothing is written.
+   */
+  stopped?: string | null;
   /** A note over the messages while there is something the person should know (a member's client on another build); null otherwise. */
   notice?: ReactNode | null;
   channels: SealedChannels;

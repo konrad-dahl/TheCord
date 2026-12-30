@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ENCRYPTED_ONLY, ReadableRefusedError } from "@/lib/encrypted-only";
 import { MAX_FILE_BYTES, MAX_FILES_PER_MESSAGE, attachmentUrl, type AttachmentWire } from "@/lib/attachments";
 import { uploadFile, UploadAborted, type Upload } from "@/lib/upload-client";
 
@@ -60,7 +61,9 @@ export function useAttachments(attachmentsPath: string, send?: (file: File, onPr
     if (!next || !file) return;
 
     // An encrypted channel hands its own way to send (the file is sealed on the device first); every other composer posts the file as it is
-    const upload = sendRef.current ? sendRef.current(file, (progress) => settle(next.key, { progress })) : uploadFile(latest.current.attachmentsPath, file, (progress) => settle(next.key, { progress }));
+    const onProgress = (progress: number) => settle(next.key, { progress });
+    const refused = (): Upload => ({ promise: Promise.reject(new ReadableRefusedError()), abort: () => undefined });
+    const upload = sendRef.current ? sendRef.current(file, onProgress) : ENCRYPTED_ONLY ? refused() : uploadFile(latest.current.attachmentsPath, file, onProgress);
     running.current = { key: next.key, upload };
     // The state is set from the effect only to show that the file started; the upload itself is the external system
     settle(next.key, { status: "uploading", progress: 0 });

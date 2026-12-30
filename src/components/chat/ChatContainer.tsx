@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback, useMemo, type Dispatch, type SetStateAction } from "react";
 import { MemberRole } from "@prisma/client";
 import MessageList from "./MessageList";
+import { ReadableRefusedError } from "@/lib/encrypted-only";
 import { draftScope as draftScopeOf } from "@/lib/drafts";
 import MessageInput from "./MessageInput";
 import DebugConsole from "./DebugConsole";
@@ -100,6 +101,8 @@ interface ChatContainerProps {
   timedOut?: { until: string; reason: string } | null;
   /** The server is switched to end-to-end encryption: its earlier messages are read-only and the composer says so. */
   legacyFrozen?: boolean;
+  /** The page heard something from the server that its own device knows to be untrue (see sealed.ts): it stands in place of the composer. */
+  stoppedNote?: string | null;
   /** A private channel of an encrypted server takes nothing for now: the composer says why, and replying and reacting go. */
   privateClosed?: boolean;
   /** The server refused a post because of a time-out the page did not know of (403 `timed_out`): it says when it ends and why. */
@@ -150,6 +153,7 @@ export default function ChatContainer({
   timedOut = null,
   legacyFrozen = false,
   privateClosed = false,
+  stoppedNote = null,
   onTimedOut,
   sealed,
   sealedHint,
@@ -174,7 +178,7 @@ export default function ChatContainer({
   const closedNote = privateClosed ? err(PRIVATE_CHANNEL_CLOSED) : null;
   const canPost = direct
     ? direct.blockedNote === null
-    : timeoutNote === null && legacyNote === null && closedNote === null && (!isRestricted || currentMember.role !== MemberRole.GUEST);
+    : stoppedNote === null && timeoutNote === null && legacyNote === null && closedNote === null && (!isRestricted || currentMember.role !== MemberRole.GUEST);
   const messageSequenceRef = useRef(0);
   const messagesPath = direct?.messagesPath ?? `/api/servers/${serverId}/channels/${channelId}/messages`;
   const attachmentsPath = direct?.attachmentsPath ?? `/api/servers/${serverId}/channels/${channelId}/attachments`;
@@ -239,6 +243,7 @@ export default function ChatContainer({
           setMessages((prev) => prev.map((m) => (m.clientId === clientId ? { ...sealed, status: "SENT" as const } : m)));
           return;
         }
+        if (process.env.THECORD_ENCRYPTED_ONLY === "1") throw new ReadableRefusedError();
         const res = await fetch(messagesPath, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -328,6 +333,7 @@ export default function ChatContainer({
           setMessages((prev) => prev.map((m) => (m.clientId === message.clientId ? { ...sealed, status: "SENT" as const } : m)));
           return;
         }
+        if (process.env.THECORD_ENCRYPTED_ONLY === "1") throw new ReadableRefusedError();
         const res = await fetch(messagesPath, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -422,8 +428,8 @@ export default function ChatContainer({
           onCancelReply={() => setReplyingTo(null)}
           hint={direct?.hint ?? sealedHint}
           draftScope={draftScopeOf(currentMember.user.id, channelId, !!direct)}
-          blockedNote={direct?.blockedNote ?? closedNote ?? timeoutNote ?? legacyNote}
-          blockedAlert={direct?.blockedAlert}
+          blockedNote={direct?.blockedNote ?? stoppedNote ?? closedNote ?? timeoutNote ?? legacyNote}
+          blockedAlert={direct?.blockedAlert || stoppedNote !== null}
         />
       </div>
 

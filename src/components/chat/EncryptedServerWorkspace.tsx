@@ -91,6 +91,10 @@ function startOfDay(date: string, plusDays = 0): number {
  * group, the page switches a server with no history by itself (`sealNewServer`, lib/server-names.ts), and tries again at the next
  * open or reconnect if it could not.
  *
+ * What the server says of the encryption is held against what this device knows. An answer that calls the chat unencrypted
+ * (`saysOpen`), or that gives a readable name to a server whose sealed name this device has opened, stops the composer with a
+ * sentence, and no name is sent readable.
+ *
  * A message the group cannot take yet (a removal is owed that this device could not commit) is drawn as waiting, never as sent.
  *
  * A change to the group that this device refuses (src/lib/e2ee/changes.ts) leaves it where it was: a note says so and offers the
@@ -104,9 +108,11 @@ function startOfDay(date: string, plusDays = 0): number {
  * device asked into the group (`e2ee.join.requested`, answered by an owner's or a moderator's device), that a member was approved
  * (`e2ee.join.approved`) or that this person's device was added to the group (`e2ee.join.admitted`), and each is answered once.
  */
-export default function EncryptedServerWorkspace({ serverNameSealed = null, ...props }: ServerWorkspaceProps & {
+export default function EncryptedServerWorkspace({ serverNameSealed = null, saysOpen = false, ...props }: ServerWorkspaceProps & {
   /** The server's name sealed on a member's device (base64url), present once the owner switched the server; the name the header shows is this, opened here. */
   serverNameSealed?: string | null;
+  /** The server's answer calls this chat unencrypted, on a page that is only ever drawn for an encrypted one. */
+  saysOpen?: boolean;
 }) {
   const { serverId, currentMember, initialMembers, initialRoles = {}, initialChannels, legacyFrozen = false } = props;
   const { t } = useI18n();
@@ -118,6 +124,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
   const [standing, setStanding] = useState<Standing>("opening");
   // The server's own name as this device opened it (null while it holds no name key for it)
   const [serverName, setServerName] = useState<string | null>(null);
+  // Whether this device has opened a sealed name of this server, asked while the server sends a readable one; null until it has answered
+  const [wasSealed, setWasSealed] = useState<boolean | null>(null);
   // The group the name key was sent into when this page opened it
   const published = useRef<string | null>(null);
   const [restarts, setRestarts] = useState<Restarted[]>([]);
@@ -133,6 +141,19 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (client) setReady(client.state === "ready");
   }, [client]);
+
+  useEffect(() => {
+    if (!client || serverNameSealed) return;
+    let live = true;
+    client.names.wasSealed(serverId).then(
+      (before) => live && setWasSealed(before),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, serverId, serverNameSealed]);
+  const stopped = saysOpen ? t.sealedChannels.saysOpen : !serverNameSealed && wasSealed ? t.sealedChannels.nameNoLongerSealed : null;
 
   // What the adapter shows an author, a quote and a hit as: the page's own lists, pushed in by the workspace as they change
   const people = useRef({
@@ -272,7 +293,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
 
   /** The owner's device seals the names of a server that has no history (lib/server-names.ts). A try that fails is made again. */
   const sealNames = useCallback(async () => {
-    if (!client || !groupId.current || nothingToSeal.current || serverNameSealed || legacyFrozen || currentMember.role !== "OWNER") return;
+    if (!client || !groupId.current || nothingToSeal.current || stopped || serverNameSealed || legacyFrozen || currentMember.role !== "OWNER") return;
     try {
       const sealed = await sealNewServer({ serverId, groupId: groupId.current, names: client.names });
       nothingToSeal.current = true;
@@ -284,7 +305,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     } catch (error) {
       if ((error as Error)?.message !== "closed") console.error("Failed to seal the server's names:", error);
     }
-  }, [client, serverId, serverNameSealed, legacyFrozen, currentMember.role, router]);
+  }, [client, serverId, serverNameSealed, stopped, legacyFrozen, currentMember.role, router]);
 
   /** Sends this client's pinned build into the group (nothing while there is no pin), for the other members' clients to compare. */
   const publishBuild = useCallback(async () => {
@@ -506,6 +527,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     const device = client.channels;
     /** Thrown before anything is sealed: what is sent to the server's group reaches every member. */
     const refuseClosed = (channelId: string) => {
+      if (stopped) throw new Error(stopped);
       if (people.current.channels.find((c) => c.id === channelId)?.isPrivate) throw new Error(PRIVATE_CHANNEL_CLOSED);
     };
     /** An edit, a delete or a reaction that waits has not happened for the others: the list stays as it was and the person is told. */
@@ -578,12 +600,19 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
         return opened;
       },
     };
-  }, [client, serverId, serial, toClient, rolesNow, t, sawRefusal]);
+  }, [client, serverId, serial, toClient, rolesNow, t, sawRefusal, stopped]);
 
   const subscribeIdentity = useCallback<Subscribe>((handler) => direct.subscribe((signal) => handler(signal as IdentityEvent)), [direct]);
 
   let gate: ReactNode = null;
-  if (phase?.kind === "failed") {
+  if (stopped && (!client || !ready || standing !== "ready")) {
+    // Nobody is asked to set anything up for a server that says this
+    gate = (
+      <p className="inline-error direct-sealed-state" role="alert">
+        {stopped}
+      </p>
+    );
+  } else if (phase?.kind === "failed") {
     gate = (
       <p className="inline-error direct-sealed-state" role="alert">
         {t.sealedChannels.failed}
@@ -613,6 +642,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
     };
     return {
       gate,
+      stopped,
       notice: (
         <>
           {refused && <RefusedChangeNote serverId={serverId} owner={currentMember.role === "OWNER"} />}
@@ -683,10 +713,16 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, ...p
           listeners.current.delete(listener);
         };
       },
+      // A name goes out readable only for a server this device knows of nothing else about
+      ...(!serverNameSealed && (stopped || wasSealed !== false) && {
+        sealChannelName: async () => {
+          throw new Error(stopped ?? t.sealedChannels.nameNotChecked);
+        },
+      }),
     };
     // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role]);
+  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, stopped, wasSealed]);
 
   return (
     <SealedServerName name={serverName}>

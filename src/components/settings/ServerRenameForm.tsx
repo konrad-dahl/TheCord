@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { rememberServerName, useServerName } from "@/components/chat/SealedNames";
 import { useE2ee } from "@/components/e2ee/E2eeProvider";
 import { useI18n } from "@/i18n/I18nProvider";
+import { ENCRYPTED_ONLY } from "@/lib/encrypted-only";
 import { renewServerNames } from "@/lib/server-names";
 import { SERVER_NAME_MAX, serverNameSchema } from "@/lib/validations/server";
 
@@ -16,13 +17,18 @@ interface ServerRenameFormProps {
    * new one is sealed here before it is sent. Only the page that runs the encryption can draw the form for such a server.
    */
   sealed?: boolean;
+  /**
+   * Given by the page that runs the encryption for a server that is said to have a readable name: asks this device whether it has opened
+   * a sealed one. Unless the answer is no, nothing is sent.
+   */
+  wasSealed?: () => Promise<boolean>;
 }
 
 /**
  * The owner's form for a server's name. The server cleans and checks a plain name, and the answer is what gets shown. A sealed
  * name it cannot read, so that one is cleaned and checked here, the same way.
  */
-export default function ServerRenameForm({ serverId, serverName, sealed = false }: ServerRenameFormProps) {
+export default function ServerRenameForm({ serverId, serverName, sealed = false, wasSealed }: ServerRenameFormProps) {
   const router = useRouter();
   const { t, err } = useI18n();
   const s = t.serverSettings;
@@ -58,6 +64,10 @@ export default function ServerRenameForm({ serverId, serverName, sealed = false 
     setBusy(true);
     try {
       let change: { name: string } | { sealedName: string } = { name: value };
+      if (!sealed && ENCRYPTED_ONLY) {
+        const before = wasSealed ? await wasSealed().catch(() => null) : null;
+        if (before !== false) return setMessage({ kind: "error", text: before ? t.sealedChannels.nameNoLongerSealed : t.sealedChannels.nameNotChecked });
+      }
       if (sealed) {
         const sealedName = await seal(value).catch(() => null);
         if (!sealedName) return setMessage({ kind: "error", text: t.sealedChannels.cannotSealName });
@@ -101,7 +111,13 @@ export default function ServerRenameForm({ serverId, serverName, sealed = false 
         maxLength={SERVER_NAME_MAX * 2}
         autoComplete="off"
         required
+        aria-describedby={!sealed && ENCRYPTED_ONLY ? "server-name-note" : undefined}
       />
+      {!sealed && ENCRYPTED_ONLY && (
+        <p className="channel-hint" id="server-name-note">
+          {t.sealedChannels.nameReadable}
+        </p>
+      )}
       <div className="picture-control-actions">
         <button type="submit" className="btn btn-sm" disabled={busy || name.trim() === "" || name === saved}>
           {busy ? s.renaming : s.rename}

@@ -6,8 +6,11 @@
  *  - A person enters only on a decision: an owner or a moderator pressed approve for exactly that identity key, on this device, or
  *    on another one that said so in an `admit` message of the group (dm-protocol.ts), signed with that person's identity.
  *  - Somebody who is in enters with further devices on the word of their own signed device list.
- *  - Whoever is taken out needs a new decision to come back, unless it was they who took their last device off their own list (a
- *    person who restored their identity on a new device).
+ *  - Whoever has no device left in the group needs a new decision to come back, whoever took the last one out. A person who restored
+ *    their identity on a new device and gave up the old one is no exception: their own signed list cannot tell that from somebody who
+ *    was removed and took the device off it first, and a server can keep any other word of the removal from a device.
+ *  - A decision that was not carried out goes with a commit that changes nobody: an owner's or a moderator's device makes one when it
+ *    removes somebody who has no device in the group, since the server cannot let the group go on without it.
  *  - In a group that takes the place of one this device knew (a restart, or a welcome after a removal), nothing is sent while it
  *    holds somebody the device does not know. The server can make up such a group; it cannot make up the people.
  *
@@ -28,6 +31,8 @@ export interface Known {
   by?: string;
   /** When, by the clock of whoever decided and never later than this device's own. */
   at?: number;
+  /** For one who is approved: the server has called them a member since. When it no longer does, the decision is void. */
+  listed?: boolean;
 }
 export type KnownPeople = Record<string, Known>;
 
@@ -62,5 +67,5 @@ export function decide(known: Known | undefined, decision: { key: string; by: st
  * Whether a decision stands in the epoch it arrived in. It names the epoch it was made in and is signed with it, so a member who
  * sends an old one again changes nothing: a removal began a later epoch, and so did this device's own time in the group.
  */
-export const stillStands = (made: number, arrived: number, group: { joinedEpoch: number; removalEpoch?: number }): boolean =>
-  made <= arrived && made >= Math.max(group.joinedEpoch, group.removalEpoch ?? 0);
+export const stillStands = (made: number, arrived: number, group: { joinedEpoch: number; removalEpoch?: number; clearedEpoch?: number }): boolean =>
+  made <= arrived && made >= Math.max(group.joinedEpoch, group.removalEpoch ?? 0, group.clearedEpoch ?? 0);

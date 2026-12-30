@@ -86,6 +86,12 @@ export class ServerPeople {
   async withdraw(serverId: string, userId: string): Promise<void> {
     await this.engine.withdrawPerson(await this.group(serverId), userId);
   }
+  /** This person removed somebody from the server: no approval from before counts any more, here or on the other devices, and their devices are taken out. */
+  async putOut(serverId: string, userId: string): Promise<void> {
+    const groupId = await this.group(serverId);
+    await this.engine.putOutPerson(groupId, userId);
+    await this.tell(serverId, groupId);
+  }
   /** A member says they know somebody in the group, or somebody's changed identity: this device goes on writing in front of them. */
   async recognise(serverId: string, userId: string, key: string): Promise<void> {
     await this.engine.recognisePerson(await this.group(serverId), userId, key);

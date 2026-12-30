@@ -112,6 +112,8 @@ interface GroupMeta {
   pending?: CommitBody;
   /** The epoch that began with the latest commit this device took in that removed a device from the group. */
   removalEpoch?: number;
+  /** The epoch that began with the latest commit that changed nobody: decisions from before it are void (`noteChange`). */
+  clearedEpoch?: number;
   /** The owners and moderators and whose each device was, as this device last saw them: a commit read later is judged with them. */
   seen?: { admins: string[]; devices: Record<string, string> };
   /** Whose devices are that came in by a commit this device read, by their person's signed list. */
@@ -1218,10 +1220,9 @@ export class E2eeEngine {
 
   /**
    * Applies a commit to the group's tree (`apply`), notes the epoch when it took a device out, and keeps who was let in in step with
-   * it. `current` says that no later commit is known: what a person's own log says now was true when it was made. A device that
-   * somebody else's commit adds is checked before anything is sent; one that this device added (`own`) it checked then.
+   * it. A device that somebody else's commit adds is checked before anything is sent; one that this device added (`own`) it checked then.
    */
-  private async applyCommit(s: Session, groupId: string, { current, own }: { current: boolean; own: boolean }, apply: () => void): Promise<void> {
+  private async applyCommit(s: Session, groupId: string, own: boolean, apply: () => void): Promise<void> {
     const before = this.leaves(s, groupId);
     const looked = this.looked(s, groupId);
     apply();
@@ -1237,7 +1238,7 @@ export class E2eeEngine {
     for (const { deviceId } of without(after, before)) own ? looked.add(deviceId) : looked.delete(deviceId);
     this.group(s, groupId).vetted = [...looked];
     if (removed.length > 0) this.group(s, groupId).removalEpoch = Number(s.mls.epoch(utf8(groupId)));
-    await this.noteChange(s, groupId, without(after, before), removed, current);
+    await this.noteChange(s, groupId, without(after, before), removed);
   }
 
   /** Asks to be added to a group of a server this person is in; an owner's or a moderator's device admits it with `admitPending`. */
@@ -1789,10 +1790,17 @@ export class E2eeEngine {
   }
 
   /** After a commit: who was approved and is in now, and who is no longer let in. */
-  private async noteChange(s: Session, groupId: string, added: Leaf[], removed: Leaf[], current: boolean): Promise<void> {
+  private async noteChange(s: Session, groupId: string, added: Leaf[], removed: Leaf[]): Promise<void> {
     const gm = this.group(s, groupId);
     const people = gm.serverId && gm.met ? s.meta.known?.[gm.channelId ? groupId : gm.serverId] : undefined;
     if (!people) return;
+    if (added.length === 0 && removed.length === 0) {
+      // What an owner's or a moderator's device makes when it removed somebody who had no device here (`putOutPerson`). It cannot say
+      // who, and a word beside it could be kept back, so every decision that was not carried out goes
+      gm.clearedEpoch = Number(s.mls.epoch(utf8(groupId)));
+      for (const id of Object.keys(people)) if (people[id].how === "approved") delete people[id];
+      return;
+    }
     for (const leaf of added) {
       const checked = s.meta.verified[leaf.deviceId];
       if (checked?.deviceKey === leaf.key) {
@@ -1820,11 +1828,7 @@ export class E2eeEngine {
     for (const leaf of removed) {
       const owner = signedOwner(leaf.deviceId) ?? gm.seen?.devices[leaf.deviceId];
       delete gm.owners?.[leaf.deviceId];
-      if (!owner || !people[owner] || still.has(owner)) continue;
-      // Off their own signed list: they took it away themselves, and come back on a new device as who they were. Anybody else was put
-      // out. A log read later than the commit cannot tell the two apart, and one that cannot be read says nothing
-      const theirs = current && people[owner].how === "in" && (await this.listing(s, owner, leaf).catch(() => "unreadable")) === "before";
-      if (!theirs) delete people[owner];
+      if (owner && !still.has(owner)) delete people[owner];
     }
   }
 
@@ -1918,16 +1922,69 @@ export class E2eeEngine {
   }
 
   /**
+   * The person at this device removed somebody from the server. They and every decision about them are forgotten here at once,
+   * whatever the server answers from here on, and a commit tells the other devices, which the server cannot leave out and have the
+   * group go on: one that takes the person's devices out, or, for somebody who has none in the group, one that changes nobody. That
+   * voids every decision not carried out yet (`noteChange`); this person's own about others stand here, and are said again. A private
+   * channel's group forgets them on this device, and on the others when their devices leave it.
+   */
+  putOutPerson(groupId: string, userId: string): Promise<void> {
+    return this.txn("exclusive", async (s) => {
+      const gm = this.group(s, groupId);
+      this.alive(gm);
+      const people = await this.peopleOf(s, groupId);
+      if (!people) throw new Error("Only the people of a server's group are kept");
+      const me = this.userId(s);
+      const forget = () => {
+        for (const [id, g] of Object.entries(s.meta.groups)) {
+          if (g.serverId !== gm.serverId) continue;
+          delete s.meta.known?.[g.channelId ? id : gm.serverId!]?.[userId];
+          if (Array.isArray(g.untold)) g.untold = g.untold.filter((x) => x !== userId);
+        }
+      };
+      const theirs = async () => {
+        await this.checkLeaves(s, groupId, { departed: true });
+        return this.leaves(s, groupId).map((l) => l.deviceId).filter((id) => (s.meta.verified[id]?.userId ?? gm.owners?.[id] ?? gm.seen?.devices[id]) === userId);
+      };
+      forget();
+      await this.save(s);
+      const wasIn = (await theirs()).length > 0;
+      await this.pull(s, groupId);
+      this.alive(gm);
+      let mine: [string, KnownPeople[string]][] = [];
+      await this.commitLoop(s, groupId, async () => {
+        // What was read meanwhile may have named them again
+        forget();
+        const going = await theirs();
+        // Another device took them out first, and everybody has read that
+        if (going.length === 0 && wasIn) return null;
+        const roster = new Set((await this.deps.api.group(groupId)).devices.map((d) => d.deviceId));
+        mine = going.length > 0 ? [] : Object.entries(people).filter(([, k]) => k.how === "approved" && k.by === me);
+        const [commit] = readFrames(going.length > 0 ? s.mls.remove_members(utf8(groupId), putFrames(going.map(utf8))) : s.mls.commit(utf8(groupId)));
+        return { commit, adds: [], removes: going.filter((id) => roster.has(id)) };
+      });
+      for (const [id, known] of mine) people[id] ??= known;
+      if (gm.untold !== "everyone" && mine.length > 0) gm.untold = [...new Set([...(gm.untold ?? []), ...mine.map(([id]) => id)])];
+      await this.save(s);
+    });
+  }
+
+  /**
    * Forgets the people who are not in the group and whom the server no longer lists as members (they left while the group was
-   * broken): the server's word is enough to let go of somebody. A decision still to be carried out is kept, and lapses by itself.
+   * broken): the server's word is enough to let go of somebody. A decision still to be carried out goes the same way once the server
+   * has called the person a member; before that it is kept, since the page's list may be from before the press.
    */
   forgetAbsent(groupId: string, members: readonly string[]): Promise<void> {
     return this.txn("exclusive", async (s) => {
-      const people = await this.peopleOf(s, groupId);
-      const gone = Object.keys(people ?? {}).filter((id) => people![id].how !== "approved" && !members.includes(id));
-      if (gone.length === 0) return;
-      const seats = await this.seated(s, groupId);
-      for (const id of gone) if (!seats.has(id)) delete people![id];
+      const people = (await this.peopleOf(s, groupId)) ?? {};
+      const begun = Object.keys(people).filter((id) => people[id].how === "approved" && !people[id].listed && members.includes(id));
+      for (const id of begun) people[id].listed = true;
+      const gone = Object.keys(people).filter((id) => !members.includes(id) && (people[id].how !== "approved" || people[id].listed));
+      if (begun.length === 0 && gone.length === 0) return;
+      if (gone.length > 0) {
+        const seats = await this.seated(s, groupId);
+        for (const id of gone) if (!seats.has(id)) delete people[id];
+      }
       await this.save(s);
     });
   }
@@ -2084,10 +2141,8 @@ export class E2eeEngine {
     if (kind !== KIND.commit && kind !== KIND.removed) throw new RefusedChangeError(groupId, "it is not a change to the group");
     try {
       const change = readChange(out.subarray(1));
-      let current = false;
       if (change.added.length > 0 || change.removed.length > 0) {
         const state = await view();
-        current = state.epoch === epoch + 1;
         const rows = new Map(state.devices.map((d) => [d.deviceId, d.userId]));
         const seen = this.group(s, groupId).seen;
         const why = await refusalOf(change, {
@@ -2104,7 +2159,7 @@ export class E2eeEngine {
         const gm = this.group(s, groupId);
         gm.seen = { admins: gm.seen?.admins ?? [], devices: { ...gm.seen?.devices, ...Object.fromEntries(rows) } };
       }
-      await this.applyCommit(s, groupId, { current, own: false }, () => void s.mls.merge_staged());
+      await this.applyCommit(s, groupId, false, () => void s.mls.merge_staged());
       return kind;
     } finally {
       s.mls.discard_staged();
@@ -2180,7 +2235,7 @@ export class E2eeEngine {
         throw error;
       }
       if (result.ok) {
-        await this.applyCommit(s, groupId, { current: true, own: true }, () => void s.mls.merge_pending(gid));
+        await this.applyCommit(s, groupId, true, () => void s.mls.merge_pending(gid));
         gm.pending = undefined;
         await this.save(s);
         return Number(s.mls.epoch(gid));
@@ -2213,7 +2268,7 @@ export class E2eeEngine {
         mine = false;
       }
     }
-    if (mine) await this.applyCommit(s, groupId, { current: true, own: true }, () => void s.mls.merge_pending(gid));
+    if (mine) await this.applyCommit(s, groupId, true, () => void s.mls.merge_pending(gid));
     else s.mls.discard_pending(gid);
     gm.pending = undefined;
     await this.save(s);

@@ -480,14 +480,17 @@ describe("somebody who is in", () => {
     expect((await bob.engine.people.waiting(S, { members: [] })).map((a) => [a.userId, a.kind])).toEqual([[D, "device"]]);
   });
 
-  it("comes back on a new device from the recovery key without a press, and with a new identity only on one", async () => {
+  it("comes back on a new device on one press when it is the only one left, with the identity they had or with a new one", async () => {
     const { alice, carol } = await world();
     const phone = { ...carol, browser: newBrowser() };
     phone.engine = await tab("carol", phone.browser);
     await phone.engine.open();
     await phone.engine.restoreWithRecoveryKey(carol.recoveryKey!, { revokeOthers: true });
     await open(phone);
-    expect((await open(alice, [A, B, C])).skipped).toEqual([]);
+    expect((await open(alice, [A, B, C])).skipped).toEqual([C]);
+    // The identity on the screen is the one that was let in before
+    expect((await alice.engine.people.waiting(S, { members: [A, B, C] }))[0]).toMatchObject({ userId: C, changed: false, short: await phone.engine.people.mine() });
+    expect(await press(alice, C)).toEqual({ inside: true });
     expect((await open(phone)).joined).toBe(true);
 
     const fresh = { ...carol, browser: newBrowser() };
@@ -587,6 +590,104 @@ describe("somebody who left", () => {
     expect((await open(alice, [A, B, C])).made).toBe(true);
     says("dave");
     expect((await open(alice, [A, B, C, D])).skipped).toEqual([D]);
+  });
+});
+
+describe("somebody an owner or a moderator removed", () => {
+  /** The server calls Dave a member all the time, whoever removed him. */
+  const named = [A, B, C, D];
+  async function asksAgain(admins: Person[], dave: Person) {
+    await dave.engine.requestJoin(groupId()).catch(() => undefined);
+    for (const admin of admins) {
+      expect((await admin.engine.channels.admit(S)).added).toEqual([]);
+      expect((await open(admin, named)).skipped).toEqual([D]);
+      await expect(admin.engine.addDevices(groupId(), D)).rejects.toMatchObject({ name: "NotApprovedError" });
+      expect((await admin.engine.people.waiting(S, { members: named })).map((a) => a.userId)).toEqual([D]);
+    }
+    expect(await holds(admins[0])).toEqual([A, B, C]);
+  }
+
+  it("does not come back because they took the device they were in with off their own list first", async () => {
+    const { alice, bob } = await world();
+    says("dave");
+    const dave = await person("dave");
+    await press(alice, D);
+    await open(dave);
+    const second = await further(dave);
+    await bob.engine.channels.receive(S);
+    unsays("dave");
+    await second.engine.revokeDevice(dave.deviceId);
+    // The server goes on giving his key log
+    for (const who of ["dave", "alice", "bob"] as const) says(who, "GUEST", S2);
+    await alice.engine.applyRemovals(groupId());
+    await bob.engine.channels.receive(S);
+    says("dave");
+    await open(second);
+    await asksAgain([alice, bob], second);
+    await say(alice, "after he was removed");
+    expect(await reads(second)).toEqual([]);
+  });
+
+  it("does not come in on an approval from before, on the device that removed them or on another that is told nothing of it", async () => {
+    const { alice, bob, carol } = await world();
+    says("dave");
+    const dave = await person("dave");
+    const [shown] = await alice.engine.people.waiting(S, { members: [D] });
+    await alice.engine.people.approve(S, D, shown.key!);
+    await alice.engine.people.tell(S, groupId());
+    await bob.engine.receive(groupId());
+    const signed = (await bob.engine.held(groupId())).map((m) => m.plaintext!).filter((p) => str(p)!.includes(D));
+    expect(signed).toHaveLength(1);
+    // Alice removes him before a device of his was added. The server keeps every message from Bob from here on
+    await alice.engine.people.putOut(S, D);
+    lies = (who, path, method, answer) => (who === "bob" && method === "GET" && path === `/groups/${groupId()}/messages` ? { status: 200, data: { ...(answer.data as object), messages: [], hasMore: false } } : undefined);
+    await bob.engine.receive(groupId());
+    lies = null;
+    // And has the old words said again
+    await carol.engine.channels.receive(S);
+    await carol.engine.send(groupId(), signed[0]);
+    for (const p of [alice, bob]) await p.engine.receive(groupId());
+    await asksAgain([alice, bob], dave);
+    expect(await press(bob, D)).toEqual({ inside: true });
+  });
+
+  it("takes nobody else's approval along on the device that removed them", async () => {
+    const { alice } = await world();
+    says("dave");
+    await person("dave");
+    (people as Record<string, unknown>).eve = { id: "u-eve", name: "Eve", email: "eve@example.test" };
+    says("eve" as Who);
+    await person("eve" as Who);
+    for (const { userId, key } of await alice.engine.people.waiting(S, { members: [D, "u-eve"] })) await alice.engine.people.approve(S, userId, key!);
+    await alice.engine.people.putOut(S, D);
+    expect((await open(alice, [...named, "u-eve"])).skipped).toEqual([D]);
+    expect(await holds(alice)).toEqual([A, B, C, "u-eve"]);
+  });
+
+  it("is out of the group though the server goes on calling them a member", async () => {
+    const { alice, bob, carol } = await world();
+    await alice.engine.people.putOut(S, C);
+    expect(await holds(alice)).toEqual([A, B]);
+    await bob.engine.channels.receive(S);
+    await say(bob, "without her");
+    expect(await reads(alice)).toEqual(["without her"]);
+    expect(await reads(carol)).toEqual([]);
+    for (const admin of [alice, bob]) expect((await open(admin, [A, B, C])).skipped).toEqual([C]);
+  });
+
+  it("does not come in on an approval the server had begun to carry out, once it has let them go", async () => {
+    const { alice } = await world();
+    says("dave");
+    await person("dave");
+    const [shown] = await alice.engine.people.waiting(S, { members: [D] });
+    await alice.engine.people.approve(S, D, shown.key!);
+    lies = (_, path) => (path === `/users/${D}/devices` ? { status: 200, data: { devices: [] } } : undefined);
+    await open(alice, named);
+    lies = null;
+    unsays("dave");
+    await open(alice, [A, B, C]);
+    says("dave");
+    expect((await open(alice, named)).skipped).toEqual([D]);
   });
 });
 

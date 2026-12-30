@@ -19,6 +19,8 @@ export interface GroupView {
   load(): Promise<ShownPerson[]>;
   /** This person says they know an identity. */
   recognise(userId: string, key: string): Promise<void>;
+  /** This person has removed somebody from the server: no approval of theirs counts any more, and their devices are taken out. */
+  putOut(userId: string): Promise<void>;
 }
 
 const GroupContext = createContext<{ view: GroupView | null; show(view: GroupView | null): void } | null>(null);
@@ -39,13 +41,19 @@ export function useShowGroup(view: GroupView | null): void {
   }, [show, view]);
 }
 
+/** What the member list tells the device when this person has removed somebody (nothing where the page has no device in the group). */
+export function usePutOut(): (userId: string) => void {
+  const view = useContext(GroupContext)?.view ?? null;
+  return (userId) => void view?.putOut(userId);
+}
+
 /** The people in the group who are not what the page would lead one to believe: off the server's list, or let in by nobody this device knows of. */
 export function oddOnes(view: Pick<GroupView, "people" | "members" | "viewerId">): ShownPerson[] {
   return view.people.filter((p) => p.userId !== view.viewerId && (p.state !== "known" || !view.members.some((m) => m.id === p.userId)));
 }
 
 /** Over the messages while the group and the server's list differ, or while nothing can be sent because of who is in the group. */
-export function GroupPeopleNote({ view }: { view: Pick<GroupView, "people" | "held" | "members" | "viewerId"> }) {
+export function GroupPeopleNote({ view, owner = false }: { view: Pick<GroupView, "people" | "held" | "members" | "viewerId">; owner?: boolean }) {
   const { t } = useI18n();
   const s = t.groupPeople;
   const odd = oddOnes(view);
@@ -58,7 +66,11 @@ export function GroupPeopleNote({ view }: { view: Pick<GroupView, "people" | "he
       <strong>{view.held ? s.heldTitle : s.differsTitle}</strong>
       <ul>
         {view.held && <li>{s.held}</li>}
-        {unlisted > 0 && <li>{s.unlisted(unlisted)}</li>}
+        {unlisted > 0 && (
+          <li>
+            {s.unlisted(unlisted)} {owner ? s.unlistedAdviceOwner : s.unlistedAdvice}
+          </li>
+        )}
         {names(false) && <li>{s.unapproved(names(false))}</li>}
         {names(true) && <li>{s.changed(names(true))}</li>}
         <li>{s.seeWho}</li>
@@ -67,7 +79,10 @@ export function GroupPeopleNote({ view }: { view: Pick<GroupView, "people" | "he
   );
 }
 
-/** For an owner or a moderator, over the messages: the members nobody has let into the group, each with the one press that does. */
+/**
+ * For an owner or a moderator, over the messages: the members nobody has let into the group, each with the one press that does. Somebody
+ * in the group whom the server leaves off its list is not offered here: there is no name to approve, and `GroupPeopleNote` says it.
+ */
 export function PeopleToLetIn({ applicants, nameOf, onLetIn }: { applicants: Applicant[]; nameOf: (userId: string) => PublicUser; onLetIn: (applicant: Applicant) => Promise<void> }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);

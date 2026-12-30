@@ -383,6 +383,10 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     }
   }, [client, serverId, currentMember.role]);
 
+  // Those off the server's list are in `GroupPeopleNote`: nobody is asked to approve somebody without a name
+  const listedMembers = inside?.members;
+  const toLetIn = useMemo(() => applicants.filter((a) => a.kind !== "inside" || !listedMembers || listedMembers.some((m) => m.id === a.userId)), [applicants, listedMembers]);
+
   const letIn = useCallback(async (applicant: Applicant) => {
     if (!client) return;
     try {
@@ -399,6 +403,19 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     setRefused(true);
     return true;
   }, []);
+
+  /** After this person removed somebody (the member list): their approval goes with them, on this device and on the others. */
+  const putOut = useCallback(async (userId: string) => {
+    if (!client) return;
+    await serial(async () => {
+      await client.people.putOut(serverId, userId).catch((error) => {
+        if (!sawRefusal(error) && (error as Error)?.message !== "closed") console.error("Failed to take a removed member out of the server's group:", error);
+      });
+      await renewNames();
+      await checkInside();
+      await checkApplicants();
+    });
+  }, [client, serverId, serial, sawRefusal, renewNames, checkInside, checkApplicants]);
 
   const privateChannels = useCallback(() => people.current.channels.filter((c) => c.isPrivate).map((c) => c.id), []);
 
@@ -755,9 +772,10 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
               await serial(() => client.people.recognise(serverId, userId, key));
               await serial(checkInside);
             },
+            putOut,
           }
         : null,
-    [client, inside, standing, viewerId, serverId, serial, checkInside],
+    [client, inside, standing, viewerId, serverId, serial, checkInside, putOut],
   );
   useShowGroup(view);
 
@@ -803,8 +821,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
       notice: (
         <>
           {refused && <RefusedChangeNote serverId={serverId} owner={currentMember.role === "OWNER"} />}
-          {inside && standing === "ready" && <GroupPeopleNote view={{ viewerId, ...inside }} />}
-          <PeopleToLetIn applicants={applicants} nameOf={userOf} onLetIn={letIn} />
+          {inside && standing === "ready" && <GroupPeopleNote view={{ viewerId, ...inside }} owner={currentMember.role === "OWNER"} />}
+          <PeopleToLetIn applicants={toLetIn} nameOf={userOf} onLetIn={letIn} />
           <RestartNotes serverId={serverId} restarts={restarts} />
           {buildWarnings.length > 0 && <BuildWarnings warnings={buildWarnings} />}
         </>
@@ -882,7 +900,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     };
     // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice, stopped, wasSealed, inside, viewerId, applicants, userOf, letIn]);
+  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice, stopped, wasSealed, inside, viewerId, toLetIn, userOf, letIn]);
 
   return (
     <SealedServerName name={serverName}>

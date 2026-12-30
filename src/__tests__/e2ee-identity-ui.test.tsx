@@ -189,7 +189,7 @@ describe("a new device", () => {
   it("offers a new start for a person who lost every device and the key", async () => {
     const onStartOver = vi.fn();
     show(<NewDevice client={fakeClient("enrol")} onReady={() => {}} onStartOver={onStartOver} />);
-    await click(button("I have lost every device and the key"));
+    await click(button("Start over with a new identity"));
     expect(onStartOver).toHaveBeenCalled();
   });
 });

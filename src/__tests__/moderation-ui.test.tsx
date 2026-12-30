@@ -5,6 +5,7 @@ import { useState } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GroupPeopleProvider, useShowGroup, type GroupView } from "@/components/chat/GroupPeople";
 import MembersList from "@/components/chat/MembersList";
 import MessageList from "@/components/chat/MessageList";
 import ChatContainer, { type ClientMessage } from "@/components/chat/ChatContainer";
@@ -89,6 +90,50 @@ afterEach(async () => {
   container.remove();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+describe("a removal in a server on end-to-end encryption", () => {
+  const putOut = vi.fn(async () => undefined);
+  const view: GroupView = { viewerId: alice.id, people: [], held: false, members: [], load: async () => [], recognise: async () => undefined, putOut };
+  function Workspace() {
+    useShowGroup(view);
+    return null;
+  }
+  const page = () =>
+    render(
+      "en",
+      <GroupPeopleProvider>
+        <Workspace />
+        {list(alice, "OWNER")}
+      </GroupPeopleProvider>,
+    );
+  const moderate = async (action: string, reason: string) => {
+    await openRow("Bob");
+    await click(buttonWithText(action, rowOf("Bob")));
+    const form = rowOf("Bob").querySelector<HTMLFormElement>(".member-form")!;
+    await type(form.querySelector<HTMLInputElement>("input[type=text]")!, reason);
+    await submit(form);
+    await flush();
+  };
+  beforeEach(() => putOut.mockClear());
+
+  it.each(["Remove", "Ban"])("(%s) tells this person's device, so that their approval goes too, once the server has done it", async (action) => {
+    await page();
+    await moderate(action, "spam");
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(putOut).toHaveBeenCalledExactlyOnceWith(bob.id);
+  });
+
+  it("tells it nothing when the server refused, or for a time-out", async () => {
+    fetchMock.mockResolvedValueOnce(refused("Forbidden"));
+    await page();
+    await moderate("Remove", "spam");
+    fetchMock.mockResolvedValueOnce(ok({ timeout: { until: new Date(Date.now() + 60_000).toISOString() } }));
+    await page();
+    await click(rowOf("Bob").querySelector(".member-row"));
+    await moderate("Time out", "spam");
+    expect(putOut).not.toHaveBeenCalled();
+  });
 });
 
 describe("who the member list offers the actions to (the ladder)", () => {

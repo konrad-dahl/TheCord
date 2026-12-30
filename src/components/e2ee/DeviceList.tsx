@@ -147,6 +147,9 @@ export default function DeviceList({ client, refresh }: { client: DevicesClient;
                 {asking === device.deviceId && (
                   <div className="device-confirm" role="group" aria-label={s.devicesAsk(short)}>
                     <p className="settings-lead">{s.devicesAsk(short)}</p>
+                    <p className="settings-lead" data-if-stolen>
+                      {s.devicesStolen}
+                    </p>
                     <div className="factor-actions">
                       <button ref={confirm} type="button" className="btn btn-danger btn-sm" onClick={() => void remove(device.deviceId)} disabled={busy}>
                         {s.devicesConfirm}

@@ -9,6 +9,7 @@ import Avatar from "@/components/Avatar";
 import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
 import { onlineFirst, stateOf } from "@/lib/realtime/presence-state";
+import { usePutOut } from "./GroupPeople";
 import { usePresence } from "./PresenceContext";
 import { pathTo } from "@/site/routes";
 import { outranks, REASON_MAX, TIMEOUT_PRESET_SECONDS } from "@/lib/moderation";
@@ -82,6 +83,7 @@ export default function MembersList({
   const { isDebug, logAction } = useDebug();
   const { lang, t, err } = useI18n();
   const presence = usePresence();
+  const putOut = usePutOut();
   const router = useRouter();
   const [openingUserId, setOpeningUserId] = useState<string | null>(null);
 
@@ -218,6 +220,7 @@ export default function MembersList({
       } else {
         // Removed or banned: the person is no longer in the list
         setMembersList((prev) => prev.filter((m) => m.id !== member.id));
+        putOut(member.user.id);
       }
     } catch (error) {
       console.error("Moderation action failed:", error);

@@ -164,6 +164,7 @@ export class E2eeClient {
     approve: (serverId: string, userId: string, key: string) => this.callPeople("approve", serverId, userId, key) as Promise<void>,
     withdraw: (serverId: string, userId: string) => this.callPeople("withdraw", serverId, userId) as Promise<void>,
     recognise: (serverId: string, userId: string, key: string) => this.callPeople("recognise", serverId, userId, key) as Promise<void>,
+    putOut: (serverId: string, userId: string) => this.callPeople("putOut", serverId, userId) as Promise<void>,
     /** Tells the group of the decision and adds the person's devices. */
     carryOut: (serverId: string, userId: string) => this.callPeople("carryOut", serverId, userId) as Promise<{ inside: boolean }>,
   };

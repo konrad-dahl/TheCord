@@ -30,6 +30,7 @@ const found: Applicant[] = [
 let host: HTMLDivElement;
 let root: Root;
 let log: string[];
+let listed: Applicant[];
 let answer: { ok: boolean; status: number; body: unknown };
 
 function device(options: { state?: string; joined?: boolean; approve?: () => Promise<void> } = {}) {
@@ -39,7 +40,7 @@ function device(options: { state?: string; joined?: boolean; approve?: () => Pro
     close: () => undefined,
     channels: { open: async () => ({ groupId: "g", joined: options.joined ?? true, made: false, skipped: [] }) },
     people: {
-      waiting: async () => found,
+      waiting: async () => listed,
       approve: async (_: string, userId: string, key: string) => {
         await options.approve?.();
         say(`approve ${userId} ${key}`);
@@ -66,6 +67,7 @@ const text = () => document.body.textContent ?? "";
 
 beforeEach(() => {
   log = [];
+  listed = found;
   answer = { ok: true, status: 200, body: { status: "accepted" } };
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     log.push(`${init.method} ${url} ${init.body}`);
@@ -92,6 +94,27 @@ describe.each(["en", "sv"] as const)("the people who ask to join (%s)", (lang) =
     expect(text()).toContain(t.letIn.noIdentity);
     expect(document.querySelectorAll(".join-request .btn:not(.btn-secondary)")).toHaveLength(2);
     expect(document.querySelectorAll(".join-request .btn-secondary")).toHaveLength(3);
+  });
+
+  it("are compared digit by digit: how many there are, where they stand and what a difference means are said", async () => {
+    await settings(device(), lang);
+    expect(EVE.replaceAll(" ", "")).toHaveLength(20);
+    for (const word of lang === "en" ? ["20 digits", "must be the same", "do not let the person in"] : ["20 siffror", "ska vara desamma", "Släpp inte in personen"]) expect(t.letIn.compare).toContain(word);
+    for (const block of ["Encryption", "Kryptering"].filter((word) => (word === "Encryption") === (lang === "en"))) expect(t.letIn.compare).toContain(block);
+  });
+
+  it("are looked up again when the page is, or on a press, once somebody who had no identity has made one", async () => {
+    await settings(device(), lang);
+    listed = [...found.slice(0, 2), { ...found[2], key: "key-gus", short: "99999 99999 99999 99999" }];
+    const again = [...document.querySelectorAll("button")].find((b) => b.textContent === t.letIn.lookAgain)!;
+    await act(async () => again.click());
+    await act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+    expect(document.querySelectorAll(".identity-line code")).toHaveLength(3);
+    expect(text()).not.toContain(t.letIn.lookAgain);
+    listed = found.slice(0, 1);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+    expect(document.querySelectorAll(".identity-line code")).toHaveLength(1);
   });
 
   it("are let in with one press: the identity on the screen is decided for first, then the server is told, then it is carried out", async () => {
@@ -139,7 +162,7 @@ describe("who is in the group", () => {
   const t = dictionary.en;
   const user = (id: string, name: string) => ({ id, name, avatarId: null });
   const person = (userId: string | null, state: ShownPerson["state"] = "known"): ShownPerson => ({ userId, key: userId && `key-${userId}`, devices: 1, state, short: null });
-  const view = (over: Partial<GroupView> = {}): GroupView => ({ viewerId: "me", people: [person("me"), person("bob")], held: false, members: [user("me", "Me"), user("bob", "Bob")], load: async () => [], recognise: async () => undefined, ...over });
+  const view = (over: Partial<GroupView> = {}): GroupView => ({ viewerId: "me", people: [person("me"), person("bob")], held: false, members: [user("me", "Me"), user("bob", "Bob")], load: async () => [], recognise: async () => undefined, putOut: async () => undefined, ...over });
 
   it("is said nothing about while the group and the server's list agree", async () => {
     await show(<GroupPeopleNote view={view()} />);
@@ -151,6 +174,13 @@ describe("who is in the group", () => {
     expect(document.querySelector("[data-group-differs]")?.getAttribute("role")).toBe("alert");
     expect(text()).toContain(t.groupPeople.unlisted(1));
     expect(text()).toContain(t.groupPeople.unapproved("Bob"));
+    expect(text()).toContain(t.groupPeople.unlistedAdvice);
+  });
+
+  it("tells the owner what to do about somebody the member list cannot remove", async () => {
+    await show(<GroupPeopleNote owner view={view({ people: [person("me"), person("mallory")] })} />, "sv");
+    expect(text()).toContain(dictionary.sv.groupPeople.unlistedAdviceOwner);
+    expect(text()).not.toContain(dictionary.sv.groupPeople.unlistedAdvice);
   });
 
   it("is said to stop the messages while a group that was made anew holds a stranger", async () => {

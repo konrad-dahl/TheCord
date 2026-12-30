@@ -58,6 +58,14 @@ function Waiting({ serverId, pending }: { serverId: string; pending: PendingPers
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void look();
   }, [look]);
+  // Nothing tells this page that somebody who waits has set up encryption since: it looks again when the person comes back to it
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState === "visible") void look();
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [look]);
 
   const decide = (person: PendingPerson, decision: "accept" | "refuse") =>
     fetch(`/api/servers/${serverId}/join-requests/${encodeURIComponent(person.userId)}`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision }) });
@@ -121,6 +129,11 @@ function Waiting({ serverId, pending }: { serverId: string; pending: PendingPers
               );
             })}
           </ul>
+          {!unavailable && waiting.some((person) => applicants?.some((a) => a.userId === person.userId && !a.key)) && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void look()} disabled={busy}>
+              {t.letIn.lookAgain}
+            </button>
+          )}
         </>
       )}
       {error && (

@@ -8530,6 +8530,11 @@ input.sf-backup-input {
   font-weight: 600;
 }
 
+// Twenty digits are compared by eye: on a phone the buttons go below them before the row of digits breaks
+.join-request-name:has(.identity-line code) {
+  flex-basis: 14rem;
+}
+
 .join-request-actions {
   display: flex;
   gap: var(--space-sm);
@@ -8542,10 +8547,16 @@ input.sf-backup-input {
   font-weight: 400;
   color: var(--color-text-secondary);
 
+  // On a line of its own where it does not fit beside the word, so that the digits are read in one row
   code {
+    display: inline-block;
     font-family: var(--font-mono);
     color: var(--color-text-primary);
     user-select: all;
+  }
+
+  & + .inline-error {
+    margin-top: var(--space-sm);
   }
 }
 
@@ -9065,6 +9076,21 @@ input.sf-backup-input {
   ul {
     margin: var(--space-xs) 0 0;
     padding-left: var(--space-lg);
+  }
+
+  // The people to let in (GroupPeople.tsx) are rows and not points, on the bar's own ground
+  .join-requests {
+    margin: var(--space-sm) 0;
+    padding: 0;
+  }
+
+  .join-request-name {
+    color: var(--color-text-primary);
+  }
+
+  .join-request .avatar,
+  .identity-line code {
+    background: var(--color-bg-primary);
   }
 }
 

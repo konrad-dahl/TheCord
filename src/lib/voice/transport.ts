@@ -1,4 +1,5 @@
 import { createLiveKitTransport } from "./livekit-transport";
+import type { VoiceDevice, VoiceEpochKey } from "./types";
 
 /**
  * The browser's side of a voice connection, as the interface sees it: connect to a room with a token, open and close the
@@ -10,6 +11,14 @@ import { createLiveKitTransport } from "./livekit-transport";
 /** Why a connection ended without the person leaving: the network or the server dropped it, the same person connected from another window, or the server removed them (a move, a kick, a closed room). */
 export type VoiceDrop = "dropped" | "replaced" | "removed";
 
+/** What makes a connection end-to-end encrypted. Without it the call is encrypted to the media server only. */
+export interface VoiceEncryption {
+  /** This device. The token has to be for its userId. */
+  self: VoiceDevice;
+  /** The key of the epoch the server's group is in now. */
+  key: VoiceEpochKey;
+}
+
 export interface VoiceTransportHandlers {
   /** The person's own speaking changed, as the media client measures it from their microphone. */
   onSpeaking(speaking: boolean): void;
@@ -20,12 +29,25 @@ export interface VoiceTransportHandlers {
    * transport has the rule, so it is optional.
    */
   onAudioBlocked?(blocked: boolean): void;
+  /** Sound arrived that no key opens: the group may have moved on. Only on an encrypted connection, and not for every frame. */
+  onKeyNeeded?(): void;
 }
 
 export interface VoiceTransport {
-  /** Connect to the room the token is for. Rejects when the media server cannot be reached or refuses the token. */
-  connect(url: string, token: string): Promise<void>;
-  /** Open or close the microphone. Opening asks the browser for it, which may be refused. */
+  /**
+   * Connect to the room the token is for. Rejects when the media server cannot be reached or refuses the token. With
+   * `encryption` it also rejects in a browser that cannot encrypt the sound, and never goes on without.
+   */
+  connect(url: string, token: string, encryption?: VoiceEncryption): Promise<void>;
+  /**
+   * The group moved on, or what this device may do in it changed. A key that is blocked, or that does not list this
+   * device, closes the microphone. Only on a connection made with encryption.
+   */
+  rekey(key: VoiceEpochKey): Promise<void>;
+  /**
+   * Open or close the microphone. Opening asks the browser for it, which may be refused, and is refused here while the
+   * key says this device may not send.
+   */
   setMicrophone(open: boolean): Promise<void>;
   /** Stop playing everyone else's sound (deafened) or play it again. */
   setDeafened(deafened: boolean): void;

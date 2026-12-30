@@ -1,8 +1,10 @@
 // The binding of the media client to the interface: what it asks the library for, how a drop is told, how the others'
 // sound is played and stopped, and what it does about a browser that will not start the sound. The library is a
 // stand-in that records what it is asked and lets a test make it say things; no media server and no microphone are used.
+// Of an encrypted connection the key provider and the worker are stand-ins too; voice-key-provider.test.ts runs the real ones.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VoiceTransportHandlers } from "@/lib/voice/transport";
+import type { VoiceEpochKey } from "@/lib/voice/types";
 
 const kit = vi.hoisted(() => {
   type Listener = (...args: unknown[]) => void;
@@ -32,6 +34,8 @@ const kit = vi.hoisted(() => {
     static plan: { connect?: (room: FakeRoom) => Promise<void>; startAudio?: (room: FakeRoom) => Promise<void> } = {};
     localParticipant = new FakeParticipant();
     canPlaybackAudio = true;
+    remoteParticipants = new Map<string, { identity: string; metadata?: string }>();
+    setE2EEEnabled = vi.fn<(enabled: boolean) => Promise<void>>(async () => {});
     connect = vi.fn<(url: string, token: string) => Promise<void>>(async () => {});
     disconnect = vi.fn(async () => undefined);
     startAudio = vi.fn(async () => undefined);
@@ -48,6 +52,7 @@ const kit = vi.hoisted(() => {
   return {
     FakeRoom,
     supported: { value: true },
+    encryptionSupported: { value: true },
     exports: {
       Room: FakeRoom,
       RoomEvent: {
@@ -55,6 +60,11 @@ const kit = vi.hoisted(() => {
         TrackUnsubscribed: "trackUnsubscribed",
         AudioPlaybackStatusChanged: "audioPlaybackChanged",
         Disconnected: "disconnected",
+        ParticipantConnected: "participantConnected",
+        ParticipantMetadataChanged: "participantMetadataChanged",
+        ParticipantDisconnected: "participantDisconnected",
+        Reconnected: "reconnected",
+        EncryptionError: "encryptionError",
       },
       ParticipantEvent: { IsSpeakingChanged: "isSpeakingChanged" },
       Track: { Kind: { Audio: "audio", Video: "video" } },
@@ -77,7 +87,24 @@ const kit = vi.hoisted(() => {
 vi.mock("livekit-client", () => ({
   ...kit.exports,
   isBrowserSupported: () => kit.supported.value,
+  isE2EESupported: () => kit.encryptionSupported.value,
 }));
+
+const provider = vi.hoisted(() => {
+  class FakeKeyProvider {
+    static made: FakeKeyProvider[] = [];
+    setEpoch = vi.fn<(key: unknown) => Promise<void>>(async () => {});
+    setPeer = vi.fn<(userId: string, deviceId?: string) => Promise<void>>(async () => {});
+    removePeer = vi.fn<(userId: string) => void>();
+    dispose = vi.fn();
+    constructor(public self: unknown) {
+      FakeKeyProvider.made.push(this);
+    }
+  }
+  return { FakeKeyProvider };
+});
+
+vi.mock("@/lib/voice/key-provider", () => ({ VoiceKeyProvider: provider.FakeKeyProvider }));
 
 import { createLiveKitTransport, dropReason } from "@/lib/voice/livekit-transport";
 import { createVoiceTransport } from "@/lib/voice/transport";
@@ -89,6 +116,7 @@ function handlersFake() {
     onSpeaking: vi.fn(),
     onDisconnected: vi.fn(),
     onAudioBlocked: vi.fn(),
+    onKeyNeeded: vi.fn(),
   } satisfies VoiceTransportHandlers;
 }
 
@@ -384,6 +412,208 @@ describe("the media client behind the voice interface", () => {
       connection.emit("audioPlaybackChanged", false);
       expect(handlers.onAudioBlocked).not.toHaveBeenCalled();
     });
+  });
+});
+
+class FakeWorker {
+  static made: FakeWorker[] = [];
+  terminate = vi.fn();
+  constructor(
+    public url: URL,
+    public options: WorkerOptions,
+  ) {
+    FakeWorker.made.push(this);
+  }
+}
+
+const self = { userId: "alice", deviceId: "phone" };
+const key = (over: Partial<VoiceEpochKey> = {}): VoiceEpochKey => ({
+  groupId: "g1",
+  epoch: 4,
+  key: {} as CryptoKey,
+  devices: [self, { userId: "bob", deviceId: "desk" }],
+  ...over,
+});
+
+describe("an encrypted connection", () => {
+  const keys = () => provider.FakeKeyProvider.made[provider.FakeKeyProvider.made.length - 1];
+  const mic = () => room().localParticipant.setMicrophoneEnabled;
+
+  beforeEach(() => {
+    kit.FakeRoom.made.length = 0;
+    kit.FakeRoom.plan = {};
+    kit.supported.value = true;
+    kit.encryptionSupported.value = true;
+    provider.FakeKeyProvider.made.length = 0;
+    FakeWorker.made.length = 0;
+    vi.stubGlobal("Worker", FakeWorker);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    document.body.innerHTML = "";
+  });
+
+  async function connected(over: Partial<VoiceEpochKey> = {}, handlers = handlersFake()) {
+    const transport = createLiveKitTransport(handlers);
+    await transport.connect("wss://voice.example.test", "tok-1", { self, key: key(over) });
+    return { transport, handlers };
+  }
+
+  it("is what it was before when no encryption is passed: no worker, no keys, discontinuous transmission on", async () => {
+    const transport = createLiveKitTransport(handlersFake());
+    await transport.connect("wss://voice.example.test", "tok-1");
+    expect(room().options.publishDefaults).toEqual({ stopMicTrackOnMute: true, dtx: true });
+    expect(room().options).not.toHaveProperty("encryption");
+    expect(room().setE2EEEnabled).not.toHaveBeenCalled();
+    expect(FakeWorker.made).toHaveLength(0);
+    expect(provider.FakeKeyProvider.made).toHaveLength(0);
+    expect([...room().listeners.keys()]).not.toContain("encryptionError");
+
+    // A track is played without a question about its publication
+    room().emit("trackSubscribed", remoteTrack());
+    expect(sink()!.querySelectorAll("audio")).toHaveLength(1);
+    await expect(transport.rekey(key())).rejects.toThrow("not encrypted");
+  });
+
+  it("gives the room the keys and a worker of this origin, and switches encryption on before it connects", async () => {
+    await connected();
+    const [worker] = FakeWorker.made;
+    expect(worker.url.pathname).toMatch(/lib\/voice\/e2ee\.worker\.ts$/);
+    expect(worker.options).toEqual({ type: "module" });
+    expect(keys().self).toEqual(self);
+    expect(keys().setEpoch).toHaveBeenCalledWith(expect.objectContaining({ epoch: 4 }));
+    expect(room().options).toMatchObject({ encryption: { keyProvider: keys(), worker }, publishDefaults: { stopMicTrackOnMute: true, dtx: false } });
+    expect(room().setE2EEEnabled).toHaveBeenCalledExactlyOnceWith(true);
+    const [installed] = keys().setEpoch.mock.invocationCallOrder;
+    const [on] = room().setE2EEEnabled.mock.invocationCallOrder;
+    const [connect] = room().connect.mock.invocationCallOrder;
+    expect(installed).toBeLessThan(on);
+    expect(on).toBeLessThan(connect);
+  });
+
+  it("refuses a browser that cannot encrypt, and never goes on without", async () => {
+    kit.encryptionSupported.value = false;
+    const transport = createLiveKitTransport(handlersFake());
+    await expect(transport.connect("wss://voice.example.test", "tok-1", { self, key: key() })).rejects.toThrow("cannot make encrypted calls");
+    expect(kit.FakeRoom.made).toHaveLength(0);
+    expect(FakeWorker.made).toHaveLength(0);
+  });
+
+  it("does not connect when encryption cannot be switched on", async () => {
+    const transport = createLiveKitTransport(handlersFake());
+    vi.stubGlobal("Worker", class {
+      constructor() {
+        throw new Error("no workers here");
+      }
+    });
+    await expect(transport.connect("wss://voice.example.test", "tok-1", { self, key: key() })).rejects.toThrow("no workers here");
+    expect(kit.FakeRoom.made).toHaveLength(0);
+    await transport.disconnect();
+    expect(keys().dispose).toHaveBeenCalled();
+  });
+
+  it("tells the keys which device everyone in the room is on, the ones there before and the ones who come", async () => {
+    kit.FakeRoom.plan = {
+      connect: async (joining) => void joining.remoteParticipants.set("bob", { identity: "bob", metadata: "desk" }),
+    };
+    await connected();
+    expect(keys().setPeer).toHaveBeenCalledWith("bob", "desk");
+
+    room().emit("participantConnected", { identity: "carol", metadata: "tablet" });
+    expect(keys().setPeer).toHaveBeenLastCalledWith("carol", "tablet");
+    room().emit("participantMetadataChanged", "tablet", { identity: "carol", metadata: "watch" });
+    expect(keys().setPeer).toHaveBeenLastCalledWith("carol", "watch");
+    room().emit("participantDisconnected", { identity: "carol" });
+    expect(keys().removePeer).toHaveBeenCalledWith("carol");
+    keys().setPeer.mockClear();
+    room().emit("reconnected");
+    expect(keys().setPeer).toHaveBeenCalledExactlyOnceWith("bob", "desk");
+  });
+
+  it("plays a track only when its publication is encrypted", async () => {
+    await connected();
+    const clear = remoteTrack();
+    room().emit("trackSubscribed", clear, { isEncrypted: false }, { identity: "bob", metadata: "desk" });
+    expect(clear.attach).not.toHaveBeenCalled();
+    room().emit("trackSubscribed", remoteTrack(), { isEncrypted: true }, { identity: "bob", metadata: "desk" });
+    expect(sink()!.querySelectorAll("audio")).toHaveLength(1);
+  });
+
+  it("closes the microphone on a key that blocks this device, and opens it again only on one that does not", async () => {
+    const { transport } = await connected();
+    await transport.setMicrophone(true);
+
+    for (const forbidding of [key({ blocked: "owed_removal" }), key({ epoch: 5, blocked: "uncertified_device" }), key({ epoch: 6, devices: [{ userId: "alice", deviceId: "other" }] })]) {
+      mic().mockClear();
+      await transport.rekey(forbidding);
+      expect(mic().mock.calls).toEqual([[false]]);
+      expect(keys().setEpoch).toHaveBeenLastCalledWith(forbidding);
+      await expect(transport.setMicrophone(true)).rejects.toThrow("may not send");
+      expect(mic().mock.calls).toEqual([[false]]);
+      // Muting is never refused
+      await transport.setMicrophone(false);
+    }
+
+    mic().mockClear();
+    await transport.rekey(key({ epoch: 7 }));
+    expect(mic()).not.toHaveBeenCalled();
+    await transport.setMicrophone(true);
+    expect(mic().mock.calls).toEqual([[true]]);
+  });
+
+  it("closes the microphone again when the key that forbids it came while the browser was opening it", async () => {
+    const { transport } = await connected();
+    let open!: () => void;
+    mic().mockImplementationOnce(() => new Promise<void>((resolve) => (open = resolve)));
+    const opening = transport.setMicrophone(true);
+    await transport.rekey(key({ blocked: "owed_removal" }));
+    open();
+    await opening;
+    expect(mic().mock.calls.at(-1)).toEqual([false]);
+  });
+
+  it("starts a blocked connection with the microphone refused", async () => {
+    const { transport } = await connected({ blocked: "owed_removal" });
+    await expect(transport.setMicrophone(true)).rejects.toThrow("may not send");
+    expect(mic()).not.toHaveBeenCalled();
+  });
+
+  it("does not go back to an older epoch of the same group, and does follow a group started again", async () => {
+    const { transport } = await connected();
+    keys().setEpoch.mockClear();
+    await transport.rekey(key({ epoch: 3, blocked: "owed_removal" }));
+    expect(keys().setEpoch).not.toHaveBeenCalled();
+    await transport.setMicrophone(true);
+    await transport.rekey(key({ groupId: "g2", epoch: 1 }));
+    expect(keys().setEpoch).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ groupId: "g2" }));
+  });
+
+  it("says a key is needed when a sound does not open, and not for every frame", async () => {
+    const { handlers } = await connected();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(10_000);
+    room().emit("encryptionError", new Error("MissingKey: missing key at index 5 for participant bob"));
+    room().emit("encryptionError", new Error("InvalidKey: Decryption failed"));
+    expect(handlers.onKeyNeeded).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(13_000);
+    room().emit("encryptionError", new Error("InternalError: something else"));
+    expect(handlers.onKeyNeeded).toHaveBeenCalledTimes(1);
+    room().emit("encryptionError", new Error("InvalidKey: Decryption failed"));
+    expect(handlers.onKeyNeeded).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets the worker and the keys go with the connection, however it ends", async () => {
+    const left = await connected();
+    await left.transport.disconnect();
+    expect(FakeWorker.made[0].terminate).toHaveBeenCalledTimes(1);
+    expect(provider.FakeKeyProvider.made[0].dispose).toHaveBeenCalledTimes(1);
+
+    await connected();
+    room().emit("disconnected", DisconnectReason.SIGNAL_CLOSE);
+    expect(FakeWorker.made[1].terminate).toHaveBeenCalledTimes(1);
+    expect(provider.FakeKeyProvider.made[1].dispose).toHaveBeenCalledTimes(1);
   });
 });
 

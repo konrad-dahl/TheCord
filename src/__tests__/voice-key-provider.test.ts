@@ -1,0 +1,328 @@
+// The keys of an encrypted call, proved on the real thing: the key provider feeds a real room's E2EE manager, which talks to
+// the installed (and patched) frame cryptor worker, run here in a context of its own for each device. Frames go through the
+// worker's encrypt and decrypt transforms; no media server, peer connection or microphone is used.
+import { hkdfSync } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Room, RoomEvent, setLogLevel } from "livekit-client";
+import { RETIRE_AFTER_MS, SWITCH_AFTER_MS, VoiceKeyProvider, deriveSenderKey } from "@/lib/voice/key-provider";
+import type { VoiceDevice, VoiceEpochKey } from "@/lib/voice/types";
+
+const workerSource = readFileSync(path.resolve(__dirname, "../../node_modules/livekit-client/dist/livekit-client.e2ee.worker.mjs"), "utf8");
+
+interface Frame {
+  data: ArrayBuffer;
+  timestamp: number;
+  getMetadata(): { synchronizationSource: number; payloadType: number };
+}
+
+const turn = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** The installed worker script in a global scope of its own, behind the `Worker` face the library talks to. */
+function startWorker() {
+  const barriers: (() => void)[] = [];
+  const bridge = {
+    onmessage: null as ((event: { data: unknown }) => void) | null,
+    onerror: null,
+    postMessage: (message: unknown) => scope.onmessage!({ data: message }),
+    terminate: () => {},
+  };
+  const scope: Record<string, unknown> & { onmessage: ((event: { data: unknown }) => void) | null; self?: unknown } = {
+    onmessage: null,
+    postMessage: (message: { kind: string; data: { participantIdentity?: string } }) => {
+      if (message.kind === "enable" && message.data.participantIdentity === "barrier") barriers.shift()!();
+      else bridge.onmessage?.({ data: message });
+    },
+    crypto,
+    TextEncoder,
+    TextDecoder,
+    TransformStream,
+    setTimeout,
+    clearTimeout,
+    console,
+  };
+  scope.self = scope;
+  vm.createContext(scope);
+  vm.runInContext(`"use strict";\n${workerSource}`, scope);
+  /** Resolves when the worker has dealt with every message before this one (it takes them in order). */
+  const settle = () =>
+    new Promise<void>((resolve) => {
+      barriers.push(resolve);
+      bridge.postMessage({ kind: "enable", data: { participantIdentity: "barrier", enabled: true, local: false } });
+    });
+  return { bridge, settle };
+}
+
+let ssrc = 0;
+
+/** One track through the worker: what goes in, and what of it comes out. */
+function pipe(worker: ReturnType<typeof startWorker>, kind: "encode" | "decode", participantIdentity: string, encrypted?: boolean) {
+  let input!: ReadableStreamDefaultController<Frame>;
+  const out: Frame[] = [];
+  const source = ++ssrc;
+  let time = 0;
+  const readableStream = new ReadableStream<Frame>({ start: (controller) => void (input = controller) });
+  const writableStream = new WritableStream<Frame>({ write: (frame) => void out.push(frame) });
+  worker.bridge.postMessage({
+    kind,
+    data: { participantIdentity, trackId: `${kind}-${source}`, readableStream, writableStream, hasPacketTrailer: false, encrypted },
+  });
+  const frame = (bytes: Uint8Array): Frame => ({
+    data: bytes.slice().buffer,
+    timestamp: (time += 960),
+    getMetadata: () => ({ synchronizationSource: source, payloadType: 111 }),
+  });
+  /** The frame that came out for this one, or null when the worker dropped it. */
+  return async (bytes: Uint8Array): Promise<Uint8Array | null> => {
+    await worker.settle();
+    const before = out.length;
+    input.enqueue(frame(bytes));
+    // An empty frame passes untouched either way, so its arrival says the one before has been dealt with
+    input.enqueue(frame(new Uint8Array()));
+    while (out.length === before || out[out.length - 1].data.byteLength !== 0) await turn();
+    return out.length - before > 1 ? new Uint8Array(out[before].data) : null;
+  };
+}
+
+// The library's running commentary, and its warnings for every frame these tests expect it to drop
+setLogLevel("silent");
+
+const rooms: VoiceKeyProvider[] = [];
+
+/** A person's device in a room: the provider, a real room's E2EE manager and a worker, with local encryption switched on. */
+async function device(userId: string, deviceId = "phone") {
+  const provider = new VoiceKeyProvider({ userId, deviceId });
+  rooms.push(provider);
+  const join = async () => {
+    const worker = startWorker();
+    const room = new Room({ encryption: { keyProvider: provider, worker: worker.bridge as unknown as Worker } });
+    await room.setE2EEEnabled(true);
+    await worker.settle();
+    return { worker, room };
+  };
+  return { provider, join, ...(await join()) };
+}
+
+const who = (userId: string, deviceId = "phone"): VoiceDevice => ({ userId, deviceId });
+
+async function epochKey(epoch: number, devices: VoiceDevice[], groupId = "g1"): Promise<VoiceEpochKey> {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${groupId}/${epoch}`));
+  const key = await crypto.subtle.importKey("raw", bytes, "HKDF", false, ["deriveBits"]);
+  return { groupId, epoch, key, devices };
+}
+
+const speech = new Uint8Array([0x78, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+/** The place in the ring is the last byte of an encrypted frame. */
+const place = (frame: Uint8Array) => frame[frame.length - 1];
+
+async function pass(ms: number, ...providers: VoiceKeyProvider[]) {
+  await vi.advanceTimersByTimeAsync(ms);
+  for (const provider of providers) await provider.settled();
+}
+
+describe("the keys of an encrypted call", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    // What makes this browser one that can encrypt frames, as far as the library looks
+    vi.stubGlobal("RTCRtpSender", class {
+      createEncodedStreams() {}
+    });
+  });
+
+  afterEach(() => {
+    for (const provider of rooms.splice(0)) provider.dispose();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  describe("derivation", () => {
+    // HKDF-SHA256(epoch bytes 00..1f, salt "thecord-voice-sender-v1", userId || 0 || deviceId), computed with node:crypto
+    const vectors = [
+      ["alice", "phone", "4fe73d9f7aee13a7fd2e9b1fe9c081db8dcf9bfdd065ba414de66655c16ced77"],
+      ["alice", "laptop", "5edef8a241d5b42bb137c1c1c46cdc44069b5973ca99a7f27bdba9a2f7060d58"],
+      ["bob", "phone", "c06f3a01efb7c7a53995fef098d552ce681af82a7b6ae9a419012d909bd27a48"],
+    ];
+
+    it.each(vectors)("gives %s on their %s the key of the vector", async (userId, deviceId, expected) => {
+      const epoch = await crypto.subtle.importKey("raw", Uint8Array.from({ length: 32 }, (_, i) => i), "HKDF", false, ["deriveBits"]);
+      const material = await deriveSenderKey(epoch, { userId, deviceId });
+      expect(material.algorithm.name).toBe("HKDF");
+      expect(material.extractable).toBe(false);
+
+      // The bytes cannot be read back, so both are used once more the same way
+      const probe = new TextEncoder().encode("probe");
+      const bits = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: probe, info: probe }, material, 256);
+      expect(Buffer.from(bits).toString("hex")).toBe(Buffer.from(hkdfSync("sha256", Buffer.from(expected, "hex"), probe, probe, 32)).toString("hex"));
+    });
+  });
+
+  it("keeps sender and receiver together through twenty epochs, round the ring of sixteen, and after a reconnect", async () => {
+    const alice = await device("alice");
+    const bob = await device("bob");
+    const devices = [who("alice"), who("bob")];
+    await alice.provider.setPeer("bob", "phone");
+    await bob.provider.setPeer("alice", "phone");
+    const send = pipe(alice.worker, "encode", "alice");
+    const hear = pipe(bob.worker, "decode", "alice", true);
+
+    for (let epoch = 0; epoch < 20; epoch++) {
+      const key = await epochKey(epoch, devices);
+      await alice.provider.setEpoch(key);
+      await bob.provider.setEpoch(key);
+
+      let late: Uint8Array | null = null;
+      if (epoch > 0) {
+        // Until the switch the sender is on the old key, and it is still heard
+        late = await send(speech);
+        expect(place(late!)).toBe((epoch - 1) % 16);
+        expect(await hear(late!)).toEqual(speech);
+        await pass(SWITCH_AFTER_MS, alice.provider, bob.provider);
+      }
+
+      const sent = (await send(speech))!;
+      expect(place(sent)).toBe(epoch % 16);
+      expect(sent.subarray(1, speech.length)).not.toEqual(speech.subarray(1));
+      expect(await hear(sent)).toEqual(speech);
+      expect(alice.provider.getLatestManuallySetKeyIndex()).toBe(epoch % 16);
+
+      if (late) {
+        await pass(RETIRE_AFTER_MS - SWITCH_AFTER_MS, alice.provider, bob.provider);
+        // The place of the epoch before now holds a key nobody has
+        expect(await hear(late)).toBeNull();
+        expect(await hear(sent)).toEqual(speech);
+      }
+    }
+
+    // The last key the library saw set was the one written over bob's old place, which is not where alice sends from
+    const again = await alice.join();
+    again.room.emit(RoomEvent.SignalConnected);
+    const resend = pipe(again.worker, "encode", "alice");
+    const after = (await resend(speech))!;
+    expect(place(after)).toBe(19 % 16);
+    expect(await hear(after)).toEqual(speech);
+
+    // A reconnect while the switch is still to come: bob's key is newer than alice's own
+    const key = await epochKey(20, devices);
+    await alice.provider.setEpoch(key);
+    await bob.provider.setEpoch(key);
+    const third = await alice.join();
+    third.room.emit(RoomEvent.SignalConnected);
+    const sendThird = pipe(third.worker, "encode", "alice");
+    expect(place((await sendThird(speech))!)).toBe(19 % 16);
+    await pass(SWITCH_AFTER_MS, alice.provider, bob.provider);
+    const switched = (await sendThird(speech))!;
+    expect(place(switched)).toBe(20 % 16);
+    expect(await hear(switched)).toEqual(speech);
+  });
+
+  it("writes over a removed device's old key, so what it sends with it is no longer heard", async () => {
+    const carol = await device("carol");
+    const bob = await device("bob");
+    await bob.provider.setPeer("carol", "phone");
+    const send = pipe(carol.worker, "encode", "carol");
+    const hear = pipe(bob.worker, "decode", "carol", true);
+    const first = await epochKey(1, [who("bob"), who("carol")]);
+    await carol.provider.setEpoch(first);
+    await bob.provider.setEpoch(first);
+    expect(await hear((await send(speech))!)).toEqual(speech);
+
+    // Carol is removed and goes on sending, with the media server's help
+    await bob.provider.setEpoch(await epochKey(2, [who("bob")]));
+    expect(await hear((await send(speech))!)).toEqual(speech);
+    await pass(RETIRE_AFTER_MS, bob.provider);
+    expect(await hear((await send(speech))!)).toBeNull();
+  });
+
+  it("writes over it at once when the new epoch takes the same place: sixteen epochs on, or a group started again", async () => {
+    for (const next of [{ epoch: 17, groupId: "g1" }, { epoch: 1, groupId: "g2" }]) {
+      const carol = await device("carol");
+      const bob = await device("bob");
+      await bob.provider.setPeer("carol", "phone");
+      const send = pipe(carol.worker, "encode", "carol");
+      const hear = pipe(bob.worker, "decode", "carol", true);
+      const first = await epochKey(1, [who("bob"), who("carol")]);
+      await carol.provider.setEpoch(first);
+      await bob.provider.setEpoch(first);
+      expect(await hear((await send(speech))!)).toEqual(speech);
+
+      await bob.provider.setEpoch(await epochKey(next.epoch, [who("bob")], next.groupId));
+      expect(await hear((await send(speech))!), next.groupId).toBeNull();
+    }
+  });
+
+  it("makes a key only for the device a person is on and the group certifies", async () => {
+    const alice = await device("alice", "laptop");
+    const bob = await device("bob");
+    const send = pipe(alice.worker, "encode", "alice");
+    const hear = pipe(bob.worker, "decode", "alice", true);
+    const key = await epochKey(3, [who("alice", "laptop"), who("bob")]);
+    await alice.provider.setEpoch(key);
+    await bob.provider.setEpoch(key);
+    const sent = (await send(speech))!;
+
+    // Nobody has said which device alice is on, then it is one the group does not have, then the right one
+    expect(await hear(sent)).toBeNull();
+    await bob.provider.setPeer("alice", "stranger");
+    expect(await hear(sent)).toBeNull();
+    await bob.provider.setPeer("alice", "laptop");
+    expect(await hear(sent)).toEqual(speech);
+    // The media server changes its story: the key is taken back
+    await bob.provider.setPeer("alice", "stranger");
+    expect(await hear(sent)).toBeNull();
+  });
+
+  it("ignores an epoch older than the one it has, and a participant with this device's own name", async () => {
+    const alice = await device("alice");
+    const send = pipe(alice.worker, "encode", "alice");
+    const devices = [who("alice"), who("alice", "other")];
+    await alice.provider.setEpoch(await epochKey(5, devices));
+    const sent = (await send(speech))!;
+    await alice.provider.setEpoch(await epochKey(4, devices));
+    await alice.provider.setPeer("alice", "other");
+    await pass(RETIRE_AFTER_MS, alice.provider);
+    const later = (await send(speech))!;
+    expect(place(later)).toBe(5);
+    const bob = await device("bob");
+    await bob.provider.setPeer("alice", "phone");
+    await bob.provider.setEpoch(await epochKey(5, devices));
+    const hear = pipe(bob.worker, "decode", "alice", true);
+    expect(await hear(sent)).toEqual(speech);
+    expect(await hear(later)).toEqual(speech);
+  });
+
+  describe("the patched worker", () => {
+    it("drops what arrives on a track the server calls unencrypted", async () => {
+      const bob = await device("bob");
+      await bob.provider.setPeer("alice", "phone");
+      await bob.provider.setEpoch(await epochKey(1, [who("alice"), who("bob")]));
+      const hear = pipe(bob.worker, "decode", "alice", false);
+      expect(await hear(speech)).toBeNull();
+    });
+
+    it("drops an unencrypted frame on a track that is called encrypted", async () => {
+      const bob = await device("bob");
+      await bob.provider.setPeer("alice", "phone");
+      // Epoch 15, so the last byte of the frame names a place where bob holds a key of alice's
+      await bob.provider.setEpoch(await epochKey(15, [who("alice"), who("bob")]));
+      const hear = pipe(bob.worker, "decode", "alice", true);
+      expect(await hear(speech)).toBeNull();
+    });
+
+    it("sends nothing while local encryption is off, though it holds a key", async () => {
+      const alice = await device("alice");
+      await alice.provider.setEpoch(await epochKey(1, [who("alice")]));
+      const send = pipe(alice.worker, "encode", "alice");
+      expect(await send(speech)).not.toBeNull();
+      await alice.room.setE2EEEnabled(false);
+      expect(await send(speech)).toBeNull();
+    });
+
+    it("sends nothing before it has a key", async () => {
+      const alice = await device("alice");
+      const send = pipe(alice.worker, "encode", "alice");
+      expect(await send(speech)).toBeNull();
+    });
+  });
+});

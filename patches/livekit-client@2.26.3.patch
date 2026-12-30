@@ -1,0 +1,94 @@
+diff --git a/dist/livekit-client.e2ee.worker.mjs b/dist/livekit-client.e2ee.worker.mjs
+index dcb80d45d93e316ca50a0aa043939ed636cd7b2b..f324319133a19f50a04d846300c2e19a6cfa56d8 100644
+--- a/dist/livekit-client.e2ee.worker.mjs
++++ b/dist/livekit-client.e2ee.worker.mjs
+@@ -7104,8 +7104,8 @@ class FrameCryptor extends BaseFrameCryptor {
+         return;
+       }
+       if (!localEncryptionEnabled) {
+-        this.appendFrameMetadata(encodedFrame);
+-        return controller.enqueue(encodedFrame);
++        // Changed by TheCord: a frame is never sent unencrypted
++        return;
+       }
+       const keySet = this.keys.getKeySet();
+       if (!keySet) {
+@@ -7246,8 +7246,8 @@ class FrameCryptor extends BaseFrameCryptor {
+         return;
+       }
+       if (!encryptionEnabled) {
+-        // participant is known to publish unencrypted media
+-        return controller.enqueue(encodedFrame);
++        // Changed by TheCord: a frame the server calls unencrypted is dropped
++        return;
+       }
+       if (isFrameServerInjected(encodedFrame.data, this.sifTrailer)) {
+         encodedFrame.data = encodedFrame.data.slice(0, encodedFrame.data.byteLength - this.sifTrailer.byteLength);
+diff --git a/dist/livekit-client.esm.mjs b/dist/livekit-client.esm.mjs
+index c3d05d7ecbc16937f4be4db27d2dac3a7c9b89a8..dab61ece2adcb09df90ed26b220347f5c4462ec7 100644
+--- a/dist/livekit-client.esm.mjs
++++ b/dist/livekit-client.esm.mjs
+@@ -20657,6 +20657,8 @@ class PCTransport extends eventsExports.EventEmitter {
+         if (placeholderMids.size > 0) {
+           conformBundledCodecFmtp(sdpParsed.media, media => placeholderMids.has(getMidString(media.mid)));
+         }
++        // Changed by TheCord
++        if (this.sealAudio) sealAudioSdp(sdpParsed, true);
+         mungedSDP = libExports.write(sdpParsed);
+       }
+       yield this.setMungedSDP(sd, mungedSDP, true);
+@@ -20742,6 +20744,8 @@ class PCTransport extends eventsExports.EventEmitter {
+     if (initial || placeholderMids.size > 0) {
+       conformBundledCodecFmtp(sdpParsed.media, media => placeholderMids.has(getMidString(media.mid)) || initial && media.direction === 'recvonly');
+     }
++    // Changed by TheCord
++    if (this.sealAudio) sealAudioSdp(sdpParsed, false);
+     return {
+       connectionStartBitrate,
+       appliedVideoStartBitrate
+@@ -21522,6 +21526,36 @@ const roomConnectOptionDefaults = {
+   PCTransportState[PCTransportState["CLOSING"] = 4] = "CLOSING";
+   PCTransportState[PCTransportState["CLOSED"] = 5] = "CLOSED";
+ })(PCTransportState || (PCTransportState = {}));
++// Changed by TheCord: what an encrypted call asks of the publisher's SDP. No audio level travels beside the frames, where the
++// server could read it, and in the answer Opus is told to send at one rate through speech and silence.
++function sealAudioSdp(sdpParsed, constantBitrate) {
++  sdpParsed.media.forEach(media => {
++    if (media.type !== 'audio') {
++      return;
++    }
++    if (media.ext) {
++      media.ext = media.ext.filter(ext => ext.uri !== 'urn:ietf:params:rtp-hdrext:ssrc-audio-level');
++    }
++    if (!constantBitrate) {
++      return;
++    }
++    media.rtp.forEach(rtp => {
++      if (rtp.codec.toLowerCase() !== 'opus') {
++        return;
++      }
++      let fmtp = media.fmtp.find(entry => entry.payload === rtp.payload);
++      if (!fmtp) {
++        fmtp = {
++          payload: rtp.payload,
++          config: ''
++        };
++        media.fmtp.push(fmtp);
++      }
++      const kept = fmtp.config.split(';').filter(param => param && !/^\s*(cbr|usedtx)=/.test(param));
++      fmtp.config = kept.concat('cbr=1', 'usedtx=0').join(';');
++    });
++  });
++}
+ class PCTransportManager {
+   get needsPublisher() {
+     return this.isPublisherConnectionRequired;
+@@ -23475,6 +23509,8 @@ class RTCEngine extends eventsExports.EventEmitter {
+           peerConnectionTimeout: this.peerConnectionTimeout
+         });
+       }
++      // Changed by TheCord: only an encrypted call has its publisher's SDP sealed
++      this.pcManager.publisher.sealAudio = !!(this.signalOpts && this.signalOpts.e2eeEnabled);
+       this.emit(EngineEvent.TransportsCreated, this.pcManager.publisher, this.pcManager.subscriber);
+       this.pcManager.onIceCandidate = (candidate, target) => {
+         this.client.sendIceCandidate(candidate, target);

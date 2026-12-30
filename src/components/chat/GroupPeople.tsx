@@ -146,11 +146,12 @@ export function PeopleToLetIn({ applicants, nameOf, onLetIn, onLetInShown }: { a
  * For a moderator, over the messages, while their device only found the server's owner in the group: the owner's identity, to compare
  * with them, and the press that has this device act on what they approve.
  */
-export function ConfirmOwner({ applicant, name, avatarId, onConfirm }: { applicant: Applicant | null; name: string; avatarId: string | null; onConfirm: (applicant: Applicant) => Promise<void> }) {
+export function ConfirmOwner({ applicant, nameOf, onConfirm }: { applicant: Applicant | null; nameOf: (userId: string) => PublicUser; onConfirm: (applicant: Applicant) => Promise<void> }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   if (!applicant) return null;
+  const { name, avatarId } = nameOf(applicant.userId);
   const confirm = async () => {
     setBusy(true);
     setError(false);
@@ -168,7 +169,7 @@ export function ConfirmOwner({ applicant, name, avatarId, onConfirm }: { applica
       <p>{t.letIn.ownerWhy(name)}</p>
       <p>{t.letIn.ownerCompare(name)}</p>
       <ul className="join-requests">
-        <ApplicantRow name={name} avatarId={avatarId} applicant={applicant} busy={busy} onLetIn={() => void confirm()} />
+        <ApplicantRow name={name} avatarId={avatarId ?? null} applicant={applicant} busy={busy} onLetIn={() => void confirm()} />
       </ul>
       {error && (
         <p className="inline-error" role="alert">

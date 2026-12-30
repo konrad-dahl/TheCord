@@ -1276,7 +1276,10 @@ export class E2eeEngine {
     }
     const without = (from: Leaf[], other: Leaf[]) => from.filter((l) => !other.some((o) => o.deviceId === l.deviceId && o.key === l.key));
     const removed = without(before, after);
-    for (const { deviceId } of without(after, before)) own ? looked.add(deviceId) : looked.delete(deviceId);
+    for (const { deviceId } of without(after, before)) {
+      if (own) looked.add(deviceId);
+      else looked.delete(deviceId);
+    }
     this.group(s, groupId).vetted = [...looked];
     if (removed.length > 0) this.group(s, groupId).removalEpoch = Number(s.mls.epoch(utf8(groupId)));
     const added = without(after, before);

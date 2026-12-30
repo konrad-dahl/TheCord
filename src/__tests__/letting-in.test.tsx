@@ -250,7 +250,7 @@ describe("who is in the group", () => {
 
 describe.each(["en", "sv"] as const)("the owner's page after a restart (%s)", (lang) => {
   const t = dictionary[lang];
-  const names: Record<string, string> = { bob: "Bob", cay: "Cay", dan: "Dan" };
+  const names: Record<string, string> = { bob: "Bob", cay: "Cay", dan: "Dan", ann: "Ann" };
   const nameOf = (id: string) => ({ id, name: names[id], avatarId: null });
   const met = (userId: string, short: string): Applicant => ({ userId, key: `key-${userId}`, short, changed: false, kind: "member", before: true });
   const [bob, cay] = [met("bob", EVE), met("cay", FAY)];
@@ -290,9 +290,9 @@ describe.each(["en", "sv"] as const)("the owner's page after a restart (%s)", (l
     const confirm = vi.fn(async () => {
       if (fails) throw new Error("changed");
     });
-    await show(<ConfirmOwner applicant={null} name="" avatarId={null} onConfirm={confirm} />, lang);
+    await show(<ConfirmOwner applicant={null} nameOf={nameOf} onConfirm={confirm} />, lang);
     expect(document.querySelector("[data-confirm-owner]")).toBeNull();
-    await show(<ConfirmOwner applicant={owner} name="Ann" avatarId={null} onConfirm={confirm} />, lang);
+    await show(<ConfirmOwner applicant={owner} nameOf={nameOf} onConfirm={confirm} />, lang);
     const block = document.querySelector("[data-confirm-owner]")!;
     expect(block.querySelector("summary")!.textContent).toBe(t.letIn.ownerTitle("Ann"));
     for (const words of [t.letIn.ownerWhy("Ann"), t.letIn.ownerCompare("Ann")]) expect(block.textContent).toContain(words);

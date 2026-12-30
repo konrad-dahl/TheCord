@@ -850,7 +850,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
         <>
           {refused && <RefusedChangeNote serverId={serverId} owner={currentMember.role === "OWNER"} />}
           {inside && standing === "ready" && <GroupPeopleNote view={{ viewerId, ...inside }} owner={currentMember.role === "OWNER"} />}
-          <ConfirmOwner applicant={ownerToConfirm} name={ownerToConfirm ? userOf(ownerToConfirm.userId).name : ""} avatarId={(ownerToConfirm && userOf(ownerToConfirm.userId).avatarId) ?? null} onConfirm={confirmOwner} />
+          <ConfirmOwner applicant={ownerToConfirm} nameOf={userOf} onConfirm={confirmOwner} />
           <PeopleToLetIn applicants={toLetIn} nameOf={userOf} onLetIn={letIn} onLetInShown={letInShown} />
           <RestartNotes serverId={serverId} restarts={restarts} />
           {buildWarnings.length > 0 && <BuildWarnings warnings={buildWarnings} />}

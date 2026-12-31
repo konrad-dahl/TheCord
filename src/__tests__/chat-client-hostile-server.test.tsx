@@ -414,6 +414,10 @@ describe("an honest server", () => {
   });
 
   it("takes a readable name for a server that is not switched, after the person has read that it is readable", async () => {
+    // The owner's page seals the names by itself, so a server stays readable only while that fails
+    vi.stubGlobal("fetch", async (input: string, init?: RequestInit) =>
+      String(input) === `/api/servers/${S}/e2ee` ? json({ error: "unavailable" }, 503) : hostileFetch(input, init),
+    );
     serverSays();
     await open(channelPath("en"));
     await opened();
@@ -423,6 +427,19 @@ describe("an honest server", () => {
     await type(host.querySelector<HTMLInputElement>("#new-channel-name")!, "plans-kodordet");
     await submit("form.channel-form");
     expect(readable()).toEqual([`POST /api/servers/${S}/channels`]);
+  });
+
+  it("gets no readable name once it has said that its names are sealed, though the page's data does not say so yet", async () => {
+    serverSays();
+    await open(channelPath("en"));
+    await opened();
+    await rest();
+    await click(labelled(t.channels.add));
+    expect(host.querySelector("#new-channel-hint")?.textContent).not.toContain(t.sealedChannels.nameReadable);
+    await type(host.querySelector<HTMLInputElement>("#new-channel-name")!, "plans-kodordet");
+    await submit("form.channel-form");
+    await rest();
+    expect(readable()).toEqual([]);
   });
 });
 

@@ -23,12 +23,12 @@ export interface PublicMember {
 }
 
 /**
- * What a query reads about a person for these functions. The address is read on the server because the name falls
- * back to the part before the @ when no name is set; it never leaves the server.
+ * What a query reads about a person for these functions. The address is not among it: a row is made with a name (the part of
+ * the address before the @ when Clerk has none, src/lib/auth.ts), so describing somebody else never opens their address.
  */
-export const PUBLIC_USER_SELECT = { id: true, name: true, email: true, avatarId: true } as const satisfies Prisma.UserSelect;
+export const PUBLIC_USER_SELECT = { id: true, name: true, avatarId: true } as const satisfies Prisma.UserSelect;
 
-type UserRow = { id: string; name: string | null; email: string; avatarId?: string | null };
+type UserRow = { id: string; name: string | null; avatarId?: string | null };
 type MemberRow = Omit<PublicMember, "user"> & { user: UserRow };
 /** The public shape of a person. Every field is named here, so no column added to User later reaches a browser. */
 export function toPublicUser(user: UserRow): PublicUser {

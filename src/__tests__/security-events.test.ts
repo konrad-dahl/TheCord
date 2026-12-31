@@ -81,7 +81,7 @@ beforeEach(() => {
   db.events.length = 0;
   db.users.clear();
   db.seq = 0;
-  db.users.set("u1", { id: "u1", clerkId: "user_1", email: "a@example.test", name: "A", orphanedAt: null, securityState: null });
+  db.users.set("u1", { id: "u1", clerkId: "user_1", email: "a@example.test", sealedEmail: "a@example.test", name: "A", orphanedAt: null, securityState: null });
   clerk = clerkState();
   resetSessionSync();
   setClerkApi({ getUser: async () => ({ status: "found", user: clerk }), getSession: async () => ({ status: "active" }) });

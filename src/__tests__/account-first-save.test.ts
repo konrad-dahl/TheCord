@@ -29,6 +29,7 @@ vi.mock("@konrad-dahl/clerk-kit/next", async () => {
 vi.mock("@/lib/prisma", async () => ({ prisma: (await import("./fake-second-factor-db")).fakeSecondFactorDb() }));
 
 import { prisma } from "@/lib/prisma";
+import { emailOf } from "@/lib/address";
 import { getAcceptedUser, getAuthenticatedUser, getVerifiedUser } from "@/lib/auth";
 import { resetSessionSync } from "@/lib/session-sync";
 import { setClerkApi } from "@/lib/clerk-api";
@@ -77,7 +78,9 @@ describe("the first thing they save", () => {
     expect((await post(SETUP)).status).toBe(200);
     expect(rows()).toEqual({ ...NOTHING, user: 1, twoFactor: 1 });
     const [row] = db.user.rows;
-    expect(row).toMatchObject({ clerkId: "user_new", email: "new@example.test", name: "Nina" });
+    expect(row).toMatchObject({ clerkId: "user_new", name: "Nina" });
+    expect(JSON.stringify(row)).not.toContain("new@example.test");
+    expect(emailOf(row as never)).toBe("new@example.test");
     expect(db.twoFactor.rows[0].userId).toBe(row.id);
     // The next request is that row's, and no second one is made
     expect((await getAuthenticatedUser(headers()))?.id).toBe(row.id);

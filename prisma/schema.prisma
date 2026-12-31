@@ -92,8 +92,11 @@ model User {
   // The address Clerk reports as the person's verified primary one, copied from Clerk at sign-in (src/lib/session-sync.ts).
   // The account belongs to clerkId, not to this address. Two rows can hold one address when a Clerk user is gone and a new
   // Clerk user has the same email, but only one of them is live: the other has orphanedAt set. What keeps a live address to
-  // one row is a partial unique index (User_email_live_key), listed below; Prisma cannot write it here.
-  email   String
+  // one row is a partial unique index (User_emailHash_live_key), listed below; Prisma cannot write it here.
+  // The address is stored sealed, with a keyed hash that finds it, and is read through src/lib/address.ts alone. The column is
+  // called email in the database.
+  sealedEmail String  @map("email")
+  emailHash   String?
   name    String?
 
   // Set when the Clerk user this account belonged to is gone and somebody else signed in with the same address: the row
@@ -180,8 +183,6 @@ model User {
   pushSubscriptions PushSubscription[]
 
   createdAt DateTime @default(now())
-
-  @@index([email])
 }
 
 // One thing that happened to a person's own account: a sign-in from a browser the account had not been seen in, a second

@@ -111,7 +111,7 @@ The settings the app reads from its environment, and when each one is needed. Th
 
 ### Changing the application key
 
-1. Set `TWO_FACTOR_KEY` to a new key and `TWO_FACTOR_KEY_PREVIOUS` to the old one, and restart. Nobody is signed out, and authenticator apps and backup codes keep working. An authenticator secret is sealed again under the new key the next time a code from it is taken.
+1. Set `TWO_FACTOR_KEY` to a new key and `TWO_FACTOR_KEY_PREVIOUS` to the old one, and restart. Nobody is signed out, and authenticator apps and backup codes keep working. An authenticator secret is sealed again under the new key the next time a code from it is taken; the email addresses are sealed again by the server itself, three minutes after the start.
 2. Keep the old key listed for at least seven days, the longest a cookie of the chat origin lasts.
 3. Before removing it, count the authenticator apps that still need it. A sealed secret ends in the id of its key; this prints the id of the current one:
 
@@ -121,6 +121,7 @@ The settings the app reads from its environment, and when each one is needed. Th
 
    ```sql
    SELECT count(*) FROM "TwoFactor" WHERE "confirmedAt" IS NOT NULL AND split_part("secret", '.', 5) <> '<id>';
+   SELECT count(*) FROM "User" WHERE split_part("email", '.', 5) <> '<id>';   -- has to be 0: an address nobody can open stops its person's sign-in
    ```
 
 4. Remove `TWO_FACTOR_KEY_PREVIOUS` and restart. The apps counted in step 3 stop working, and so do unused backup codes made before the change: only their hashes are kept, so they cannot be moved to the new key. Somebody who has nothing else (no passkey, no newer codes) cannot pass the second step after this, so leave the old key listed for as long as the count is not zero.

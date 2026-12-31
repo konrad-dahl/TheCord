@@ -5,8 +5,8 @@ import { MemberRole } from "@prisma/client";
 import { PUBLIC_USER_SELECT, toPublicMember, toPublicUser } from "@/lib/public-user";
 
 const named = { id: "u1", name: "Alice Berg", email: "alice.berg@example.test" };
-const unnamed = { id: "u2", name: null, email: "bo.secret@example.test" };
-const blank = { id: "u3", name: "   ", email: "cia@example.test" };
+const unnamed = { id: "u2", name: null, sealedEmail: "bo.secret@example.test" };
+const blank = { id: "u3", name: "   ", sealedEmail: "cia@example.test" };
 
 describe("toPublicUser", () => {
   it("returns an id and a name and nothing else", () => {
@@ -22,11 +22,10 @@ describe("toPublicUser", () => {
     expect(JSON.stringify(out)).not.toContain("@");
   });
 
-  it("falls back to the part before the @ when there is no name, and sends no address with it", () => {
+  it("takes nothing from the address when there is no name", () => {
     for (const row of [unnamed, blank]) {
       const out = toPublicUser(row);
-      expect(out.name).toBe(row.email.split("@")[0]);
-      expect(JSON.stringify(out)).not.toContain("@");
+      expect(out.name).toBe("?");
     }
   });
 
@@ -40,7 +39,7 @@ describe("toPublicMember", () => {
   const member = { id: "m1", role: MemberRole.GUEST, userId: "u2", serverId: "s1", createdAt: at, user: unnamed };
 
   it("describes the person with an id and a name", () => {
-    expect(toPublicMember(member).user).toEqual({ id: "u2", name: "bo.secret", avatarId: null });
+    expect(toPublicMember(member).user).toEqual({ id: "u2", name: "?", avatarId: null });
   });
 
   it("carries no email address anywhere in what it returns", () => {
@@ -51,7 +50,7 @@ describe("toPublicMember", () => {
 });
 
 describe("PUBLIC_USER_SELECT", () => {
-  it("reads the three columns the name needs", () => {
-    expect(PUBLIC_USER_SELECT).toEqual({ id: true, name: true, email: true, avatarId: true });
+  it("reads what the name and the picture need, and never the address", () => {
+    expect(PUBLIC_USER_SELECT).toEqual({ id: true, name: true, avatarId: true });
   });
 });

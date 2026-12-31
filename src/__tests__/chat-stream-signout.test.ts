@@ -31,7 +31,7 @@ vi.mock("@clerk/nextjs/server", () => ({
 vi.mock("@konrad-dahl/clerk-kit/next", () => ({ createClerkAuth: () => ({ getAppUser: async () => null }) }));
 vi.mock("@konrad-dahl/clerk-kit/node", () => ({ createNodeAuth: () => ({ authenticate: async () => null }) }));
 vi.mock("@/lib/prisma", () => ({
-  prisma: { user: { findUnique: async () => ({ id: "u1", clerkId: "user_1", email: "a@example.se", orphanedAt: null, termsVersion: world.termsVersion }) } },
+  prisma: { user: { findUnique: async () => ({ id: "u1", clerkId: "user_1", sealedEmail: "a@example.se", orphanedAt: null, termsVersion: world.termsVersion }) } },
 }));
 vi.mock("@/lib/session-sync", () => ({ syncSession: async (user: unknown) => user }));
 vi.mock("@/lib/second-factor/store", () => ({

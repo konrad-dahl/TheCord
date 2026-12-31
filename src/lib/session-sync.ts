@@ -1,4 +1,5 @@
-import { Prisma, type SecurityEventKind, type User } from "@prisma/client";
+import { Prisma, type SecurityEventKind } from "@prisma/client";
+import { openAccount, sealedColumns, type Account } from "./address";
 import { prisma } from "./prisma";
 import { clerkApi, isClerkUserId, type ClerkUserState } from "./clerk-api";
 import { hashBrowserId } from "./browser-id";
@@ -12,7 +13,7 @@ import type { RequestOrigin } from "./security-mail";
  *
  *  1. A verified primary email is required. The account is the person's Clerk user id, and the address is only what Clerk
  *     says it is now; a session whose user has no primary address, or whose address is not verified, gets no account.
- *  2. User.email and User.name are copied from Clerk when they changed there.
+ *  2. The address (sealed, src/lib/address.ts) and User.name are copied from Clerk when they changed there.
  *  3. A sign-in from a browser the account has not been seen in is logged (the browser is the cookie the proxy sets, kept as
  *     a hash).
  *  4. A second factor, a passkey or the backup codes that Clerk holds and that differ from what the last sign-in saw are logged
@@ -40,7 +41,7 @@ export interface SessionContext {
 /** What was found of a session: whether it may have an account, and the row as it is after the copy (for the call that looked). */
 interface Verdict {
   allowed: boolean;
-  row: User;
+  row: Account;
   until: number;
 }
 
@@ -73,7 +74,7 @@ function readState(value: Prisma.JsonValue | null | undefined): SecurityState | 
  * over one that was. Returns the events it wrote, in the order it wrote them, for the tests.
  */
 export async function recordSecurityChanges(
-  user: Pick<User, "id" | "securityState">,
+  user: Pick<Account, "id" | "securityState">,
   clerk: ClerkUserState,
   origin: RequestOrigin = { device: null },
 ): Promise<string[]> {
@@ -110,27 +111,28 @@ export async function recordSecurityChanges(
 }
 
 /** Copies the address and the name from Clerk onto the row when they changed there. Returns the row as it is now. */
-async function copyProfile(user: User, clerk: ClerkUserState): Promise<User> {
+async function copyProfile(user: Account, clerk: ClerkUserState): Promise<Account> {
   const data: Prisma.UserUpdateInput = {};
-  if (clerk.email && clerk.email !== user.email) data.email = clerk.email;
+  if (clerk.email && clerk.email !== user.email) Object.assign(data, sealedColumns(user.id, clerk.email));
   if (clerk.name && clerk.name !== user.name) data.name = clerk.name;
   if (Object.keys(data).length === 0) return user;
   try {
-    return await prisma.user.update({ where: { id: user.id }, data });
+    return openAccount(await prisma.user.update({ where: { id: user.id }, data }));
   } catch (error) {
     // The address is a live row's already (that person changed theirs at Clerk and has not signed in since): the name goes
     // on its own, the address waits for the next sign-in
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" && data.email) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" && data.sealedEmail) {
       console.warn("email not copied from Clerk: another live account holds it");
-      delete data.email;
-      return Object.keys(data).length ? prisma.user.update({ where: { id: user.id }, data }) : user;
+      delete data.sealedEmail;
+      delete data.emailHash;
+      return Object.keys(data).length ? openAccount(await prisma.user.update({ where: { id: user.id }, data })) : user;
     }
     throw error;
   }
 }
 
 /** Logs the sign-in when this browser has never been seen in this account. */
-async function noteBrowser(user: User, context: SessionContext): Promise<void> {
+async function noteBrowser(user: Account, context: SessionContext): Promise<void> {
   if (!context.browserId) return;
   const browserHash = hashBrowserId(context.browserId);
   const known = await prisma.securityEvent.findFirst({ where: { userId: user.id, browserHash }, select: { id: true } });
@@ -145,7 +147,7 @@ async function noteBrowser(user: User, context: SessionContext): Promise<void> {
   });
 }
 
-async function look(user: User, context: SessionContext): Promise<Verdict> {
+async function look(user: Account, context: SessionContext): Promise<Verdict> {
   const answer = await clerkApi().getUser(user.clerkId);
   const retry = Date.now() + RETRY_AFTER_MS;
   if (answer.status === "unavailable") return { allowed: true, row: user, until: retry };
@@ -168,7 +170,7 @@ async function look(user: User, context: SessionContext): Promise<Verdict> {
  * asks Clerk, the later ones (and those that overlap it) read what it found. An account that belongs to no Clerk user
  * (`mock-` demo users, a row from before Clerk) is not looked up at Clerk and passes unchanged.
  */
-export async function syncSession(user: User, context: SessionContext): Promise<User | null> {
+export async function syncSession(user: Account, context: SessionContext): Promise<Account | null> {
   if (user.orphanedAt) return null;
   if (!isClerkUserId(user.clerkId)) return user;
   const key = `${user.clerkId}\n${context.sessionId}`;

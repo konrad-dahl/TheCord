@@ -9,7 +9,8 @@ import type { ClerkUserAnswer, ClerkUserState } from "@/lib/clerk-api";
 interface Row {
   id: string;
   clerkId: string;
-  email: string;
+  sealedEmail: string;
+  emailHash: string | null;
   name: string | null;
   orphanedAt: Date | null;
   securityState: unknown;
@@ -20,6 +21,7 @@ interface Row {
 // The setup file puts the tests on the demo login; this suite is about the Clerk login and says so before anything is imported
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_AUTH_MODE = "clerk";
+  process.env.TWO_FACTOR_KEY = Buffer.alloc(32, 5).toString("base64");
 });
 
 const world = vi.hoisted(() => ({
@@ -69,16 +71,18 @@ vi.mock("@konrad-dahl/clerk-kit/next", async () => {
 
 vi.mock("@/lib/prisma", () => {
   const conflict = () => new Prisma.PrismaClientKnownRequestError("unique", { code: "P2002", clientVersion: "5" });
-  const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
+  const matches = (row: Record<string, unknown>, where: Record<string, unknown>): boolean =>
     Object.entries(where).every(([key, want]) => {
-      if (key === "email" && typeof want === "object" && want) return String(row.email).toLowerCase() === String((want as { equals: string }).equals).toLowerCase();
+      if (key === "OR") return (want as Array<Record<string, unknown>>).some((one) => matches(row, one));
+      if (key === "emailHash") return (want as { in: unknown[] }).in.includes(row.emailHash);
+      if (key === "sealedEmail") return String(row.sealedEmail).toLowerCase() === (want as { equals: string }).equals.toLowerCase();
       return row[key] === want;
     });
   const checkUnique = (row: Record<string, unknown>, ignore?: Record<string, unknown>) => {
     for (const other of world.rows) {
       if (other === ignore || other === row) continue;
       if (other.clerkId === row.clerkId) throw conflict();
-      if (other.orphanedAt === null && row.orphanedAt === null && other.email === row.email) throw conflict();
+      if (other.orphanedAt === null && row.orphanedAt === null && row.emailHash != null && other.emailHash === row.emailHash) throw conflict();
     }
   };
   const user = {
@@ -108,6 +112,7 @@ vi.mock("@/lib/prisma", () => {
 });
 
 import { getAuthenticatedUser } from "@/lib/auth";
+import { emailOf, sealedColumns } from "@/lib/address";
 import { resetSessionSync } from "@/lib/session-sync";
 import { setClerkApi } from "@/lib/clerk-api";
 import { isSiteOwner } from "@/lib/site-owner";
@@ -129,8 +134,9 @@ function clerkUser(id: string, over: Partial<ClerkUserState> = {}) {
   });
 }
 
-const seed = (over: Partial<Row> & { id: string; clerkId: string; email: string }): Row => {
-  const row: Row = { name: null, orphanedAt: null, securityState: null, termsVersion: null, termsAcceptedAt: null, ...over };
+/** A row as the app writes it; `plain` is one from before addresses were sealed. */
+const seed = ({ email, plain = false, ...over }: Partial<Row> & { id: string; clerkId: string; email: string; plain?: boolean }): Row => {
+  const row: Row = { ...(plain ? { sealedEmail: email, emailHash: null } : sealedColumns(over.id, email)), name: null, orphanedAt: null, securityState: null, termsVersion: null, termsAcceptedAt: null, ...over };
   world.rows.push(row as unknown as Record<string, unknown>);
   return row;
 };
@@ -212,6 +218,22 @@ describe("a recycled email address", () => {
     expect(await getAuthenticatedUser(headers())).toBeNull();
     expect(world.rows).toHaveLength(1);
     expect(world.rows[0].orphanedAt).toBeNull();
+  });
+});
+
+describe("the address in the table", () => {
+  it("finds an account from before addresses were sealed, in any case of its letters", async () => {
+    seed({ id: "old-row", clerkId: "azure-1234", email: "Early@Example.test", plain: true });
+    clerkUser("user_b", { email: "early@example.test" });
+    expect((await getAuthenticatedUser(headers()))?.id).toBe("old-row");
+  });
+
+  it("is written sealed when Clerk reports a new one, and reads back", async () => {
+    const row = seed({ id: "row", clerkId: "user_b", email: "old@example.test", plain: true });
+    clerkUser("user_b", { email: "new@example.test" });
+    await getAuthenticatedUser(headers());
+    expect(JSON.stringify(row)).not.toContain("@");
+    expect(emailOf(row as never)).toBe("new@example.test");
   });
 });
 

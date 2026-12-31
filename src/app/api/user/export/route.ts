@@ -211,7 +211,7 @@ export async function GET(request: NextRequest) {
       exportType: "GDPR Data Export",
       user: {
         id: userData.id,
-        email: userData.email,
+        email: user.email,
         name: userData.name,
         createdAt: userData.createdAt,
         termsVersion: userData.termsVersion,

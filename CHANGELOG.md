@@ -108,6 +108,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Changed
 
+- Email addresses are stored sealed, with a keyed hash to find an account by, so a copy of the database or its log shows none. The server itself still opens them, to send security mail and to show you your own. What describes another member no longer reads their address.
 - The app signs in to the database with an account of its own, which can read and change rows and cannot touch the tables themselves, and what it does for a visitor is no longer written to the database log. Reads by hand still are. The privacy policy says so.
 - TheCord is open to everyone. The README, the start page and the privacy policy say so, and the sign-up for the opening message takes no new addresses. The start page says that you accept the terms after you have signed in, which is how it works.
 - Owners and moderators see how many people wait to be let into a server, on the server list and on the server's page, and get to them with one press. The number follows by itself.

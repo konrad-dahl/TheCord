@@ -16,6 +16,9 @@ export async function register() {
     // The security log keeps 12 months: what is older is deleted now and once a day (retention is time, so a daily job is the right shape)
     const { startSecurityEventPurge } = await import("@/lib/security-events");
     startSecurityEventPurge();
+    // Addresses that are not sealed yet, or sealed under the key before this one, are sealed some minutes from now and once a day
+    const { startAddressSealing } = await import("@/lib/address-sealing");
+    startAddressSealing();
     // The evidence of a report of an encrypted message is kept 90 days and then deleted, now and once a day
     const { startReportEvidencePurge } = await import("@/lib/reports");
     startReportEvidencePurge();

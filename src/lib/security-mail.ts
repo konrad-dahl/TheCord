@@ -1,5 +1,6 @@
 import type { SecurityEventKind } from "@prisma/client";
 import { mailClient, type MailMessage } from "./mail";
+import { emailOf } from "./address";
 import { prisma } from "./prisma";
 import { SITE } from "@/site/routes";
 
@@ -254,10 +255,10 @@ async function deliver(userId: string, change: SecurityChange): Promise<void> {
   if (!client) return;
   let message: MailMessage;
   try {
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true, orphanedAt: true } });
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, sealedEmail: true, orphanedAt: true } });
     // An account with no address, or one that belongs to nobody now, is not written to
-    if (!user?.email || user.orphanedAt) return;
-    message = securityMail(change, user.email);
+    if (!user?.sealedEmail || user.orphanedAt) return;
+    message = securityMail(change, emailOf(user));
   } catch (error) {
     console.error("security mail not prepared:", change.kinds.join(","), error);
     return;

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const world = vi.hoisted(() => ({
   clerkCalls: 0,
-  rows: new Map<string, { id: string; clerkId: string; email: string; orphanedAt: Date | null }>(),
+  rows: new Map<string, { id: string; clerkId: string; sealedEmail: string; orphanedAt: Date | null }>(),
   headers: new Headers(),
 }));
 vi.mock("@clerk/nextjs/server", () => ({
@@ -68,7 +68,7 @@ beforeEach(() => {
   vi.stubEnv("CHAT_ORIGIN", CHAT);
   world.clerkCalls = 0;
   world.rows.clear();
-  world.rows.set("user_1", { id: "u1", clerkId: "user_1", email: "a@example.se", orphanedAt: null });
+  world.rows.set("user_1", { id: "u1", clerkId: "user_1", sealedEmail: "a@example.se", orphanedAt: null });
   world.headers = request("chat.thecord.konradsystems.se");
 });
 afterEach(async () => {
@@ -111,7 +111,7 @@ describe("a request to the chat origin", () => {
     const cookie = await ready("ended");
     expect(await getAuthenticatedUser(request(host, `thecord_chat=${cookie}`))).toBeNull();
     const live = await ready();
-    world.rows.set("user_1", { id: "u1", clerkId: "user_1", email: "a@example.se", orphanedAt: new Date() });
+    world.rows.set("user_1", { id: "u1", clerkId: "user_1", sealedEmail: "a@example.se", orphanedAt: new Date() });
     expect(await getAuthenticatedUser(request(host, `thecord_chat=${live}`))).toBeNull();
     world.rows.clear();
     expect(await getAuthenticatedUser(request(host, `thecord_chat=${live}`))).toBeNull();

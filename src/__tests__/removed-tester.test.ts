@@ -109,7 +109,7 @@ beforeEach(() => {
   for (const table of [factors.twoFactor, factors.twoFactorBackupCode, factors.passkey, factors.webauthnChallenge]) table.rows = [];
   for (const id of ["alice", "bob"]) {
     db.addUser(id, id);
-    Object.assign(db.users.find((u) => u.id === id)!, { clerkId: `user_${id}`, email: `${id}@example.test` });
+    Object.assign(db.users.find((u) => u.id === id)!, { clerkId: `user_${id}`, email: `${id}@example.test`, sealedEmail: `${id}@example.test` });
   }
   db.addServer("bobs", "bob");
   db.addChannel("c1", "bobs");

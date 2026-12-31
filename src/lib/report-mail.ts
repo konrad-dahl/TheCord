@@ -1,4 +1,5 @@
 import { mailClient, type MailMessage } from "./mail";
+import { emailOf } from "./address";
 import { prisma } from "./prisma";
 import { mainOrigin } from "./security-mail";
 import { siteOwnerClerkIds } from "./site-owner";
@@ -85,7 +86,7 @@ export function announceReport(aboutUserId: string | null): void {
   const clerkIds = siteOwnerClerkIds();
   if (clerkIds.length === 0 || !mailClient()) return;
   begin(async () => {
-    const owners = await prisma.user.findMany({ where: { clerkId: { in: clerkIds }, orphanedAt: null }, select: { id: true, email: true } });
-    for (const owner of owners) if (owner.email && owner.id !== aboutUserId) await tell(owner);
+    const owners = await prisma.user.findMany({ where: { clerkId: { in: clerkIds }, orphanedAt: null }, select: { id: true, sealedEmail: true } });
+    for (const owner of owners) if (owner.sealedEmail && owner.id !== aboutUserId) await tell({ id: owner.id, email: emailOf(owner) });
   });
 }

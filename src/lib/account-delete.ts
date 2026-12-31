@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { User } from "@prisma/client";
+import type { Account } from "./address";
 import { prisma } from "@/lib/prisma";
 import { shownName } from "@/lib/sealed-names";
 import { endStreams } from "@/lib/realtime/stream-guard";
@@ -56,7 +56,7 @@ export async function ownerRefusal(userId: string): Promise<NextResponse | null>
 }
 
 /** Deletes the person's row and everything that goes with it, and tells whoever has to know. */
-export async function removeUserData(user: Pick<User, "id" | "avatarId" | "email">): Promise<void> {
+export async function removeUserData(user: Pick<Account, "id" | "avatarId" | "email">): Promise<void> {
   // The memberships that go with the account are read first, to tell the open clients of those servers afterwards:
   // in a server the person only belonged to, the lists that are open take their name off what they wrote; in one they owned, every member goes.
   const memberships = await prisma.member.findMany({

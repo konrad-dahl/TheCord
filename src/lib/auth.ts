@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { prisma } from "./prisma";
-import type { User } from "@prisma/client";
+import { holdsEmail, openAccount, sealedColumns, type Account } from "./address";
 import { createClerkAuth, type AppUserStore, type DemoIdentity } from "@konrad-dahl/clerk-kit/next";
 import { createNodeAuth, type NodeAuth } from "@konrad-dahl/clerk-kit/node";
 import { auth } from "@clerk/nextjs/server";
@@ -35,13 +35,15 @@ import { BetaClosedError, betaClosedRefusal, betaExempt, isBetaClosed, isBetaRef
  * saves. That is starting to set up the second factor (getFactorUser with `save`), which every other write is behind.
  * Its id belongs to no row, so everything read by it is empty and a write that skipped saveUser fails on the foreign key.
  */
-const unsaved = new WeakSet<User>();
+const unsaved = new WeakSet<Account>();
 
-function unsavedUser(clerkId: string, email: string, name: string): User {
-  const user: User = {
-    id: randomUUID(),
+function unsavedUser(clerkId: string, email: string, name: string): Account {
+  const id = randomUUID();
+  const user: Account = {
+    id,
     clerkId,
     email,
+    ...sealedColumns(id, email),
     name,
     orphanedAt: null,
     securityState: null,
@@ -57,16 +59,17 @@ function unsavedUser(clerkId: string, email: string, name: string): User {
 }
 
 /** The person's row, written now if they have none yet. */
-async function saveUser(user: User): Promise<User> {
+async function saveUser(user: Account): Promise<Account> {
   if (!unsaved.has(user)) return user;
-  const { clerkId, email, name } = user;
+  const { id, clerkId, sealedEmail, emailHash, name } = user;
   try {
-    return await prisma.user.create({ data: { clerkId, email, name } });
+    // The id goes with it: the address is sealed to it
+    return openAccount(await prisma.user.create({ data: { id, clerkId, sealedEmail, emailHash, name } }));
   } catch (error) {
     // Two first saves of the same person met here: the one that lost reads the winner's row
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const winner = await prisma.user.findUnique({ where: { clerkId } });
-      if (winner) return winner;
+      if (winner) return openAccount(winner);
     }
     throw error;
   }
@@ -80,19 +83,21 @@ async function saveUser(user: User): Promise<User> {
  * address never inherits another person's messages, memberships or standing. The one row it still hands over is one from before Clerk (an id that is not a Clerk
  * user id and not a demo one), which its person claims once with a verified address, as they always could.
  */
-export async function linkOrOrphan(user: User, clerkId: string): Promise<User> {
+export async function linkOrOrphan(user: Account, clerkId: string): Promise<Account> {
   // The closed beta (src/lib/beta.ts): an address that is not a tester's is not given an account, nor handed an old one
   if (isBetaRefused(user.email)) throw new BetaClosedError();
   const beforeClerk = !isClerkUserId(user.clerkId) && !user.clerkId.startsWith("mock-");
-  if (beforeClerk) return prisma.user.update({ where: { id: user.id }, data: { clerkId } });
+  if (beforeClerk) return openAccount(await prisma.user.update({ where: { id: user.id }, data: { clerkId } }));
   await prisma.user.update({ where: { id: user.id }, data: { orphanedAt: new Date() } });
   return unsavedUser(clerkId, user.email, user.email.split("@")[0]);
 }
 
-const store: AppUserStore<User> = {
-  findByClerkId: (clerkId) => prisma.user.findUnique({ where: { clerkId } }),
+const opened = (row: Parameters<typeof openAccount>[0] | null): Account | null => row && openAccount(row);
+
+const store: AppUserStore<Account> = {
+  findByClerkId: async (clerkId) => opened(await prisma.user.findUnique({ where: { clerkId } })),
   // Only a live row can be found by its address: an orphaned one is nobody's
-  findByEmail: (email) => prisma.user.findFirst({ where: { email: { equals: email, mode: "insensitive" }, orphanedAt: null } }),
+  findByEmail: async (email) => opened(await prisma.user.findFirst({ where: { ...holdsEmail(email), orphanedAt: null } })),
   clerkIdOf: (user) => user.clerkId,
   linkClerkId: linkOrOrphan,
   // Writes nothing (see unsavedUser). The closed beta refuses a stranger Clerk signed in here (src/lib/beta.ts)
@@ -109,7 +114,7 @@ export const userStore = store;
  * AUTH_MODE=demo: the `demo_user=<name>` cookie picks one of the invented users that prisma/preview-seed.sql creates;
  * `demo_user=signed-out` shows the app to a visitor who is not signed in. It is for development and the tests only.
  */
-const demoUsers: DemoIdentity<User> = {
+const demoUsers: DemoIdentity<Account> = {
   async resolve(headers) {
     const match = (headers.get("cookie") ?? "").match(/(?:^|;\s*)demo_user=([a-zA-Z0-9_-]{1,32})/);
     const name = match ? match[1] : "dev";
@@ -118,14 +123,12 @@ const demoUsers: DemoIdentity<User> = {
     const clerkId = "mock-" + name;
     // The header and the page resolve the user in parallel; the loser of a first-visit race reads the row the winner made.
     try {
-      return await prisma.user.upsert({
-        where: { clerkId },
-        update: {},
-        create: { clerkId, email, name: name === "dev" ? "Dev User" : name },
-      });
+      // An invented address is stored as it is, so the demo login needs no key
+      const create = { clerkId, sealedEmail: email, name: name === "dev" ? "Dev User" : name };
+      return openAccount(await prisma.user.upsert({ where: { clerkId }, update: {}, create }));
     } catch (error) {
       const existing = await prisma.user.findUnique({ where: { clerkId } });
-      if (existing) return existing;
+      if (existing) return openAccount(existing);
       throw error;
     }
   },
@@ -138,16 +141,16 @@ const demoUsers: DemoIdentity<User> = {
  */
 const demo = process.env.NODE_ENV === "production" ? undefined : demoUsers;
 
-export const appAuth = createClerkAuth<User>({ store, demo });
+export const appAuth = createClerkAuth<Account>({ store, demo });
 
 /**
  * The same login for the routes the proxy does not run on (the upload routes, see src/proxy.ts), where Clerk's auth()
  * has no context to read. It verifies the session token from the request's own headers, with the same store, the same
  * demo users and the same rules. Made on first use, as the kit's other half is, because `next build` runs without the secrets.
  */
-let outsideProxyAuth: NodeAuth<User> | undefined;
-function outsideProxy(): NodeAuth<User> {
-  return (outsideProxyAuth ??= createNodeAuth<User>({ store, demo }));
+let outsideProxyAuth: NodeAuth<Account> | undefined;
+function outsideProxy(): NodeAuth<Account> {
+  return (outsideProxyAuth ??= createNodeAuth<Account>({ store, demo }));
 }
 
 /** How a route reads the session: `outsideProxy` is for a route that src/proxy.ts does not run on. */
@@ -161,7 +164,7 @@ export interface SessionOptions {
  * @param headers - Request headers (the demo login reads its cookie from them; outside the proxy the session token is read from them)
  * @param options - `outsideProxy` for the upload routes, which the proxy skips so that it never copies a file into memory
  */
-export async function getAuthenticatedUser(headers: Headers, options: SessionOptions = {}): Promise<User | null> {
+export async function getAuthenticatedUser(headers: Headers, options: SessionOptions = {}): Promise<Account | null> {
   return (await resolveUser(headers, options)).user;
 }
 
@@ -171,9 +174,9 @@ export async function getAuthenticatedUser(headers: Headers, options: SessionOpt
  * theirs to download and delete, and nothing else reads that field.
  */
 export interface SessionState {
-  user: User | null;
+  user: Account | null;
   betaClosed: boolean;
-  turnedAway?: User;
+  turnedAway?: Account;
 }
 
 /**
@@ -193,7 +196,7 @@ const isGoneAtClerk = (error: unknown): boolean =>
   error instanceof Error && (error as { clerkError?: unknown }).clerkError === true && (error as { status?: unknown }).status === 404;
 
 async function resolveUser(headers: Headers, options: SessionOptions): Promise<SessionState> {
-  let user: User | null;
+  let user: Account | null;
   try {
     user = await loadUser(headers, options);
   } catch (error) {
@@ -213,7 +216,7 @@ async function resolveUser(headers: Headers, options: SessionOptions): Promise<S
  * session is checked through Clerk's Backend API (src/lib/chat-session.ts). The account is the one the main origin made when the
  * person signed in there: a Clerk user the app has no row for is nobody here.
  */
-async function loadChatUser(headers: Headers): Promise<User | null> {
+async function loadChatUser(headers: Headers): Promise<Account | null> {
   const identity = await chatSessionOf(headers);
   if (!identity) return null;
   const user = await store.findByClerkId(identity.clerkId);
@@ -221,7 +224,7 @@ async function loadChatUser(headers: Headers): Promise<User | null> {
   return syncSession(user, { sessionId: identity.sessionId, browserId: headers.get(BROWSER_HEADER), userAgent: headers.get("user-agent") });
 }
 
-async function loadUser(headers: Headers, options: SessionOptions): Promise<User | null> {
+async function loadUser(headers: Headers, options: SessionOptions): Promise<Account | null> {
   if (!isDemoAuth && onChatOrigin(headers)) return loadChatUser(headers);
   if (options.outsideProxy) {
     const user = await outsideProxy().authenticate(headers);
@@ -239,7 +242,7 @@ async function loadUser(headers: Headers, options: SessionOptions): Promise<User
 
 /** What an API route gets from getAcceptedUser: the user to act for, or the answer to send. */
 export type AcceptedUser =
-  | { user: User; refusal: null }
+  | { user: Account; refusal: null }
   | { user: null; refusal: NextResponse | null };
 
 /**
@@ -290,7 +293,7 @@ export async function getChatPageUser(headers: Headers, options: SessionOptions 
  * the process has no application key to check a proof with. It comes before the terms gate: a person who has not
  * enrolled cannot reach the terms screen either.
  */
-async function secondFactorRefusalFor(user: User, headers: Headers, options: SessionOptions): Promise<NextResponse | null> {
+async function secondFactorRefusalFor(user: Account, headers: Headers, options: SessionOptions): Promise<NextResponse | null> {
   try {
     const { step, session } = await secondFactorGate(user, headers, options);
     if (session?.impersonated) return impersonationRefusal();
@@ -331,7 +334,7 @@ export async function getVerifiedUser(headers: Headers, options: OwnDataOptions 
 
 /** What the routes that set up and check the factor itself get: the person and the Clerk session they act in. */
 export type FactorUser =
-  | { user: User; session: SessionInfo; hasFactor: boolean; refusal: null }
+  | { user: Account; session: SessionInfo; hasFactor: boolean; refusal: null }
   | { user: null; session: null; hasFactor: false; refusal: NextResponse | null };
 
 /**
@@ -390,7 +393,7 @@ export async function redirectToSignIn(returnBackUrl: string): Promise<never> {
 }
 
 /** True when Clerk has a session but the app found no user for it (a refused sign-in). Always false in demo mode. */
-export async function isRefusedSignIn(user: User | null): Promise<boolean> {
+export async function isRefusedSignIn(user: Account | null): Promise<boolean> {
   if (user || isDemoAuth) return false;
   return Boolean((await auth()).userId);
 }

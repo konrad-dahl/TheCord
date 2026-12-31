@@ -14,7 +14,8 @@ A person, one row per Clerk account (src/lib/auth.ts).
 | --- | --- | --- |
 | `id` | String | primary key |
 | `clerkId` | String | unique, stored as `azureId`. The Clerk user id. The column is called azureId in the database. |
-| `email` | String | The address Clerk reports as the person's verified primary one, copied from Clerk at sign-in (src/lib/session-sync.ts). The account belongs to clerkId, not to this address. Two rows can hold one address when a Clerk user is gone and a new Clerk user has the same email, but only one of them is live: the other has orphanedAt set. What keeps a live address to one row is a partial unique index (User_email_live_key), listed below; Prisma cannot write it here. |
+| `sealedEmail` | String | stored as `email`. The address Clerk reports as the person's verified primary one, copied from Clerk at sign-in (src/lib/session-sync.ts). The account belongs to clerkId, not to this address. Two rows can hold one address when a Clerk user is gone and a new Clerk user has the same email, but only one of them is live: the other has orphanedAt set. What keeps a live address to one row is a partial unique index (User_emailHash_live_key), listed below; Prisma cannot write it here. The address is stored sealed, with a keyed hash that finds it, and is read through src/lib/address.ts alone. The column is called email in the database. |
+| `emailHash` | String? |  |
 | `name` | String? |  |
 | `orphanedAt` | DateTime? | Set when the Clerk user this account belonged to is gone and somebody else signed in with the same address: the row keeps its data, is never linked to the new Clerk user, and belongs to nobody (src/lib/auth.ts, linkClerkId). |
 | `securityState` | Json? | What the last sign-in saw of the person's sign-in methods at Clerk, to tell what changed at the next one (see SecurityEvent): { secondFactor: boolean, backupCodes: boolean, passkeys: string[] \| null }. Null until the first sign-in that read it, which writes it and records nothing. |
@@ -27,9 +28,8 @@ A person, one row per Clerk account (src/lib/auth.ts).
 
 Keys and rules:
 
-- index (`email`)
 - check `("avatarId" IS NULL AND "avatarType" IS NULL AND "avatarSize" IS NULL) OR ("avatarId" IS NOT NULL AND "avatarType" IS NOT NULL AND "avatarSize" IS NOT NULL AND "avatarType" IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp') AND "avatarSize" > 0 AND "avatarSize" <= 2097152)`
-- unique (`email`) where `"orphanedAt" IS NULL`
+- unique (`emailHash`) where `"orphanedAt" IS NULL`
 
 ## SecurityEvent
 

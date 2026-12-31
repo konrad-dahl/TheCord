@@ -76,7 +76,7 @@ beforeEach(() => {
   session.sid = "sess_1";
   session.jar = {};
   for (const table of ["twoFactor", "twoFactorBackupCode", "passkey", "webauthnChallenge", "securityEvent", "user"]) db[table].rows = [];
-  db.user.rows.push({ id: "u-1", email: "u-1@example.test", orphanedAt: null, securityState: null });
+  db.user.rows.push({ id: "u-1", sealedEmail: "u-1@example.test", orphanedAt: null, securityState: null });
   sent = [];
   mailDown = false;
   setMailRetryDelay(0);

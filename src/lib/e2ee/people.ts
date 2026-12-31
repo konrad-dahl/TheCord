@@ -92,9 +92,16 @@ export class ServerPeople {
   async approve(serverId: string, userId: string, key: string): Promise<void> {
     await this.engine.approvePerson(await this.group(serverId), userId, key);
   }
-  /** The server refused what the decision was for (the person is banned, or no longer asks): it is taken back, and nobody was told of it. */
+  /**
+   * The server refused what the decision was for (the person is banned, or no longer asks): it is taken back. An earlier press can have told
+   * the others of one, and then it is taken back there too, as in `refuse`. Not where the person is in the group: somebody else may have let
+   * them in, which is why they no longer ask.
+   */
   async withdraw(serverId: string, userId: string): Promise<void> {
-    await this.engine.withdrawPerson(await this.group(serverId), userId);
+    const groupId = await this.group(serverId);
+    const { people } = await this.engine.inside(groupId);
+    if (people.some((p) => p.userId === userId)) await this.engine.withdrawPerson(groupId, userId);
+    else await this.refuse(serverId, userId);
   }
   /**
    * This person refused somebody who asks to join. A decision to let them in from before (a press the server failed after) goes, and where

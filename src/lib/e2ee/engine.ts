@@ -2319,6 +2319,9 @@ export class E2eeEngine {
     let seats = await this.seated(s, groupId);
     const key = seats.get(by);
     if (!key) return;
+    // A device of this person's that they removed holds their identity still, and what it signs reads like a word of theirs: while one is
+    // in the group, nothing said in their name counts here
+    if (by === s.meta.userId && this.leaves(s, groupId).some((l) => gm.dropped?.includes(l.deviceId))) return;
     if (by !== s.meta.userId) {
       const admins = (await this.deps.api.group(groupId)).admins ?? [];
       if (!admins.includes(by) && !gm.seen?.admins.includes(by)) return;
@@ -2415,10 +2418,16 @@ export class E2eeEngine {
     }
   }
 
-  /** This person removes somebody: when, and no press of theirs from before is said again. */
+  /**
+   * This person removes somebody: when, and no press of theirs from before is said again. A removal from before that a group could not be
+   * read for (`behind`) is none of this one's: what that group shows once it is given does not end it.
+   */
   private notePutOut(s: Session, serverId: string, userId: string): void {
     ((s.meta.putOut ??= bare())[serverId] ??= bare())[userId] = this.deps.now?.() ?? Date.now();
-    for (const g of Object.values(s.meta.groups)) if (g.serverId === serverId) delete g.pressed?.[userId];
+    for (const g of Object.values(s.meta.groups)) if (g.serverId === serverId) {
+      delete g.pressed?.[userId];
+      if (g.behind) g.removing = g.removing?.filter((id) => id !== userId);
+    }
   }
 
   /**
@@ -2462,9 +2471,10 @@ export class E2eeEngine {
       delete gm.pressed?.[userId];
       // Kept in the same step, so that a page that closes now does not leave the others with it
       if (told && refused && people) {
-        gm.removing = [...new Set([...(gm.removing ?? []), userId])];
-        gm.spokenOf = gm.spokenOf?.filter((id) => id !== userId);
         this.notePutOut(s, gm.serverId!, userId);
+        gm.removing = [...new Set([...(gm.removing ?? []), userId])];
+        gm.carried = gm.carried?.filter((id) => id !== userId);
+        gm.spokenOf = gm.spokenOf?.filter((id) => id !== userId);
       }
       if (people?.[userId]?.how === "approved") delete people[userId];
       if (Array.isArray(gm.untold)) gm.untold = gm.untold.filter((id) => id !== userId);

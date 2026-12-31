@@ -1285,6 +1285,81 @@ describe("a removal or a refusal, by the roads beside the first ones", () => {
     await daveIsOut({ ...w, alice: { ...w.alice, engine: again } });
   });
 
+  it("takes back what an earlier press had told the others when the server refuses a second one", async () => {
+    const w = await failedPress();
+    await w.alice.engine.people.tell(S, w.G);
+    await w.bob.engine.channels.receive(S);
+    expect((await meta(w.bob)).groups[w.G].people[D]).toMatchObject({ how: "approved" });
+    resetLimits();
+    const [applicant] = await w.alice.engine.people.waiting(S, { requests: [D] });
+    await expect(letPersonIn({ people: w.alice.engine.people, serverId: S, applicant, accept: async () => refused() })).rejects.toThrow();
+    await daveIsOut(w);
+  });
+
+  it("holds a second removal, made while the old group is not given, when that group then shows the first one done", async () => {
+    const { alice, bob, dave, old } = await refusedRemoval();
+    await bob.engine.removeDevices(old, [dave.deviceId]);
+    const over = async () => {
+      close();
+      resetLimits();
+      await open(bob, [A, B, C, D]);
+      for (const id of [A, C, D]) await press(bob, id);
+    };
+    await over();
+    failsForRemovals(alice.engine, old);
+    const fails = gate!;
+    // Every other read of the old group leaves out the commits it has, so that nothing shows what became of the first removal
+    const hides: typeof fails = async (who, path, method) =>
+      (await fails(who, path, method)) ??
+      (who === "alice" && method === "GET" && path === `/groups/${old}/commits` ? new Response(JSON.stringify({ epoch: 0, commits: [], hasMore: false }), { status: 200, headers: { "content-type": "application/json" } }) : undefined);
+    gate = hides;
+    await open(alice, [A, B, C, D]);
+    await alice.engine.channels.receive(S);
+    expect(await holds(alice)).toContain(D);
+    gate = async (...a) => (await refusesAlice(...a)) ?? hides(...a);
+    await alice.engine.people.putOut(S, D).catch(() => undefined);
+    await over();
+    await open(alice, [A, B, C, D]);
+    await alice.engine.channels.receive(S);
+    gate = null;
+    await say(alice, "a secret").catch(() => undefined);
+    await alice.engine.channels.receive(S);
+    expect(await opens(bob, "a secret")).toBe(true);
+    expect(await opens(dave, "a secret")).toBe(false);
+  });
+
+  it("does not end with a press on a device of the same person's that they removed, while that one is in the group", async () => {
+    const { alice, bob, dave } = await refusedRemoval();
+    const laptop = await further(alice);
+    close();
+    resetLimits();
+    await open(bob, [A, B, C, D]);
+    for (const id of [A, C]) await press(bob, id);
+    const G = groupId();
+    await open(alice, [A, B, C]);
+    await alice.engine.channels.receive(S);
+    await open(laptop, [A, B, C]);
+    await laptop.engine.channels.receive(S);
+    // The laptop is stolen. It made its word before she removed it, and the server gives it out only afterwards
+    const [applicant] = await laptop.engine.people.waiting(S, { requests: [D] });
+    const before = stored(G);
+    await laptop.engine.people.approve(S, D, applicant.key!);
+    await laptop.engine.people.tell(S, G);
+    expect(stored(G)).toBe(before + 1);
+    gate = refusesAlice;
+    expect((await alice.engine.revokeDevice(laptop.deviceId)).pending).toBeGreaterThan(0);
+    await alice.engine.channels.receive(S);
+    expect((await meta(alice)).groups[G].removing).toEqual([D]);
+    expect((await meta(alice)).groups[G].people[D]).toBeUndefined();
+    gate = null;
+    resetLimits();
+    await dave.engine.requestJoin(G);
+    expect((await alice.engine.channels.admit(S)).added).toEqual([]);
+    await say(alice, "a secret");
+    expect(await opens(bob, "a secret")).toBe(true);
+    expect(await opens(dave, "a secret")).toBe(false);
+  });
+
   it("does not remove somebody let in again since, when the server fails once to give the old group", async () => {
     const { alice, bob, dave, old } = await refusedRemoval();
     // Bob's device took Dave out in the old group, and Bob lets everybody into the new one
@@ -1322,14 +1397,22 @@ describe("a removal or a refusal, by the roads beside the first ones", () => {
     expect(await opens(dave, "a secret", G)).toBe(false);
     expect(await holds(alice)).toContain(D);
     expect(failed.count).toBeGreaterThan(1);
+    // She lets Bob in here, and what he said of Dave is kept. Her device adds nobody on it while the removal is open
+    await alice.engine.people.approve(S, B, (await bob.engine.ownIdentity()).key);
+    expect((await meta(alice)).groups[G].people[D]).toMatchObject({ how: "in" });
+    const more = await further(dave);
+    await more.engine.requestJoin(G);
+    resetLimits();
+    expect((await alice.engine.channels.admit(S)).added).toEqual([]);
     gate = null;
     await alice.engine.voiceKey(G, LOUNGE, S);
+    expect((await meta(alice)).groups[G].people[D]).toBeUndefined();
     expect(await holds(alice)).toEqual([A, B, C]);
     await alice.engine.channels.receive(S);
     expect(await opens(dave, "a secret", G)).toBe(false);
   });
 
-  it.each(["after", "before"])("ends with a press of the same person's on another device, made %s it", async (when) => {
+  it.each(["after it", "before it", "on a clock a day ahead"])("ends with a press of the same person's on another device only when made after it: %s", async (when) => {
     const { alice, bob, dave } = await refusedRemoval();
     close();
     const laptop = await further(alice);
@@ -1340,13 +1423,13 @@ describe("a removal or a refusal, by the roads beside the first ones", () => {
     await alice.engine.channels.receive(S);
     await open(laptop, [A, B, C]);
     await laptop.engine.channels.receive(S);
-    if (when === "before") clock = -3_600_000;
+    if (when !== "after it") clock = when === "before it" ? -3_600_000 : 86_400_000;
     expect(await press(laptop, D)).toEqual({ inside: true });
     clock = 0;
     await dave.engine.joinWelcomesNow();
     await alice.engine.channels.receive(S);
     await laptop.engine.channels.receive(S);
-    if (when === "after") expect(await holds(laptop)).toContain(D);
+    if (when === "after it") expect(await holds(laptop)).toContain(D);
     else expect(await holds(laptop)).not.toContain(D);
   });
 
@@ -1385,7 +1468,7 @@ describe("a removal or a refusal, by the roads beside the first ones", () => {
     await press(bob, A);
     await press(bob, D);
     await alice.engine.channels.receive(S);
-    const r = await say(alice, "a secret").catch((e) => e.name);
+    await say(alice, "a secret").catch(() => undefined);
     expect(await opens(dave, "a secret")).toBe(false);
   });
 
@@ -1401,7 +1484,7 @@ describe("a removal or a refusal, by the roads beside the first ones", () => {
     const said: unknown[] = [];
     const call = { rekey: vi.fn(async () => {}), suspend: vi.fn(async () => {}) };
     const f = new KeyFollower({ enter: async () => ({}) as never, key: (c: string) => alice.engine.voiceKey(G, c, S), subscribe: (l: never) => { hear = l; return () => {}; } } as never, LOUNGE, (h) => said.push(h));
-    const first = await f.start();
+    await f.start();
     f.attach(call as never);
     const page = await tab("alice", alice.browser, () => hear({ type: "removal" }));
     await page.open();

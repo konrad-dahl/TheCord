@@ -175,6 +175,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
       live = false;
     };
   }, [client, serverId, serverNameSealed]);
+  const nameHolds = !saysOpen && (!!serverNameSealed || wasSealed === false);
   const stopped = saysOpen ? t.sealedChannels.saysOpen : !serverNameSealed && wasSealed ? t.sealedChannels.nameNoLongerSealed : null;
 
   // What the adapter shows an author, a quote and a hit as: the page's own lists, pushed in by the workspace as they change
@@ -852,8 +853,9 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
         <>
           {refused && <RefusedChangeNote serverId={serverId} owner={currentMember.role === "OWNER"} />}
           {inside && standing === "ready" && <GroupPeopleNote view={{ viewerId, ...inside }} owner={currentMember.role === "OWNER"} />}
-          <ConfirmOwner applicant={ownerToConfirm} nameOf={userOf} onConfirm={confirmOwner} />
-          <PeopleToLetIn applicants={toLetIn} nameOf={userOf} onLetIn={letIn} onLetInShown={letInShown} />
+          {/* Which server this is, by its name on this device, comes before who is let into it */}
+          {nameHolds && <ConfirmOwner applicant={ownerToConfirm} nameOf={userOf} onConfirm={confirmOwner} />}
+          {nameHolds && <PeopleToLetIn applicants={toLetIn} nameOf={userOf} onLetIn={letIn} />}
           <RestartNotes serverId={serverId} restarts={restarts} />
           {buildWarnings.length > 0 && <BuildWarnings warnings={buildWarnings} />}
         </>
@@ -931,7 +933,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     };
     // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice, stopped, wasSealed, inside, viewerId, toLetIn, ownerToConfirm, confirmOwner, userOf, letIn, letInShown]);
+  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice, stopped, wasSealed, inside, viewerId, toLetIn, ownerToConfirm, confirmOwner, userOf, letIn, nameHolds]);
 
   return (
     <SealedServerName name={serverName}>

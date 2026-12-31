@@ -280,6 +280,6 @@ describe("nothing visible changes", () => {
     expect(client).toContain("needed={data.servers.some((s) => s.nameSealed)}");
     expect(readFileSync(path.join(src, "components", "chat", "SealedNames.tsx"), "utf8")).not.toMatch(/<E2eeProvider|E2eeClient\.open|import\("@\/lib\/e2ee/);
     expect(readFileSync(path.join(src, "site", "pages", "ServerSettingsPage.tsx"), "utf8")).not.toContain("openDevice");
-    expect(client).toContain("<ServerSettingsView lang={useI18n().lang} data={data} openDevice={openDevice} />");
+    expect(client).toContain("<ServerSettingsView lang={lang} data={data} openDevice={openDevice} />");
   });
 });

@@ -1169,7 +1169,7 @@ const en = {
     home: "Back to the start",
   },
   // What the chat client draws while a screen's data is read from /api/chat, and when the read fails
-  chatClient: { loading: "Loading…", failed: "The page could not be loaded. Check your connection and try again.", retry: "Try again" },
+  chatClient: { loading: "Loading…", failed: "The page could not be loaded. Check your connection and try again.", retry: "Try again", anotherServerTitle: "This is another server's page", anotherServerText: "The app was given the page of another server than the one you went to, so nothing on it is shown. Go to the server from your list again. If this comes back, do not let anybody in, and tell the others some other way than here." },
   landing: {
     title: "Chat servers for closed groups",
     lead: "Create a server, share its invite link and talk. Owners, moderators and guests each get the permissions their role carries.",
@@ -1793,6 +1793,8 @@ const en = {
     ownerCompare: (name: string) => `Ask ${name} to read out their 20 digits, on the phone or face to face and not in TheCord. They are under Messages, in the Encryption block. Confirm only if they are the same as the digits here. If they are not, do not confirm, and do not write anything private here until you know why. It counts for this identity until the encryption is restarted.`,
     confirmOwner: "Confirm",
     confirmOwnerLabel: (name: string, identity: string) => `Confirm ${name}, identity ${identity}`,
+    held: "The server's encrypted group holds somebody this device does not know, so nobody new can be let into it. Open the server: it says who, and what to do.",
+    otherName: "This server's name was encrypted when you last opened it on this device, and the app is now given a readable one. The name at the top can be another server's, so nobody can be let in from here. Reload the page. If this stays, let the others know some other way.",
     unnamed: "This device does not know for sure yet which server the encrypted group is for, so nobody can be let in from it. It hears that from another owner or moderator the next time they have the server open. Look here again after that.",
     letInLabel: (name: string, identity: string) => `Let in ${name}, identity ${identity}`,
     looking: "Looking up their identities...",
@@ -2428,7 +2430,7 @@ const sv: Dict = {
     retry: "Försök igen",
     home: "Tillbaka till start",
   },
-  chatClient: { loading: "Laddar…", failed: "Sidan kunde inte laddas. Kontrollera anslutningen och försök igen.", retry: "Försök igen" },
+  chatClient: { loading: "Laddar…", failed: "Sidan kunde inte laddas. Kontrollera anslutningen och försök igen.", retry: "Försök igen", anotherServerTitle: "Det här är en annan servers sida", anotherServerText: "Appen fick en annan servers sida än den du gick till, så inget av den visas. Gå till servern från din lista igen. Händer det igen, släpp inte in någon, och berätta det för de andra på något annat sätt än här." },
   landing: {
     title: "Chattservrar för slutna grupper",
     lead: "Skapa en server, dela dess inbjudningslänk och prata. Ägare, moderatorer och gäster får var och en de behörigheter som deras roll ger.",
@@ -3052,6 +3054,8 @@ const sv: Dict = {
     ownerCompare: (name) => `Be ${name} läsa upp sina 20 siffror, på telefon eller när ni ses och inte i TheCord. De står under Meddelanden, i rutan Kryptering. Bekräfta bara om de är desamma som siffrorna här. Om de skiljer sig, bekräfta inte, och skriv inget privat här förrän du vet varför. Det gäller den här identiteten tills krypteringen startas om.`,
     confirmOwner: "Bekräfta",
     confirmOwnerLabel: (name, identity) => `Bekräfta ${name}, identitet ${identity}`,
+    held: "I serverns krypterade grupp finns någon som den här enheten inte känner till, så ingen ny kan släppas in i den. Öppna servern: där står vem det är och vad du kan göra.",
+    otherName: "Serverns namn var krypterat när du senast öppnade den på den här enheten, och nu får appen ett läsbart. Namnet högst upp kan vara en annan servers, så ingen kan släppas in härifrån. Ladda om sidan. Om texten är kvar, berätta det för de andra på något annat sätt.",
     unnamed: "Den här enheten vet inte säkert än vilken server den krypterade gruppen hör till, så ingen kan släppas in härifrån. Den får veta det av en annan ägare eller moderator nästa gång de har servern öppen. Titta här igen efter det.",
     letInLabel: (name, identity) => `Släpp in ${name}, identitet ${identity}`,
     looking: "Hämtar identiteterna...",

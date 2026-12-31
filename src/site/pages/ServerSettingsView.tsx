@@ -137,7 +137,7 @@ export default function ServerSettingsView({ lang, data, openDevice }: { lang: L
           {s.approvalTitle}
         </h2>
         {openDevice ? (
-          <DeviceJoinApproval serverId={serverId} pending={data.pending} profile={data.viewerId} openDevice={openDevice} />
+          <DeviceJoinApproval serverId={serverId} sealed={sealed} pending={data.pending} profile={data.viewerId} openDevice={openDevice} />
         ) : (
           <JoinApproval serverId={serverId} requireApproval={server.requireApproval} pending={data.pending} />
         )}

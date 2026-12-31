@@ -68,16 +68,43 @@ export function ServerState({ kind }: { kind: "noAccess" | "notFound" }) {
 }
 
 /**
- * A server's settings: the body ServerSettingsPage draws, from the answer of /api/chat/servers/[id]/settings. This client runs the
- * encryption, so the owner's switch of a server gets the person's device (see DeviceEncryptionPanel) and can seal the names.
+ * The server gave another server's page than the one the address names. What is on it would be read as this one's and what is pressed done
+ * to the other, so none of it is drawn.
  */
-export function ServerSettingsScreen({ data, openDevice }: { data: ServerSettingsOk; openDevice: OpenDevice }) {
-  return <ServerSettingsView lang={useI18n().lang} data={data} openDevice={openDevice} />;
+function AnotherServers() {
+  const { lang, t } = useI18n();
+  return (
+    <div className="state-page" data-another-server>
+      <div className="state-card" role="alert">
+        <span className="state-icon">
+          <Icon name="ban" size={24} />
+        </span>
+        <h1 className="state-title">{t.chatClient.anotherServerTitle}</h1>
+        <p className="state-text">{t.chatClient.anotherServerText}</p>
+        <Link href={pathTo(lang, "servers")} className="btn">
+          {t.common.yourServers}
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A server's settings: the body ServerSettingsPage draws, from the answer of /api/chat/servers/[id]/settings. This client runs the
+ * encryption, so the owner's switch of a server gets the person's device (see DeviceEncryptionPanel) and can seal the names. `serverId` is
+ * the address's: what the page does, it does to the server the person went to.
+ */
+export function ServerSettingsScreen({ data, serverId, openDevice }: { data: ServerSettingsOk; serverId: string; openDevice: OpenDevice }) {
+  const { lang } = useI18n();
+  if (data.serverId !== serverId) return <AnotherServers />;
+  return <ServerSettingsView lang={lang} data={data} openDevice={openDevice} />;
 }
 
 /** A server's queue of reports: the body ReportsPage draws, from the answer of /api/chat/servers/[id]/reports. */
-export function ReportsScreen({ data, openDevice }: { data: ReportsOk; openDevice: OpenDevice }) {
-  const view = <ReportsView lang={useI18n().lang} data={data} />;
+export function ReportsScreen({ data, serverId, openDevice }: { data: ReportsOk; serverId: string; openDevice: OpenDevice }) {
+  const { lang } = useI18n();
+  if (data.serverId !== serverId) return <AnotherServers />;
+  const view = <ReportsView lang={lang} data={data} />;
   // A server on end-to-end encryption: the device opens its name for the page's heading
   return data.serverId && data.nameSealed ? (
     <SealedSettingsName serverId={data.serverId} nameSealed={data.nameSealed} profile={data.viewerId} openDevice={openDevice}>

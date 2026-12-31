@@ -89,6 +89,8 @@ class Stream {
 }
 
 let browser: Browser;
+/** The browser of the other person, who works with the server where a test says so. */
+let bobs: Browser;
 let answers: Record<string, unknown>;
 /** Every request that changes something, with its body as text. */
 let sent: { method: string; url: string; body: string }[];
@@ -123,6 +125,7 @@ async function hostileFetch(input: string | URL | globalThis.Request, init?: Req
   if (method === "GET" && path in answers) return json(answers[path]);
   if (path === `/api/servers/${S}/channels` && method === "GET") return json({ channels: (answers[`/api/chat/servers/${S}/channels/${GENERAL}`] as { channels: unknown[] }).channels });
   if (path === `/api/servers/${S}/members`) return json({ members: [{ user: pub(A), role: "OWNER" }, { user: pub(B), role: "GUEST" }] });
+  if (method === "POST" && path === "/api/servers") return json({ id: S }, 201);
   if (/\/attachments$/.test(path)) return json({ attachment: { id: crypto.randomUUID() } }, 201);
   if (method === "GET" && /\/messages$/.test(path)) return json({ messages: [] });
   if (method === "GET" && path === `/api/conversations/${TALK}`) return json({ conversation: { id: TALK, other: pub(B), canSend: true } });
@@ -231,7 +234,8 @@ beforeEach(async () => {
   browser = newBrowser();
   sent = [];
   await provision(await engine("alice", browser));
-  await provision(await engine("bob", newBrowser()));
+  bobs = newBrowser();
+  await provision(await engine("bob", bobs));
   localStorage.clear();
   answers = { "/api/chat/me": me };
   sent = [];
@@ -307,6 +311,88 @@ describe("a server that says the chat is not encrypted", () => {
   });
 });
 
+describe("a server that gives one server's page for another's", () => {
+  const OTHER = "s2";
+  const settingsOf = (serverId: string) => ({
+    kind: "ok", serverId, viewerId: A.id, role: "OWNER", transferCandidates: [], audit: { entries: [], nextBefore: null }, before: null, bans: [], cutover: null, restartable: null,
+    pending: [{ userId: B.id, name: "Bertil", avatarId: null, requestedAt: AT }],
+    server: { name: "Book club", nameSealed: null, iconId: null, description: null, requireApproval: true },
+  });
+  /** Whose devices the server's group holds. */
+  const seats = () => {
+    const group = db.current.tables.e2eeGroup.rows.find((g) => g.serverId === S);
+    return db.current.tables.e2eeGroupMember.rows.filter((r) => r.groupId === group?.id).map((r) => r.userId).sort();
+  };
+  const letIn = () => host.querySelector<HTMLElement>("[data-applicant] .btn:not(.btn-secondary)");
+
+  it.each(["en", "sv"] as const)("has nobody let into the one the owner did not go to, and the owner is told, in %s", async (lang) => {
+    serverSays();
+    await open(channelPath("en"));
+    await opened();
+    expect(seats()).toEqual([A.id]);
+    // The address says the book club, and what is given for it is the page of the server above with the book club's name on it
+    answers[`/api/chat/servers/${OTHER}/settings`] = settingsOf(S);
+    await reload(pathTo(lang, "serverSettings", { id: OTHER }));
+    await until(() => !!host.querySelector("[data-another-server]") || !!letIn(), "the page, or the press on it");
+    if (letIn()) {
+      await click(letIn());
+      await rest();
+    }
+    expect(seats()).toEqual([A.id]);
+    expect(sent.filter((r) => r.url.includes("/join-requests/"))).toEqual([]);
+    expect(alerts().join()).toContain(dictionary[lang].chatClient.anotherServerText);
+    expect(text()).not.toContain("Book club");
+  });
+
+  it("has the one the owner went to as before: one press lets the person in", async () => {
+    serverSays();
+    await open(channelPath("en"));
+    await opened();
+    answers[`/api/chat/servers/${S}/settings`] = settingsOf(S);
+    await reload(pathTo("en", "serverSettings", { id: S }));
+    await until(() => !!letIn(), "the press");
+    await click(letIn());
+    await until(() => seats().length === 2, "Bob in the group");
+    expect(seats()).toEqual([A.id, B.id].sort());
+  });
+
+  it("has no queue of reports drawn for another server either", async () => {
+    answers[`/api/chat/servers/${OTHER}/reports`] = { kind: "ok", serverId: S, viewerId: A.id, serverName: "Book club", nameSealed: null, showHandled: false, reports: [] };
+    await open(pathTo("en", "serverReports", { id: OTHER }));
+    await until(() => !!host.querySelector("[data-another-server]"), "the refusal");
+    expect(text()).not.toContain("Book club");
+  });
+});
+
+describe("a server somebody has just made in this browser", () => {
+  it("is not taken over by a group the server had ready for it: nothing is sent there, and the owner is told", async () => {
+    // Bob works with the server, which has him make the group before the owner has looked at theirs, and put her device in it
+    const rows = db.current.tables;
+    rows.member.rows.find((m) => m.userId === B.id)!.role = "OWNER";
+    const bob = await engine("bob", bobs);
+    const { groupId } = await bob.createGroup(S);
+    vi.spyOn(bob as unknown as { entering: (s: unknown, g: string, u: string) => Promise<unknown> }, "entering").mockImplementation(async function (this: E2eeEngine, s, _g, u) {
+      return (this as unknown as { contactKeys(s: unknown, u: string): Promise<unknown> }).contactKeys(s, u);
+    });
+    await bob.addDevices(groupId, A.id);
+    rows.member.rows.find((m) => m.userId === B.id)!.role = "GUEST";
+    answers["/api/chat/servers"] = { kind: "ok", viewerId: A.id, firstName: "Alice", servers: [] };
+    answers[`/api/chat/servers/${S}`] = serverSays();
+    await open(pathTo("en", "servers"));
+    await until(() => !!host.querySelector(".start-card .btn"), "the first screen");
+    await click(host.querySelector(".start-card .btn"));
+    await type(host.querySelector<HTMLInputElement>("[role=dialog] #server-name")!, "Crew");
+    await submit("[role=dialog] form");
+    await until(() => !!composer(), "the new server's page");
+    await tryToWrite();
+    const words = (await bob.receive(groupId)).map((m) => Buffer.from(m.plaintext ?? []).toString());
+    expect(words.join()).not.toContain("4711");
+    await until(() => alerts().join().includes(t.groupPeople.held), "the note");
+    // The device knows by now, and the browser's own note is gone
+    expect(localStorage.getItem("tc-made-here")).toBeNull();
+  });
+});
+
 describe("an honest server", () => {
   it("is written to in a channel and in a direct conversation as before, and reads none of it", async () => {
     serverSays();
@@ -356,6 +442,9 @@ describe("a server whose sealed name this device has opened, and that now sends 
     await reload(channelPath("en"));
     await until(() => !!stopped(), "the stopped composer");
     expect(stopped()).toBe(t.sealedChannels.nameNoLongerSealed);
+    // The name may be another server's: nobody is let into this one under it, though Bob waits to be
+    await rest();
+    expect(host.querySelector("[data-people-to-let-in]")).toBeNull();
     await click(labelled(t.channels.add));
     await type(host.querySelector<HTMLInputElement>("#new-channel-name")!, "plans-4711");
     await submit("form.channel-form");

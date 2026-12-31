@@ -33,12 +33,13 @@ let log: string[];
 let listed: Applicant[];
 let answer: { ok: boolean; status: number; body: unknown };
 
-function device(options: { state?: string; joined?: boolean; unnamed?: true; approve?: () => Promise<void> } = {}) {
+function device(options: { state?: string; joined?: boolean; unnamed?: true; held?: boolean; wasSealed?: boolean; approve?: () => Promise<void> } = {}) {
   const say = (line: string) => void log.push(line);
   return {
     state: options.state ?? "ready",
     close: () => undefined,
     channels: { open: async () => ({ groupId: "g", joined: options.joined ?? true, made: false, skipped: [], ...(options.unnamed && { unnamed: true }) }) },
+    names: { wasSealed: async () => options.wasSealed ?? true },
     people: {
       waiting: async () => listed,
       approve: async (_: string, userId: string, key: string) => {
@@ -58,7 +59,7 @@ async function show(node: React.ReactNode, lang: Lang = "en") {
   await act(async () => root.render(<I18nProvider lang={lang}>{node}</I18nProvider>));
   await act(async () => void (await new Promise((r) => setTimeout(r, 5))));
 }
-const settings = (client: E2eeClient, lang: Lang = "en") => show(<DeviceJoinApproval serverId="s1" pending={pending} profile="u-me" openDevice={async () => client} />, lang);
+const settings = (client: E2eeClient, lang: Lang = "en", sealed = true) => show(<DeviceJoinApproval serverId="s1" sealed={sealed} pending={pending} profile="u-me" openDevice={async () => client} />, lang);
 const press = async (label: string) => {
   await act(async () => document.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click());
   await act(async () => void (await new Promise((r) => setTimeout(r, 5))));
@@ -156,6 +157,17 @@ describe("a press that does not go through", () => {
     expect(document.querySelectorAll(".join-request .btn:not(.btn-secondary)")).toHaveLength(0);
     await press(`${t.serverSettings.approvalRefuse} Gus`);
     expect(log).toEqual(['POST /api/servers/s1/join-requests/u-gus {"decision":"refuse"}']);
+  });
+
+  it.each(["en", "sv"] as const)("is not offered under a readable name where this device has opened a sealed one: it may be another server's (%s)", async (lang) => {
+    await settings(device({ wasSealed: true }), lang, false);
+    expect(text()).toContain(dictionary[lang].letIn.otherName);
+    expect(document.querySelectorAll(".join-request .btn:not(.btn-secondary)")).toHaveLength(0);
+    // A server whose names were never sealed has a readable one, and is let into
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await settings(device({ wasSealed: false }), lang, false);
+    expect(document.querySelectorAll(".join-request .btn:not(.btn-secondary)")).toHaveLength(2);
   });
 });
 

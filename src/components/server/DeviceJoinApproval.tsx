@@ -13,19 +13,21 @@ import type { PendingPerson } from "./JoinApproval";
 /**
  * The people waiting to join a server on end-to-end encryption, on the page that runs the encryption. Every join is decided here, so
  * there is no switch. Each person is shown with the short form of the identity their devices answer for, and one press lets exactly
- * that identity in: into the server and into its encrypted group (lib/let-in.ts). Refusing needs no device.
+ * that identity in: into the server and into its encrypted group (lib/let-in.ts). Refusing needs no device. `sealed` says that the page has
+ * the server's name sealed: where it has a readable one and this device has opened a sealed one, the name at the top may be another
+ * server's, and nobody is let in.
  */
-export default function DeviceJoinApproval({ serverId, pending, profile, openDevice }: { serverId: string; pending: PendingPerson[]; profile: string; openDevice: OpenDevice }) {
+export default function DeviceJoinApproval({ serverId, sealed, pending, profile, openDevice }: { serverId: string; sealed: boolean; pending: PendingPerson[]; profile: string; openDevice: OpenDevice }) {
   // Nobody waits: no device is opened for the page
-  if (pending.length === 0) return <Waiting serverId={serverId} pending={pending} />;
+  if (pending.length === 0) return <Waiting serverId={serverId} sealed={sealed} pending={pending} />;
   return (
     <E2eeProvider enabled profile={profile} open={() => openDevice(profile)}>
-      <Waiting serverId={serverId} pending={pending} />
+      <Waiting serverId={serverId} sealed={sealed} pending={pending} />
     </E2eeProvider>
   );
 }
 
-function Waiting({ serverId, pending }: { serverId: string; pending: PendingPerson[] }) {
+function Waiting({ serverId, sealed, pending }: { serverId: string; sealed: boolean; pending: PendingPerson[] }) {
   const { t, err } = useI18n();
   const s = t.serverSettings;
   const phase = useE2ee();
@@ -42,9 +44,11 @@ function Waiting({ serverId, pending }: { serverId: string; pending: PendingPers
     if (!client) return;
     try {
       if (client.state !== "ready") return setBlocked(t.letIn.needsIdentity);
+      if (!sealed && (await client.names.wasSealed(serverId))) return setBlocked(t.letIn.otherName);
       const opened = await client.channels.open(serverId);
       if (!opened.joined) return setBlocked(t.letIn.notInGroup);
       if (opened.unnamed) return setBlocked(t.letIn.unnamed);
+      if ((await client.people.inside(serverId)).held) return setBlocked(t.letIn.held);
       setApplicants(await client.people.waiting(serverId, { requests: pending.map((p) => p.userId) }));
       setBlocked(null);
     } catch (failure) {
@@ -52,7 +56,7 @@ function Waiting({ serverId, pending }: { serverId: string; pending: PendingPers
       console.error("Failed to look up the people who ask to join:", failure);
       setBlocked(t.letIn.failed);
     }
-  }, [client, serverId, pending, t]);
+  }, [client, serverId, sealed, pending, t]);
 
   useEffect(() => {
     // The device answers, an external system: the state is set after the await

@@ -13,6 +13,7 @@ import { useMentionTitle } from "@/components/useMentionTitle";
 import { useSealedServerNames } from "@/components/chat/SealedNames";
 import { pathTo } from "@/site/routes";
 import { ENCRYPTED_ONLY } from "@/lib/encrypted-only";
+import { noteMadeHere } from "@/lib/made-here";
 import type { ServerSummary } from "@/lib/chat-page-data/types";
 
 export type { ServerSummary };
@@ -83,6 +84,7 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
 
       // The new server opens at once: its owner's next step is to share the invite link, which sits in its side panel.
       const created = await res.json();
+      noteMadeHere(created.id);
       startOpening(() => router.push(pathTo(lang, "server", { id: created.id })));
     } catch (e) {
       setCreateError(err(e instanceof Error ? e.message : "Unknown error"));

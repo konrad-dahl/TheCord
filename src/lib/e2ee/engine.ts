@@ -224,7 +224,8 @@ interface Meta {
   verified: Record<string, { userId: string; deviceKey: string }>;
   /**
    * The people this device met in the groups of each server, and the identity key of each. A memory: it can hold back what is sent to a
-   * group that takes another's place, and suggest people on the screen. Nobody is ever added on it.
+   * group that takes another's place, and suggest people on the screen. Nobody is ever added on it. An entry with nobody in it says that
+   * the device knows the server and has met nobody there (`knows`), so the entry itself never goes.
    */
   known?: Record<string, Record<string, string>>;
   /** The group this device reads each server from (`moveTo`). */
@@ -463,6 +464,9 @@ export class E2eeEngine {
       }
       const account = await this.deps.api.account();
       if (s.meta.userId !== account.userId) {
+        // Whose a certified device is was settled when it was certified: another name from the server would make somebody else pass for
+        // this person, whom nobody has to let in
+        if (s.meta.identitySeed) throw new IdentityReplacedError("The server names another person than the one this device is of");
         s.meta.userId = account.userId;
         await this.save(s);
       }
@@ -1146,7 +1150,8 @@ export class E2eeEngine {
       // The server welcomes only a device it does not list: one it still holds was taken out and let in again, whether or not
       // it has heard of the removal yet (then the welcome is for a later epoch than the one it is in)
       const reached = !held ? -1 : held.removed ? (held.last ?? -1) : Number(s.mls.epoch(utf8(w.groupId)));
-      if (!held || w.epoch > reached) {
+      // Nobody can have taken out a device that was alone in its group, so nobody lets it in again: that is a group made up under this id
+      if ((!held || w.epoch > reached) && !(held && this.alone(s, w.groupId))) {
         const before = s.mls.export_state();
         try {
           const id = text(s.mls.join(fromB64u(w.welcome), held ? utf8(w.groupId) : undefined));
@@ -1179,6 +1184,17 @@ export class E2eeEngine {
         }
       }
       await api.deleteWelcome(w.id);
+    }
+  }
+
+  /** Whether this device is the only one in a group's tree, and no commit of its own can have changed that. */
+  private alone(s: Session, groupId: string): boolean {
+    if (s.meta.groups[groupId].pending) return false;
+    try {
+      return this.leaves(s, groupId).length === 1;
+    } catch {
+      // A commit took it out, and it has no tree to read
+      return false;
     }
   }
 
@@ -1219,6 +1235,7 @@ export class E2eeEngine {
         throw error;
       }
       s.mls.create_group(utf8(made.groupId));
+      if (serverId) this.knowsNow(s, serverId);
       // Which server it is for is what was asked, not what is answered: a group of no server takes in people on other rules
       s.meta.groups[made.groupId] = { serverId: serverId ?? null, channelId: channelId ?? null, cursor: 0, joinedEpoch: 0, removed: false, ...(serverId ? { people: {} } : { own: true }) };
       if (slot) delete s.meta.creating?.[slot];
@@ -1824,9 +1841,33 @@ export class E2eeEngine {
     return gm.named === this.placeOf(gm.serverId, gm.channelId);
   }
 
+  /**
+   * Whether this device knows the server: it has made a group of it, been in one, or its person made the server on it. Then whoever is in
+   * a group that it did not know, and whom it has not met, is a stranger. That is the device's own memory, and no answer of the server's
+   * takes it away.
+   */
+  private knows(s: Session, serverId: string, groupId: string): boolean {
+    if (s.meta.known?.[serverId] || (s.meta.reads?.[serverId] ?? groupId) !== groupId) return true;
+    return Object.entries(s.meta.groups).some(([id, g]) => id !== groupId && g.serverId === serverId && !g.channelId);
+  }
+
+  /** From here on the device knows the server; answers the people it has met there. */
+  private knowsNow(s: Session, serverId: string): Record<string, string> {
+    return ((s.meta.known ??= {})[serverId] ??= {});
+  }
+
+  /** The person made the server on this device just now: nobody else can be in it, whatever group the server gives for it. */
+  madeServer(serverId: string): Promise<void> {
+    return this.txn("exclusive", async (s) => {
+      if (s.meta.known?.[serverId]) return;
+      this.knowsNow(s, serverId);
+      await this.save(s);
+    });
+  }
+
   /** This device has met somebody in a group of the server (`Meta.known`). */
   private meet(s: Session, gm: GroupMeta, userId: string, key: string): void {
-    if (gm.serverId && userId !== s.meta.userId) ((s.meta.known ??= {})[gm.serverId] ??= {})[userId] = key;
+    if (gm.serverId && userId !== s.meta.userId) this.knowsNow(s, gm.serverId)[userId] = key;
   }
 
   /**
@@ -1839,8 +1880,9 @@ export class E2eeEngine {
     const gm = this.group(s, groupId);
     if (!gm.serverId) return null;
     if (gm.people) return gm.people;
-    const met = s.meta.known?.[gm.serverId];
-    const fresh = !!gm.welcomed && !!met && Object.keys(met).length > 0;
+    // Not only where it met somebody: a device that was alone in the server's group knows that as well as another knows its people
+    const fresh = !!gm.welcomed && this.knows(s, gm.serverId, groupId);
+    const met = this.knowsNow(s, gm.serverId);
     const checked = new Set(gm.welcomed ? [] : Object.keys(s.meta.verified));
     let seats;
     try {
@@ -1887,6 +1929,7 @@ export class E2eeEngine {
           gm.people = undefined;
           gm.welcomed = true;
           gm.vetted = [];
+          this.knowsNow(s, gm.serverId);
           await this.peopleOf(s, groupId);
           gm.fresh = true;
         }
@@ -1903,6 +1946,8 @@ export class E2eeEngine {
     const people = await this.peopleOf(s, groupId);
     // Which server the group is of is the server's word alone: whoever is added may be somebody for another one
     if (gm.serverId && !this.bound(gm)) throw new NotApprovedError(userId);
+    // Nobody is brought into a group that holds a stranger: whoever made it up would read what they write
+    if (gm.fresh && (await this.unverifiedMembers(s, groupId)).length > 0) throw new NotApprovedError(userId);
     if (userId === s.meta.userId) return this.contactKeys(s, userId);
     if (!people) {
       if (!(await this.conversing(s, groupId, userId))) throw new NotApprovedError(userId);
@@ -2208,9 +2253,10 @@ export class E2eeEngine {
   }
 
   /**
-   * Forgets the people who are not in the group and whom the server no longer lists as members (they left while the group was
-   * broken): the server's word is enough to let go of somebody. A decision still to be carried out goes the same way once the server
-   * has called the person a member; before that it is kept, since the page's list may be from before the press.
+   * Lets go of what was decided about people who are not in the group and whom the server no longer lists as members (they left while the
+   * group was broken): the server's word is enough for that. A decision still to be carried out goes the same way once the server
+   * has called the person a member; before that it is kept, since the page's list may be from before the press. Whom the device has met
+   * (`Meta.known`) stays: a list that leaves people out would otherwise make everybody in the next group new to it.
    */
   forgetAbsent(groupId: string, members: readonly string[]): Promise<void> {
     return this.txn("exclusive", async (s) => {
@@ -2220,13 +2266,10 @@ export class E2eeEngine {
       const begun = Object.keys(people).filter((id) => waits(people[id]) && !people[id].listed && members.includes(id));
       for (const id of begun) people[id].listed = true;
       const gone = Object.keys(people).filter((id) => !members.includes(id) && (!waits(people[id]) || people[id].listed));
-      const met = s.meta.known?.[this.group(s, groupId).serverId ?? ""] ?? {};
-      const past = Object.keys(met).filter((id) => !members.includes(id));
-      if (begun.length === 0 && gone.length === 0 && past.length === 0) return;
-      if (gone.length > 0 || past.length > 0) {
+      if (begun.length === 0 && gone.length === 0) return;
+      if (gone.length > 0) {
         const seats = await this.seated(s, groupId);
         for (const id of gone) if (!seats.has(id)) delete people[id];
-        for (const id of past) if (!seats.has(id)) delete met[id];
       }
       await this.save(s);
     });

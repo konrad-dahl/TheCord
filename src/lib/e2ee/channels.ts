@@ -319,9 +319,11 @@ export class ChannelMessages {
    * (`admitted`); any other device adds nothing, unless no admin has a device in the group: then the other devices of its own
    * person. `members` are the server's members' ids
    * (the page has the list). Where the group this device read from has been restarted, what it still holds is read first
-   * (`closed` as in `receive`), and messages that waited for it go to the new one.
+   * (`closed` as in `receive`), and messages that waited for it go to the new one. `made` says that this person made the server on
+   * this device just now, so that a group with somebody else in it is not the server's.
    */
-  async open(serverId: string, options: { members?: string[]; closed?: string[] } = {}): Promise<OpenResult> {
+  async open(serverId: string, options: { members?: string[]; closed?: string[]; made?: boolean } = {}): Promise<OpenResult> {
+    if (options.made) await this.engine.madeServer(serverId);
     const me = await this.engine.whoami();
     const { groups, restarted } = await this.api.serverState(serverId, me.deviceId);
     const standing = groups.find((g) => !g.channelId);

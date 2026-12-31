@@ -24,6 +24,7 @@ import type { Delivered } from "@/lib/e2ee/engine";
 import type { FileRef } from "@/lib/e2ee/dm-protocol";
 import type { Applicant, ShownPerson } from "@/lib/e2ee/people";
 import { letPersonIn } from "@/lib/let-in";
+import { madeHere, toldMadeHere } from "@/lib/made-here";
 import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 import { renewServerNames, sealNewServer } from "@/lib/server-names";
 import { readServerGroup } from "@/lib/server-read";
@@ -497,7 +498,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
       // A change of a key log may have passed while this page was not there to hear it
       await serial(() => client.forgetKeys());
       const closed = await closedChannels();
-      const result = await serial(() => client.channels.open(serverId, { members: people.current.members.map((m) => m.id), closed }));
+      const result = await serial(() => client.channels.open(serverId, { members: people.current.members.map((m) => m.id), closed, ...(madeHere(serverId) && { made: true }) }));
+      toldMadeHere(serverId);
       groupId.current = result.groupId;
       setRestarts(result.restarted ?? []);
       setStanding(!result.groupId ? "waiting" : !result.joined ? "joining" : "ready");

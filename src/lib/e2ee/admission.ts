@@ -17,8 +17,10 @@
  *  - Nobody is added while no member has signed for which server the group is of (`GroupMeta.named` in engine.ts).
  *  - A decision that was not carried out goes with a commit that changes nobody: an owner's or a moderator's device makes one when it
  *    removes somebody who has no device in the group, since the server cannot let the group go on without it.
- *  - In a group that takes the place of one this device knew (a restart, or a welcome after a removal), nothing is sent while it
- *    holds somebody the device does not know. The server can make up such a group; it cannot make up the people.
+ *  - In a group that takes the place of one this device knew (a restart, or a welcome after a removal), nothing is sent and nobody is
+ *    added while it holds somebody the device does not know. The server can make up such a group; it cannot make up the people. That the
+ *    device knows a server, if only that it was alone in it, is its own memory, which no answer of the server's takes away.
+ *  - A signed word counts in the group it was said in, which is told by a value only its devices can work out, and not by its id.
  *
  * What a decision rests on is in docs/security/design.md, "Who is let into a server's group".
  */

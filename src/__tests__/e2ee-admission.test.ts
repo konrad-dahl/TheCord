@@ -777,9 +777,8 @@ describe("somebody who left", () => {
     for (const id of [B, C]) await press(alice, id);
     says("dave");
     expect((await open(alice, [A, B, C, D])).skipped).toEqual([D]);
-    // The device let him go when he was off the list, and does not suggest him either
-    expect(await alice.engine.people.waiting(S, { members: [A, B, C, D] })).toMatchObject([{ userId: D, kind: "member" }]);
-    expect((await alice.engine.applicant(groupId(), D))!.before).toBe(false);
+    // What was decided about him went when he was off the list. That the device met him did not: it is asked about him, as one from before
+    expect(await alice.engine.people.waiting(S, { members: [A, B, C, D] })).toMatchObject([{ userId: D, kind: "member", before: true }]);
   });
 });
 

@@ -67,13 +67,16 @@ export class ServerPeople {
     const groupId = await this.group(serverId);
     const { userId: me } = await this.engine.ownIdentity();
     if (!((await this.api.group(groupId)).admins ?? []).includes(me) || !(await this.engine.boundTo(groupId))) return [];
-    const { people } = await this.engine.inside(groupId);
+    const { people, held } = await this.engine.inside(groupId);
     const inside = new Map(people.flatMap((p) => (p.userId ? [[p.userId, p.state] as const] : [])));
     const kinds = new Map<string, Applicant["kind"]>();
-    for (const id of asked.members ?? []) if (!inside.has(id)) kinds.set(id, "member");
-    for (const { userId } of await this.api.pendingJoins(groupId)) kinds.set(userId, inside.has(userId) ? "device" : "member");
+    // While the group holds a stranger nobody new is let into it (`E2eeEngine.approvePerson`): only who is in it is asked about
+    if (!held) {
+      for (const id of asked.members ?? []) if (!inside.has(id)) kinds.set(id, "member");
+      for (const { userId } of await this.api.pendingJoins(groupId)) kinds.set(userId, inside.has(userId) ? "device" : "member");
+    }
     for (const [id, state] of inside) if (state === "unapproved" || state === "changed") kinds.set(id, "inside");
-    for (const id of asked.requests ?? []) kinds.set(id, "request");
+    if (!held) for (const id of asked.requests ?? []) kinds.set(id, "request");
     if (asked.owner && inside.get(asked.owner) === "known") kinds.set(asked.owner, "owner");
     kinds.delete(me);
     const out: Applicant[] = [];

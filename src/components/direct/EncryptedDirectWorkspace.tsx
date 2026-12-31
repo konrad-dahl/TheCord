@@ -447,7 +447,7 @@ function ConversationPane({
       // The list's last line and unread count follow what was just read
       void onChanged();
     } catch (error) {
-      if (errorName(error) === "ConversationUnavailableError") setStatus("joining");
+      if (errorName(error) === "ConversationUnavailableError") setStatus((was) => (was === "failed" ? was : "joining"));
       // A page that was left while it read closed the device under it: nothing to report
       else if (!closing.current) console.error("Failed to read the conversation:", error);
     }
@@ -497,7 +497,8 @@ function ConversationPane({
       // A key that changed holds the conversation behind the warning: nothing is read or sent until it is accepted
       if (status?.status === "changed") return setStatus("failed");
       setStatus(next);
-      if (next === "ready" || next === "joining") await load();
+      // The server hides the keys of a person one shares no server with, so opening fails there; what this device holds is still read
+      if (next !== "noIdentity") await load();
       else void onChanged();
     })();
     return () => {

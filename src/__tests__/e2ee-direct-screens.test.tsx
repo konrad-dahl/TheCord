@@ -180,7 +180,7 @@ interface Screen {
 }
 
 /** The messages page for a person as the server draws it: the workspace under the providers, on that person's browser. */
-async function mount(person: Who, options: { browser?: string; active?: boolean; lang?: Lang; node?: ReactNode } = {}): Promise<Screen> {
+async function mount(person: Who, options: { browser?: string; active?: boolean; canSend?: boolean; lang?: Lang; node?: ReactNode } = {}): Promise<Screen> {
   who = person;
   BusEventSource.user = people[person].id;
   const browserKey = options.browser ?? person;
@@ -191,7 +191,7 @@ async function mount(person: Who, options: { browser?: string; active?: boolean;
   const root = createRoot(container);
   mounted.push({ root, container });
   const other = person === "alice" ? B : A;
-  const active = options.active === false ? null : { id: CONVERSATION, other: publicUser(other), canSend: true };
+  const active = options.active === false ? null : { id: CONVERSATION, other: publicUser(other), canSend: options.canSend ?? true };
   await act(async () =>
     root.render(
       <I18nProvider lang={options.lang ?? "en"}>
@@ -643,6 +643,23 @@ describe("replies, reactions and files in a direct conversation", () => {
     expect(plaintext.sent).toEqual([]);
     expect(db.current.tables.e2eeMessage.rows).toHaveLength(stored);
     await alice.unmount();
+  });
+
+  it("still shows the conversation when its page is opened after the two stopped sharing a server", async () => {
+    await setUp("alice");
+    await setUp("bob");
+    const alice = await mount("alice");
+    await send("said while we shared a server, 2c4f-needle");
+    await settle(sent("2c4f-needle"), "the first message");
+    await alice.unmount();
+    endWriting();
+
+    const again = await mount("alice", { canSend: false });
+    await settle(() => !!rowWith("2c4f-needle"), "the conversation, read again");
+    expect(document.querySelector(".message-skeleton, .chat-skeleton")).toBeNull();
+    expect(again.container.textContent).toContain(dictionary.en.direct.noSharedServer);
+    expect(composer()).toBeNull();
+    await again.unmount();
   });
 
   it("uploads nothing and reacts to nothing when the other person's key has changed", async () => {

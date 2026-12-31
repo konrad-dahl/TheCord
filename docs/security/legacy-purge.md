@@ -10,7 +10,7 @@ This is a record of what TheCord stored before its end-to-end encryption, when i
 
 **The code.** The app has no route, screen or search for a readable message, and nothing in it writes one, so none can be stored again. A server's owner has nothing to switch or delete by hand any more. For a server whose owner had its old messages deleted, the settings go on saying when, and until when the backups hold them (`toCutoverStatus` in `src/lib/legacy-cutover.ts`).
 
-**The database.** The tables that held the messages (`Message`, `DirectMessage`, `Reaction`, `Mention` and `MessageEdit`) still exist, empty and unused. They have to be there while a release goes over, because the version before it still reads them; the next release drops them.
+**The database.** The tables that held the messages (`Message`, `DirectMessage`, `Reaction`, `Mention` and `MessageEdit`) are dropped, and so are the columns that pointed at them. The migration that did it locks the tables and counts them first, and drops nothing if it finds a single row.
 
 ## The names
 

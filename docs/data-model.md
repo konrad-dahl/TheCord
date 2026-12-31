@@ -4,8 +4,6 @@
 
 Every table PostgreSQL holds, with what may be in it and what removes it.
 
-Still in the database and used by nothing, until a later migration drops them: `Message`, `Mention`, `Reaction`, `DirectMessage`, `MessageEdit`.
-
 [`User`](#user) · [`SecurityEvent`](#securityevent) · [`Invite`](#invite) · [`JoinRequest`](#joinrequest) · [`Server`](#server) · [`Channel`](#channel) · [`Member`](#member) · [`ChannelMember`](#channelmember) · [`VoiceParticipant`](#voiceparticipant) · [`ChannelRead`](#channelread) · [`NotificationSetting`](#notificationsetting) · [`Conversation`](#conversation) · [`ConversationRead`](#conversationread) · [`Attachment`](#attachment) · [`Ban`](#ban) · [`Timeout`](#timeout) · [`AuditEntry`](#auditentry) · [`UserBlock`](#userblock) · [`Report`](#report) · [`RateCounter`](#ratecounter) · [`TwoFactor`](#twofactor) · [`TwoFactorBackupCode`](#twofactorbackupcode) · [`Passkey`](#passkey) · [`WebauthnChallenge`](#webauthnchallenge) · [`E2eeDevice`](#e2eedevice) · [`E2eeKeyPackage`](#e2eekeypackage) · [`E2eeGroup`](#e2eegroup) · [`E2eeGroupMember`](#e2eegroupmember) · [`E2eeCommit`](#e2eecommit) · [`E2eeWelcome`](#e2eewelcome) · [`E2eeMessage`](#e2eemessage) · [`E2eeBlob`](#e2eeblob) · [`E2eePendingJoin`](#e2eependingjoin) · [`E2eeKeyLogEntry`](#e2eekeylogentry) · [`E2eeRecovery`](#e2eerecovery) · [`E2eeRecoveryPasskey`](#e2eerecoverypasskey) · [`E2eeEnrolment`](#e2eeenrolment) · [`WaitlistSignup`](#waitlistsignup) · [`CallerRateCounter`](#callerratecounter) · [`E2eeDirect`](#e2eedirect) · [`E2eeSelfGroup`](#e2eeselfgroup) · [`PushSubscription`](#pushsubscription) · [Enums](#enums)
 
 ## User
@@ -349,7 +347,6 @@ Keys and rules:
 - index (`conversationId`)
 - index (`createdAt`)
 - check `("channelId" IS NULL) <> ("conversationId" IS NULL)`
-- check `("messageId" IS NULL OR "channelId" IS NOT NULL) AND ("directMessageId" IS NULL OR "conversationId" IS NOT NULL) AND ("messageId" IS NULL OR "directMessageId" IS NULL)`
 
 ## Ban
 
@@ -485,9 +482,7 @@ Keys and rules:
 - index (`reporterId`)
 - index (`targetUserId`)
 - index (`evidenceExpiresAt`)
-- check `"targetMessageId" IS NULL OR "targetDirectMessageId" IS NULL`
 - check `"note" IS NULL OR char_length("note") <= 300`
-- check `"targetText" IS NULL OR char_length("targetText") <= 1000`
 
 ## RateCounter
 

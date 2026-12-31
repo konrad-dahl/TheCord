@@ -94,7 +94,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 - The start page and the About page say that messages and files are end-to-end encrypted, and link to what that covers.
 - **For a deployment:** without `E2EE_ENABLED=true` there are no messages, direct messages or files, and the chat says that the encryption is switched off. The demo data holds no messages.
-- The tables that held readable messages are out of the schema and still in the database, empty and unused, until the next release drops them. A migration gives two columns of the file table fixed defaults.
+- The tables that held readable messages are dropped from the database, with the columns that pointed at them. The migration refuses to drop anything while one row is left in them.
 - The data export holds no messages, reactions or mentions, since the server has none it can read, and lists a file by its size, time and place.
 - The settings of a server say whether its names are sealed, and hold nothing to switch or delete.
 - Who is speaking is worked out on each device in the call and told to nobody, so people who are not in a call no longer see who speaks in it.

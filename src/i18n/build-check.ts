@@ -100,7 +100,7 @@ const en: CodeCheckText = {
         "On a schedule, a computer at GitHub, which is not our server, fetches the chat's files from the address above the way a few different browsers would. It compares every file with the signed list.",
         "It takes the owner's public key from the project page at GitHub and never from our server, so the server cannot hand it a key of its own.",
         "It also raises the alarm when an old signed version is served again, when the signature is missing or does not fit the version, and when a new version stays unsigned for more than 15 minutes.",
-        "If something differs, the owner's phone rings once, and once more when it is over. A separate program on another computer watches the check itself and rings the phone if the check goes quiet.",
+        "If something differs, the owner's phone rings once, and once more when it is over. A second computer outside our server makes the same comparison every five minutes and rings the same phone. The owner can log in to that computer, so the check at GitHub counts for more. Nothing rings if the check at GitHub goes quiet; the top of this page says when it last ran.",
       ],
     },
     {
@@ -128,7 +128,7 @@ const en: CodeCheckText = {
     {
       title: "What this cannot do",
       paragraphs: [
-        "Someone who has full control of our server can switch off the server's own stop. Then only the check at GitHub is left, which runs on a schedule, meant every five minutes; GitHub can delay or skip runs.",
+        "Someone who has full control of our server can switch off the server's own stop. Then only the check at GitHub is left, and GitHub starts it when it has room: a few times a day, with hours in between.",
         "Someone who has full control of the server can also send one person altered code between two checks, or send it only to visitors who are not GitHub's computer. The check asks the way different browsers do, but it cannot copy everything a real person's browser shows, so a server that works hard to hide can stay out of sight.",
         "The check shows that the code you get is the code the owner signed, and that this code is in a public log. It does not show that the code is free of mistakes. The code is open at GitHub so that others can read it.",
         "Your browser trusts our server the first time it opens the chat. The checks here protect the visits after that.",
@@ -209,7 +209,7 @@ const sv: CodeCheckText = {
         "Enligt ett schema hämtar en dator hos GitHub, som inte är vår server, chattens filer från adressen ovan, på det sätt några olika webbläsare gör. Den jämför varje fil med den signerade listan.",
         "Den tar ägarens publika nyckel från projektets sida hos GitHub och aldrig från vår server, så servern kan inte ge den en egen nyckel.",
         "Den slår också larm när en gammal signerad version serveras igen, när signaturen saknas eller inte hör till versionen, och när en ny version förblir osignerad i mer än 15 minuter.",
-        "Om något skiljer sig ringer ägarens telefon en gång, och en gång till när det är över. Ett separat program på en annan dator bevakar kontrollen själv och ringer telefonen om kontrollen blir tyst.",
+        "Om något skiljer sig ringer ägarens telefon en gång, och en gång till när det är över. En andra dator utanför vår server gör samma jämförelse var femte minut och ringer samma telefon. Ägaren kan logga in på den datorn, så kontrollen hos GitHub väger tyngre. Inget ringer om kontrollen hos GitHub tystnar; överst på sidan står när den senast kördes.",
       ],
     },
     {
@@ -237,7 +237,7 @@ const sv: CodeCheckText = {
     {
       title: "Vad det här inte kan göra",
       paragraphs: [
-        "Den som har full kontroll över vår server kan stänga av serverns egen stoppfunktion. Då återstår kontrollen hos GitHub, som körs enligt schema, tänkt var femte minut; GitHub kan försena eller hoppa över körningar.",
+        "Den som har full kontroll över vår server kan stänga av serverns egen stoppfunktion. Då återstår kontrollen hos GitHub, och GitHub startar den när det finns plats: några gånger om dagen, med timmar emellan.",
         "Den som har full kontroll över servern kan också skicka ändrad kod till en enda person mellan två kontroller, eller skicka den bara till besökare som inte är GitHubs dator. Kontrollen frågar på olika webbläsares sätt men kan inte kopiera allt en riktig webbläsare visar, så en server som anstränger sig för att gömma sig kan förbli osynlig.",
         "Kontrollen visar att koden du får är den ägaren har signerat och att koden finns i en öppen logg. Den visar inte att koden är fri från fel. Koden är öppen hos GitHub så att andra kan läsa den.",
         "Din webbläsare litar på vår server första gången den öppnar chatten. Kontrollerna här skyddar besöken efter det.",

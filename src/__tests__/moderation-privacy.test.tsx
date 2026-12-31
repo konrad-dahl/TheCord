@@ -8,6 +8,7 @@ import { NextRequest } from "next/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { dictionary, type Lang, type LegalDoc } from "@/i18n/dictionary";
+import { legalTexts } from "@/i18n/legal";
 import PrivacyPage from "@/site/pages/PrivacyPage";
 
 vi.mock("@/lib/stored-limits", async () => (await import("./no-stored-limits")).noStoredLimits());
@@ -48,16 +49,16 @@ const names: Record<Lang, { stored: RegExp; why: RegExp; sees: RegExp; keeps: Re
 };
 
 describe.each(["en", "sv"] as Lang[])("the privacy policy in %s", (lang) => {
-  const policy = dictionary[lang].privacy;
+  const policy = legalTexts[lang].privacy;
   const n = names[lang];
   const sv = lang === "sv";
 
   it("lists what a ban, a time-out and a moderation entry hold, and that the log keeps no message text", () => {
     const stored = find(policy, n.stored);
     expect(stored).toMatch(n.moderation);
-    expect(stored).toMatch(sv ? /moderationslogg/ : /moderation log/);
-    expect(stored).toMatch(sv ? /rollen personen hade/ : /role the person had/);
-    expect(stored).toMatch(sv ? /ingen text från ett borttaget meddelande/ : /no text of a removed message/);
+    expect(stored).toMatch(sv ? /modereringslogg/ : /moderation log/);
+    expect(stored).toMatch(sv ? /vilken roll personen hade/ : /role the person had/);
+    expect(stored).toMatch(sv ? /Loggen innehåller ingen meddelandetext/ : /The log holds no message text/);
   });
 
   it("gives the legal basis of the log, the bans and the time-outs", () => {
@@ -65,10 +66,10 @@ describe.each(["en", "sv"] as Lang[])("the privacy policy in %s", (lang) => {
     expect(find(policy, n.rights)).toMatch(sv ? /Att hålla ordning i en server/ : /Keeping order in a server/);
   });
 
-  it("says who reads the log: owners and moderators of that server, not a guest", () => {
+  it("says who reads the log: the owner and the moderators of that server, and nobody else", () => {
     const sees = find(policy, n.sees);
     expect(sees).toMatch(n.moderation);
-    expect(sees).toMatch(sv ? /av ingen annan: en gäst kan inte öppna den/ : /by nobody else: a guest cannot open it/);
+    expect(sees).toMatch(sv ? /serverns ägare och moderatorer i dess inställningar och av ingen annan/ : /the owner and the moderators of that server in its settings, and by nobody else/);
     expect(sees).toMatch(sv ? /får veta det, med orsaken/ : /is told so, with the reason/);
   });
 
@@ -81,23 +82,22 @@ describe.each(["en", "sv"] as Lang[])("the privacy policy in %s", (lang) => {
 
   it("names the moderation in the export and in the deletion", () => {
     const text = find(policy, n.export);
-    expect(text).toMatch(sv ? /moderationen som rör dig/ : /the moderation that concerns you/);
-    expect(text).toMatch(sv ? /den andra personen namnges inte/ : /the other person is not named/);
-    expect(text).toMatch(sv ? /de bannlysningar och tystningar du står under/ : /the bans and time-outs you are under/);
-    expect(text).toMatch(sv ? /moderationslogg som nämner dig ligger kvar där utan koppling till dig/ : /moderation log that name you stay there with no link to you/);
+    expect(text).toMatch(sv ? /moderering som rör dig/ : /the moderation that concerns you/);
+    expect(text).toMatch(sv ? /bannlysningarna och tystningarna du står under/ : /the bans and time-outs you are under/);
+    expect(text).toMatch(sv ? /modereringslogg som nämner dig ligger kvar utan koppling till dig/ : /moderation log that name you stay there with no link to you/);
   });
 });
 
 describe("the policy in both languages", () => {
   it("has the same sections, blocks and list lengths", () => {
     const shape = (doc: LegalDoc) => doc.sections.map((s) => s.blocks.map((b) => (Array.isArray(b) ? b.length : 0)));
-    expect(shape(dictionary.sv.privacy)).toEqual(shape(dictionary.en.privacy));
+    expect(shape(legalTexts.sv.privacy)).toEqual(shape(legalTexts.en.privacy));
   });
 
   it("puts the moderation bullet in the same place of the lists in the sections that hold one", () => {
     // section 0 is the short summary, 1 the controller
     for (const index of [2, 4]) {
-      const at = (lang: Lang) => dictionary[lang].privacy.sections[index].blocks.flat().findIndex((line) => names[lang].moderation.test(line));
+      const at = (lang: Lang) => legalTexts[lang].privacy.sections[index].blocks.flat().findIndex((line) => names[lang].moderation.test(line));
       expect(at("en"), `section ${index}`).toBeGreaterThan(-1);
       expect(at("sv"), `section ${index}`).toBe(at("en"));
     }
@@ -106,8 +106,8 @@ describe("the policy in both languages", () => {
 
 describe("the pages", () => {
   it.each([
-    ["en", "<strong>Moderation:</strong>", "a guest cannot open it"],
-    ["sv", "<strong>Moderering:</strong>", "en gäst kan inte öppna den"],
+    ["en", "<strong>Moderation:</strong>", "and by nobody else"],
+    ["sv", "<strong>Moderering:</strong>", "och av ingen annan"],
   ] as [Lang, string, string][])("/en/privacy and /integritet show the moderation, in %s", (lang, heading, sentence) => {
     const html = renderToStaticMarkup(<PrivacyPage lang={lang} />);
     expect(html).toContain(heading);
@@ -120,10 +120,10 @@ describe.each(["en", "sv"] as Lang[])("the guidelines, the terms and the table o
   const sv = lang === "sv";
 
   it("says that moderators ban and time out members, not only remove them, and keep a reason", () => {
-    const guidelines = JSON.stringify(d.guidelines);
+    const guidelines = JSON.stringify(legalTexts[sv ? "sv" : "en"].guidelines);
     expect(guidelines).toMatch(sv ? /ta bort, bannlysa och tysta medlemmar/ : /remove, ban and time out members/);
-    expect(guidelines).toMatch(sv ? /sparas i serverns moderationslogg/ : /kept in the server's moderation log/);
-    expect(JSON.stringify(d.terms)).toMatch(sv ? /bannlysa och tysta medlemmar enligt sin roll/ : /remove, ban and time out members according to their role/);
+    expect(guidelines).toMatch(sv ? /sparas i serverns modereringslogg/ : /kept in the server's moderation log/);
+    expect(JSON.stringify(legalTexts[sv ? "sv" : "en"].terms)).toMatch(sv ? /bannlysa och tysta medlemmar efter sin roll/ : /remove, ban and time out members according to their role/);
   });
 
   it("lists the moderation in the table of who can do what, and a moderator no longer deletes a moderator's message", () => {

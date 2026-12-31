@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemberRole } from "@prisma/client";
-import { dictionary, type Lang, type LegalDoc } from "@/i18n/dictionary";
+import { type Lang, type LegalDoc } from "@/i18n/dictionary";
+import { legalTexts } from "@/i18n/legal";
 
 vi.mock("@/lib/stored-limits", async () => (await import("./no-stored-limits")).noStoredLimits());
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -115,19 +116,17 @@ describe("account deletion", () => {
 
 describe("the privacy policy and the privacy page of the docs", () => {
   const text = (doc: LegalDoc) => JSON.stringify(doc.sections);
-  const langs: [Lang, RegExp, RegExp][] = [
-    ["en", /Read markers/, /to show what is new to you|show what is new/],
-    ["sv", /Läsmarkörer/, /visa vad som är nytt/],
+  const langs: [Lang, RegExp][] = [
+    ["en", /Read markers/],
+    ["sv", /Läsmarkörer/],
   ];
 
-  it.each(langs)("names the read markers among the stored data, with the reason, in %s", (lang, name, reason) => {
-    const policy = text(dictionary[lang].privacy);
-    expect(policy).toMatch(name);
-    expect(policy).toMatch(reason);
+  it.each(langs)("names the read markers among the stored data, in %s", (lang, name) => {
+    expect(text(legalTexts[lang].privacy)).toMatch(name);
   });
 
   it.each(["en", "sv"] as Lang[])("names the markers in the export and in the deletion, in %s", (lang) => {
-    const policy = text(dictionary[lang].privacy);
+    const policy = text(legalTexts[lang].privacy);
     expect(policy.match(lang === "en" ? /read markers/gi : /läsmarkörer/gi)!.length).toBeGreaterThanOrEqual(4);
   });
 

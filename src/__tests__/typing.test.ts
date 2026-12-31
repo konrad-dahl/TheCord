@@ -12,6 +12,7 @@ import {
   type TypingMap,
 } from "@/lib/realtime/typing";
 import { dictionary } from "@/i18n/dictionary";
+import { legalTexts } from "@/i18n/legal";
 
 describe("the typing line", () => {
   it("is empty when nobody is typing", () => {
@@ -102,8 +103,8 @@ describe("the privacy policy and the privacy page of the docs", () => {
   const sentences = (doc: { sections: { blocks: (string | string[])[] }[] }) => doc.sections.flatMap((s) => s.blocks.flat()).join(" ");
 
   it("say in both languages that members see who is online and typing, and that none of it is stored", () => {
-    const en = sentences(dictionary.en.privacy);
-    const sv = sentences(dictionary.sv.privacy);
+    const en = sentences(legalTexts.en.privacy);
+    const sv = sentences(legalTexts.sv.privacy);
     expect(en).toContain("Presence and typing");
     expect(en).toMatch(/members of your servers see whether you are online, idle or offline, and when you are typing/);
     expect(en).toMatch(/None of it is stored/);

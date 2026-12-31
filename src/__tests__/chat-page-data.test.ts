@@ -62,7 +62,7 @@ import { getBan, getActiveTimeout } from "@/lib/moderation-db";
 import { loadQueue } from "@/lib/reports";
 import { listReadableChannels } from "@/lib/channel-access";
 import { findConversationFor, listConversations } from "@/lib/direct";
-import { TERMS_VERSION, E2EE_TERMS_VERSION } from "@/lib/terms";
+import { TERMS_VERSION } from "@/lib/terms";
 import { GET as ME } from "@/app/api/chat/me/route";
 import { GET as SERVERS } from "@/app/api/chat/servers/route";
 import { GET as SERVER } from "@/app/api/chat/servers/[id]/route";
@@ -202,11 +202,6 @@ describe.each(dataScreens)("%s: the gates in front of the data", (_name, call) =
     state.user = person(null);
     expect((await (await call()).json()).kind).toBe("factorNeeded");
   });
-
-  it("the terms in force are the encrypted service's with the switch on", async () => {
-    vi.stubEnv("E2EE_ENABLED", "true");
-    expect(await (await call()).json()).toEqual({ kind: "termsNeeded", acceptedVersion: TERMS_VERSION, currentVersion: E2EE_TERMS_VERSION });
-  });
 });
 
 describe("GET /api/chat/me", () => {
@@ -318,7 +313,7 @@ describe("GET /api/chat/servers/[id] and its channel", () => {
     open();
     expect(await page()).toMatchObject({ kind: "ok", voiceAvailable: false });
     for (const [name, value] of [["LIVEKIT_URL", "wss://voice.example.test"], ["LIVEKIT_API_KEY", "k"], ["LIVEKIT_API_SECRET", "s"], ["E2EE_ENABLED", "true"]]) vi.stubEnv(name, value);
-    state.user = person(E2EE_TERMS_VERSION);
+    state.user = person(TERMS_VERSION);
     const data = await page();
     expect(data).toMatchObject({ kind: "ok", voiceAvailable: true });
     expect(Object.keys(data).filter((key) => /voice/i.test(key))).toEqual(["voiceAvailable"]);
@@ -423,7 +418,7 @@ describe("GET /api/chat/servers/[id] and its channel", () => {
 
   it("sealed names pass through unchanged: the sealed bytes as base64url, the plain name never sent, the rail's sealed entries empty", async () => {
     vi.stubEnv("E2EE_ENABLED", "true");
-    state.user = person(E2EE_TERMS_VERSION);
+    state.user = person(TERMS_VERSION);
     const sealed = Uint8Array.from({ length: 40 }, (_, i) => i + 1);
     const other = Uint8Array.from({ length: 40 }, (_, i) => 200 - i);
     open({ name: "row-id-of-server", nameSealed: sealed });
@@ -447,7 +442,7 @@ describe("GET /api/chat/servers/[id] and its channel", () => {
 
   it("a banned person of a sealed server is not given the row's id as its name", async () => {
     vi.stubEnv("E2EE_ENABLED", "true");
-    state.user = person(E2EE_TERMS_VERSION);
+    state.user = person(TERMS_VERSION);
     vi.mocked(getBan).mockResolvedValue({ reason: "spam" } as never);
     vi.mocked(prisma.server.findUnique).mockResolvedValue({ name: "row-id", nameSealed: new Uint8Array(40) } as never);
     expect(await (await SERVER(get("/api/chat/servers/s1"), ctx({ id: "s1" }))).json()).toEqual({ kind: "banned", serverName: "", nameSealed: true, reason: "spam" });
@@ -523,7 +518,7 @@ describe("GET /api/chat/servers/[id]/settings", () => {
     vi.mocked(prisma.server.findUnique).mockResolvedValue({ name: "Guild", nameSealed: null } as never);
     expect(await (await settings()).json()).toEqual({ kind: "banned", serverName: "Guild", nameSealed: false, reason: "Rules" });
     vi.stubEnv("E2EE_ENABLED", "true");
-    state.user = person(E2EE_TERMS_VERSION);
+    state.user = person(TERMS_VERSION);
     vi.mocked(prisma.server.findUnique).mockResolvedValue({ name: "s1", nameSealed: Buffer.from("x") } as never);
     expect(await (await settings()).json()).toEqual({ kind: "banned", serverName: "", nameSealed: true, reason: "Rules" });
   });

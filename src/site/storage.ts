@@ -3,7 +3,7 @@
  *
  * A non-essential entry (statistics, analytics, advertising, anything the person did not ask for by using a
  * feature) needs a consent step before it is set and a line in the privacy policy's Cookies section
- * (`privacy` in src/i18n/dictionary.ts) before it may be added here. Today every entry is functional, so
+ * (`privacy` in src/i18n/legal) before it may be added here. Today every entry is functional, so
  * TheCord shows no cookie banner.
  *
  * src/__tests__/storage.test.ts scans src/ and the service worker in public/ for every use of document.cookie, localStorage,

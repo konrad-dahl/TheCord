@@ -5,7 +5,7 @@ import { factorStatus } from "@/lib/second-factor/store";
 import { chatSplit } from "@/lib/chat-origin";
 import { wayInJustRan } from "@/lib/chat-session";
 import { SITE } from "@/site/routes";
-import { currentTermsVersion, hasAcceptedTerms } from "@/lib/terms";
+import { hasAcceptedTerms, TERMS_VERSION } from "@/lib/terms";
 import { toPublicUser } from "@/lib/public-user";
 import type { ChatMe, FactorNeeded, TermsNeeded } from "./types";
 
@@ -28,7 +28,7 @@ export async function loadMe(user: User, headers: Headers, options: LoadOptions 
     user: { ...toPublicUser(user), email: user.email },
     secondFactor: { step, impersonated, wayInJustRan: wayInJustRan(headers) },
     mainOrigin: (chatSplit() ?? { main: SITE }).main,
-    terms: { accepted, acceptedVersion: user.termsVersion, currentVersion: currentTermsVersion() },
+    terms: { accepted, acceptedVersion: user.termsVersion, currentVersion: TERMS_VERSION },
     unreadTotal: step === "ok" && accepted ? 0 : null,
     factors,
   };
@@ -44,6 +44,6 @@ export async function loadGate(user: User, headers: Headers, options: LoadOption
     const status = await factorStatus(user.id);
     return { kind: "factorNeeded", step, impersonated: Boolean(session?.impersonated), wayInJustRan: wayInJustRan(headers), totp: status.totp, passkeys: status.passkeys };
   }
-  if (!hasAcceptedTerms(user)) return { kind: "termsNeeded", acceptedVersion: user.termsVersion, currentVersion: currentTermsVersion() };
+  if (!hasAcceptedTerms(user)) return { kind: "termsNeeded", acceptedVersion: user.termsVersion, currentVersion: TERMS_VERSION };
   return null;
 }

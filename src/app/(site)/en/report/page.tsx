@@ -1,8 +1,8 @@
 import ReportPage from "@/site/pages/ReportPage";
-import { dictionary } from "@/i18n/dictionary";
+import { legalDoc } from "@/i18n/legal";
 import { pageMetadata } from "@/site/seo";
 
-const doc = dictionary.en.report;
+const doc = legalDoc("en", "report");
 
 export const metadata = pageMetadata("en", "report", { title: `${doc.title} · TheCord`, description: doc.description });
 

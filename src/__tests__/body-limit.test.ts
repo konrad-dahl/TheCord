@@ -44,7 +44,7 @@ import bytes from "next/dist/compiled/bytes";
 import nextConfig from "../../next.config";
 import proxy, { config } from "@/proxy";
 import { getAcceptedUser } from "@/lib/auth";
-import { E2EE_TERMS_VERSION, TERMS_VERSION } from "@/lib/terms";
+import { TERMS_VERSION } from "@/lib/terms";
 import { encryptedFileSize } from "@/lib/e2ee-server/files";
 import { MAX_BODY_BYTES } from "@/lib/body-limit";
 import { MAX_FILE_BYTES } from "@/lib/attachments";
@@ -221,7 +221,7 @@ describe("the upload routes", () => {
 
   it("takes an encrypted file of 20 MB from a member, asking who it is through the headers and not through the proxy", async () => {
     vi.stubEnv("E2EE_ENABLED", "true");
-    nodeAuth.authenticate.mockResolvedValue({ id: "alice", termsVersion: E2EE_TERMS_VERSION });
+    nodeAuth.authenticate.mockResolvedValue({ id: "alice", termsVersion: TERMS_VERSION });
     // The size bucket a file of 20 MB is padded into
     const size = encryptedFileSize(320);
     const { req } = upload(size);

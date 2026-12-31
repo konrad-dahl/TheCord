@@ -10,7 +10,7 @@ import { resetLiveSessions, signChatSession } from "@/lib/chat-session";
 import { listStreams, resetLimits } from "@/lib/limits";
 import { resetStreamGuard, setGuardHooks } from "@/lib/realtime/stream-guard";
 import { signProof } from "@/lib/second-factor/proof";
-import { E2EE_TERMS_VERSION } from "@/lib/terms";
+import { TERMS_VERSION } from "@/lib/terms";
 import { GET as ME_STREAM } from "@/app/api/me/stream/route";
 import { GET as SERVER_STREAM } from "@/app/api/servers/[id]/stream/route";
 
@@ -71,7 +71,7 @@ beforeEach(() => {
     getSession: async () => clerk.session,
   });
   setGuardHooks({ sessionEnded: (stream) => void ended.push(String(stream.sessionId)), userRead: () => {} });
-  world.termsVersion = E2EE_TERMS_VERSION;
+  world.termsVersion = TERMS_VERSION;
   world.onFactorCheck = () => {};
   const chat = signChatSession({ clerkId: "user_1", sessionId: "sess_1" });
   const proof = signProof({ userId: "u1", sessionId: "sess_1", verifiedAt: T0, renewedAt: T0 });

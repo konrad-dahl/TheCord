@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { bodyOf } from "./compiled-css";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
-import { legalDoc } from "@/i18n/legal-e2ee";
+import { legalDoc } from "@/i18n/legal";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -131,7 +131,7 @@ describe("the footer", () => {
 
 describe("the legal texts as documents", () => {
   it.each(langs)("list every section of the privacy policy once, each linking to its heading, in %s", (lang) => {
-    const doc = legalDoc(lang, "privacy", false);
+    const doc = legalDoc(lang, "privacy");
     const html = renderToStaticMarkup(
       <I18nProvider lang={lang}>
         <LegalDocument lang={lang} doc={doc} />

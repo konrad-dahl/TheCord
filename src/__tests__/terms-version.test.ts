@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dictionary, type Lang } from "@/i18n/dictionary";
-import { E2EE_TERMS_VERSION, hasAcceptedTerms, MINIMUM_AGE, TERMS_VERSION } from "@/lib/terms";
+import { legalTexts } from "@/i18n/legal";
+import { hasAcceptedTerms, MINIMUM_AGE, TERMS_VERSION } from "@/lib/terms";
 
 const langs: Lang[] = ["en", "sv"];
 const dateIn = (text: string) => text.match(/\d{4}-\d{2}-\d{2}/)?.[0];
@@ -16,32 +17,31 @@ describe("TERMS_VERSION", () => {
   });
 
   it.each(langs)("equals the date the %s terms apply from", (lang) => {
-    expect(dateIn(dictionary[lang].terms.applies)).toBe(TERMS_VERSION);
+    expect(dateIn(legalTexts[lang].terms.applies)).toBe(TERMS_VERSION);
   });
 
   it.each(langs)("is older than the date the %s privacy policy applies from, which moved without asking anyone again", (lang) => {
-    expect(dateIn(dictionary[lang].privacy.applies)).toBe("2026-12-31");
+    expect(dateIn(legalTexts[lang].privacy.applies)).toBe("2026-12-31");
   });
 
   it.each(langs)("equals the date every other %s legal page applies from, so one date holds for those", (lang) => {
     for (const key of ["guidelines", "report", "notice"] as const) {
-      expect(dateIn(dictionary[lang][key].applies), key).toBe(TERMS_VERSION);
+      expect(dateIn(legalTexts[lang][key].applies), key).toBe(TERMS_VERSION);
     }
   });
 
-  it.each(langs)("is older than the date the %s accessibility statement applies from, which moves with what the site does", (lang) => {
+  it.each(langs)("holds the date the %s accessibility statement applies from, which moves with what the site does", (lang) => {
     expect(dateIn(dictionary[lang].accessibility.applies)).toBe("2026-12-29");
   });
 
-  it("is 2026-12-17, and the encrypted service's version is later, so turning the switch on asks again", () => {
-    expect(TERMS_VERSION).toBe("2026-12-17");
-    expect(E2EE_TERMS_VERSION).toBe("2026-12-29");
+  it("is 2026-12-29, the version people have accepted, so nobody is asked again", () => {
+    expect(TERMS_VERSION).toBe("2026-12-29");
   });
 
   it("matches the minimum age the terms and the acceptance screen name", () => {
     expect(MINIMUM_AGE).toBe(13);
     for (const lang of langs) {
-      expect(JSON.stringify(dictionary[lang].terms)).toContain("13");
+      expect(JSON.stringify(legalTexts[lang].terms)).toContain("13");
       expect(dictionary[lang].termsGate.age).toContain(String(MINIMUM_AGE));
     }
   });

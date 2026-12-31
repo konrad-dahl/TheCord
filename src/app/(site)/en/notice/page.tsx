@@ -1,8 +1,8 @@
 import NoticePage from "@/site/pages/NoticePage";
-import { dictionary } from "@/i18n/dictionary";
+import { legalDoc } from "@/i18n/legal";
 import { pageMetadata } from "@/site/seo";
 
-const doc = dictionary.en.notice;
+const doc = legalDoc("en", "notice");
 
 export const metadata = pageMetadata("en", "notice", { title: `${doc.title} · TheCord`, description: doc.description });
 

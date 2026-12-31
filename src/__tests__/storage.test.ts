@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "fs";
 import path from "path";
 import { storageAllowlist } from "@/site/storage";
-import { dictionary } from "@/i18n/dictionary";
+import { legalTexts } from "@/i18n/legal";
 
 const srcDir = path.resolve(__dirname, "..");
 // The chat origin's service worker is plain JavaScript served from public/ (it opens the two build caches there)
@@ -94,7 +94,7 @@ describe("cookies and browser storage", () => {
   it("matches the privacy policy's Cookies section in both languages", () => {
     const listed = storageAllowlist.map((e) => e.key);
     for (const lang of ["en", "sv"] as const) {
-      const section = dictionary[lang].privacy.sections.find((s) => JSON.stringify(s).includes("__client_uat"));
+      const section = legalTexts[lang].privacy.sections.find((s) => JSON.stringify(s).includes("__client_uat"));
       expect(section, lang).toBeDefined();
       const text = JSON.stringify(section);
       const named = [...text.matchAll(/`([^`]+)`/g)].map((m) => m[1]);

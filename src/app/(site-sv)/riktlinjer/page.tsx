@@ -1,8 +1,8 @@
 import GuidelinesPage from "@/site/pages/GuidelinesPage";
-import { dictionary } from "@/i18n/dictionary";
+import { legalDoc } from "@/i18n/legal";
 import { pageMetadata } from "@/site/seo";
 
-const doc = dictionary.sv.guidelines;
+const doc = legalDoc("sv", "guidelines");
 
 export const metadata = pageMetadata("sv", "guidelines", { title: `${doc.title} · TheCord`, description: doc.description });
 

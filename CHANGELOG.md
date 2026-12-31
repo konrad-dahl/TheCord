@@ -101,6 +101,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Changed
 
+- There is one set of legal texts, written out in full in `src/i18n/legal`, and the pages always show it, also in search results and link previews, whose descriptions still came from the texts of the unencrypted service. The older texts are gone, and with them the second version number of the terms: the version a person accepts is 2026-12-29, as before on an encrypted installation, so nobody is asked again there.
 - A link to TheCord shows a picture of the chat and says that it is end-to-end encrypted, in the language of the page, wherever the link is shared.
 - The start page and the About page say that messages and files are end-to-end encrypted, and link to what that covers.
 - **For a deployment:** without `E2EE_ENABLED=true` there are no messages, direct messages or files, and the chat says that the encryption is switched off. The demo data holds no messages.

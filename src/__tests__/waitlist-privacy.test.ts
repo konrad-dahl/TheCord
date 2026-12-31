@@ -7,6 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { dictionary, type Lang, type LegalDoc } from "@/i18n/dictionary";
+import { legalTexts } from "@/i18n/legal";
 import { WAITLIST_CONSENT_VERSION } from "@/lib/beta";
 
 const schema = readFileSync(join(__dirname, "../../prisma/schema.prisma"), "utf8");
@@ -27,7 +28,7 @@ const NAMED: Record<string, Record<Lang, RegExp>> = {
 const NOT_ABOUT_THE_PERSON = ["id"];
 
 function section(lang: Lang): { doc: LegalDoc; text: string; title: string } {
-  const doc = dictionary[lang].privacy;
+  const doc = legalTexts[lang].privacy;
   const found = doc.sections.find((s) => (lang === "en" ? /newsletter sign-up/i : /anmälan till nyhetsbrevet/i).test(s.title))!;
   return { doc, title: found.title, text: JSON.stringify(found.blocks) };
 }
@@ -67,15 +68,15 @@ describe("the privacy text and the WaitlistSignup table", () => {
 
   it("is also on the list of how long the data is kept, and no longer says that no processing rests on consent", () => {
     for (const lang of ["en", "sv"] as const) {
-      const whole = JSON.stringify(dictionary[lang].privacy);
+      const whole = JSON.stringify(legalTexts[lang].privacy);
       expect(whole).toMatch(lang === "en" ? /\*\*Newsletter sign-up:\*\* until the announcement/ : /\*\*Anmälan till nyhetsbrevet:\*\* tills meddelandet/);
       expect(whole).not.toMatch(/no processing rests on consent|ingen behandling bygger på samtycke/);
     }
   });
 
   it("says on that list that deleting your data under Settings with the same address removes it (account-deletion-choices.test.ts)", () => {
-    expect(JSON.stringify(dictionary.en.privacy)).toContain("until you delete your data under Settings with the same address");
-    expect(JSON.stringify(dictionary.sv.privacy)).toContain("tills du raderar dina uppgifter under Inställningar med samma adress");
+    expect(JSON.stringify(legalTexts.en.privacy)).toContain("until you delete your data under Settings with the same address");
+    expect(JSON.stringify(legalTexts.sv.privacy)).toContain("tills du raderar dina uppgifter under Inställningar med samma adress");
   });
 
   it("tells that the form sets no cookie and sends no mail, which the route does (waitlist-api.test.ts)", () => {
@@ -84,7 +85,7 @@ describe("the privacy text and the WaitlistSignup table", () => {
   });
 
   it("is in the same place in both languages", () => {
-    const index = (lang: Lang) => dictionary[lang].privacy.sections.findIndex((s) => s.title === section(lang).title);
+    const index = (lang: Lang) => legalTexts[lang].privacy.sections.findIndex((s) => s.title === section(lang).title);
     expect(index("en")).toBeGreaterThan(-1);
     expect(index("sv")).toBe(index("en"));
   });

@@ -10,10 +10,11 @@ import { ChatClient, signInAddress } from "../chat-client/app";
 import { navigate } from "../chat-client/shims/location";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
+import { legalTexts } from "@/i18n/legal";
 import BannedNotice from "@/site/pages/BannedNotice";
 import NotFound from "@/site/NotFound";
 import TermsGate from "@/site/pages/TermsGate";
-import { E2EE_TERMS_VERSION, TERMS_VERSION } from "@/lib/terms";
+import { TERMS_VERSION } from "@/lib/terms";
 import { CHAT_KEYS } from "@/lib/chat-origin";
 import { screenOf } from "../chat-client/data";
 import { matchRoute, pathTo, routes } from "@/site/routes";
@@ -447,7 +448,7 @@ describe("a server's settings", () => {
     answers["/api/chat/servers/s3/settings"] = { body: { kind: "termsNeeded", acceptedVersion: null, currentVersion: TERMS_VERSION } };
     await open("/en/servers/s3/settings");
     expect(host.querySelector(".page.server-settings")).toBeNull();
-    expect(text()).toContain(dictionary.en.terms.title);
+    expect(text()).toContain(legalTexts.en.terms.title);
   });
 });
 
@@ -607,18 +608,17 @@ describe("router.refresh()", () => {
 
 describe("the terms", () => {
   it.each(["sv", "en"] as const)("draws the terms screen in %s when the endpoint says termsNeeded, with the version it names", async (lang) => {
-    const kind = { kind: "termsNeeded", acceptedVersion: null, currentVersion: E2EE_TERMS_VERSION };
+    const kind = { kind: "termsNeeded", acceptedVersion: null, currentVersion: TERMS_VERSION };
     answers[`/api/chat/servers?lang=${lang}`] = { body: kind };
-    answers["/api/chat/me"] = { body: me({ terms: { accepted: false, acceptedVersion: null, currentVersion: E2EE_TERMS_VERSION }, unreadTotal: null }) };
+    answers["/api/chat/me"] = { body: me({ terms: { accepted: false, acceptedVersion: null, currentVersion: TERMS_VERSION }, unreadTotal: null }) };
     await open(lang === "en" ? "/en/servers" : "/servers");
     const d = dictionary[lang].termsGate;
     expect(host.querySelector(".terms-gate h1")?.textContent).toBe(d.title);
     expect(text()).toContain(d.lead);
-    expect(text()).toContain(d.version(E2EE_TERMS_VERSION));
+    expect(text()).toContain(d.version(TERMS_VERSION));
     expect(host.querySelector(".terms-gate .sf-lead")?.textContent).toBe(d.lead);
     expect(host.querySelector('input[type="checkbox"]')).toBeTruthy();
-    // the same words as the server's page, for the version the server names (the old page reads it from the process: the switch on here)
-    vi.stubEnv("E2EE_ENABLED", "true");
+    // the same words as the server's page, for the version the server names
     const old = renderToStaticMarkup(<I18nProvider lang={lang}><TermsGate lang={lang} acceptedVersion={null} /></I18nProvider>);
     expect(host.querySelector(".terms-gate")?.textContent).toBe(Object.assign(document.createElement("div"), { innerHTML: old }).textContent);
     // no data of the screen was asked for beyond the gate's own answer, and no live connection is opened for this person

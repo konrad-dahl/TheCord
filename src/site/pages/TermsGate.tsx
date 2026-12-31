@@ -1,6 +1,6 @@
 import TermsGateView from "@/components/auth/TermsGateView";
 import type { Lang } from "@/i18n/dictionary";
-import { currentTermsVersion } from "@/lib/terms";
+import { TERMS_VERSION } from "@/lib/terms";
 
 /**
  * The screen a signed-in person who has not accepted the current terms sees in place of the app pages (the server
@@ -9,5 +9,5 @@ import { currentTermsVersion } from "@/lib/terms";
  * changes the text from "welcome" to "the terms have changed". The chat client draws the same view from the version /api/chat sends.
  */
 export default function TermsGate({ lang, acceptedVersion }: { lang: Lang; acceptedVersion: string | null }) {
-  return <TermsGateView lang={lang} acceptedVersion={acceptedVersion} currentVersion={currentTermsVersion()} />;
+  return <TermsGateView lang={lang} acceptedVersion={acceptedVersion} currentVersion={TERMS_VERSION} />;
 }

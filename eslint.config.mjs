@@ -15,6 +15,8 @@ const eslintConfig = defineConfig([
     // Built by src/lib/e2ee/wasm/build.sh; not written by hand.
     "src/lib/e2ee/wasm/pkg/**",
     "src/lib/e2ee/wasm/vectors-pkg/**",
+    // Built by scripts/build-chat-client.mjs; minified, and big enough to run the linter out of memory.
+    "public/chat-app/**",
   ]),
 ]);
 

@@ -78,6 +78,8 @@ const KEY_PACKAGE_DAYS = 79;
 const TRIES = 4;
 /** The words the message route refuses a guest of a read-only server with. */
 const NO_POSTING = "You do not have permission to post in this server";
+/** And in a direct conversation, once one of the two blocked the other or they share no server. */
+const NO_MESSAGING = "You cannot message this person";
 
 /** The exporter label of a group's mark (`E2eeEngine.mark`), and how many epochs of them a device keeps. */
 const MARK_LABEL = "thecord-admit-v1";
@@ -95,7 +97,7 @@ function serverTime(createdAt: string | undefined): number | undefined {
 function postRefusal(error: unknown): PostRefusedError | null {
   if (!(error instanceof ApiError) || error.status !== 403) return null;
   const why = error.body.error;
-  return why === "timed_out" || why === NO_POSTING ? new PostRefusedError(why) : null;
+  return why === "timed_out" || why === NO_POSTING || why === NO_MESSAGING ? new PostRefusedError(why) : null;
 }
 
 interface GroupMeta {

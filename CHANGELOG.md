@@ -57,6 +57,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- A direct message that a block refused is dropped by the device that wrote it, as the screen said. Before, it waited there: the conversation could not be read any more, and the message went out if the block was taken away.
 - A direct conversation can be read again after the two people stopped sharing a server. The page said it could be, and showed nothing but grey lines.
 - Whoever opens an invite to a server sees the server's name again. The name is encrypted, and the link had not been carrying the key to it, so the page showed a row of letters and digits: the server's internal id. The key is now in the link, after the `#`, which a browser never sends. The first link of a new server gets it by itself, and a link without one says "Encrypted server"; where you copy it the page tells you when that is so. The name is there too when you open the link again while you wait to be let in.
 - A whole invite link can be pasted in the field for joining a server, the key to the name included.

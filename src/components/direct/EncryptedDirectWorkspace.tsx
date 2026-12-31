@@ -555,6 +555,8 @@ function ConversationPane({
         return new Error(t.e2ee.contactChangedTitle(otherName));
       }
       if (name === "UnverifiedDeviceError") return new Error(t.direct.sealedHeld);
+      // The rules said no, which is no fault: the device has dropped the message, and the words are the server's own
+      if (name === "PostRefusedError") return new Error((error as Error).message);
       console.error("The conversation refused a change:", error);
       const words = serverWords(error);
       // The server hides the key of a person one shares no server with, so the look at it before a send is what is refused first

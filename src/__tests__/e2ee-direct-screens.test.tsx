@@ -34,7 +34,7 @@ import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.setConfig({ testTimeout: 120_000 });
 
-const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
+const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb>, blocked: false }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: new Proxy({}, { get: (_target, key) => (db.current.prisma as never)[key] }) }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -47,7 +47,7 @@ vi.mock("@/lib/direct", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/direct")>()),
   mayMessage: async (a: string, b: string) => {
     const servers = (id: string) => db.current.tables.member.rows.filter((m) => m.userId === id).map((m) => m.serverId);
-    return servers(a).some((s) => servers(b).includes(s));
+    return !db.blocked && servers(a).some((s) => servers(b).includes(s));
   },
 }));
 
@@ -283,6 +283,7 @@ beforeEach(({ signal }) => {
   // jsdom has no Web Crypto of its own; the device wants the real one
   vi.stubGlobal("crypto", webcrypto);
   db.current = createFakeE2eeDb();
+  db.blocked = false;
   vi.stubEnv("E2EE_ENABLED", "true");
   db.current.tables.member.rows.push({ id: "m1", userId: A.id, serverId: "s1", role: "OWNER" }, { id: "m2", userId: B.id, serverId: "s1", role: "GUEST" });
   const [one, two] = [A.id, B.id].sort();
@@ -660,6 +661,36 @@ describe("replies, reactions and files in a direct conversation", () => {
     expect(again.container.textContent).toContain(dictionary.en.direct.noSharedServer);
     expect(composer()).toBeNull();
     await again.unmount();
+  });
+
+  it("drops a message a block refused: the conversation can be read again, and the message does not go out when the block ends", async () => {
+    await setUp("alice");
+    await setUp("bob");
+    const alice = await mount("alice");
+    await send("before the block, 3b1a-needle");
+    await settle(sent("3b1a-needle"), "the first message");
+    db.blocked = true;
+    await send("refused, 9d2e-needle");
+    await settle(() => !!rowWith("9d2e-needle")?.querySelector(".message-retry"), "the refused message");
+    expect(rowWith("9d2e-needle")!.querySelector("[role=alert]")!.textContent).toContain("You cannot message this person");
+    await alice.unmount();
+
+    const blocked = await mount("alice", { canSend: false });
+    await settle(() => !!rowWith("3b1a-needle"), "the conversation, read during the block");
+    await blocked.unmount();
+
+    db.blocked = false;
+    // The conversation's own group: the read markers go to the group of the person's own devices
+    const inConversation = () => db.current.tables.e2eeMessage.rows.filter((m) => m.groupId === db.current.tables.e2eeDirect.rows[0].groupId);
+    expect(inConversation()).toHaveLength(1);
+    const after = await mount("alice");
+    await settle(() => !!rowWith("3b1a-needle") && !!composer(), "the conversation, after the block");
+    await send("after the block, 5f7c-needle");
+    await settle(sent("5f7c-needle"), "the message after the block");
+    // One more is stored, the new one: the refused message did not go out before it
+    expect(inConversation()).toHaveLength(2);
+    expect(rowWith("9d2e-needle")).toBeUndefined();
+    await after.unmount();
   });
 
   it("uploads nothing and reacts to nothing when the other person's key has changed", async () => {

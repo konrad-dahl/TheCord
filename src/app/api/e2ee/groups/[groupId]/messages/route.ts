@@ -91,8 +91,6 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     if (!(await liveDevice(user.id, deviceId)) || !(await prisma.e2eeGroupMember.findFirst({ where: { groupId, deviceId } }))) {
       return refuse("That device is not in the group", 403);
     }
-    // A group of a direct conversation takes a message only while the two may message each other (a block ends it)
-    if (!(await mayMessageInGroup(groupId, user.id))) return refuse("You cannot message this person", 403);
     const answerWithStored = async () => {
       const stored = await prisma.e2eeMessage.findFirst({ where: { groupId, clientId } });
       return stored ? NextResponse.json({ id: stored.id, seq: num(stored.seq), epoch: num(stored.epoch), createdAt: stored.createdAt.toISOString() }) : null;
@@ -101,6 +99,8 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     if (again) return again;
 
     // Asked after the look for a stored copy: saying again what was stored while the person could post stores nothing
+    // A group of a direct conversation takes a message only while the two may message each other (a block ends it)
+    if (!(await mayMessageInGroup(groupId, user.id))) return refuse("You cannot message this person", 403);
     if (group.serverId) {
       if (!(await canPost(user.id, group.serverId))) return refuse("You do not have permission to post in this server", 403);
       const timedOut = await timeoutRefusal(user.id, group.serverId);

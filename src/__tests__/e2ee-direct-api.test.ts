@@ -153,6 +153,16 @@ describe("a message", () => {
     expect(db.current.tables.e2eeMessage.rows).toHaveLength(0);
   });
 
+  it("answers with the stored message when one that went out before the block is said again", async () => {
+    const { a, b, groupId } = await pair();
+    await commitAdding("alice", groupId, a.deviceId, 0, b.deviceId);
+    const id = randomUUID();
+    expect((await send("alice", groupId, a.deviceId, 1, id)).status).toBe(201);
+    db.blocked.add([people.alice.id, people.bob.id].sort().join("|"));
+    expect((await send("alice", groupId, a.deviceId, 1, id)).status).toBe(200);
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(1);
+  });
+
   it("leaves no text anywhere the server keeps: the dump holds no word of what was said", async () => {
     const { a, b, groupId } = await pair();
     await commitAdding("alice", groupId, a.deviceId, 0, b.deviceId);

@@ -61,10 +61,13 @@ import ServerChatPage from "@/site/pages/ServerChatPage";
 import { TERMS_VERSION } from "@/lib/terms";
 
 const at = new Date("2026-12-14T10:00:00Z");
-const me = { id: "u-me", clerkId: "user_me", name: "Me Myself", email: "me.myself@example.test", createdAt: at, termsVersion: TERMS_VERSION };
-const alice = { id: "u-alice", name: "Alice Berg", email: "alice.berg@example.test" };
-const bo = { id: "u-bo", name: null, email: "bo.secret@example.test" };
-const ADDRESSES = [me.email, alice.email, bo.email];
+// The address as the row really holds it, which has no business in an answer either
+const sealed = (who: string) => ({ sealedEmail: `v1.sealed-${who}`, emailHash: `hash-${who}` });
+const me = { id: "u-me", clerkId: "user_me", name: "Me Myself", email: "me.myself@example.test", ...sealed("me"), createdAt: at, termsVersion: TERMS_VERSION };
+const alice = { id: "u-alice", name: "Alice Berg", email: "alice.berg@example.test", ...sealed("alice") };
+// Clerk had no name for Bo, so the account was made with the part of the address before the @ (src/lib/auth.ts)
+const bo = { id: "u-bo", name: "bo.secret", email: "bo.secret@example.test", ...sealed("bo") };
+const ADDRESSES = [me, alice, bo].flatMap((person) => [person.email, person.sealedEmail, person.emailHash]);
 
 const memberRow = (id: string, role: MemberRole, user: { id: string; name: string | null; email: string }) => ({
   id,

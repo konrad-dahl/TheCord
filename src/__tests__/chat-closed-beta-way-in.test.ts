@@ -9,7 +9,7 @@ const world = vi.hoisted(() => ({
   signedIn: false,
   factor: true,
   headers: new Headers(),
-  rows: new Map<string, { id: string; clerkId: string; email: string; orphanedAt: Date | null }>(),
+  rows: new Map<string, { id: string; clerkId: string; email: string; sealedEmail: string; orphanedAt: Date | null }>(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({
@@ -61,7 +61,7 @@ beforeEach(() => {
   world.signedIn = false;
   world.factor = true;
   world.rows.clear();
-  world.rows.set("user_1", { id: "u1", clerkId: "user_1", email: "tester@example.se", orphanedAt: null });
+  world.rows.set("user_1", { id: "u1", clerkId: "user_1", email: "tester@example.se", sealedEmail: "tester@example.se", orphanedAt: null });
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -228,7 +228,7 @@ describe("a browser walked through the whole way in, with the closed beta on", (
 
   it("a person Clerk signed in whose address is not a tester's is turned away on the start page after one round, not sent round again", async () => {
     world.signedIn = true;
-    world.rows.set("user_1", { id: "u1", clerkId: "user_1", email: "stranger@example.se", orphanedAt: null });
+    world.rows.set("user_1", { id: "u1", clerkId: "user_1", email: "stranger@example.se", sealedEmail: "stranger@example.se", orphanedAt: null });
     const { visit, cookies } = await browser();
     const { path, last } = await visit(`${CHAT}/servers`);
     expect(path).toEqual([`${CHAT}/servers`, `${CHAT}/chat-start`, `${MAIN}/chat-enter`, `${MAIN}/`]);
@@ -240,7 +240,7 @@ describe("a browser walked through the whole way in, with the closed beta on", (
 describe("the same with TheCord open to everyone", () => {
   beforeEach(() => {
     vi.stubEnv("BETA_CLOSED", "false");
-    world.rows.set("user_1", { id: "u1", clerkId: "user_1", email: "somebody.new@example.se", orphanedAt: null });
+    world.rows.set("user_1", { id: "u1", clerkId: "user_1", email: "somebody.new@example.se", sealedEmail: "somebody.new@example.se", orphanedAt: null });
   });
 
   it("sends a signed-out visitor who opens a chat link to the sign-in, which leads back to that link", async () => {

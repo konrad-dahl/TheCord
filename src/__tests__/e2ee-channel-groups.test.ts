@@ -554,9 +554,13 @@ describe("joining a server: a request, an approval, then a place in the groups",
   it("tells nobody of a device added to a private channel's group, and nothing at all while the switch is off", async () => {
     const heard: DirectEvent[] = [];
     // (the people who set up a device meanwhile are told that a key log changed, which names no group, and the people in a group that it moved)
-    const stop = subscribeUser(id("carol"), (event) => event.type !== "e2ee.keys.changed" && event.type !== "e2ee.epoch" && heard.push(event));
+    // Her own devices' word that they can be added now is kept apart: it holds a device of hers and nothing else
+    const ownReady: DirectEvent[] = [];
+    const stop = subscribeUser(id("carol"), (event) => event.type !== "e2ee.keys.changed" && event.type !== "e2ee.epoch" && (event.type === "e2ee.device.ready" ? ownReady : heard).push(event));
     await groupOf(C1, ["bob", "carol"]);
     expect(heard).toEqual([]);
+    const devicesOfCarol = db.current.tables.e2eeDevice.rows.filter((d) => d.userId === id("carol")).map((d) => d.id);
+    expect(ownReady).toEqual(devicesOfCarol.map((deviceId) => ({ type: "e2ee.device.ready", deviceId })));
 
     const alice = await tab("alice");
     const { groupId } = await alice.createGroup(SERVER);

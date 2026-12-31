@@ -96,6 +96,8 @@ model User {
   // The address is stored sealed, with a keyed hash that finds it, and is read through src/lib/address.ts alone. The column is
   // called email in the database.
   sealedEmail String  @map("email")
+  // A keyed hash of the address in lower case (src/lib/address.ts), which finds a live account by it. Null only on a row whose
+  // address is not sealed yet.
   emailHash   String?
   name    String?
 

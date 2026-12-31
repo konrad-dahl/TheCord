@@ -26,6 +26,11 @@ export const newInviteSchema = z
   })
   .strict();
 
+/** PUT /api/servers/[id]/invite/card: the link that works now, and its card sealed in the browser. */
+export const inviteCardSchema = z
+  .object({ inviteCode: inviteTokenSchema.shape.token, preview: bytesSchema(INVITE_PREVIEW_MAX_BYTES, INVITE_PREVIEW_MIN_BYTES) })
+  .strict();
+
 /** POST /api/servers/[id]/join-requests/[userId] */
 export const joinDecisionSchema = z.object({
   decision: z.enum(["accept", "refuse"], { error: "The decision must be accept or refuse" }),

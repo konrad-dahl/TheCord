@@ -87,10 +87,11 @@ export function createFakeInvites() {
       }),
       create: vi.fn(async ({ data }: { data: Row }) => {
         if (state.invites.some((i) => i.token === data.token)) throw conflict();
-        const row = { id: id("invite"), uses: 0, revokedAt: null, maxUses: null, createdAt: new Date(), ...data };
+        const row = { id: id("invite"), uses: 0, revokedAt: null, maxUses: null, preview: null, createdAt: new Date(), ...data };
         state.invites.push(row);
         return { ...row };
       }),
+      findFirst: vi.fn(async ({ where }: { where: Row }) => state.invites.find((i) => matches(i, where)) ?? null),
       updateMany: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
         const rows = state.invites.filter((i) => matches(i, where));
         for (const row of rows) {
@@ -166,7 +167,7 @@ export function createFakeInvites() {
     },
     /** A link as the owner made it: good for `days` days from the fake clock's now. */
     invite(token: string, serverId: string, over: Row = {}) {
-      state.invites.push({ id: id("invite"), token, serverId, uses: 0, maxUses: null, revokedAt: null, createdAt: new Date(), expiresAt: new Date(Date.now() + 7 * 86_400_000), ...over });
+      state.invites.push({ id: id("invite"), token, serverId, uses: 0, maxUses: null, revokedAt: null, preview: null, createdAt: new Date(), expiresAt: new Date(Date.now() + 7 * 86_400_000), ...over });
     },
   };
 }

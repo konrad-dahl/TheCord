@@ -138,7 +138,7 @@ export async function loadServerPage(user: User, params: ServerPageParams): Prom
     otherMentions: 0,
     rail,
     invite: showInvite
-      ? { code: live?.token ?? null, expiresAt: live?.expiresAt.toISOString() ?? null, maxUses: live?.maxUses ?? null, uses: live?.uses ?? 0 }
+      ? { code: live?.token ?? null, expiresAt: live?.expiresAt.toISOString() ?? null, maxUses: live?.maxUses ?? null, uses: live?.uses ?? 0, ...(live?.preview && { preview: sealedOnWire(live.preview)! }) }
       : null,
     moderates,
     openReports,

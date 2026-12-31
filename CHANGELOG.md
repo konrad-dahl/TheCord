@@ -55,6 +55,8 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- Whoever opens an invite to a server sees the server's name again. The name is encrypted, and the link had not been carrying the key to it, so the page showed a row of letters and digits: the server's internal id. The key is now in the link, after the `#`, which a browser never sends. The first link of a new server gets it by itself, and a link without one says "Encrypted server".
+- A whole invite link can be pasted in the field for joining a server, the key to the name included.
 - Somebody who comes back to a call right after their connection was cut stays in it. Before, the late word that the old connection had ended could take them out of the new one, while the others still saw them in the room.
 - The button that leaves a call can be read: its red words stand on the page's own background and no longer on amber. The ring round whoever speaks keeps clear of the name in the list of channels, and of the ring of the person on the next row.
 - On a phone, somebody who opens the messages for the first time is taken to the recovery key. Before, the list of conversations lay over it.

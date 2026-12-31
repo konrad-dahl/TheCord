@@ -8,6 +8,10 @@ describe("inviteCodeFrom", () => {
     expect(inviteCodeFrom("Hq3ZpL9xWd")).toBe("Hq3ZpL9xWd");
     expect(inviteCodeFrom("  Tn7KbR2mVs \n")).toBe("Tn7KbR2mVs");
     expect(inviteCodeFrom("a_b-c_d-eF")).toBe("a_b-c_d-eF");
+    // a link of a server whose name is sealed goes along whole, the key of its card included
+    const sealed = `Yc5JfA8uQeAbCdEfGhIjKlMn.${"k".repeat(43)}`;
+    expect(inviteCodeFrom(`https://chat.thecord.konradsystems.se/en/invite#${sealed}`)).toBe(sealed);
+    expect(inviteCodeFrom("Yc5JfA8uQeAbCdEfGhIjKlMn.short")).toBeNull();
   });
   it("takes the code out of a full link in either language", () => {
     expect(inviteCodeFrom("https://thecord.konradsystems.se/invite/Hq3ZpL9xWd")).toBe("Hq3ZpL9xWd");

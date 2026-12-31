@@ -22,6 +22,7 @@ vi.mock("@/lib/auth", () => ({
 import { POST as PREVIEW } from "@/app/api/invites/preview/route";
 import { POST as JOIN } from "@/app/api/servers/join/route";
 import { POST as REPLACE } from "@/app/api/servers/[id]/invite/regenerate/route";
+import { PUT as CARD } from "@/app/api/servers/[id]/invite/card/route";
 import { POST as DECIDE } from "@/app/api/servers/[id]/join-requests/[userId]/route";
 import { inviteFragment, newInviteKey, openInviteCard, parseInviteFragment, sealInviteCard } from "@/lib/e2ee/invite";
 import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
@@ -153,6 +154,75 @@ describe("a link while the encryption is on", () => {
     expect(isMember("eve")).toBe(false);
     as("eve");
     expect((await (await JOIN(new NextRequest(url, json("POST", { token })))).json()).outcome).toBe("pending");
+  });
+});
+
+describe("a server whose name is sealed", () => {
+  const ROW_ID = "5e5e5e5e-5555-4555-8555-555555555555";
+  const putCard = (inviteCode: string, preview: Uint8Array) => CARD(new NextRequest(url, json("PUT", { inviteCode, preview: toB64u(preview) })), ctx({ id: "s1" }));
+  beforeEach(() => {
+    vi.stubEnv("E2EE_ENABLED", "true");
+    Object.assign(db.state.servers[0], { name: ROW_ID, nameSealed: new Uint8Array(40) });
+    db.invite("firstLinkOfTheServer1234", "s1");
+  });
+
+  it("never answers with the row's id as a name, on a link that has no card", async () => {
+    const token = "firstLinkOfTheServer1234";
+    const answers: unknown[] = [];
+    const preview = async () => answers.push(await (await PREVIEW(new NextRequest(url, json("POST", { token })))).json());
+    const join = async () => answers.push(await (await JOIN(new NextRequest(url, json("POST", { token })))).json());
+    as("eve");
+    await preview();
+    await join();
+    await preview();
+    await join();
+    db.ban("eve", "s1");
+    await preview();
+    await join();
+    expect(answers).toMatchObject([
+      { state: "ok", serverName: "" },
+      { outcome: "pending", serverName: "" },
+      { state: "pending", serverName: "" },
+      { outcome: "pending", serverName: "" },
+      { state: "banned", serverName: "" },
+      { outcome: "banned", serverName: "" },
+    ]);
+    expect(JSON.stringify(answers)).not.toContain(ROW_ID);
+  });
+
+  it("takes a card for the link it was made with, once, from an owner or a moderator", async () => {
+    const token = "firstLinkOfTheServer1234";
+    const key = newInviteKey();
+    const card = await sealInviteCard(key, { name: "The Reading Room" });
+    as("eve");
+    expect((await putCard(token, card)).status).toBe(403);
+    as("carla");
+    expect(await (await putCard(token, card)).json()).toMatchObject({ inviteCode: token, inviteUses: 0, invitePreview: toB64u(card) });
+    // a second card replaces nothing: the answer is the one that was there first
+    as("alice");
+    const second = await sealInviteCard(newInviteKey(), { name: "Another name" });
+    expect((await (await putCard(token, second)).json()).invitePreview).toBe(toB64u(card));
+
+    as("eve");
+    const seen = await (await PREVIEW(new NextRequest(url, json("POST", { token })))).json();
+    expect(await openInviteCard(key, seen.encryptedPreview)).toEqual({ v: 1, name: "The Reading Room" });
+  });
+
+  it("takes no card for a link that is replaced, expired or another server's, for a readable name, or with the encryption off", async () => {
+    const card = await sealInviteCard(newInviteKey(), { name: "x" });
+    db.addServer("s2", { nameSealed: new Uint8Array(40) });
+    db.invite("linkOfAnotherServer12345", "s2");
+    db.invite("replacedLinkOfServer1234", "s1", { revokedAt: new Date() });
+    db.invite("expiredLinkOfTheServer12", "s1", { expiresAt: new Date(Date.now() - 1000) });
+    as("alice");
+    for (const token of ["linkOfAnotherServer12345", "replacedLinkOfServer1234", "expiredLinkOfTheServer12"]) expect((await putCard(token, card)).status).toBe(404);
+    expect((await putCard("firstLinkOfTheServer1234", new Uint8Array(4))).status).toBe(400);
+    vi.stubEnv("E2EE_ENABLED", "false");
+    expect((await putCard("firstLinkOfTheServer1234", card)).status).toBe(404);
+    vi.stubEnv("E2EE_ENABLED", "true");
+    db.state.servers[0].nameSealed = null;
+    expect((await putCard("firstLinkOfTheServer1234", card)).status).toBe(404);
+    expect(db.state.invites.every((i) => i.preview === null)).toBe(true);
   });
 });
 

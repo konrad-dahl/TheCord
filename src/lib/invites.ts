@@ -3,6 +3,7 @@ import { MemberRole, Prisma, type Invite, type JoinRequestStatus } from "@prisma
 import { prisma } from "./prisma";
 import { getBan } from "./moderation-db";
 import { e2eeEnabled } from "./e2ee-server/flag";
+import { shownName } from "./sealed-names";
 
 /**
  * Invites: a way into a server that expires, can be limited in uses and, on a server that asks for it, lands the person in a
@@ -35,13 +36,16 @@ export interface InviteView {
   inviteExpiresAt: string;
   inviteMaxUses: number | null;
   inviteUses: number;
+  /** The sealed card of the link, base64url, when it has one: from it a device of an owner or a moderator writes the whole link again. */
+  invitePreview?: string;
 }
 
-export const toInviteView = (invite: Pick<Invite, "token" | "expiresAt" | "maxUses" | "uses">): InviteView => ({
+export const toInviteView = (invite: Pick<Invite, "token" | "expiresAt" | "maxUses" | "uses"> & { preview?: Uint8Array | null }): InviteView => ({
   inviteCode: invite.token,
   inviteExpiresAt: invite.expiresAt.toISOString(),
   inviteMaxUses: invite.maxUses,
   inviteUses: invite.uses,
+  ...(invite.preview ? { invitePreview: Buffer.from(invite.preview).toString("base64url") } : {}),
 });
 
 /** The newest invite of a server that still admits people, from the invites a query returned; null when there is none. */
@@ -50,7 +54,7 @@ export function pickLiveInvite<T extends Usable & Pick<Invite, "createdAt">>(inv
 }
 
 /** The link of a server for whoever may share it: the live invite's view, or `inviteCode: null` when none admits anyone now. */
-export function inviteSummary(invites: readonly (Usable & Pick<Invite, "token" | "createdAt">)[] | undefined | null, now: Date = new Date()): InviteView | { inviteCode: null; inviteExpiresAt: null; inviteMaxUses: null; inviteUses: 0 } {
+export function inviteSummary(invites: readonly (Usable & Pick<Invite, "token" | "createdAt"> & { preview?: Uint8Array | null })[] | undefined | null, now: Date = new Date()): InviteView | { inviteCode: null; inviteExpiresAt: null; inviteMaxUses: null; inviteUses: 0 } {
   const live = pickLiveInvite(invites, now);
   return live ? toInviteView(live) : { inviteCode: null, inviteExpiresAt: null, inviteMaxUses: null, inviteUses: 0 };
 }
@@ -100,7 +104,7 @@ async function findInvite(token: string) {
   if (!TOKEN_PATTERN.test(token)) return null;
   return prisma.invite.findUnique({
     where: { token },
-    include: { server: { select: { id: true, name: true, requireApproval: true, _count: { select: { members: true } } } } },
+    include: { server: { select: { id: true, name: true, nameSealed: true, requireApproval: true, _count: { select: { members: true } } } } },
   });
 }
 
@@ -111,9 +115,10 @@ export async function previewInvite(userId: string, token: string): Promise<Invi
   const { server } = invite;
   const member = await prisma.member.findFirst({ where: { userId, serverId: server.id }, select: { id: true } });
   if (member) return { state: "member", serverId: server.id };
-  // A link with a sealed card names the server to nobody who has only the link: the name is in the card, under a key in the fragment
+  // A link with a sealed card names the server to nobody who has only the link: the name is in the card, under a key in the fragment.
+  // A server whose name is sealed holds its row's id as its name, which no answer gives as one (`shownName`), card or no card
   const sealed = e2eeEnabled() && invite.preview !== null && invite.preview !== undefined;
-  const name = sealed ? "" : server.name;
+  const name = sealed ? "" : shownName(server);
   const ban = await getBan(userId, server.id);
   if (ban) return { state: "banned", serverName: name, reason: ban.reason };
   const waiting = await prisma.joinRequest.findUnique({ where: { serverId_userId: { serverId: server.id, userId } }, select: { id: true } });
@@ -141,14 +146,15 @@ export async function redeemInvite(userId: string, token: string): Promise<Invit
   const invite = await findInvite(token);
   if (!invite || !inviteUsable(invite)) return { outcome: "invalid" };
   const { server } = invite;
-  const sealed = e2eeEnabled() && invite.preview !== null && invite.preview !== undefined;
+  // As in the preview: the name of the card, or of a sealed server, is not the server's to give
+  const name = e2eeEnabled() && invite.preview ? "" : shownName(server);
 
   const member = await prisma.member.findFirst({ where: { userId, serverId: server.id }, select: { id: true } });
   if (member) return { outcome: "member", serverId: server.id };
   const ban = await getBan(userId, server.id);
-  if (ban) return { outcome: "banned", serverName: sealed ? "" : server.name, reason: ban.reason };
+  if (ban) return { outcome: "banned", serverName: name, reason: ban.reason };
   const waiting = await prisma.joinRequest.findUnique({ where: { serverId_userId: { serverId: server.id, userId } }, select: { id: true } });
-  if (waiting) return { outcome: "pending", serverName: sealed ? "" : server.name, ...byIdentity() };
+  if (waiting) return { outcome: "pending", serverName: name, ...byIdentity() };
 
   try {
     return await prisma.$transaction(async (tx) => {
@@ -165,7 +171,7 @@ export async function redeemInvite(userId: string, token: string): Promise<Invit
       if (counted.count === 0) return { outcome: "invalid" as const };
       if (server.requireApproval || e2eeEnabled()) {
         await tx.joinRequest.create({ data: { serverId: server.id, userId } });
-        return { outcome: "pending" as const, serverName: sealed ? "" : server.name, ...byIdentity() };
+        return { outcome: "pending" as const, serverName: name, ...byIdentity() };
       }
       await tx.member.create({ data: { userId, serverId: server.id, role: MemberRole.GUEST } });
       return { outcome: "joined" as const, serverId: server.id };
@@ -175,7 +181,7 @@ export async function redeemInvite(userId: string, token: string): Promise<Invit
     // membership or on the request lets one win. The transaction of the other is rolled back, its use with it.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const joined = await prisma.member.findFirst({ where: { userId, serverId: server.id }, select: { id: true } });
-      return joined ? { outcome: "member", serverId: server.id } : { outcome: "pending", serverName: sealed ? "" : server.name, ...byIdentity() };
+      return joined ? { outcome: "member", serverId: server.id } : { outcome: "pending", serverName: name, ...byIdentity() };
     }
     throw error;
   }

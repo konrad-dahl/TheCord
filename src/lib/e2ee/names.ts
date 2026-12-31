@@ -4,6 +4,7 @@ import { decodeBody, encodeBody, openEnvelope, parseBody, ProtocolError, sealEnv
 import { tokenize } from "./dm-search";
 import type { E2eeEngine } from "./engine";
 import { FILE_KEY_BYTES } from "./files";
+import { linkKeyOf, sealLinkCard } from "./invite";
 
 /**
  * The names of a server on end-to-end encryption (D-0417, D-0423; audit 2.2.14 and the cut-over card). The server's name and each
@@ -325,6 +326,28 @@ export class ServerNames {
     if (terms.length === 0) return [];
     const named = await this.channelNames(serverId, channels);
     return named.filter(({ name }) => name !== null && terms.every((t) => tokenize(name.replace(/-/g, " ")).some((w) => w.startsWith(t)))).map(({ channel }) => channel);
+  }
+
+  // ---- the card of an invite link (invite.ts) ----
+
+  /**
+   * A new card for an invite link that names the server, for the routes (`preview`), and the key that goes in the link after the
+   * token; both base64url. Null when this device cannot open the server's name.
+   */
+  async inviteCard(serverId: string, nameSealed: string): Promise<{ preview: string; key: string } | null> {
+    const name = await this.serverName(serverId, nameSealed);
+    if (name === null) return null;
+    const r = await this.read(serverId);
+    const { key, card } = await sealLinkCard(fromB64u(r.keys[String(r.latest)]), serverId, name);
+    return { preview: toB64u(card), key: toB64u(key) };
+  }
+
+  /** The key of a link that has a card, base64url, or null when this device holds no name key the card was made with. */
+  async inviteKey(serverId: string, preview: string): Promise<string | null> {
+    const r = await this.read(serverId);
+    const held = [...Object.values(r.keys).reverse(), ...Object.values(r.other ?? {}).flat()].map(fromB64u);
+    const key = await linkKeyOf(held, serverId, preview);
+    return key && toB64u(key);
   }
 
   // ---- the key between members ----

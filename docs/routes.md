@@ -130,6 +130,7 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | POST | `/api/servers/[id]/e2ee/switch` | Switches the server to end-to-end encryption, once and for good. |
 | PUT | `/api/servers/[id]/icon` | Set the server's icon: the body is the picture itself (png, jpeg, gif or webp, up to 2 MB, found from its bytes). |
 | DELETE | `/api/servers/[id]/icon` | Take the icon away; the server is shown with the first letter of its name again. |
+| PUT | `/api/servers/[id]/invite/card` | Give a link that has no card its card: the server's name, sealed in the browser of an owner or a moderator (src/lib/e2ee/invite.ts). |
 | POST | `/api/servers/[id]/invite/regenerate` | Replace the server's invites with a new one: every invite that still admits people stops working at once (they are marked replaced; the invite page looks the token up on every visit), and the new one expires after `expiresIn` ("1h", "1d", "7d" the default, or "30d") and admits `maxUses` people at most (a whole number, null or left out for no limit). |
 | PUT | `/api/servers/[id]/join-approval` | Turns approval on or off for a server. |
 | GET | `/api/servers/[id]/join-requests` | The people waiting to join a server that asks for approval, oldest first: `{ requests: [{ userId, name, avatarId, requestedAt }], requireApproval }` (the public shape of a person, never an address). |

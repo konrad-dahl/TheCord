@@ -142,6 +142,9 @@ export class E2eeClient {
     serverName: (serverId: string, nameSealed: string | null | undefined) => this.callNames("serverName", serverId, nameSealed) as Promise<string | null>,
     channelNames: <T extends ListedChannel>(serverId: string, channels: T[]) => this.callNames("channelNames", serverId, channels) as Promise<NamedChannel<T>[]>,
     searchChannels: <T extends ListedChannel>(serverId: string, channels: T[], query: string) => this.callNames("searchChannels", serverId, channels, query) as Promise<T[]>,
+    /** The card of an invite link and the key that goes in the link; the name key itself stays in the worker. */
+    inviteCard: (serverId: string, nameSealed: string) => this.callNames("inviteCard", serverId, nameSealed) as Promise<{ preview: string; key: string } | null>,
+    inviteKey: (serverId: string, preview: string) => this.callNames("inviteKey", serverId, preview) as Promise<string | null>,
     publishKey: (groupId: string, serverId: string) => this.callNames("publishKey", groupId, serverId) as Promise<{ version: number }>,
     receiveKeys: (groupId: string, serverId: string, options?: { held?: boolean }) => this.callNames("receiveKeys", groupId, serverId, options) as Promise<{ versions: number[] }>,
   };

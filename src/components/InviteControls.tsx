@@ -1,8 +1,10 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import CopyInviteButton from "@/components/CopyInviteButton";
 import LocalTime from "@/components/LocalTime";
+import { useServerName } from "@/components/chat/SealedNames";
+import { useE2ee } from "@/components/e2ee/E2eeProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import { fetchWithReverification } from "@/lib/reverify-client";
 import { inviteLink } from "@/site/invite";
@@ -13,6 +15,8 @@ export interface InviteState {
   inviteExpiresAt: string | null;
   inviteMaxUses: number | null;
   inviteUses: number;
+  /** The sealed card of the link, when it has one. */
+  invitePreview?: string;
 }
 
 interface InviteControlsProps {
@@ -22,6 +26,10 @@ interface InviteControlsProps {
   expiresAt?: string | null;
   maxUses?: number | null;
   uses?: number;
+  /** The sealed card of the link, when it has one. */
+  preview?: string;
+  /** The server's sealed name (a server on end-to-end encryption): its links carry a card with the name, under a key in the link. */
+  nameSealed?: string | null;
   /** Called with the new link once the server has replaced it, so a list that holds the link can keep it. */
   onChange?: (state: InviteState) => void;
   disabled?: boolean;
@@ -35,10 +43,15 @@ type Expiry = (typeof EXPIRIES)[number];
  * button. New link opens a short form first (how long it works, how many people it admits: a week and no limit when left
  * alone), says that a link that works now stops working, then POSTs /api/servers/[id]/invite/regenerate; the copy button copies the new
  * link from then on. The link's secret is in its fragment, so the address a person shares never carries it in a path.
+ *
+ * On a server whose name is sealed the link is `#<token>.<key>`: the key opens the card the guest reads the name from. The key is kept
+ * nowhere: this device works it out from the card (`client.names.inviteKey`). A link that has no card yet (the one a server is made
+ * with is older than its sealed name) gets one here. A device that cannot open the name shares the link without a key, and the guest
+ * reads a placeholder.
  */
-export default function InviteControls({ serverId, inviteCode, expiresAt = null, maxUses = null, uses = 0, onChange, disabled }: InviteControlsProps) {
+export default function InviteControls({ serverId, inviteCode, expiresAt = null, maxUses = null, uses = 0, preview, nameSealed = null, onChange, disabled }: InviteControlsProps) {
   const { lang, t, err } = useI18n();
-  const [state, setState] = useState<InviteState>({ inviteCode, inviteExpiresAt: expiresAt, inviteMaxUses: maxUses, inviteUses: uses });
+  const [state, setState] = useState<InviteState>({ inviteCode, inviteExpiresAt: expiresAt, inviteMaxUses: maxUses, inviteUses: uses, invitePreview: preview });
   const [confirming, setConfirming] = useState(false);
   const [expiry, setExpiry] = useState<Expiry>("7d");
   const [limit, setLimit] = useState("");
@@ -51,8 +64,48 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
   const [seen, setSeen] = useState(inviteCode);
   if (seen !== inviteCode) {
     setSeen(inviteCode);
-    setState({ inviteCode, inviteExpiresAt: expiresAt, inviteMaxUses: maxUses, inviteUses: uses });
+    setState({ inviteCode, inviteExpiresAt: expiresAt, inviteMaxUses: maxUses, inviteUses: uses, invitePreview: preview });
   }
+
+  const phase = useE2ee();
+  const names = nameSealed && phase?.kind === "open" ? phase.client.names : null;
+  // Changes once the name key has reached a device that was open before it
+  const { locked } = useServerName("", true);
+  // The key of the link by its token: null when this device cannot tell it, and nothing while it is being worked out
+  const [linkKey, setLinkKey] = useState<{ code: string; key: string | null } | null>(null);
+  const { inviteCode: code, invitePreview: card } = state;
+  useEffect(() => {
+    if (!names || !nameSealed || !code) return;
+    let live = true;
+    void (async () => {
+      if (card) return names.inviteKey(serverId, card);
+      const made = await names.inviteCard(serverId, nameSealed);
+      if (!made) return null;
+      const res = await fetch(`/api/servers/${serverId}/invite/card`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ inviteCode: code, preview: made.preview }),
+      });
+      if (!res.ok) return null;
+      // Another device may have been first: the card that is kept is the one that counts
+      const kept = (await res.json()).invitePreview;
+      return kept === made.preview ? made.key : typeof kept === "string" ? names.inviteKey(serverId, kept) : null;
+    })()
+      .catch(() => null)
+      .then((key) => {
+        // A key once found for this link stays: a later try that fails takes nothing away
+        if (live) setLinkKey((held) => (key === null && held?.code === code && held.key ? held : { code, key }));
+      });
+    return () => {
+      live = false;
+    };
+  }, [names, nameSealed, serverId, code, card, locked]);
+
+  const key = linkKey?.code === code ? linkKey?.key : null;
+  const secret = code && key ? `${code}.${key}` : code;
+  // The link is not handed out half made: the button waits for the device, and only for as long as it is at work
+  const making = !!nameSealed && !!code && (phase?.kind === "starting" || (!!names && linkKey?.code !== code));
 
   const limitNumber = limit.trim() === "" ? null : Number(limit);
   const limitValid = limitNumber === null || (Number.isInteger(limitNumber) && limitNumber >= 1 && limitNumber <= 1000);
@@ -64,11 +117,12 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
     setPending(true);
     setError(null);
     try {
+      const made = names && nameSealed ? await names.inviteCard(serverId, nameSealed).catch(() => null) : null;
       const res = await fetchWithReverification(`/api/servers/${serverId}/invite/regenerate`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expiresIn: expiry, maxUses: limitNumber }),
+        body: JSON.stringify({ expiresIn: expiry, maxUses: limitNumber, ...(made && { preview: made.preview }) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || typeof data.inviteCode !== "string") {
@@ -82,7 +136,9 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
         inviteExpiresAt: typeof data.inviteExpiresAt === "string" ? data.inviteExpiresAt : null,
         inviteMaxUses: typeof data.inviteMaxUses === "number" ? data.inviteMaxUses : null,
         inviteUses: typeof data.inviteUses === "number" ? data.inviteUses : 0,
+        ...(typeof data.invitePreview === "string" && { invitePreview: data.invitePreview }),
       };
+      if (made) setLinkKey({ code: data.inviteCode, key: made.key });
       setState(next);
       setConfirming(false);
       setDone(true);
@@ -96,9 +152,9 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
 
   return (
     <>
-      {state.inviteCode ? (
+      {secret ? (
         <>
-          <CopyInviteButton inviteCode={state.inviteCode} disabled={disabled || pending} />
+          <CopyInviteButton inviteCode={secret} disabled={disabled || pending || making} />
           <p className="invite-terms">
             {state.inviteExpiresAt && (
               <>
@@ -171,9 +227,9 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
           </div>
         </div>
       )}
-      {done && state.inviteCode && (
+      {done && secret && (
         <p className="invite-done" role="status">
-          {t.servers.newLinkDone} <code className="invite-done-link">{inviteLink(window.location.origin, lang, state.inviteCode)}</code>
+          {t.servers.newLinkDone} <code className="invite-done-link">{inviteLink(window.location.origin, lang, secret)}</code>
         </p>
       )}
       {error && (

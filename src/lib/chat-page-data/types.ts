@@ -83,7 +83,7 @@ export interface ServerPageOk {
   otherMentions: 0;
   rail: RailEntry[];
   /** Present for an owner or a moderator: the live link, or all null when none admits anyone now. */
-  invite: { code: string | null; expiresAt: string | null; maxUses: number | null; uses: number } | null;
+  invite: { code: string | null; expiresAt: string | null; maxUses: number | null; uses: number; preview?: string } | null;
   moderates: boolean;
   openReports: number;
   /** Who is timed out and until when, for an owner or a moderator. */
@@ -113,6 +113,8 @@ export interface ServerSummary {
   inviteExpiresAt?: string | null;
   inviteMaxUses?: number | null;
   inviteUses?: number;
+  /** The sealed card of the link, when it has one. */
+  invitePreview?: string;
   isRestricted: boolean;
   description?: string | null;
   iconId?: string | null;

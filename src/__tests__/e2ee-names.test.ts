@@ -11,6 +11,7 @@ import { routeFetch } from "./e2ee-route-fetch";
 import { E2eeApi } from "@/lib/e2ee/api";
 import { NameError, ServerNames, openName, sealName, versionOf } from "@/lib/e2ee/names";
 import { fromB64u, toB64u } from "@/lib/e2ee/bytes";
+import { openInviteCard } from "@/lib/e2ee/invite";
 
 const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
 
@@ -244,5 +245,39 @@ describe("what the page may ask of the worker", () => {
     for (const hidden of ["names.read", "names.update", "names.engine", "names.constructor", "names.__proto__"]) {
       expect(await handle({ id: 3, method: hidden as never, args: [] }), hidden).toMatchObject({ ok: false, error: { message: expect.stringMatching(/Unknown method/) } });
     }
+  });
+});
+
+describe("the card of an invite link", () => {
+  it("names the server to whoever has the link, and every device with the name key writes the same link again", async () => {
+    const { groupId, aliceNames, payload } = await owned();
+    const made = (await aliceNames.inviteCard(SERVER, payload.server))!;
+    expect(await openInviteCard(fromB64u(made.key), made.preview)).toEqual({ v: 1, name: "Konrad's secret club" });
+    // the link gives nobody the key of the names, and two links never share a key
+    await expect(openName({ 1: fromB64u(made.key) }, "server", SERVER, fromB64u(payload.server))).rejects.toThrow(NameError);
+    expect((await aliceNames.inviteCard(SERVER, payload.server))!.key).not.toBe(made.key);
+
+    expect(await aliceNames.inviteKey(SERVER, made.preview)).toBe(made.key);
+    const bob = await namesOf("bob");
+    // before the name key has reached a device it can neither make a card nor find a key
+    expect(await bob.inviteCard(SERVER, payload.server)).toBeNull();
+    expect(await bob.inviteKey(SERVER, made.preview)).toBeNull();
+    await admit("bob", groupId, aliceNames);
+    await bob.receiveKeys(groupId, SERVER);
+    expect(await bob.inviteKey(SERVER, made.preview)).toBe(made.key);
+  });
+
+  it("is found again after the name key was replaced, and a card the server changed or took from elsewhere gives no key", async () => {
+    const { aliceNames, payload } = await owned();
+    const made = (await aliceNames.inviteCard(SERVER, payload.server))!;
+    await aliceNames.rotateKey(SERVER);
+    expect(await aliceNames.inviteKey(SERVER, made.preview)).toBe(made.key);
+    for (const at of [3, 20]) {
+      const changed = fromB64u(made.preview).slice();
+      changed[at] ^= 1;
+      expect(await aliceNames.inviteKey(SERVER, toB64u(changed))).toBeNull();
+    }
+    expect(await aliceNames.inviteKey(SERVER, toB64u(new Uint8Array(40)))).toBeNull();
+    expect(await aliceNames.inviteKey(SERVER, "AAAA")).toBeNull();
   });
 });

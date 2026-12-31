@@ -239,12 +239,14 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                             expiresAt={server.inviteExpiresAt ?? null}
                             maxUses={server.inviteMaxUses ?? null}
                             uses={server.inviteUses ?? 0}
+                            preview={server.invitePreview}
+                            nameSealed={server.nameSealed}
                             disabled={busy}
                             onChange={(view) =>
                               setServers((prev) =>
                                 prev.map((s) =>
                                   s.id === server.id
-                                    ? { ...s, inviteCode: view.inviteCode, inviteExpiresAt: view.inviteExpiresAt, inviteMaxUses: view.inviteMaxUses, inviteUses: view.inviteUses }
+                                    ? { ...s, inviteCode: view.inviteCode, inviteExpiresAt: view.inviteExpiresAt, inviteMaxUses: view.inviteMaxUses, inviteUses: view.inviteUses, invitePreview: view.invitePreview }
                                     : s,
                                 ),
                               )

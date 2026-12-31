@@ -6,7 +6,8 @@ import type { Lang } from "../i18n/dictionary";
 import { pathTo } from "./routes";
 
 // Secrets are nanoid over A-Z a-z 0-9 _ - (src/lib/invites.ts); the range takes the codes of the first kind (10) and the new (24).
-const CODE = /^[A-Za-z0-9_-]{6,64}$/;
+// A link of a server whose name is sealed has the key of its card after the secret, `<token>.<key>` (src/lib/e2ee/invite.ts), and both go along.
+const CODE = /^[A-Za-z0-9_-]{6,64}(?:\.[A-Za-z0-9_-]{43})?$/;
 
 /** The secret in a pasted link or code, or null when the text is neither. */
 export function inviteCodeFrom(input: string): string | null {

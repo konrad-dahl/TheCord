@@ -11,9 +11,15 @@ import { fromB64u, toB64u, utf8, text } from "./bytes";
  * The card is AES-256-GCM under the key, with associated data that names this use; the bytes are the 12-byte nonce and the sealed
  * text. The key is made for one link, so a card moved to another link does not open there. The card is sealed before the link
  * exists (the server makes the token and the key is the client's), so the token is not part of what it binds.
+ *
+ * The key of a link is kept nowhere. It is derived (HKDF-SHA256) from the server's name key, which the members' devices hold
+ * (names.ts), with the card's own nonce as the salt and the server's id in the info. So every device of an owner or a moderator can
+ * write the whole link again from the card the server hands back, and the link gives nobody the name key. Whoever holds the name key
+ * can open the card, and they can read the name already.
  */
 
 const DOMAIN = "thecord/invite-preview/v1";
+const KEY_DOMAIN = "thecord/invite-link-key/v1";
 const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
 
@@ -46,8 +52,11 @@ export function newInviteKey(): Uint8Array {
 }
 
 /** Seals the card of the invite with the key. Send the result as `preview` in the body of `POST /api/servers/[id]/invite/regenerate`. */
-export async function sealInviteCard(key: Uint8Array, card: Omit<InviteCard, "v">): Promise<Uint8Array> {
-  const nonce = globalThis.crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
+export async function sealInviteCard(
+  key: Uint8Array,
+  card: Omit<InviteCard, "v">,
+  nonce: Uint8Array = globalThis.crypto.getRandomValues(new Uint8Array(NONCE_BYTES)),
+): Promise<Uint8Array> {
   const sealed = new Uint8Array(await subtle().encrypt({ name: "AES-GCM", iv: nonce as BufferSource, additionalData: aad() }, await aesKey(key, "encrypt"), utf8(JSON.stringify({ v: 1, name: card.name })) as BufferSource));
   const out = new Uint8Array(nonce.length + sealed.length);
   out.set(nonce);
@@ -67,6 +76,34 @@ export async function openInviteCard(key: Uint8Array, encryptedPreview: string):
   const card = JSON.parse(text(new Uint8Array(plain))) as Partial<InviteCard>;
   if (card.v !== 1 || typeof card.name !== "string") throw new Error("The card of the invite is not one this version reads");
   return { v: 1, name: card.name };
+}
+
+/** The key of the link whose card starts with this nonce, from a name key of the server. */
+async function linkKey(nameKey: Uint8Array, serverId: string, nonce: Uint8Array): Promise<Uint8Array> {
+  const base = await subtle().importKey("raw", nameKey as BufferSource, "HKDF", false, ["deriveBits"]);
+  const info = utf8(`${KEY_DOMAIN}|${serverId}`) as BufferSource;
+  return new Uint8Array(await subtle().deriveBits({ name: "HKDF", hash: "SHA-256", salt: nonce as BufferSource, info }, base, KEY_BYTES * 8));
+}
+
+/** A new card for a link of this server, and the key that opens it. */
+export async function sealLinkCard(nameKey: Uint8Array, serverId: string, name: string): Promise<{ key: Uint8Array; card: Uint8Array }> {
+  const nonce = globalThis.crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
+  const key = await linkKey(nameKey, serverId, nonce);
+  return { key, card: await sealInviteCard(key, { name }, nonce) };
+}
+
+/** The key of a link from its card (base64url), or null when none of these name keys made it: a card the server swapped opens under none. */
+export async function linkKeyOf(nameKeys: Uint8Array[], serverId: string, encryptedPreview: string): Promise<Uint8Array | null> {
+  for (const nameKey of nameKeys) {
+    try {
+      const key = await linkKey(nameKey, serverId, fromB64u(encryptedPreview).slice(0, NONCE_BYTES));
+      await openInviteCard(key, encryptedPreview);
+      return key;
+    } catch {
+      // Sealed under another key
+    }
+  }
+  return null;
 }
 
 /** The fragment of the link, without the `#`: `<token>.<key>`. */

@@ -6,6 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import InviteControls from "@/components/InviteControls";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { bodyOf } from "./compiled-css";
+import type { E2eePhase } from "@/components/e2ee/E2eeProvider";
+
+const device = vi.hoisted(() => ({ phase: null as unknown }));
+vi.mock("@/components/e2ee/E2eeProvider", () => ({ useE2ee: () => device.phase as E2eePhase | null }));
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -19,6 +23,7 @@ beforeEach(() => {
   root = createRoot(container);
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
+  device.phase = null;
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -168,5 +173,82 @@ describe("New link", () => {
     await click(button("Ny länk"));
     expect(container.querySelector(".invite-confirm-text")).not.toBeNull();
     expect(button("Byt länk")).toBeDefined();
+  });
+});
+
+describe("the link of a server whose name is sealed", () => {
+  const KEY = "k".repeat(43);
+  const names = { inviteKey: vi.fn(), inviteCard: vi.fn() };
+  const written = vi.fn<(text: string) => Promise<void>>();
+  const reply = (body: unknown, ok = true) => ({ ok, json: async () => body });
+  const showSealed = async (props: { inviteCode?: string; preview?: string } = {}) =>
+    act(async () => {
+      root.render(
+        <I18nProvider lang="en">
+          <InviteControls serverId="srv-1" inviteCode="oldcode" nameSealed="sealed-name" {...props} />
+        </I18nProvider>,
+      );
+    });
+  const copied = async () => {
+    await click(button("Copy invite link"));
+    return written.mock.lastCall?.[0];
+  };
+  beforeEach(() => {
+    for (const mock of [names.inviteKey, names.inviteCard, written]) mock.mockReset();
+    written.mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText: written } });
+    device.phase = { kind: "open", client: { names } };
+  });
+
+  it("is copied with the key this device worked out from its card, and writes nothing to the server", async () => {
+    names.inviteKey.mockResolvedValue(KEY);
+    await showSealed({ preview: "card" });
+    expect(await copied()).toBe(`${window.location.origin}/en/invite#oldcode.${KEY}`);
+    expect(names.inviteKey).toHaveBeenCalledWith("srv-1", "card");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("gets its card here when it has none, and the key stays on the device", async () => {
+    names.inviteCard.mockResolvedValue({ preview: "made", key: KEY });
+    fetchMock.mockResolvedValue(reply({ inviteCode: "oldcode", invitePreview: "made" }));
+    await showSealed();
+    const [address, init] = fetchMock.mock.calls[0];
+    expect([address, init.method, JSON.parse(init.body)]).toEqual(["/api/servers/srv-1/invite/card", "PUT", { inviteCode: "oldcode", preview: "made" }]);
+    expect(await copied()).toContain(`#oldcode.${KEY}`);
+    expect(JSON.stringify(fetchMock.mock.calls)).not.toContain(KEY);
+  });
+
+  it("takes the key of the card another device put there first", async () => {
+    names.inviteCard.mockResolvedValue({ preview: "made", key: "m".repeat(43) });
+    names.inviteKey.mockResolvedValue(KEY);
+    fetchMock.mockResolvedValue(reply({ inviteCode: "oldcode", invitePreview: "theirs" }));
+    await showSealed();
+    expect(names.inviteKey).toHaveBeenCalledWith("srv-1", "theirs");
+    expect(await copied()).toContain(`#oldcode.${KEY}`);
+  });
+
+  it("waits for a device that is starting, and shares the link without a key when the device cannot open the name", async () => {
+    device.phase = { kind: "starting" };
+    await showSealed();
+    expect(button("Copy invite link").disabled).toBe(true);
+    device.phase = { kind: "failed", error: new Error("no storage") };
+    await showSealed();
+    expect(button("Copy invite link").disabled).toBe(false);
+    device.phase = { kind: "open", client: { names } };
+    names.inviteCard.mockResolvedValue(null);
+    await showSealed();
+    expect(await copied()).toMatch(/#oldcode$/);
+  });
+
+  it("makes a new link with a card, and shows and copies it whole", async () => {
+    names.inviteKey.mockResolvedValue(KEY);
+    names.inviteCard.mockResolvedValue({ preview: "made", key: KEY });
+    await showSealed({ preview: "card" });
+    fetchMock.mockResolvedValue(reply({ inviteCode: "newcode", inviteUses: 0, invitePreview: "made" }));
+    await click(button("New link"));
+    await click(button("Replace link"));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ expiresIn: "7d", maxUses: null, preview: "made" });
+    expect(container.querySelector(".invite-done-link")?.textContent).toMatch(new RegExp(`#newcode\\.${KEY}$`));
+    expect(await copied()).toContain(`#newcode.${KEY}`);
   });
 });

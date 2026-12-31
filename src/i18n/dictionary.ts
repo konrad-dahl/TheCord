@@ -1366,7 +1366,7 @@ const en = {
     closedFailed: "Could not change the setting. Try again.",
     serversTitle: "What you hear per server",
     serversText:
-      "Choose, for each server, whether it counts every message, only the ones that mention you or answer you, or nothing at all. A channel can have its own choice in its menu. Direct messages belong to no server and notify whenever notifications are on. The choices are saved on your account, so they follow you to every device and browser.",
+      "Choose, for each server, whether it counts every message, only the ones that mention you or answer you, or nothing at all. A channel can have its own choice in its menu. Direct messages belong to no server and notify you whenever alerts are on in this browser. The choices are saved on your account, so they follow you to every device and browser.",
     noServers: "You are not in any server yet.",
     serverGroup: (name: string) => `Notifications for ${name}`,
     levels: { ALL: "All messages", MENTIONS: "Mentions only", MUTED: "Muted" },
@@ -2551,7 +2551,7 @@ const sv: Dict = {
     closedFailed: "Det gick inte att ändra inställningen. Försök igen.",
     serversTitle: "Vad du hör per server",
     serversText:
-      "Välj för varje server om den räknar alla meddelanden, bara de som nämner dig eller svarar dig, eller ingenting alls. En kanal kan ha ett eget val i sin meny. Direktmeddelanden hör inte till någon server och ger avisering så länge aviseringar är på. Valen sparas på ditt konto, så de följer med dig till varje enhet och webbläsare.",
+      "Välj för varje server om den räknar alla meddelanden, bara de som nämner dig eller svarar dig, eller ingenting alls. En kanal kan ha ett eget val i sin meny. Direktmeddelanden hör inte till någon server och ger avisering så länge aviseringar är på i den här webbläsaren. Valen sparas på ditt konto, så de följer med dig till varje enhet och webbläsare.",
     noServers: "Du är inte med i någon server än.",
     serverGroup: (name: string) => `Aviseringar för ${name}`,
     levels: { ALL: "Alla meddelanden", MENTIONS: "Bara omnämnanden", MUTED: "Tystad" },

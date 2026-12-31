@@ -184,6 +184,9 @@ export default function EncryptedDirectWorkspace({
       } else if (signal.type === "e2ee.message") {
         // The group's number says something was stored; the open conversation's pane reads it, and everything else is a list update
         void client.dm.receiveMarkers().catch(() => undefined).then(markHistoryRead).then(refreshList);
+      } else if (signal.type === "e2ee.device.ready") {
+        // The look right after an approval can come before the new device has registered: this is when it can be added
+        void client.dm.syncDevices().catch(() => undefined).then(refreshList);
       }
     });
   }, [client, ready, direct, refreshList, markHistoryRead]);

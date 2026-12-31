@@ -383,6 +383,17 @@ describe("groups, commits and the epoch compare-and-swap", () => {
     expect(heard.dave).toEqual([]);
   });
 
+  it("tells the person, and nobody else, when a device of theirs can be added to groups: at its first key packages and not at a refill", async () => {
+    const b = await register("bob");
+    const heard: Record<string, DirectEvent[]> = { alice: [], bob: [] };
+    const stops = (["alice", "bob"] as const).map((who) => subscribeUser(people[who].id, (event) => heard[who].push(event)));
+    expect((await publish("bob", b, 2)).status).toBe(201);
+    expect((await publish("bob", b, 2)).status).toBe(201);
+    stops.forEach((stop) => stop());
+    expect(heard.bob).toEqual([{ type: "e2ee.device.ready", deviceId: b.deviceId }]);
+    expect(heard.alice).toEqual([]);
+  });
+
   it("decides who may read a group with one query", async () => {
     const { groupId } = await pair();
     const real = db.current.prisma;

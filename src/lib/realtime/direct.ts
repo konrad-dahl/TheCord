@@ -19,6 +19,8 @@ export type DirectEvent =
   | { type: "e2ee.enrolment.requested"; id: string }
   /** A device approved the request: the device that made it fetches the answer. */
   | { type: "e2ee.enrolment.approved"; id: string }
+  /** A device of this person published its first key packages: their other devices can now add it to the groups they are in. */
+  | { type: "e2ee.device.ready"; deviceId: string }
   /**
    * A message was stored in an encrypted group the person has a device in: the group, the message's number, the epoch it was
    * encrypted in and the ciphertext, as `GET .../messages` would answer them, so a device that is up to date takes it in with no

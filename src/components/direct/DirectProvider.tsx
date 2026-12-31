@@ -42,6 +42,7 @@ const EVENT_TYPES = [
   "e2ee.keys.changed",
   "e2ee.enrolment.requested",
   "e2ee.enrolment.approved",
+  "e2ee.device.ready",
   // A server's group: a device asked to join it (an owner's or a moderator's device admits it), a member was approved to join the
   // server, and someone's devices are owed a removal. Content-free too: a group or a server id.
   "e2ee.join.requested",

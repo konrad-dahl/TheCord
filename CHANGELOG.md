@@ -56,6 +56,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 ### Fixed
 
 - On a phone, somebody who opens the messages for the first time is taken to the recovery key. Before, the list of conversations lay over it.
+- A new device that was slow to register after its approval is added to the conversations as soon as it is ready. Before, it could stay outside them until the messages were opened again on a device already in use.
 - The sections of a server's settings and of the page on how the chat's code is checked have space between them. Before, their frames touched.
 - An owner who makes the first invite link is no longer asked to replace one that does not exist, and the Swedish words in the field for the number of people are shown whole.
 - On a phone the chat is as wide as the screen. Before, a conversation of short messages left an empty strip at its right edge.

@@ -127,6 +127,9 @@ const listRow = (person: Who): ConversationSummary => {
   };
 };
 
+/** Set by a test: a device that registers waits for this, as one on a slow connection does. */
+let registration: Promise<void> | null = null;
+
 async function engineFor(person: Who, browser: Browser): Promise<E2eeEngine> {
   return Engine.create({
     enabled: true,
@@ -135,7 +138,10 @@ async function engineFor(person: Who, browser: Browser): Promise<E2eeEngine> {
     store: browser.store,
     vault: new Vault(browser.keys),
     locks: browser.locks,
-    api: new E2eeApi(routeFetch(person)),
+    api: new E2eeApi(async (url, init) => {
+      if (init?.method === "POST" && url === "/api/e2ee/devices") await registration;
+      return routeFetch(person)(url, init);
+    }),
   });
 }
 
@@ -256,6 +262,7 @@ beforeEach(({ signal }) => {
   const [one, two] = [A.id, B.id].sort();
   db.current.tables.conversation.rows.push({ id: CONVERSATION, userOneId: one, userTwoId: two });
   browsers.clear();
+  registration = null;
   plaintext.requests = [];
   vi.stubGlobal("EventSource", BusEventSource);
   vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => pageFetch(who)(input, init));
@@ -628,8 +635,11 @@ describe("the history of a person's own devices, from the Encryption block", () 
   const feed = () => document.querySelector(".chat-feed")?.textContent ?? "";
   const s = dictionary.en.e2ee;
 
-  /** Alice has a first device with one message in the conversation, and a second browser of hers is added through the screens. */
-  async function aliceWithTwoScreens() {
+  /**
+   * Alice has a first device with one message in the conversation, and a second browser of hers is added through the screens. With
+   * `late` the new device registers only after the first one has looked for it and found nothing to add.
+   */
+  async function aliceWithTwoScreens({ late = false } = {}) {
     await setUp("alice");
     await setUp("bob");
     const writer = await mount("alice");
@@ -647,7 +657,17 @@ describe("the history of a person's own devices, from the Encryption block", () 
     const code = second.container.querySelector(".e2ee-digits code")!.textContent!;
     await settle(() => /1 device is waiting/.test(first.container.textContent ?? ""), "the waiting request");
     await typeInto(first.container.querySelector<HTMLInputElement>(".direct-encryption input[type=text]")!, code);
+    let register = () => {};
+    if (late) registration = new Promise((resolve) => (register = resolve));
+    const listed = () => plaintext.requests.filter((r) => r === "GET /api/conversations").length;
+    const before = listed();
     await click([...first.container.querySelectorAll("button")].find((b) => b.textContent === s.approveButton));
+    if (late) {
+      // The first device reads its list again once it has looked for devices to add
+      await settle(() => listed() > before, "the first device's look for the new one");
+      expect(db.current.tables.e2eeDevice.rows.filter((d) => d.userId === A.id)).toHaveLength(1);
+      register();
+    }
     await settle(() => !second.container.querySelector(".e2ee-new-device"), "the new device ready");
     // The new device is ready once it is approved, but the first device adds it to its groups (its own and the conversation's) a moment
     // later, and asking for the history before that is refused. Wait until the server lists the new device in every group the first is in.
@@ -705,6 +725,13 @@ describe("the history of a person's own devices, from the Encryption block", () 
     await settle(() => /8e51-needle/.test(feed()), "the old message on the new device");
     expect(db.current.dump()).not.toContain("8e51-needle");
     await phone.unmount();
+  });
+
+  it("adds a new device that was slow to register to the groups of the first, with no page opened again", async () => {
+    // Reaching the end is the proof: the last step waits until the new device is in every group the first one is in
+    const { first, second } = await aliceWithTwoScreens({ late: true });
+    await first.unmount();
+    await second.unmount();
   });
 
   it("says so in Swedish, and where the code is typed", async () => {

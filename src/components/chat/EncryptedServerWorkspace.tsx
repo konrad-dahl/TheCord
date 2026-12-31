@@ -661,6 +661,9 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
         }
       } else if (signal.type === "e2ee.keys.changed") {
         void serial(() => client.forgetKeys(signal.userId)).then(() => tellVoice({ type: "changed" }), () => undefined);
+      } else if (signal.type === "e2ee.device.ready") {
+        // A new device of this person, approved on another page or device, can be added to their conversations now
+        void serial(() => client.dm.syncDevices().catch(() => undefined));
       } else if (signal.type === "e2ee.join.requested") {
         if (signal.groupId === groupId.current) admit();
       } else if (signal.type === "e2ee.group.restarted") {

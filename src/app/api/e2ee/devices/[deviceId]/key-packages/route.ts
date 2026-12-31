@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { withStorableParams } from "@/lib/path-params";
 import { readJson } from "@/lib/read-body";
 import { guardMutation } from "@/lib/same-origin";
+import { publishToUsers } from "@/lib/realtime/direct";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { uploadKeyPackagesSchema } from "@/lib/e2ee-server/schemas";
 import { KEY_PACKAGE_MAX_LIFETIME_MS, MAX_UNCLAIMED_KEY_PACKAGES, REGISTER_RATE } from "@/lib/e2ee-server/limits";
@@ -45,6 +46,7 @@ export const GET = withStorableParams(async function GET(_req: NextRequest, cont
  * Publishes key packages of the caller's device. A package with `lastResort` replaces the device's earlier last resort one
  * (at most one in an upload). Each must expire in the future and within KEY_PACKAGE_MAX_LIFETIME_MS, and a device holds at most
  * MAX_UNCLAIMED_KEY_PACKAGES unclaimed. A `ref` that is already stored answers 409 and nothing is stored.
+ * A device that had none, a new one above all, can be added to groups from now on: the person's devices are told (`e2ee.device.ready`).
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -71,11 +73,13 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     }
     if (new Set(packages.map((p) => p.ref.toString("base64url"))).size !== packages.length) return refuse("Two key packages have the same ref", 400);
 
+    let first = false;
     try {
       await prisma.$transaction(async (tx) => {
         const replacing = packages.some((p) => p.lastResort);
         if (replacing) await tx.e2eeKeyPackage.deleteMany({ where: { deviceId, lastResort: true } });
         const held = await tx.e2eeKeyPackage.count({ where: { deviceId, claimedAt: null } });
+        first = held === 0;
         if (held + packages.length > MAX_UNCLAIMED_KEY_PACKAGES) {
           throw new Refused(refuse(`A device holds at most ${MAX_UNCLAIMED_KEY_PACKAGES} key packages that nobody has claimed`, 409));
         }
@@ -88,6 +92,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
       if (isUniqueViolation(error)) return refuse("A key package with that ref is already stored", 409);
       throw error;
     }
+    if (first) publishToUsers([user.id], { type: "e2ee.device.ready", deviceId });
     return NextResponse.json({ stored: packages.length }, { status: 201 });
   } catch (error) {
     return serverError("POST /api/e2ee/devices/[deviceId]/key-packages", error);

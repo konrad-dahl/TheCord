@@ -101,7 +101,7 @@ export default function ServerRail({
                 onClick={(event) => onTap(event, active)}
                 title={server.name}
               >
-                <Avatar className="rail-icon" name={shown.locked ? "" : server.name} locked={shown.locked} pictureId={server.iconId ?? null} />
+                <Avatar className="rail-icon" tintId={server.id} name={shown.locked ? "" : server.name} locked={shown.locked} pictureId={server.iconId ?? null} />
                 <span className="sr-only">{server.name}</span>
                 {waiting[server.id] > 0 && (
                   <>

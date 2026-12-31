@@ -5,7 +5,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClientMessage } from "@/components/chat/ChatContainer";
 import MessageList from "@/components/chat/MessageList";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 
@@ -73,9 +72,7 @@ async function render(lang: Lang) {
   await act(async () =>
     root.render(
       <I18nProvider lang={lang}>
-        <DebugProvider>
           <Harness />
-        </DebugProvider>
       </I18nProvider>,
     ),
   );

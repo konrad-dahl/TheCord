@@ -86,7 +86,7 @@ export default function JoinApproval({ serverId, requireApproval, pending }: { s
         <ul className="join-requests" aria-label={s.approvalList}>
           {waiting.map((person) => (
             <li key={person.userId} className="join-request">
-              <Avatar className="avatar avatar-sm bg-tertiary" name={person.name} pictureId={person.avatarId} />
+              <Avatar className="avatar avatar-sm" name={person.name} tintId={person.userId} pictureId={person.avatarId} />
               <p className="join-request-name">
                 {person.name} <span className="blocked-meta"><LocalTime iso={person.requestedAt} /></span>
               </p>

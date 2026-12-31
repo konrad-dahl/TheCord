@@ -6,7 +6,6 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClientMessage } from "@/components/chat/ChatContainer";
 import MessageList from "@/components/chat/MessageList";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 
@@ -67,9 +66,7 @@ async function render(lang: Lang) {
   await act(async () =>
     root.render(
       <I18nProvider lang={lang}>
-        <DebugProvider>
           <Harness />
-        </DebugProvider>
       </I18nProvider>,
     ),
   );
@@ -91,7 +88,7 @@ afterEach(async () => {
 });
 
 const row = (id: string) => container.querySelector<HTMLElement>(`[data-message-id="${id}"]`)!;
-const shape = (el: Element) => [...el.querySelectorAll(".message-avatar, .message-author, .message-timestamp")].map((n) => n.className);
+const shape = (el: Element) => [...el.querySelectorAll(".message-avatar, .message-author, .message-timestamp")].map((n) => n.className.replace(/ tint-\d+/, "")); // the colour is the person's own
 
 describe("own and other messages", () => {
   it("share the structure of avatar, name and time, and own gets the tag in English", async () => {

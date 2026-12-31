@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
 
 /**
@@ -37,19 +38,29 @@ export default function RecoveryKeySetup({ recoveryKey, onConfirm, error }: { re
 
   return (
     <div className="factor-block e2ee-recovery">
+      <span className="state-icon" aria-hidden="true">
+        <Icon name="key" size={28} />
+      </span>
       <h3 className="settings-subheading">{s.recoveryTitle}</h3>
       <p className="settings-lead">{s.recoveryLead}</p>
+      <div className="recovery-key">
+        <div className="recovery-key-head">
+          <span id={`${id}-label`}>{s.recoveryKeyLabel}</span>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={copy}>
+            {copied && <Icon name="check" />}
+            {copied ? s.recoveryCopied : s.recoveryCopy}
+          </button>
+        </div>
+        {/* In its groups of five, so that nobody loses the place when it is written down; as text it is the key and nothing else */}
+        <code aria-labelledby={`${id}-label`}>
+          {recoveryKey.split(/(?<=-)/).map((group, index) => (
+            <span key={index}>{group}</span>
+          ))}
+        </code>
+      </div>
       <p className="e2ee-warning" role="note">
         {s.recoveryWarning}
       </p>
-      <p className="factor-key">
-        <span id={`${id}-label`}>{s.recoveryKeyLabel}</span> <code aria-labelledby={`${id}-label`}>{recoveryKey}</code>
-      </p>
-      <div className="factor-actions">
-        <button type="button" className="btn btn-secondary btn-sm" onClick={copy}>
-          {copied ? s.recoveryCopied : s.recoveryCopy}
-        </button>
-      </div>
       <label className="e2ee-ack" htmlFor={`${id}-ack`}>
         <input id={`${id}-ack`} type="checkbox" checked={acknowledged} onChange={(event) => setAcknowledged(event.target.checked)} aria-describedby={asked && !acknowledged ? `${id}-need` : undefined} />
         <span>{s.recoveryAck}</span>
@@ -64,7 +75,7 @@ export default function RecoveryKeySetup({ recoveryKey, onConfirm, error }: { re
           {error}
         </p>
       )}
-      <button type="button" className="btn btn-sm" onClick={confirm} disabled={busy} aria-disabled={!acknowledged}>
+      <button type="button" className="btn" onClick={confirm} disabled={busy} aria-disabled={!acknowledged}>
         {busy ? s.recoveryWorking : s.recoveryConfirm}
       </button>
     </div>

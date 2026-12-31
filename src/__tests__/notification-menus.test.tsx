@@ -8,7 +8,6 @@ import DirectProvider from "@/components/direct/DirectProvider";
 import ChannelList from "@/components/chat/ChannelList";
 import ServerNotificationButton from "@/components/notifications/ServerNotificationButton";
 import { ServerNotificationsProvider, useServerNotificationState } from "@/components/notifications/ServerNotifications";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import type { ServerSettings } from "@/lib/notification-levels";
@@ -71,9 +70,7 @@ describe("the notification menus", () => {
     await act(async () =>
       root.render(
         <I18nProvider lang={lang}>
-          <DebugProvider>
             <Harness initial={initial} unread={unread} onChanged={onChanged} />
-          </DebugProvider>
         </I18nProvider>,
       ),
     );
@@ -240,9 +237,7 @@ describe("the notification menus", () => {
         root.render(
           <I18nProvider lang="en">
             <DirectProvider>
-              <DebugProvider>
                 <Harness initial={held} onChanged={onChanged} />
-              </DebugProvider>
             </DirectProvider>
           </I18nProvider>,
         ),

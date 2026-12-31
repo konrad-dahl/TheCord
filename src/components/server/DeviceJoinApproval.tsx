@@ -133,7 +133,7 @@ function Waiting({ serverId, sealed, pending }: { serverId: string; sealed: bool
             {waiting.map((person) => {
               const applicant = (!unavailable && applicants?.find((a) => a.userId === person.userId)) || null;
               return (
-                <ApplicantRow key={person.userId} name={person.name} avatarId={person.avatarId} meta={<LocalTime iso={person.requestedAt} />} applicant={applicant} busy={busy} onLetIn={() => void letIn(person, applicant!)}>
+                <ApplicantRow key={person.userId} userId={person.userId} name={person.name} avatarId={person.avatarId} meta={<LocalTime iso={person.requestedAt} />} applicant={applicant} busy={busy} onLetIn={() => void letIn(person, applicant!)}>
                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => void refuse(person)} disabled={busy || phase?.kind === "starting"} aria-label={`${s.approvalRefuse} ${person.name}`}>
                     {s.approvalRefuse}
                   </button>

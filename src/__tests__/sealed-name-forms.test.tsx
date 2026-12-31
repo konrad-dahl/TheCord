@@ -6,7 +6,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ChannelList from "@/components/chat/ChannelList";
 import ServerRenameForm from "@/components/settings/ServerRenameForm";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
 import { renewServerNames } from "@/lib/server-names";
@@ -57,9 +56,7 @@ async function list(sealName: (id: string, name: string) => Promise<string>) {
   await act(async () =>
     root.render(
       <I18nProvider lang="en">
-        <DebugProvider>
           <ChannelList serverId="s1" channels={channels} activeId="c1" isOwner onChange={vi.fn()} sealName={sealName} />
-        </DebugProvider>
       </I18nProvider>,
     ),
   );

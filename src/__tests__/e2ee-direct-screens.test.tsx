@@ -18,7 +18,6 @@ import DirectProvider from "@/components/direct/DirectProvider";
 import EncryptedDirectWorkspace from "@/components/direct/EncryptedDirectWorkspace";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
 import type { ConversationSummary } from "@/lib/direct";
@@ -195,7 +194,6 @@ async function mount(person: Who, options: { browser?: string; active?: boolean;
   await act(async () =>
     root.render(
       <I18nProvider lang={options.lang ?? "en"}>
-        <DebugProvider>
           <BlocksProvider initial={[]}>
             <DirectProvider>
               <E2eeProvider enabled profile={people[person].id} open={openDevice(person, browser)}>
@@ -205,7 +203,6 @@ async function mount(person: Who, options: { browser?: string; active?: boolean;
               </E2eeProvider>
             </DirectProvider>
           </BlocksProvider>
-        </DebugProvider>
       </I18nProvider>,
     ),
   );
@@ -318,7 +315,6 @@ describe("two people exchange direct messages through the mounted screens", () =
     const alice = await mount("alice");
     await settle(() => !!composer(), "Alice's composer");
     expect(text()).toContain(dictionary.en.direct.sealedNote);
-    expect(document.querySelector(".message-input-hint")?.textContent).toBe(dictionary.en.direct.sealedHint);
     expect(document.querySelector(".composer-attach")).not.toBeNull();
     await send("hello Bob, the secret is 7f3a-needle");
     await settle(() => /7f3a-needle/.test(document.querySelector(".chat-feed")?.textContent ?? ""), "Alice's own message in her list");

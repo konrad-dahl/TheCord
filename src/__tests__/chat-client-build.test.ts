@@ -44,9 +44,12 @@ describe("the chat client build", () => {
   it("writes a shell with no inline script, a hash on every file it loads, and noindex", () => {
     const shell = readFileSync(path.join(first, "chat-shell.html"), "utf8");
     const scripts = [...shell.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)];
-    expect(scripts).toHaveLength(1);
-    expect(scripts[0][0]).toMatch(/^<script type="module" src="\/chat-app\/assets\/[^"]+\.js" integrity="sha384-[^"]+" crossorigin="anonymous"><\/script>$/);
-    expect(scripts[0][1]).toBe("");
+    // First the choice of light or dark, before anything is drawn, then the app
+    expect(scripts).toHaveLength(2);
+    expect(scripts[0][0]).toMatch(/^<script src="\/chat-app\/assets\/theme-[0-9a-f]{8}\.js" integrity="sha384-[^"]+" crossorigin="anonymous"><\/script>$/);
+    expect(shell.indexOf(scripts[0][0])).toBeLessThan(shell.indexOf("<body"));
+    expect(scripts[1][0]).toMatch(/^<script type="module" src="\/chat-app\/assets\/[^"]+\.js" integrity="sha384-[^"]+" crossorigin="anonymous"><\/script>$/);
+    for (const [, inline] of scripts) expect(inline).toBe("");
     expect(shell).not.toMatch(/\son[a-z]+=|javascript:|<style/i);
     expect(shell).toMatch(/<meta name="robots" content="noindex, nofollow">/);
     expect(shell).toMatch(/<noscript>[\s\S]+<\/noscript>/);

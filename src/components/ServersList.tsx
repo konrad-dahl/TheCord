@@ -137,6 +137,9 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
 
           <div className="start-grid">
             <section className="start-card" aria-labelledby="start-create">
+              <span className="state-icon" aria-hidden="true">
+                <Icon name="plus" size={28} />
+              </span>
               <h2 id="start-create" className="start-title">{t.servers.startTitle}</h2>
               <p className="start-text">{t.servers.startText}</p>
               <button className="btn" onClick={() => setDialog("create")} disabled={working}>
@@ -144,6 +147,9 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
               </button>
             </section>
             <section className="start-card" aria-labelledby="start-join">
+              <span className="state-icon is-tinted tint-6" aria-hidden="true">
+                <Icon name="link" size={28} />
+              </span>
               <h2 id="start-join" className="start-title">{t.servers.joinTitle}</h2>
               <p className="start-text">{t.servers.joinText}</p>
               <JoinInvite quiet />
@@ -185,7 +191,8 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
               return (
                 <li key={server.id} className="server-row">
                   <Avatar
-                    className={`server-mark server-mark-${server.role.toLowerCase()}`}
+                    className="server-mark"
+                    tintId={server.id}
                     name={shown.locked ? "" : shown.name}
                     locked={shown.locked}
                     pictureId={server.iconId ?? null}
@@ -198,9 +205,8 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                     </h2>
                     {server.description && <p className="server-row-description">{server.description}</p>}
                     <p className="server-row-meta">
-                      <span className={`role-label role-${server.role.toLowerCase()}`}>
-                        {t.common.roles[server.role] ?? server.role}
-                      </span>
+                      {/* Said to the ones who run the server; a guest is told nothing new by it */}
+                      {server.role !== "GUEST" && <span className="role-label">{t.common.roles[server.role] ?? server.role}</span>}
                       <span>{t.servers.members(server.memberCount)}</span>
                       {/* An owner's row says it once, on the switch below; for the others it is a chip */}
                       {server.isRestricted && !isOwner && (
@@ -209,10 +215,9 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                         </span>
                       )}
                     </p>
-                    <p className="server-row-last server-row-last-empty">{ENCRYPTED_ONLY || server.encrypted ? t.servers.encryptedMessages : t.servers.noMessages}</p>
                     <WaitingCount serverId={server.id} waiting={waiting[server.id] ?? 0} />
                   </div>
-                  <Link href={pathTo(lang, "server", { id: server.id })} className="btn btn-sm server-row-open">
+                  <Link href={pathTo(lang, "server", { id: server.id })} className="btn btn-secondary btn-sm server-row-open">
                     {t.servers.open}
                   </Link>
 
@@ -272,6 +277,13 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
               );
             })}
           </ul>
+          {/* Once for all of them, and only where it is true of every server on the list */}
+          {(ENCRYPTED_ONLY || servers.every((server) => server.encrypted)) && (
+            <p className="message-list-start">
+              <Icon name="lock" size={14} />
+              <span>{t.servers.encryptedMessages}</span>
+            </p>
+          )}
         </>
       )}
 

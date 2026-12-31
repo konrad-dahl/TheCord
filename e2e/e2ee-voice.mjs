@@ -433,7 +433,7 @@ async function setUp(page, name, owner) {
 }
 async function enter(page, name) {
   await page.goto(`${origin}/servers/${SERVER}/${LOUNGE}`);
-  await press(page, "Join voice");
+  await press(page, "Join the call");
   // Without the call there is nothing to check after it
   if (!(await until(page, `${name} is in the call, and the room says that it is encrypted`, () => /End-to-end encrypted\./.test(document.querySelector(".voice-footer")?.textContent ?? ""), undefined, 30_000))) throw new Error("no call");
 }
@@ -655,7 +655,7 @@ try {
   if (lacks) {
     note(`NOT PROVEN: a call in ${BOBS}. This build has not got ${lacks}, so what is checked is what bob is told`);
     await bob.goto(`${origin}/servers/${SERVER}/${LOUNGE}`);
-    await press(bob, "Join voice");
+    await press(bob, "Join the call");
     await until(bob, "bob is told that his browser cannot make these calls, and to use another", () => /cannot make end-to-end encrypted calls\. Update it, or use another browser/.test(document.querySelector(".voice-panel")?.textContent ?? ""), undefined, 30_000);
     check("no microphone was asked for", (await ask(bob, "microphones")).given === 0);
     check("he is not on the list of the call, and alice is", await eventually(() => inRoom().join() === PEOPLE.alice.id), JSON.stringify(inRoom()));
@@ -825,7 +825,7 @@ try {
   await ask(carol, "close", impostor);
   await ask(carol, "close", newcomer);
   await sleep(2_000);
-  await press(alice, "Join voice");
+  await press(alice, "Join the call");
   await both(alice, bob, "after the recording, with alice back");
 
   // ---- somebody is removed, and the media server keeps them on ----
@@ -895,12 +895,12 @@ try {
       await hears(alice, "alice", "bob", "when nothing is wrong");
     };
     const unprotected = async (what, prepare, asked) => {
-      await press(bob, "Leave voice");
+      await press(bob, "Leave the call");
       await bob.goto(`${origin}/servers/${SERVER}/${LOUNGE}`);
       await prepare();
       await ask(carol, "frames", long);
       const packets = await wire(async () => {
-        await press(bob, "Join voice");
+        await press(bob, "Join the call");
         await until(bob, `bob is told that the call was not protected when ${what}`, (words) => new RegExp(words).test(document.querySelector(".voice-panel")?.textContent ?? ""), told.source, 30_000);
         await sleep(6_000);
       });
@@ -922,9 +922,9 @@ try {
 
     // A token with no name, and an honest media server: it lets nobody in with one
     hostile = (who, answer) => (who === "bob" ? { ...answer, token: withoutName(answer.token) } : answer);
-    await press(bob, "Leave voice");
+    await press(bob, "Leave the call");
     await bob.goto(`${origin}/servers/${SERVER}/${LOUNGE}`);
-    await press(bob, "Join voice");
+    await press(bob, "Join the call");
     await until(bob, "with a token that has no name, the real media server lets bob in to nothing", () => /Could not reach the voice server|could not be protected/.test(document.querySelector(".voice-panel")?.textContent ?? ""), undefined, 60_000);
     check("and no microphone was asked for", (await ask(bob, "microphones")).given === 0);
     hostile = (_who, answer) => answer;

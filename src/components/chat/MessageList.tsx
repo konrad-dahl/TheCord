@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, Dispatch, SetStateAction, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, Dispatch, SetStateAction, useState } from "react";
 import type { MemberRole } from "@prisma/client";
 import type { ClientMessage, SealedDirect } from "./ChatContainer";
 import type { SealedChannels } from "./sealed";
-import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
 import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -20,6 +19,7 @@ import { shownError } from "./sealedAttachments";
 import { isImageAttachment } from "@/lib/attachments";
 import { messageAuthor } from "@/lib/message-author";
 import { useBlocks } from "@/components/safety/BlocksProvider";
+import { dayLabel, isNewDay } from "@/lib/day-label";
 import { continuesRun } from "@/lib/message-groups";
 import { messagePath } from "@/lib/message-link";
 
@@ -182,7 +182,6 @@ export default function MessageList({
   const jumpingRef = useRef(false);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const wasAtBottomRef = useRef(anchor === null);
-  const { isDebug } = useDebug();
   const { t, err, lang } = useI18n();
 
   // Scrolls the message list itself. scrollIntoView would also scroll the page on a phone, past the server header.
@@ -465,6 +464,9 @@ export default function MessageList({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadingOlder, hasMoreMessages, messages]);
 
+  // Somebody else's message that comes while the list is on show slides in, so the eye finds it; what was there already stands still
+  const [openedAt] = useState(() => new Date().toISOString());
+
   // The one tab stop of the list: the message that has the keyboard, else the newest
   const stopId = rovingId && messages.some((m) => m.id === rovingId) ? rovingId : (messages[messages.length - 1]?.id ?? null);
 
@@ -542,12 +544,18 @@ export default function MessageList({
         {reconnectingNote}
         <div className="chat-state">
           <span className="state-icon">
-            <Icon name="message" size={22} />
+            <Icon name="message" size={28} />
           </span>
           <h3 className="state-title">{direct ? direct.empty.title : t.chat.emptyTitle}</h3>
           <p className="state-text">
             {direct ? direct.empty.text : t.chat.emptyText}
           </p>
+          {!direct && (
+            <p className="message-list-start">
+              <Icon name="lock" size={14} />
+              <span>{t.sealedChannels.note}</span>
+            </p>
+          )}
         </div>
       </div>
     );
@@ -579,9 +587,10 @@ export default function MessageList({
       >
       {/* Top indicator */}
       {!hasMoreMessages && messages.length > 0 && (
-        <div className="message-list-note">
-          {t.chat.topReached}
-        </div>
+        <p className="message-list-start">
+          <Icon name="lock" size={14} />
+          <span>{direct ? t.direct.sealedNote : t.sealedChannels.note}</span>
+        </p>
       )}
       {finding ? (
         <div className="message-list-note" role="status">
@@ -604,15 +613,18 @@ export default function MessageList({
         const id = message.id;
         const isEditing = editingMessageId === id;
         const authorId = messageAuthor(message)?.id ?? null;
-        const grouped = continuesRun(messages[index - 1], message, { blockedIds: blocked });
+        const newDay = isNewDay(messages[index - 1]?.sentAt, message.sentAt);
+        const grouped = !newDay && continuesRun(messages[index - 1], message, { blockedIds: blocked });
         return (
+          <Fragment key={id}>
+            {newDay && <p className="message-day">{dayLabel(message.sentAt, new Date(), t.dateLocale, t.chat.days)}</p>}
             <MessageRow
-              key={id}
               message={message}
               api={api}
               currentMember={currentMember}
               names={names}
               isTabStop={stopId === id}
+              arrived={message.sentAt > openedAt && authorId !== currentMember.user.id}
               grouped={grouped && authorId !== null}
               isEditing={isEditing}
               editContent={isEditing ? editContent : ""}
@@ -626,9 +638,9 @@ export default function MessageList({
               revealed={revealedIds.has(id)}
               replying={replyingToId !== null}
               canPost={canPost}
-              isDebug={isDebug}
               isDirect={Boolean(direct)}
             />
+          </Fragment>
         );
       })}
         <div ref={messagesEndRef} />

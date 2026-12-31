@@ -20,7 +20,7 @@ Most group chats ask you to trust the people who run them. TheCord is for groups
 | **The right people in charge** | Owners, moderators and guests each get exactly what their role allows, and the server checks it on every action. |
 | **Accounts that are hard to steal** | Everyone signs in with a second step, an authenticator app or a passkey. A sign-in from a new browser is written to your security log and mailed to you. |
 | **Order when it is needed** | Remove, time out or ban a member, take away a message, handle a report. Every such action lands in a log the owner and the moderators can read. |
-| **A chat people want to use** | Replies, reactions, mentions, voice channels, files, and notifications set per channel. Made for the phone as much as for the computer, in English and Swedish. |
+| **A chat people want to use** | Replies, reactions, mentions, voice channels, files, and notifications set per channel. Made for the phone as much as for the computer, light or dark, in English and Swedish. |
 | **Your data in your hands** | Download a file with your profile, memberships and other records, or delete your account yourself, from Settings. Other members never see your email address. |
 | **A known address** | TheCord runs on one server in Germany with its own database. The [privacy policy](https://thecord.konradsystems.se/en/privacy) names every outside service and what each of them receives. |
 

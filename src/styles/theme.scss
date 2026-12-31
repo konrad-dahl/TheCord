@@ -1,6 +1,6 @@
 // ============================================================================
 // THECORD - GLOBAL THEME
-// Dark theme with a mustard accent, WCAG AA or better
+// Charcoal and mustard, a dark and a light version, and a colour for every person and server. WCAG AA or better in both.
 // Single source of truth for all application styling
 // ============================================================================
 
@@ -8,40 +8,121 @@
 // 1. DESIGN TOKENS
 // ----------------------------------------------------------------------------
 
-:root {
+// The two versions hold the same names. Contrast is measured on the three grounds text stands on: the page, a sheet on it, and a raised part.
+// Mustard is a fill with ink on it in both; as a text or a line it is --color-accent-text and --color-accent-line, dark enough to read on cream.
+
+// Evening: warm charcoal, the lighter the closer
+@mixin dark-colors {
   color-scheme: dark; // dark native controls
-  scrollbar-color: #4a4742 transparent;
+  scrollbar-color: #5a544b transparent;
 
-  // Color Palette - Dark Theme, the portfolio's charcoal and mustard
-  --color-bg-primary: #1b1a19;        // Main background (charcoal)
-  --color-bg-secondary: #242321;      // Card/panel background
-  --color-bg-tertiary: #2e2c29;       // Hover states, elevated surfaces
-  --color-bg-input: #2a2825;          // Form inputs
-  --color-bg-rail: #141312;           // The phone's server rail, a step darker than the page
+  --color-bg-primary: #24211e;        // The page (charcoal)
+  --color-bg-secondary: #2f2b27;      // A sheet: the conversation, a card
+  --color-bg-tertiary: #3d3832;       // Raised: hover, a chosen row
+  --color-bg-input: #37332d;          // Fields
+  --color-bg-rail: #24211e;           // The strip of servers stands on the page
+  --color-bg-popover: #3a352f;        // What opens over the rest
+  --color-bg-popover-raised: #4a443c; // A raised part on that
 
-  --color-text-primary: #ede7dc;      // Main text (14.1:1 on the background)
-  --color-text-secondary: #b3aa9b;    // Secondary text (7.6:1)
-  --color-text-tertiary: #9a9182;     // Disabled/placeholder text (5.3:1)
+  --color-text-primary: #f6f0e6;      // 12.4:1 on a sheet
+  --color-text-secondary: #d3cabb;    // 8.6:1
+  --color-text-tertiary: #b6ab9a;     // 6.2:1, 5.1:1 on a raised part
 
-  --color-accent: #e69f0c;            // Primary accent, mustard (7.7:1)
-  --color-accent-hover: #f2b43a;      // Hover state
-  --color-accent-active: #c98900;     // Active state
-  --color-accent-ink: #201c16;        // Text on an accent or danger fill (7.5:1 on the accent)
-  --color-signal: #86c4ae;            // Moderator, quiet positive marks
+  --color-accent-text: #f4ba47;       // Mustard as text (8:1)
+  --color-accent-line: #e69f0c;       // Mustard as a line or a ring (7:1)
+  --color-signal: #93d3bb;            // Quiet positive marks
+  --color-success: #93d3bb;
+  --color-warning: #fbbf24;
+  --color-error: #ffa398;
+  --color-danger-ink: #201c16;        // Text on a filled button that deletes
 
-  --color-success: #86c4ae;           // Success states
-  --color-warning: #fbbf24;           // Warning states
-  --color-error: #ff8f84;             // Error states
+  --color-border: #48423a;            // Edges that only divide
+  --color-rule: #48423a;
+  --color-edge: #918776;              // The outline of a quiet button (4:1)
+  --color-border-focus: #f4ba47;
+  --color-veil: rgb(12 11 10 / 0.66);
+  --color-online: #6cc58c;
 
-  --color-border: #3b3935;            // Subtle borders
-  --color-rule: #484641;              // Hairlines between rows and sections
-  --color-edge: #7d7466;              // Outline of a quiet button, strong enough to find (3.6:1)
-  --color-border-focus: #e69f0c;      // Focus states
+  --tint-share: 17%;                  // How much of a person's colour is in the ground of what they write
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.24);
+  --shadow-md: 0 4px 14px rgb(0 0 0 / 0.32);
+  --shadow-lg: 0 14px 40px rgb(0 0 0 / 0.42);
+
+  --tint-text-0: #ff9f92;
+  --tint-text-1: #ffb779;
+  --tint-text-2: #c5d172;
+  --tint-text-3: #7ccd8e;
+  --tint-text-4: #92e0c7;
+  --tint-text-5: #5ecad3;
+  --tint-text-6: #88d3f7;
+  --tint-text-7: #86baff;
+  --tint-text-8: #ffb7c3;
+  --tint-text-9: #f796ae;
+  --tint-text-10: #ddab90;
+}
+
+// Day: the cream of konradsystems.se, its ink and the same mustard
+@mixin light-colors {
+  color-scheme: light;
+  scrollbar-color: #bcae96 transparent;
+
+  --color-bg-primary: #efe8dc;
+  --color-bg-secondary: #fcf9f3;
+  --color-bg-tertiary: #e4dac8;
+  --color-bg-input: #f5efe4;
+  --color-bg-rail: #efe8dc;
+  --color-bg-popover: #fffdf9;
+  --color-bg-popover-raised: #e9e0d0;
+
+  --color-text-primary: #201c16;      // 16.1:1 on a sheet, 13.9:1 on the page
+  --color-text-secondary: #574e40;    // 7.8:1
+  --color-text-tertiary: #665c4c;     // 6.2:1, 4.7:1 on a raised part
+
+  --color-accent-text: #7d5200;       // 6.5:1
+  --color-accent-line: #a56c00;       // 4:1
+  --color-signal: #1d654d;
+  --color-success: #1d654d;
+  --color-warning: #7d5200;
+  --color-error: #a32c1c;
+  --color-danger-ink: #fffdf9;
+
+  --color-border: #dccfb9;
+  --color-rule: #dccfb9;
+  --color-edge: #857a68;
+  --color-border-focus: #8a5a00;
+  --color-veil: rgb(48 40 28 / 0.46);
+  --color-online: #2f8a55;
+
+  --tint-share: 26%;
+  --shadow-sm: 0 1px 2px rgb(74 58 28 / 0.1);
+  --shadow-md: 0 4px 14px rgb(74 58 28 / 0.14);
+  --shadow-lg: 0 14px 40px rgb(74 58 28 / 0.2);
+
+  --tint-text-0: #9d3d34;
+  --tint-text-1: #934a00;
+  --tint-text-2: #5a6200;
+  --tint-text-3: #006b2d;
+  --tint-text-4: #006852;
+  --tint-text-5: #006871;
+  --tint-text-6: #006485;
+  --tint-text-7: #2a5ea0;
+  --tint-text-8: #8b4957;
+  --tint-text-9: #963755;
+  --tint-text-10: #7c4e34;
+}
+
+:root {
+  @include light-colors;
+
+  --color-accent: #e69f0c;            // Mustard, the same in both: a fill, with ink on it (7.5:1)
+  --color-accent-hover: #f0b132;
+  --color-accent-active: #cf8c00;
+  --color-accent-ink: #201c16;
 
   // The shared account control (clerk-kit, account.css) takes its colours from the palette above
   --account-accent: var(--color-accent);
   --account-accent-text: var(--color-accent-ink);
-  --account-surface: var(--color-bg-secondary);
+  --account-surface: var(--color-bg-popover);
   --account-text: var(--color-text-primary);
   --account-text-muted: var(--color-text-secondary);
   --account-border: var(--color-border);
@@ -81,16 +162,11 @@
   --line-height-relaxed: 1.75;
 
   // Border Radius
-  --radius-sm: 0.25rem;   // 4px
-  --radius-md: 0.5rem;    // 8px
-  --radius-lg: 0.75rem;   // 12px
-  --radius-xl: 1rem;      // 16px
+  --radius-sm: 0.5rem;    // 8px
+  --radius-md: 0.75rem;   // 12px: fields, rows, buttons
+  --radius-lg: 1rem;      // 16px: a panel that opens
+  --radius-xl: 1.375rem;  // 22px: a sheet or a card
   --radius-full: 9999px;  // Circular
-
-  // Shadows
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3);
-  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.4);
-  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.5);
 
   // Transitions
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -98,6 +174,32 @@
   --transition-base: 200ms cubic-bezier(0.4, 0, 0.2, 1);
   --transition-slow: 300ms cubic-bezier(0.4, 0, 0.2, 1);
 }
+
+// Which version: the person's choice in Settings (data-theme on <html>), and without one what the device says. The choice is on the
+// element before the page is drawn (AppShell from the cookie, the chat's shell from its theme script), so nothing changes colour on load.
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    @include dark-colors;
+  }
+}
+
+:root[data-theme="dark"] {
+  @include dark-colors;
+}
+
+// The colours of people and servers (src/lib/tint.ts picks one from the id). A fill is the same in both versions, with ink on it at
+// 4.6:1 or more; the same colour as text is a shade of its own per version, 4.7:1 or more on every ground, a tinted bubble included.
+.tint-0 { --tint: #ef7466; --tint-text: var(--tint-text-0); }     // coral
+.tint-1 { --tint: #f4a76a; --tint-text: var(--tint-text-1); }     // apricot
+.tint-2 { --tint: #b8c45c; --tint-text: var(--tint-text-2); }     // lime
+.tint-3 { --tint: #4eb068; --tint-text: var(--tint-text-3); }     // leaf
+.tint-4 { --tint: #8fddc4; --tint-text: var(--tint-text-4); }     // mint
+.tint-5 { --tint: #34a7af; --tint-text: var(--tint-text-5); }     // lagoon
+.tint-6 { --tint: #7bc6e9; --tint-text: var(--tint-text-6); }     // sky
+.tint-7 { --tint: #6294d8; --tint-text: var(--tint-text-7); }     // denim
+.tint-8 { --tint: #f5adba; --tint-text: var(--tint-text-8); }     // rose
+.tint-9 { --tint: #d85b81; --tint-text: var(--tint-text-9); }     // raspberry
+.tint-10 { --tint: #a97a60; --tint-text: var(--tint-text-10); }   // clay
 
 // ----------------------------------------------------------------------------
 // 2. RESET & BASE STYLES
@@ -149,12 +251,12 @@ p {
 }
 
 a {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   text-decoration: none;
   transition: color var(--transition-fast);
 
   &:hover {
-    color: var(--color-accent-hover);
+    color: var(--color-accent-text);
     text-decoration: underline;
   }
 
@@ -255,7 +357,7 @@ button, .btn {
     color: var(--color-accent-ink);
 
     &:hover {
-      background: #ffa59b;
+      background: color-mix(in srgb, var(--color-error) 86%, var(--color-text-primary));
       color: var(--color-accent-ink);
     }
   }
@@ -265,14 +367,14 @@ button, .btn {
     color: var(--color-error);
 
     &:hover {
-      background: rgba(255, 143, 132, 0.12);
+      background: color-mix(in srgb, var(--color-error) 12%, transparent);
       color: var(--color-error);
     }
   }
 
   // The confirming step of a destructive action: quiet, with an outline
   &.btn-danger-outline {
-    border: 1px solid rgba(255, 143, 132, 0.45);
+    border: 1px solid color-mix(in srgb, var(--color-error) 45%, transparent);
 
     &:hover {
       border-color: var(--color-error);
@@ -371,15 +473,15 @@ select {
   }
 
   &:hover:not(:disabled) {
-    border-color: rgba(230, 159, 12, 0.3);
-    background: rgba(42, 40, 37, 0.8);
+    border-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
+    background: var(--color-bg-input);
   }
 
   &:focus {
     outline: none;
-    border-color: var(--color-accent);
+    border-color: var(--color-accent-line);
     background: var(--color-bg-input);
-    box-shadow: 0 0 0 3px rgba(230, 159, 12, 0.18);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 18%, transparent);
   }
 
   &:disabled {
@@ -404,7 +506,7 @@ select {
     border-color: var(--color-error);
 
     &:focus {
-      box-shadow: 0 0 0 3px rgba(255, 143, 132, 0.1);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-error) 10%, transparent);
     }
   }
 
@@ -412,7 +514,7 @@ select {
     border-color: var(--color-success);
 
     &:focus {
-      box-shadow: 0 0 0 3px rgba(134, 196, 174, 0.1);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-success) 10%, transparent);
     }
   }
 
@@ -420,7 +522,7 @@ select {
     border-color: var(--color-warning);
 
     &:focus {
-      box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.1);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-warning) 10%, transparent);
     }
   }
 }
@@ -433,7 +535,7 @@ textarea {
 
 select {
   appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23a0a0a0' d='M6 9L1 4h10z'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23857a68' d='M6 9L1 4h10z'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right var(--space-md) center;
   padding-right: var(--space-2xl);
@@ -474,12 +576,12 @@ input[type="checkbox"] {
   flex-shrink: 0;
 
   &:hover:not(:disabled) {
-    border-color: var(--color-accent);
+    border-color: var(--color-accent-line);
   }
 
   &:checked {
     background: var(--color-accent);
-    border-color: var(--color-accent);
+    border-color: var(--color-accent-line);
 
     &::after {
       content: '';
@@ -488,7 +590,7 @@ input[type="checkbox"] {
       top: 2px;
       width: 6px;
       height: 10px;
-      border: solid var(--color-bg-primary);
+      border: solid var(--color-accent-ink);
       border-width: 0 2px 2px 0;
       transform: rotate(45deg);
     }
@@ -537,11 +639,11 @@ input[type="radio"] {
   flex-shrink: 0;
 
   &:hover:not(:disabled) {
-    border-color: var(--color-accent);
+    border-color: var(--color-accent-line);
   }
 
   &:checked {
-    border-color: var(--color-accent);
+    border-color: var(--color-accent-line);
 
     &::after {
       content: '';
@@ -624,12 +726,12 @@ input[type="radio"] {
     }
 
     &:hover:not(:disabled) {
-      border-color: var(--color-accent);
+      border-color: var(--color-accent-line);
     }
 
     &:checked {
       background: var(--color-accent);
-      border-color: var(--color-accent);
+      border-color: var(--color-accent-line);
 
       &::after {
         left: 22px;
@@ -802,7 +904,7 @@ input[type="radio"] {
 .text-primary { color: var(--color-text-primary); }
 .text-secondary { color: var(--color-text-secondary); }
 .text-tertiary { color: var(--color-text-tertiary); }
-.text-accent { color: var(--color-accent); }
+.text-accent { color: var(--color-accent-text); }
 .text-success { color: var(--color-success); }
 .text-warning { color: var(--color-warning); }
 .text-error { color: var(--color-error); }
@@ -839,7 +941,7 @@ input[type="radio"] {
 .rounded-full { border-radius: var(--radius-full); }
 
 .border { border: 1px solid var(--color-border); }
-.border-accent { border-color: var(--color-accent); }
+.border-accent { border-color: var(--color-accent-line); }
 .border-t { border-top: 1px solid var(--color-border); }
 .border-b { border-bottom: 1px solid var(--color-border); }
 .border-l { border-left: 1px solid var(--color-border); }
@@ -902,8 +1004,8 @@ input[type="radio"] {
 
 .hover\:bg-tertiary:hover { background-color: var(--color-bg-tertiary); }
 .hover\:bg-secondary:hover { background-color: var(--color-bg-secondary); }
-.hover\:text-accent:hover { color: var(--color-accent); }
-.hover\:border-accent:hover { border-color: var(--color-accent); }
+.hover\:text-accent:hover { color: var(--color-accent-text); }
+.hover\:border-accent:hover { border-color: var(--color-accent-line); }
 
 // ----------------------------------------------------------------------------
 // 11g. TRANSITION UTILITIES
@@ -946,19 +1048,19 @@ input[type="radio"] {
   border-left: 4px solid;
 
   &.alert-success {
-    background: rgba(134, 196, 174, 0.1);
+    background: color-mix(in srgb, var(--color-success) 10%, transparent);
     border-color: var(--color-success);
     color: var(--color-success);
   }
 
   &.alert-warning {
-    background: rgba(251, 191, 36, 0.1);
+    background: color-mix(in srgb, var(--color-warning) 10%, transparent);
     border-color: var(--color-warning);
     color: var(--color-warning);
   }
 
   &.alert-error {
-    background: rgba(255, 143, 132, 0.1);
+    background: color-mix(in srgb, var(--color-error) 10%, transparent);
     border-color: var(--color-error);
     color: var(--color-error);
   }
@@ -976,8 +1078,8 @@ input[type="radio"] {
   color: var(--color-text-secondary);
 
   &.badge-accent {
-    background: rgba(230, 159, 12, 0.2);
-    color: var(--color-accent);
+    background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+    color: var(--color-accent-text);
   }
 }
 
@@ -1008,8 +1110,7 @@ input[type="radio"] {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.75);
-  backdrop-filter: blur(4px);
+  background: var(--color-veil);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1035,12 +1136,10 @@ input[type="radio"] {
   &.modal-xl { max-width: 900px; }
 }
 
-// Header: a frosted bar with one hairline under it, the way the portfolio carries its own
+// Header: it stands on the page's own ground, with no line under it
 .header {
   padding-top: env(safe-area-inset-top, 0px); // the page runs under the status bar (viewport-fit=cover)
-  background: rgba(27, 26, 25, 0.86);
-  border-bottom: 1px solid var(--color-rule);
-  backdrop-filter: blur(10px);
+  background: var(--color-bg-primary);
   flex-shrink: 0;
   position: sticky;
   top: 0;
@@ -1198,7 +1297,7 @@ input[type="radio"] {
   cursor: pointer;
 
   &:hover {
-    color: var(--color-accent);
+    color: var(--color-accent-text);
   }
 }
 
@@ -1286,7 +1385,7 @@ input[type="radio"] {
 
   td {
     width: 5.5rem;
-    color: var(--color-accent);
+    color: var(--color-accent-text);
 
     svg {
       display: inline-block;
@@ -1302,11 +1401,8 @@ input[type="radio"] {
 
 .landing-eyebrow,
 .eyebrow {
-  font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .eyebrow {
@@ -1352,7 +1448,6 @@ input[type="radio"] {
 
 .landing-note {
   max-width: 24rem;
-  font-family: var(--font-mono);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
   color: var(--color-text-tertiary);
@@ -1369,7 +1464,6 @@ input[type="radio"] {
 .landing-consent {
   max-width: 24rem;
   margin: 0;
-  font-family: var(--font-mono);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
   color: var(--color-text-tertiary);
@@ -1380,7 +1474,7 @@ input[type="radio"] {
     text-underline-offset: 0.2em;
 
     &:hover {
-      color: var(--color-accent);
+      color: var(--color-accent-text);
     }
   }
 }
@@ -1398,11 +1492,8 @@ input[type="radio"] {
 .landing-section-title,
 .section-label {
   margin-bottom: var(--space-xl);
-  font-family: var(--font-mono);
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--color-text-secondary);
 }
 
@@ -1432,9 +1523,8 @@ input[type="radio"] {
 }
 
 .landing-step-number {
-  font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 .landing-where {
@@ -1476,9 +1566,7 @@ input[type="radio"] {
   align-items: center;
   gap: var(--space-xs);
   padding: 2px var(--space-sm);
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  letter-spacing: 0.04em;
   color: var(--color-text-secondary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-full);
@@ -1486,7 +1574,6 @@ input[type="radio"] {
 
 .count {
   margin-left: var(--space-xs);
-  font-family: var(--font-mono);
   font-weight: var(--font-weight-normal);
   font-variant-numeric: tabular-nums;
   color: var(--color-text-tertiary);
@@ -1565,7 +1652,7 @@ input[type="radio"] {
   width: 48px;
   height: 48px;
   margin-bottom: var(--space-sm);
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-full);
@@ -1779,7 +1866,7 @@ input[type="radio"] {
   border-radius: 50%;
 
   .notify-choice.is-on & {
-    border-color: var(--color-accent, var(--color-text-primary));
+    border-color: var(--color-accent-line);
     background: radial-gradient(circle, var(--color-accent, var(--color-text-primary)) 0 40%, transparent 45%);
   }
 }
@@ -1837,8 +1924,8 @@ input[type="radio"] {
 .danger-panel {
   max-width: 40rem;
   padding: var(--space-lg);
-  background: rgba(255, 143, 132, 0.06);
-  border: 1px solid rgba(255, 143, 132, 0.4);
+  background: color-mix(in srgb, var(--color-error) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-error) 40%, transparent);
   border-radius: var(--radius-lg);
 }
 
@@ -1854,7 +1941,6 @@ input[type="radio"] {
 // Legal pages (privacy policy, terms of use): the settings sections' layout around running text
 .legal-applies {
   margin: var(--space-sm) 0 0;
-  font-family: var(--font-mono);
   font-size: var(--font-size-sm);
   color: var(--color-text-tertiary);
 }
@@ -1955,7 +2041,6 @@ input[type="radio"] {
   align-items: center;
   gap: var(--space-sm);
   margin: 0;
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
 }
@@ -2013,17 +2098,6 @@ input[type="radio"] {
   min-height: 3rem;
 }
 
-.message-input-hint {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-
-  @media (hover: none) {
-    display: none;
-  }
-}
-
 .notice {
   display: flex;
   align-items: flex-start;
@@ -2036,7 +2110,7 @@ input[type="radio"] {
 
   svg {
     margin-top: 3px;
-    color: var(--color-accent);
+    color: var(--color-accent-text);
   }
 
   p {
@@ -2045,10 +2119,6 @@ input[type="radio"] {
     color: inherit;
   }
 
-  &.notice-debug {
-    margin-bottom: var(--space-sm);
-    border-color: var(--color-accent);
-  }
 }
 
 // Message List Pattern
@@ -2064,7 +2134,6 @@ input[type="radio"] {
 .message-list-note {
   padding: var(--space-md);
   text-align: center;
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   color: var(--color-text-tertiary);
 }
@@ -2084,7 +2153,6 @@ input[type="radio"] {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-full);
   background: var(--color-bg-secondary);
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   color: var(--color-text-tertiary);
   pointer-events: none;
@@ -2131,7 +2199,6 @@ input[type="radio"] {
   padding: 0 var(--space-xs);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-full);
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   color: var(--color-text-tertiary);
 }
@@ -2164,7 +2231,6 @@ input[type="radio"] {
 
 .message-timestamp {
   flex-shrink: 0;
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   color: var(--color-text-tertiary);
 }
@@ -2199,7 +2265,7 @@ input[type="radio"] {
   padding: 2px var(--space-sm);
   gap: var(--space-xs);
   font-size: var(--font-size-xs);
-  border: 1px solid rgba(255, 143, 132, 0.4);
+  border: 1px solid color-mix(in srgb, var(--color-error) 40%, transparent);
 }
 
 .message-text {
@@ -2319,17 +2385,14 @@ input[type="radio"] {
   padding: 2px var(--space-sm);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--color-text-primary);
 
   &.audit-ban,
   &.audit-kick,
   &.audit-message_delete {
     color: var(--color-error);
-    border-color: rgba(255, 143, 132, 0.45);
+    border-color: color-mix(in srgb, var(--color-error) 45%, transparent);
   }
 
   &.audit-unban,
@@ -2354,10 +2417,7 @@ input[type="radio"] {
   }
 
   dt {
-    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
     color: var(--color-text-tertiary);
   }
 
@@ -2401,7 +2461,6 @@ input[type="radio"] {
 }
 
 .ban-meta {
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   color: var(--color-text-tertiary);
 }
@@ -2434,10 +2493,7 @@ input[type="radio"] {
 
 .member-group-label {
   margin: 0 0 var(--space-sm);
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--color-text-tertiary);
 }
 
@@ -2490,10 +2546,7 @@ input[type="radio"] {
 
 .member-you {
   flex-shrink: 0;
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   // On the tertiary surface of one's own row the quietest text is 4.47:1, just under the bar; the secondary text is 6:1
   color: var(--color-text-secondary);
 }
@@ -2560,9 +2613,7 @@ input[type="radio"] {
   align-items: center;
   gap: var(--space-xs);
   flex: 1 1 100%;
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  letter-spacing: 0.04em;
   color: var(--color-signal);
 }
 
@@ -2581,10 +2632,7 @@ input[type="radio"] {
   min-width: 0;
 
   label {
-    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
     color: var(--color-text-tertiary);
   }
 
@@ -2653,7 +2701,7 @@ input[type="radio"] {
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-semibold);
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-md);
   z-index: 10;
 }
 
@@ -2695,10 +2743,6 @@ input[type="radio"] {
     padding-top: var(--space-sm);
   }
 
-  .channel-shortcut {
-    display: none; // Alt + arrow keys need a keyboard
-  }
-
   .chat-channel-bar {
     padding: 0 var(--space-md);
   }
@@ -2718,13 +2762,6 @@ input[type="radio"] {
     padding: var(--space-md);
     background: var(--color-bg-secondary);
     border-top: 1px solid var(--color-border);
-  }
-
-  .debug-toggle-container {
-    order: 3;
-    margin-top: 0;
-    padding: var(--space-md);
-    background: var(--color-bg-secondary);
   }
 
   .chat-input-wrapper {
@@ -2965,46 +3002,7 @@ input[type="radio"] {
   border-width: 0;
 }
 
-// ============================================================================
-// DEBUG MODE COMPONENTS
-// ============================================================================
-
-// Debug Toggle (Professional Slider Switch)
-.debug-toggle-container {
-  flex-shrink: 0;
-  margin-top: auto;
-  padding: var(--space-md) var(--space-lg);
-  border-top: 1px solid var(--color-border);
-}
-
-.debug-toggle-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-md);
-  cursor: pointer;
-  user-select: none;
-  margin: 0;
-  margin-bottom: 0 !important;
-}
-
-.debug-toggle-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-primary);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--line-height-tight);
-
-  small {
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-normal);
-    line-height: var(--line-height-normal);
-    color: var(--color-text-secondary);
-  }
-}
-
+// The on/off switch
 .switch {
   position: relative;
   width: 44px;
@@ -3030,11 +3028,11 @@ input[type="radio"] {
 
   &.active {
     background: var(--color-accent);
-    border-color: var(--color-accent);
+    border-color: var(--color-accent-line);
 
     &:hover {
       background: var(--color-accent-hover);
-      border-color: var(--color-accent-hover);
+      border-color: var(--color-accent-line);
     }
 
     .switch-knob {
@@ -3065,96 +3063,13 @@ input[type="radio"] {
   }
 }
 
-// Debug Console (Bottom of Chat)
-.debug-console {
-  position: sticky;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  width: 100%;
-  background: var(--color-bg-secondary);
-  border-top: 2px solid;
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  z-index: 100;
-
-  &.debug-console-idle {
-    border-top-color: var(--color-text-tertiary);
-    background: rgba(154, 145, 130, 0.12);
-  }
-
-  &.debug-console-success {
-    border-top-color: var(--color-success);
-    background: rgba(134, 196, 174, 0.1);
-  }
-
-  &.debug-console-error {
-    border-top-color: var(--color-error);
-    background: rgba(255, 143, 132, 0.1);
-  }
-}
-
-.debug-console-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-md);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.debug-console-dot {
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-full);
-  background: var(--color-text-tertiary);
-
-  .debug-console-success & {
-    background: var(--color-success);
-  }
-
-  .debug-console-error & {
-    background: var(--color-error);
-  }
-}
-
-.debug-console-method {
-  font-weight: 600;
-  color: var(--color-accent);
-  text-transform: uppercase;
-}
-
-.debug-console-endpoint {
-  flex: 1;
-  color: var(--color-text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.debug-console-status {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-
-
-.debug-console-message {
-  padding: var(--space-sm) var(--space-md);
-  color: var(--color-text-secondary);
-  line-height: 1.4;
-}
-
-
 // An error that belongs to one list: a refused kick or role change
 .inline-error {
   margin: 0 0 var(--space-md);
   padding: var(--space-sm) var(--space-md);
   font-size: var(--font-size-sm);
   color: var(--color-error);
-  border: 1px solid rgba(255, 143, 132, 0.45);
+  border: 1px solid color-mix(in srgb, var(--color-error) 45%, transparent);
   border-radius: var(--radius-md);
 }
 
@@ -3201,11 +3116,8 @@ input[type="radio"] {
 
 .channel-nav-title {
   margin: 0;
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-medium);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--color-text-secondary);
 }
 
@@ -3215,7 +3127,6 @@ input[type="radio"] {
 
 .channel-hash {
   flex-shrink: 0;
-  font-family: var(--font-mono);
   color: var(--color-text-tertiary);
 }
 
@@ -3257,7 +3168,7 @@ input[type="radio"] {
     }
 
     .channel-hash {
-      color: var(--color-accent);
+      color: var(--color-accent-text);
     }
   }
 }
@@ -3458,8 +3369,6 @@ input[type="radio"] {
   padding: 0;
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-medium);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--color-text-secondary);
 }
 
@@ -3508,14 +3417,6 @@ input[type="radio"] {
 
 .channel-people-count {
   margin-bottom: var(--space-sm);
-}
-
-.channel-shortcut {
-  margin: auto 0 0;
-  padding: var(--space-md) var(--space-sm) 0;
-  font-size: var(--font-size-xs);
-  line-height: var(--line-height-normal);
-  color: var(--color-text-tertiary);
 }
 
 // The bar over the messages names the channel on show
@@ -3585,23 +3486,6 @@ input[type="search"].search-input {
   }
 }
 
-.search-box-hint {
-  position: absolute;
-  right: var(--space-sm);
-  padding: 1px var(--space-xs);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  line-height: 1.4;
-  color: var(--color-text-tertiary);
-  pointer-events: none;
-
-  @media (hover: none) {
-    display: none;
-  }
-}
-
 .search-box-clear {
   position: absolute;
   right: 2px;
@@ -3663,10 +3547,7 @@ input[type="search"].search-input {
   flex: 1 1 9rem;
   min-width: 0;
   max-width: 14rem;
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--color-text-secondary);
 
   select,
@@ -3767,7 +3648,6 @@ input[type="search"].search-input {
 }
 
 .search-hit-channel {
-  font-family: var(--font-mono);
   color: var(--color-text-secondary);
 }
 
@@ -3789,7 +3669,7 @@ input[type="search"].search-input {
   mark {
     padding: 0 2px;
     border-radius: 2px;
-    background: rgba(230, 159, 12, 0.28);
+    background: color-mix(in srgb, var(--color-accent) 28%, transparent);
     color: var(--color-text-primary);
   }
 }
@@ -3918,14 +3798,14 @@ input[type="search"].search-input {
     padding: 0;
     border: 0;
     border-radius: 0;
-    background: rgba(0, 0, 0, 0.55);
+    background: var(--color-veil);
     opacity: 0;
     pointer-events: none;
     transition: opacity 200ms var(--ease-out);
 
     &:hover,
     &:active {
-      background: rgba(0, 0, 0, 0.55);
+      background: var(--color-veil);
       transform: none;
     }
 
@@ -4186,11 +4066,6 @@ input[type="search"].search-input {
     justify-content: center;
   }
 
-  .has-panels .debug-toggle-container {
-    order: 0;
-    margin-top: auto;
-  }
-
   // The search takes the whole screen: the box moves to the top of it, over the results
   .has-panels .search-box.is-open {
     position: fixed;
@@ -4292,15 +4167,6 @@ input[type="search"].search-input {
   color: var(--color-text-secondary);
 }
 
-// Roles read the same colour everywhere: owner mustard, moderator green, guest grey
-.role-label {
-  font-weight: var(--font-weight-semibold);
-
-  &.role-owner { color: var(--color-accent); }
-  &.role-moderator { color: var(--color-signal); }
-  &.role-guest { color: var(--color-text-secondary); }
-}
-
 // The servers list; the card itself is further down, under "The server list"
 .server-rows {
   margin: 0;
@@ -4321,8 +4187,6 @@ input[type="search"].search-input {
   border: 1px solid var(--color-edge);
   border-radius: 50%;
 
-  &.server-mark-owner { color: var(--color-accent); border-color: var(--color-accent); }
-  &.server-mark-moderator { color: var(--color-signal); border-color: var(--color-signal); }
 }
 
 .server-row-text {
@@ -4353,25 +4217,10 @@ input[type="search"].search-input {
 
   @media (hover: hover) and (pointer: fine) {
     &:hover {
-      color: var(--color-accent);
+      color: var(--color-accent-text);
       text-decoration: none;
     }
   }
-}
-
-// The line under a server's name in the list: what its messages are
-.server-row-last {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-md);
-  max-width: 42rem;
-  margin: var(--space-xs) 0 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-}
-
-.server-row-last-empty {
-  color: var(--color-text-tertiary);
 }
 
 
@@ -4498,8 +4347,8 @@ input[type="search"].search-input {
   }
 
   &:has(input:checked) {
-    border-color: var(--color-accent);
-    background: rgba(230, 159, 12, 0.07);
+    border-color: var(--color-accent-line);
+    background: color-mix(in srgb, var(--color-accent) 7%, transparent);
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -4629,14 +4478,14 @@ input[type="search"].search-input {
   }
 
   a {
-    color: var(--color-accent);
+    color: var(--color-accent-text);
     text-decoration: underline;
     text-underline-offset: 0.2em;
   }
 
   &:has(input:checked) {
-    border-color: var(--color-accent);
-    background: rgba(230, 159, 12, 0.07);
+    border-color: var(--color-accent-line);
+    background: color-mix(in srgb, var(--color-accent) 7%, transparent);
   }
 
   @media (hover: hover) and (pointer: fine) {
@@ -4685,7 +4534,6 @@ input[type="search"].search-input {
   border-radius: var(--radius-full);
   background: var(--color-accent);
   color: var(--color-accent-ink);
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold, 600);
   line-height: 1;
@@ -4735,12 +4583,12 @@ input[type="search"].search-input {
 .mention {
   padding: 0 0.2em;
   border-radius: var(--radius-sm, 4px);
-  background: rgba(230, 159, 12, 0.16);
-  color: var(--color-accent-hover);
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  color: var(--color-accent-text);
   font-weight: 600;
 
   &.mention-self {
-    background: rgba(230, 159, 12, 0.3);
+    background: color-mix(in srgb, var(--color-accent) 30%, transparent);
     color: var(--color-text-primary);
   }
 
@@ -4752,8 +4600,8 @@ input[type="search"].search-input {
 }
 
 .message-item.message-mentions-you {
-  border-left-color: var(--color-accent);
-  background: rgba(230, 159, 12, 0.07);
+  border-left-color: var(--color-accent-line);
+  background: color-mix(in srgb, var(--color-accent) 7%, transparent);
 }
 
 // The composer and its list of members. The list opens above the box, at the caret's row: no motion, since typing @
@@ -4783,7 +4631,7 @@ input[type="search"].search-input {
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-edge);
   border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-lg);
 }
 
 .mention-option {
@@ -4800,19 +4648,6 @@ input[type="search"].search-input {
     background: var(--color-bg-secondary);
     color: var(--color-text-primary);
   }
-}
-
-.mention-option-initial {
-  flex-shrink: 0;
-  width: 1.5rem;
-  height: 1.5rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--color-edge);
-  border-radius: var(--radius-full);
-  font-size: var(--font-size-xs);
-  font-weight: 700;
 }
 
 .mention-option-name {
@@ -4854,7 +4689,7 @@ input[type="search"].search-input {
 
     &:hover {
       color: var(--color-text-secondary);
-      border-left-color: var(--color-accent);
+      border-left-color: var(--color-accent-line);
     }
   }
 }
@@ -4883,13 +4718,12 @@ input[type="search"].search-input {
 // The message a quote was clicked for. A fade on the background (a transition, with no keyframes), so it also shows with reduced motion
 .message-item.message-own.is-flash,
 .message-item.message-other.is-flash {
-  background: rgba(230, 159, 12, 0.2);
-  border-color: rgba(230, 159, 12, 0.5);
+  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+  border-color: color-mix(in srgb, var(--color-accent) 50%, transparent);
 }
 
 .message-edited {
   flex-shrink: 0;
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   color: var(--color-text-tertiary);
   cursor: default;
@@ -4944,13 +4778,13 @@ input[type="search"].search-input {
 }
 
 .message-link {
-  color: var(--color-accent-hover);
+  color: var(--color-accent-text);
   text-decoration: underline;
   text-underline-offset: 2px;
   overflow-wrap: anywhere;
 
   &:hover {
-    color: var(--color-accent);
+    color: var(--color-accent-text);
   }
 }
 
@@ -4991,8 +4825,8 @@ input[type="search"].search-input {
   }
 
   &.is-mine {
-    border-color: var(--color-accent);
-    background: rgba(230, 159, 12, 0.16);
+    border-color: var(--color-accent-line);
+    background: color-mix(in srgb, var(--color-accent) 16%, transparent);
     color: var(--color-text-primary);
   }
 
@@ -5011,7 +4845,6 @@ input[type="search"].search-input {
 }
 
 .reaction-count {
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
 }
 
@@ -5106,11 +4939,8 @@ input[type="search"].emoji-picker-search {
 
 .emoji-picker-heading {
   margin: var(--space-sm) 0 var(--space-xs);
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-medium, 500);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--color-text-tertiary);
 }
 
@@ -5187,17 +5017,6 @@ input[type="search"].emoji-picker-search {
   color: var(--color-text-tertiary);
 }
 
-.reply-bar-hint {
-  flex-shrink: 0;
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-
-  @media (max-width: 40rem) {
-    display: none;
-  }
-}
-
 // Presence: a dot on the corner of a member's avatar. The shapes differ as well as the colours, so the state reads
 // without them: online is filled, idle is a ring with a filled half, offline is an empty ring. The state changes
 // rarely and in the background, so it is a short colour change and nothing moves.
@@ -5229,7 +5048,7 @@ input[type="search"].emoji-picker-search {
 
   &.presence-idle {
     background: linear-gradient(90deg, var(--color-accent) 50%, var(--color-bg-secondary) 50%);
-    border-color: var(--color-accent);
+    border-color: var(--color-accent-line);
   }
 
   &.presence-offline {
@@ -5606,7 +5425,7 @@ input[type="search"].emoji-picker-search {
   border-radius: var(--radius-md);
 
   &.is-error {
-    border-color: rgba(255, 143, 132, 0.5);
+    border-color: color-mix(in srgb, var(--color-error) 50%, transparent);
   }
 }
 
@@ -5833,7 +5652,6 @@ a.attachment-file {
 }
 
 .attachment-file-size {
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   color: var(--color-text-tertiary);
 }
@@ -6270,7 +6088,7 @@ a.attachment-file {
     gap: var(--space-sm);
   }
 
-  // The message button on a member, and the switches (the debug toggle, the servers list's read-only switch): the track
+  // The message button on a member, and the switches (the servers list's read-only switch): the track
   // stays 44 × 24 and is drawn by ::before, the button around it is the 44 px tall hit area
   .btn.member-message,
   .btn.member-chevron {
@@ -6317,7 +6135,7 @@ a.attachment-file {
 
       &::before {
         background: var(--color-accent);
-        border-color: var(--color-accent);
+        border-color: var(--color-accent-line);
       }
 
       &:hover {
@@ -6326,7 +6144,7 @@ a.attachment-file {
 
         &::before {
           background: var(--color-accent-hover);
-          border-color: var(--color-accent-hover);
+          border-color: var(--color-accent-line);
         }
       }
     }
@@ -6395,7 +6213,7 @@ a.attachment-file {
 }
 
 .message-actions .btn.is-active {
-  color: var(--color-accent);
+  color: var(--color-accent-text);
 }
 
 // A link that could not be copied: under the toolbar, over the text, so it moves nothing
@@ -6422,8 +6240,6 @@ a.attachment-file {
   }
 }
 
-@media (max-width: 768px) {
-}
 
 
 // ----------------------------------------------------------------------------
@@ -6567,7 +6383,7 @@ a.attachment-file {
   }
 
   &.is-selected {
-    border-color: var(--color-accent);
+    border-color: var(--color-accent-line);
     background: var(--color-bg-tertiary);
     color: var(--color-text-primary);
   }
@@ -6605,11 +6421,8 @@ a.attachment-file {
 
 .voice-roster-title {
   margin: 0 0 var(--space-sm);
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-medium);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--color-text-secondary);
 }
 
@@ -6797,9 +6610,7 @@ a.attachment-file {
 }
 
 .voice-dock-status {
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  letter-spacing: 0.04em;
   color: var(--color-success);
 }
 
@@ -7119,9 +6930,7 @@ a.attachment-file {
   min-width: 0;
 
   label {
-    font-family: var(--font-mono);
     font-size: var(--font-size-xs);
-    letter-spacing: 0.06em;
     color: var(--color-text-tertiary);
   }
 
@@ -7207,7 +7016,6 @@ a.attachment-file {
 }
 
 .blocked-meta {
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   color: var(--color-text-tertiary);
 }
@@ -7243,12 +7051,9 @@ a.attachment-file {
 
 .report-reason {
   padding: 2px var(--space-sm);
-  border: 1px solid rgba(255, 143, 132, 0.45);
+  border: 1px solid color-mix(in srgb, var(--color-error) 45%, transparent);
   border-radius: var(--radius-md);
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--color-error);
 }
 
@@ -7269,10 +7074,7 @@ a.attachment-file {
 }
 
 .report-text-label {
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--color-text-tertiary);
 }
 
@@ -7438,7 +7240,7 @@ a.attachment-file {
   width: 2.75rem;
   height: 2.75rem;
   margin-bottom: var(--space-xs);
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -7588,12 +7390,12 @@ button.sf-link {
   min-height: 28px;
   padding: 0 var(--space-xs);
   font-size: var(--font-size-sm);
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   background: transparent;
   border-radius: var(--radius-sm);
 
   &:hover {
-    color: var(--color-accent-hover);
+    color: var(--color-accent-text);
     background: transparent;
     text-decoration: underline;
   }
@@ -7644,7 +7446,6 @@ button.sf-link {
   align-items: center;
   justify-content: center;
   height: 3.5rem;
-  font-family: var(--font-mono);
   font-size: var(--font-size-2xl);
   font-weight: var(--font-weight-medium);
   color: var(--color-text-primary);
@@ -7658,8 +7459,8 @@ button.sf-link {
   }
 
   &[data-active] {
-    border-color: var(--color-accent);
-    box-shadow: 0 0 0 3px rgba(230, 159, 12, 0.18);
+    border-color: var(--color-accent-line);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 18%, transparent);
   }
 
   // A blinking bar in the box that takes the next digit
@@ -7674,7 +7475,7 @@ button.sf-link {
 
 @media (hover: hover) and (pointer: fine) {
   .sf-code:hover .sf-code-cell:not([data-active]) {
-    border-color: rgba(230, 159, 12, 0.35);
+    border-color: color-mix(in srgb, var(--color-accent) 35%, transparent);
   }
 }
 
@@ -7682,7 +7483,7 @@ button.sf-link {
   border-color: var(--color-error);
 
   &[data-active] {
-    box-shadow: 0 0 0 3px rgba(255, 143, 132, 0.16);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-error) 16%, transparent);
   }
 }
 
@@ -8037,7 +7838,7 @@ input.sf-backup-input {
   box-shadow: var(--shadow-lg);
 
   &::backdrop {
-    background: rgba(10, 9, 8, 0.72);
+    background: var(--color-veil);
   }
 
   // A dialog is seen now and then, so it gets a short ease-out and nothing more
@@ -8229,7 +8030,6 @@ input.sf-backup-input {
 .beta-banner {
   padding: var(--space-md) var(--space-lg);
   text-align: center;
-  font-family: var(--font-mono);
   font-size: var(--font-size-sm);
   color: var(--color-accent-ink);
   background: var(--color-accent);
@@ -8298,7 +8098,6 @@ input.sf-backup-input {
   padding: var(--space-sm) 0;
   min-height: 44px;
   font: inherit;
-  font-family: var(--font-mono);
   font-size: var(--font-size-sm);
   color: var(--color-text-tertiary);
   background: none;
@@ -8311,7 +8110,7 @@ input.sf-backup-input {
   &:hover,
   &:active {
     background: none;
-    color: var(--color-accent);
+    color: var(--color-accent-text);
     transform: none;
   }
 }
@@ -8341,14 +8140,14 @@ input.sf-backup-input {
 .e2ee-warning {
   margin: 0;
   padding: var(--space-md);
-  border-left: 3px solid var(--color-warning, #e0a106);
+  border-left: 3px solid var(--color-warning);
   background: var(--color-bg-secondary);
   border-radius: var(--radius-md);
 }
 
 .e2ee-warning-box {
   padding: var(--space-md);
-  border: 1px solid var(--color-warning, #e0a106);
+  border: 1px solid var(--color-warning);
   border-radius: var(--radius-md);
 }
 
@@ -8462,53 +8261,50 @@ input.sf-backup-input {
 
   svg {
     flex-shrink: 0;
-    color: var(--color-accent);
+    color: var(--color-accent-text);
   }
 }
 
-// The pinned build (BuildInfo): one thin line, and open one row of facts and actions with a line of text under it
+// The pinned build (BuildInfo): a button in the header, and the facts and actions in a panel under it
 .build-info {
-  padding: 0 var(--space-lg);
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--color-text-secondary);
-  background: var(--color-bg-secondary);
-  border-bottom: 1px solid var(--color-border);
+  position: relative;
 
   summary {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 0;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
     list-style: none;
+    color: var(--color-text-secondary);
     cursor: pointer;
+    transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
 
     &::-webkit-details-marker {
       display: none;
     }
 
-    > svg {
-      flex-shrink: 0;
-      color: var(--color-signal);
-    }
-
-    code {
-      color: var(--color-text-tertiary);
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        background: var(--color-bg-tertiary);
+        color: var(--color-text-primary);
+      }
     }
   }
 
+  &[open] summary {
+    background: var(--color-bg-tertiary);
+    color: var(--color-text-primary);
+  }
+
   dl {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-sm) var(--space-lg);
-    min-width: 0;
+    display: grid;
+    gap: 10px;
     margin: 0;
   }
 
   dt {
-    font-size: 12px;
-    line-height: 16px;
-    color: var(--color-text-tertiary);
+    color: var(--color-text-secondary);
   }
 
   dd {
@@ -8518,14 +8314,10 @@ input.sf-backup-input {
   code {
     padding: 0;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 13px;
     overflow-wrap: anywhere;
     background: none;
     border: 0;
-  }
-
-  dd code {
-    color: var(--color-text-primary);
   }
 
   a {
@@ -8533,93 +8325,50 @@ input.sf-backup-input {
     text-decoration: underline;
     text-decoration-color: var(--color-edge);
     text-underline-offset: 3px;
-    white-space: nowrap;
   }
 
   p {
     margin: 0;
-    padding: 0 0 var(--space-sm);
     color: inherit;
   }
 }
 
-.build-info-name {
-  font-weight: var(--font-weight-medium);
+.build-info-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 50;
+  display: grid;
+  gap: 14px;
+  width: min(27rem, calc(100vw - 2 * var(--gutter)));
+  padding: 18px 20px;
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+  background: var(--color-bg-popover);
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-lg);
+  transform-origin: top right;
+  animation: scaleIn 150ms var(--ease-out);
+}
+
+.build-info .build-info-name {
+  font-size: 17px;
+  font-weight: 750;
   color: var(--color-text-primary);
 }
 
-.build-info-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-
-  svg {
-    transition: transform 160ms var(--ease-out);
-  }
-
-  .build-info[open] & svg {
-    transform: rotate(180deg);
-  }
-
-  @media (hover: hover) and (pointer: fine) {
-    summary:hover & {
-      color: var(--color-text-primary);
-    }
-  }
-}
-
 .build-info-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm) var(--space-lg);
-  padding: 2px 0 var(--space-xs);
-
-  // Everything stays on the row: the commit gives way first (its start is enough to tell a build, and a copy takes all of it), and
-  // the fingerprint is always whole, because it is there to be compared
-  @media (min-width: 1100px) {
-    flex-wrap: nowrap;
-
-    dl {
-      flex: 0 1 auto;
-      flex-wrap: nowrap;
-    }
-
-    dl > div {
-      flex-shrink: 0;
-    }
-
-    dl > div:nth-child(2) {
-      flex-shrink: 1;
-      min-width: 9ch;
-    }
-
-    dd {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .build-info-actions {
-      flex-shrink: 0;
-      flex-wrap: nowrap;
-    }
-  }
+  display: grid;
+  gap: 14px;
 }
 
 .build-info-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-xs) var(--space-md);
-
-  .btn {
-    min-height: 28px;
-    padding: 4px 12px;
-    font-size: 12px;
-  }
+  gap: 8px 16px;
 }
 
 .build-info .build-info-match {
@@ -8630,10 +8379,10 @@ input.sf-backup-input {
 }
 
 .build-info .build-info-warning {
-  margin-bottom: var(--space-sm);
-  padding: var(--space-xs) var(--space-sm);
+  padding: 10px 14px;
+  border-radius: 14px;
   color: var(--color-text-primary);
-  border: 2px solid var(--color-error);
+  background: color-mix(in srgb, var(--color-error) 16%, transparent);
 }
 
 @media (max-width: 768px) {
@@ -8651,14 +8400,23 @@ input.sf-backup-input {
     min-height: 44px;
   }
 
-  .build-guard-note,
-  .build-info {
+  .build-guard-note {
     padding-inline: var(--space-md);
   }
 
-  .build-info-actions {
-    width: 100%;
+  .build-info summary {
+    width: 44px;
+    height: 44px;
+  }
 
+  // The button is not the last in the row on a phone, so the panel measures from the page
+  .build-info-panel {
+    position: fixed;
+    top: 60px;
+    right: var(--gutter);
+  }
+
+  .build-info-actions {
     .btn {
       min-height: 44px;
     }
@@ -8702,9 +8460,8 @@ input.sf-backup-input {
     color: var(--color-text-primary);
   }
 
-  .join-request .avatar,
   .identity-line code {
-    background: var(--color-bg-primary);
+    background: var(--color-bg-secondary);
   }
 }
 
@@ -9125,10 +8882,6 @@ input.sf-backup-input {
   }
 }
 
-.channel-shortcut {
-  display: none;
-}
-
 // ---- The bar over the messages ----
 
 .server-chat-page .chat-channel-bar {
@@ -9221,13 +8974,13 @@ input.sf-backup-input {
   }
 
   &.message-mentions-you {
-    border-left-color: var(--color-accent);
-    background: rgba(230, 159, 12, 0.08);
+    border-left-color: var(--color-accent-line);
+    background: color-mix(in srgb, var(--color-accent) 8%, transparent);
   }
 
   &.is-flash {
-    background: rgba(230, 159, 12, 0.2);
-    border-left-color: var(--color-accent);
+    background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+    border-left-color: var(--color-accent-line);
   }
 }
 
@@ -9235,7 +8988,7 @@ input.sf-backup-input {
 .message-item.message-own.is-flash,
 .message-item.message-other.is-flash {
   border-color: transparent;
-  border-left-color: var(--color-accent);
+  border-left-color: var(--color-accent-line);
 }
 
 .avatar.message-avatar {
@@ -9251,7 +9004,6 @@ input.sf-backup-input {
   align-items: center;
   justify-content: flex-end;
   height: 1.5rem; // the first line of the text
-  font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   font-variant-numeric: tabular-nums;
   color: var(--color-text-tertiary);
@@ -9489,12 +9241,6 @@ input.sf-backup-input {
   }
 }
 
-.server-chat-page .message-input-hint {
-  padding: 0 var(--space-xs);
-  font-family: var(--font-sans);
-  font-size: var(--font-size-xs);
-}
-
 .typing-line {
   padding: 0 var(--space-xs);
 }
@@ -9565,20 +9311,6 @@ input.sf-backup-input {
 
 .member-name {
   font-size: var(--font-size-sm);
-}
-
-.server-chat-page .debug-toggle-container {
-  padding: var(--space-sm) var(--space-md);
-  border-top: 1px solid var(--color-border);
-
-  .debug-toggle-text {
-    font-size: var(--font-size-sm);
-
-    small {
-      font-size: var(--font-size-xs);
-      line-height: 1.35;
-    }
-  }
 }
 
 // ---- The server list: one card per server, the way in on the right ----
@@ -9680,11 +9412,6 @@ input.sf-backup-input {
   color: var(--color-text-secondary);
 }
 
-.server-row-last {
-  margin-top: 6px;
-  font-size: var(--font-size-sm);
-}
-
 // On a phone Open stays in its corner beside the name; the newest message and the owner's line take the whole card
 @media (max-width: 768px) {
   .server-row {
@@ -9710,12 +9437,6 @@ input.sf-backup-input {
   .server-row-text > * {
     grid-column: 2;
     min-width: 0;
-  }
-
-  .server-row-text > .server-row-last {
-    grid-column: 1 / -1;
-    max-width: none;
-    margin-top: var(--space-sm);
   }
 
   .server-row-manage {
@@ -9955,7 +9676,7 @@ input.sf-backup-input {
   height: 2rem;
   margin-bottom: var(--space-sm);
   font-size: var(--font-size-sm);
-  color: var(--color-accent);
+  color: var(--color-accent-text);
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -9968,7 +9689,7 @@ input.sf-backup-input {
   line-height: var(--line-height-relaxed);
 
   a {
-    color: var(--color-accent);
+    color: var(--color-accent-text);
     text-underline-offset: 0.2em;
   }
 }
@@ -10044,7 +9765,7 @@ input.sf-backup-input {
     text-underline-offset: 0.2em;
 
     &:hover {
-      color: var(--color-accent);
+      color: var(--color-accent-text);
     }
   }
 }
@@ -10089,8 +9810,8 @@ input.sf-backup-input {
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
   color: var(--color-text-primary);
-  background: rgba(230, 159, 12, 0.12);
-  border-bottom: 1px solid rgba(230, 159, 12, 0.35);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-accent) 35%, transparent);
 
   strong {
     font-weight: inherit;
@@ -10551,7 +10272,7 @@ input.sf-backup-input {
   }
 
   a {
-    color: var(--color-accent);
+    color: var(--color-accent-text);
   }
 
   code {
@@ -10752,9 +10473,9 @@ input.sf-backup-input {
   padding: 2px var(--space-sm);
   font-size: var(--font-size-sm);
   line-height: 1.35;
-  color: var(--color-accent-hover);
+  color: var(--color-accent-text);
   text-decoration: none;
-  border: 1px solid rgba(230, 159, 12, 0.4);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
   border-radius: var(--radius-md);
 
   svg {
@@ -10764,7 +10485,7 @@ input.sf-backup-input {
   @media (hover: hover) and (pointer: fine) {
     &:hover {
       color: var(--color-text-primary);
-      border-color: var(--color-accent);
+      border-color: var(--color-accent-line);
     }
   }
 }
@@ -10812,4 +10533,2464 @@ input.sf-backup-input {
     grid-column: 1 / -1;
     justify-self: start;
   }
+}
+
+// ----------------------------------------------------------------------------
+// 17. THE LOOK: warm ground, one sheet for the conversation, and a colour for every person and server
+// What a part is made of: the ground (the page), a sheet on it (the conversation, a card) and a raised part (a chosen row, a quiet
+// button). Parts are told apart by these three and by space, so there are no lines between columns. People are round, servers are rounded
+// squares. This section sits last: what it says about a part wins over the earlier rules for it.
+// ----------------------------------------------------------------------------
+
+body {
+  accent-color: var(--color-accent);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 40%, transparent);
+}
+
+// ---- Buttons and fields ----
+
+button,
+.btn {
+  border-radius: 14px;
+  font-weight: 650;
+
+  &.btn-secondary {
+    background: var(--color-bg-tertiary);
+    border-color: transparent;
+
+    &:hover {
+      background: color-mix(in srgb, var(--color-bg-tertiary) 86%, var(--color-text-primary));
+      border-color: transparent;
+      color: var(--color-text-primary);
+    }
+  }
+
+  &.btn-ghost:hover {
+    background: color-mix(in srgb, var(--color-text-primary) 9%, transparent);
+    color: var(--color-text-primary);
+  }
+
+  &.btn-danger-quiet:hover {
+    color: var(--color-error);
+  }
+
+  &.btn-danger,
+  &.btn-danger:hover {
+    color: var(--color-danger-ink);
+  }
+
+  &.btn-sm {
+    border-radius: 12px;
+  }
+
+  &:disabled {
+    opacity: 1;
+    color: var(--color-text-tertiary);
+    background: var(--color-bg-tertiary);
+    border-color: transparent;
+  }
+
+  &.btn-ghost:disabled {
+    background: transparent;
+  }
+}
+
+input[type="checkbox"] {
+  border-color: var(--color-edge);
+  border-radius: 7px;
+}
+
+input[type="radio"] {
+  border-color: var(--color-edge);
+}
+
+// On a phone the track is drawn by ::before, inside a button that has no edge of its own
+.switch {
+  @media (min-width: 769px) {
+    border-color: var(--color-edge);
+
+    &.active {
+      border-color: var(--color-accent);
+    }
+  }
+
+  @media (max-width: 768px) {
+    &:not(.active)::before {
+      border-color: var(--color-edge);
+    }
+  }
+
+  &.active .switch-knob {
+    background: var(--color-accent-ink);
+  }
+}
+
+// ---- The colour of a person or a server, where there is no picture ----
+
+.is-tinted {
+  background: var(--tint);
+  color: var(--color-accent-ink);
+}
+
+.avatar,
+.server-mark,
+.rail-icon {
+  font-weight: 750;
+}
+
+.avatar.avatar-md {
+  width: 40px;
+  height: 40px;
+}
+
+.message-avatar,
+.member-avatar,
+.direct-avatar,
+.direct-bar-avatar,
+.header-profile-avatar,
+.server-info-icon,
+.server-mark {
+  border: 0;
+}
+
+.role-label {
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+}
+
+.count {
+  color: inherit;
+  font-weight: inherit;
+}
+
+// ---- The header ----
+
+.header {
+  .header-nav-links {
+    gap: var(--space-xs);
+  }
+
+  .header-nav-link {
+    padding: 8px 14px;
+    border-radius: var(--radius-full);
+    font-weight: 600;
+    transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
+
+    &::after {
+      content: none;
+    }
+
+    &[aria-current="page"] {
+      background: var(--color-bg-tertiary);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover:not([aria-current="page"]) {
+        background: color-mix(in srgb, var(--color-text-primary) 7%, transparent);
+      }
+    }
+  }
+
+  .header-lang {
+    border-color: transparent;
+    color: var(--color-text-secondary);
+    transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out), transform 160ms var(--ease-out);
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        border-color: transparent;
+        background: var(--color-bg-tertiary);
+        color: var(--color-text-primary);
+      }
+    }
+  }
+}
+
+// Signed in, the header is as wide as the chat on every page, so the name stands over the servers and stays put between pages
+.header .header-container:has(.header-nav-links) {
+  max-width: none;
+  padding-inline: 20px;
+}
+
+.footer {
+  border-top: 0;
+}
+
+// ---- The chat: the ground, and the conversation as a sheet on it ----
+
+.server-chat-page {
+  --channels-w: 17rem;
+  --members-w: 15.5rem;
+  --rail-w: 76px;
+  --row-edge: 24px;
+  --row-avatar: 40px;
+  --row-gap: 12px;
+  background: var(--color-bg-primary);
+}
+
+@media (min-width: 769px) {
+  .server-chat-page {
+    padding: 0 12px 12px 0;
+  }
+
+  .server-chat-page .chat-main-area {
+    border: 0;
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-sm);
+  }
+
+  // The list in it scrolls by itself; a menu's shadow falls outside the column
+  .server-chat-page .channel-column {
+    overflow: visible;
+  }
+}
+
+.server-chat-page .chat-main-area {
+  background: var(--color-bg-secondary);
+}
+
+.server-chat-page .channel-column,
+.server-chat-page .chat-sidebar {
+  background: transparent;
+  border: 0;
+}
+
+// The servers: a rounded square each, in the server's colour or with its picture
+.server-chat-page .server-rail,
+.has-panels .server-rail {
+  gap: 10px;
+  padding: 4px 0 12px;
+  border-right: 0;
+}
+
+.server-rail {
+  .rail-list {
+    gap: 10px;
+  }
+
+  .rail-tile,
+  .rail-item.is-active .rail-tile {
+    width: 48px;
+    height: 48px;
+    border-radius: 16px;
+  }
+
+  .rail-tile {
+    background: var(--color-bg-tertiary);
+    font-size: var(--font-size-lg);
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        border-radius: 16px;
+        background: var(--color-bg-tertiary);
+        transform: translateY(-1px);
+      }
+    }
+
+    &:active {
+      transform: scale(0.95);
+    }
+  }
+
+  .rail-item.is-active .rail-tile .rail-icon,
+  .rail-icon.is-tinted {
+    color: var(--color-accent-ink);
+    font-size: var(--font-size-lg);
+    font-weight: 750;
+  }
+
+  .rail-messages {
+    color: var(--color-text-primary);
+  }
+
+  .rail-messages.is-active {
+    background: var(--color-accent);
+    color: var(--color-accent-ink);
+  }
+
+  .rail-add {
+    border: 2px dashed var(--color-edge);
+    background: transparent;
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        border-style: solid;
+        color: var(--color-text-primary);
+      }
+    }
+  }
+
+  .rail-divider {
+    height: 0;
+    margin: 0;
+    background: none;
+  }
+
+  // The one that is open is marked at the edge in the page's ink, whatever colours stand on the strip
+  .rail-item.is-active::before {
+    width: 5px;
+    height: 32px;
+    border-radius: 0 5px 5px 0;
+    background: var(--color-text-primary);
+  }
+}
+
+// The server's own head: a block in its colour, the name in ink
+.server-chat-page .channel-column {
+  padding: 0 12px 0 0;
+
+  .server-info-header {
+    margin-bottom: 12px;
+    border-bottom: 0;
+  }
+}
+
+.server-menu-head {
+  min-height: 60px;
+  padding: 0 6px 0 10px;
+  border-radius: 18px;
+  background: var(--tint, var(--color-bg-tertiary));
+  color: var(--color-accent-ink);
+}
+
+.server-chat-page .server-info-icon.avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  font-size: var(--font-size-lg);
+  font-weight: 750;
+
+  &.is-tinted {
+    background: rgb(255 255 255 / 0.36);
+  }
+}
+
+.server-chat-page .server-info-title {
+  color: inherit;
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.server-menu-toggle,
+.server-menu.is-open .server-menu-toggle {
+  border-radius: 18px;
+  background: transparent;
+  color: var(--color-accent-ink);
+
+  &:hover {
+    background: transparent;
+    color: var(--color-accent-ink);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: rgb(255 255 255 / 0.16);
+      color: var(--color-accent-ink);
+    }
+  }
+
+  &:focus-visible {
+    outline-color: var(--color-accent-ink);
+    outline-offset: -4px;
+  }
+}
+
+// What opens over the rest: one surface for all of them
+.server-menu-panel,
+.channel-menu,
+.mention-menu,
+.emoji-picker,
+.message-actions,
+.modal,
+.factor-dialog {
+  background: var(--color-bg-popover);
+  border: 1px solid var(--color-border);
+}
+
+:is(.server-menu-panel, .channel-menu, .mention-menu, .emoji-picker, .message-actions, .modal, .factor-dialog, .build-info-panel) {
+  --color-bg-tertiary: var(--color-bg-popover-raised);
+}
+
+.server-menu-panel,
+.channel-menu,
+.mention-menu {
+  border-radius: 18px;
+  padding: 8px;
+  box-shadow: var(--shadow-lg);
+}
+
+.server-menu-panel {
+  left: 0;
+  right: 0;
+  gap: 4px;
+
+  .server-info-description {
+    padding: 8px 10px 0;
+  }
+
+  .server-info-meta {
+    padding: 4px 10px 8px;
+    font-size: var(--font-size-sm);
+  }
+
+  .server-info-actions {
+    margin: 0;
+
+    .btn,
+    .server-notify-wrap > .btn {
+      min-height: 42px;
+      padding: 6px 10px;
+      gap: 10px;
+      border-radius: 12px;
+
+      @media (hover: hover) and (pointer: fine) {
+        &:hover {
+          background: var(--color-bg-tertiary);
+        }
+      }
+    }
+  }
+}
+
+.channel-menu-item,
+.mention-option,
+.notify-choice {
+  border-radius: 12px;
+}
+
+.channel-menu-item {
+  min-height: 40px;
+}
+
+.mention-option {
+  min-height: 42px;
+  font-weight: 550;
+
+  &.is-active {
+    background: var(--color-bg-tertiary);
+  }
+}
+
+.server-notify,
+.invite-confirm,
+.server-menu-panel .invite-confirm {
+  border-color: transparent;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-text-primary) 5%, transparent);
+}
+
+.server-menu-panel :is(.invite-terms, .invite-done, .invite-options) {
+  padding: 2px 10px;
+  font-size: 13px;
+}
+
+// The form for a new channel, on the ground under the heading
+.channel-form {
+  margin-bottom: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--color-bg-secondary);
+  box-shadow: var(--shadow-sm);
+}
+
+.channel-kind-option {
+  border-color: transparent;
+  border-radius: 12px;
+  background: var(--color-bg-tertiary);
+
+  &.is-selected {
+    border-color: var(--color-accent-line);
+    background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  }
+}
+
+// Search, and the channels under it
+.server-chat-page .channel-column .search-box {
+  margin: 0 0 12px;
+}
+
+input[type="search"].search-input {
+  min-height: 42px;
+  padding: 0 42px 0 40px;
+  border-color: transparent;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-tertiary);
+
+  &:hover:not(:disabled) {
+    border-color: transparent;
+    background: var(--color-bg-tertiary);
+  }
+
+  &:focus {
+    border-color: var(--color-accent-line);
+    background: var(--color-bg-secondary);
+  }
+
+  &::placeholder {
+    color: var(--color-text-secondary);
+  }
+}
+
+.search-box-icon {
+  color: var(--color-text-secondary);
+}
+
+.search-box-clear {
+  right: 5px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+
+.server-chat-page .channel-nav,
+.server-chat-page .direct-nav {
+  padding: 4px 0 12px;
+}
+
+.channel-nav-head {
+  min-height: 36px;
+  padding: 0 4px 4px 12px;
+}
+
+.channel-nav-title,
+.members-title,
+.member-group-label {
+  font-size: 13px;
+}
+
+.channel-item {
+  margin-bottom: 2px;
+  border-radius: 14px;
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:not(.is-active) {
+      background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+    }
+  }
+
+  &.is-active {
+    background: var(--color-bg-secondary);
+    box-shadow: var(--shadow-sm);
+
+    &::before {
+      content: none;
+    }
+
+    .channel-name {
+      font-weight: 700;
+    }
+
+    .channel-hash {
+      color: var(--tint-text, var(--color-accent-text));
+    }
+  }
+}
+
+.channel-link {
+  min-height: 42px;
+  padding: 0 12px;
+  gap: 8px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+
+.channel-hash {
+  font-size: 1.15em;
+  font-weight: 600;
+}
+
+.unread-dot {
+  width: 9px;
+  height: 9px;
+}
+
+.mention-badge {
+  min-width: 22px;
+  height: 22px;
+  font-weight: 750;
+}
+
+// A name this device cannot read yet, on the server's own page: a bar where the name will stand. The words are there for a screen reader, and
+// the middle of the page says what the person waits for
+.server-chat-page [data-name-locked] {
+  overflow: hidden;
+  border-radius: 7px;
+  background: color-mix(in srgb, currentcolor 20%, transparent);
+  -webkit-text-fill-color: transparent;
+  user-select: none;
+}
+
+// ---- The conversation ----
+
+.server-chat-page .chat-channel-bar {
+  min-height: 64px;
+  padding: 0 14px 0 var(--row-edge);
+  background: transparent;
+  border-bottom: 0;
+
+  .chat-channel-title {
+    font-size: 19px;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+  }
+
+  .channel-hash {
+    color: var(--tint-text, var(--color-text-tertiary));
+    font-size: 1.1em;
+    font-weight: 650;
+  }
+
+  .chat-channel-topic {
+    border-left: 0;
+    padding-left: 0;
+    color: var(--color-text-secondary);
+  }
+
+  .chat-bar-members,
+  .direct-bar-more {
+    width: 42px;
+    height: 42px;
+
+    &.is-on {
+      background: var(--color-bg-tertiary);
+    }
+  }
+}
+
+.server-chat-page .message-list-container,
+.message-list-container {
+  padding: 4px 0 12px;
+  container-type: inline-size; // the buttons of a message measure the room beside it
+}
+
+// Where a conversation begins: who can read it
+.message-list-start {
+  max-width: 34rem;
+  margin: 8px auto 16px;
+  padding: 0 var(--row-edge, 16px);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--color-text-secondary);
+
+  > svg {
+    display: inline-block;
+    margin-right: 6px;
+    vertical-align: -2px;
+  }
+}
+
+// The day, once, where it begins
+.message-day {
+  margin: 20px 0 4px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--color-text-secondary);
+}
+
+.message-item {
+  // A person whose account is gone has no colour
+  &:not([class*="tint-"]) {
+    --tint: var(--color-edge);
+    --tint-text: var(--color-text-secondary);
+  }
+
+  padding: 10px var(--row-edge) 0;
+  border-left: 0;
+
+  &.is-grouped {
+    padding-top: 4px;
+    padding-bottom: 0;
+  }
+
+  // The bubble is the thing to point at; the row only says which one the buttons belong to
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: transparent;
+    }
+
+    &:hover .message-bubble {
+      background: color-mix(in srgb, var(--tint) calc(var(--tint-share) + 7%), var(--color-bg-secondary));
+    }
+  }
+
+  &:focus-visible {
+    outline: none;
+    background: transparent;
+
+    .message-bubble,
+    .message-attachments {
+      outline: 2px solid var(--color-border-focus);
+      outline-offset: 2px;
+    }
+
+    // A row with neither (the notice in place of a blocked person's message) carries the outline itself
+    &:not(:has(.message-bubble, .message-attachments)) {
+      outline: 2px solid var(--color-border-focus);
+      outline-offset: -2px;
+    }
+  }
+
+  &.message-editing,
+  &.message-mentions-you,
+  &.is-flash {
+    background: transparent;
+  }
+
+  &.message-mentions-you .message-bubble {
+    box-shadow: 0 0 0 2px var(--color-accent);
+  }
+}
+
+.message-item.message-own.is-flash,
+.message-item.message-other.is-flash {
+  background: transparent;
+
+  .message-bubble {
+    background: color-mix(in srgb, var(--color-accent) 40%, var(--color-bg-secondary));
+  }
+}
+
+// As wide as what is in it, so that the buttons can stand right beside it
+.message-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-self: start;
+  max-width: min(100%, 42rem);
+
+  > * {
+    max-width: 100%;
+  }
+
+  // A question or a form under the text needs the row's width, however short the message is
+  .message-editing &,
+  &:has(.safety-form, .message-confirm) {
+    justify-self: stretch;
+    width: 100%;
+  }
+}
+
+.message-header {
+  gap: 8px;
+  margin: 0 0 4px 2px;
+}
+
+.message-author {
+  color: var(--tint-text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.message-you {
+  padding: 0 7px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.message-bubble {
+  min-width: 0;
+  padding: 9px 14px 10px;
+  border-radius: 6px 20px 20px 20px;
+  background: color-mix(in srgb, var(--tint) var(--tint-share), var(--color-bg-secondary));
+  transition: background-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+
+  .message-item:has(+ .is-grouped) & {
+    border-bottom-left-radius: 6px;
+  }
+
+  // On a colour the mustard and the quiet greys are not dark enough everywhere: a link and a name are ink, marked by a line and a ground
+  .message-link {
+    color: inherit;
+    text-decoration-color: var(--tint-text);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 3px;
+  }
+
+  .mention {
+    background: color-mix(in srgb, var(--color-text-primary) 11%, transparent);
+    color: inherit;
+    border-radius: 7px;
+    padding: 1px 5px;
+
+    &.mention-self {
+      background: var(--color-accent);
+      color: var(--color-accent-ink);
+    }
+  }
+
+  .message-inline-code,
+  .message-code-block {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--color-text-primary) 9%, transparent);
+  }
+
+  .message-quote {
+    color: var(--color-text-secondary);
+    margin-bottom: 6px;
+    border-left: 3px solid var(--tint-text);
+    font-size: 13px;
+
+    .message-quote-author {
+      color: inherit;
+    }
+
+    > svg {
+      display: none;
+    }
+  }
+}
+
+// A message from somebody else that comes while one is looking: from where it was written, once
+.message-item.has-arrived .message-content {
+  animation: message-arrives 200ms var(--ease-out);
+  transform-origin: left bottom;
+}
+
+@keyframes message-arrives {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+// One, two or three emoji and nothing else: large, and out of the bubble
+.message-bubble.is-emoji {
+  padding: 0 2px;
+
+  &,
+  .message-item:hover & {
+    background: transparent;
+  }
+
+  .message-text {
+    font-size: 44px;
+    line-height: 1.2;
+  }
+}
+
+.message-text {
+  font-size: max(0.9375rem, 15.5px);
+}
+
+.message-gutter {
+  height: 41px; // a bubble with one line
+  justify-content: center;
+}
+
+.message-timestamp,
+.message-edited,
+.message-gutter {
+  font-size: 13px;
+  font-variant-numeric: normal; // the typeface's even-width digits look typewritten
+  color: var(--color-text-tertiary);
+}
+
+.direct-row-time,
+.mention-badge,
+.count {
+  font-variant-numeric: normal;
+}
+
+.message-actions {
+  right: auto;
+  left: 0;
+  width: max-content;
+  padding: 3px;
+  border-radius: 14px;
+  box-shadow: var(--shadow-md);
+
+  .btn-icon {
+    border-radius: 11px;
+  }
+}
+
+@media (min-width: 769px) {
+  // At the end of the line with the name; where a message has no such line, over the end of the one before
+  .message-actions {
+    top: -11px;
+    left: min(100% + 6px, 100cqw - 2 * var(--row-edge) - var(--row-avatar) - var(--row-gap) - 186px);
+  }
+
+  .message-item.is-grouped .message-actions {
+    top: -20px;
+  }
+}
+
+.message-reactions {
+  margin-top: 6px;
+}
+
+.reaction-chip {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1.5px solid transparent;
+  font-weight: 650;
+
+  &:hover {
+    background: color-mix(in srgb, var(--color-bg-tertiary) 86%, var(--color-text-primary));
+    border-color: transparent;
+    color: var(--color-text-primary);
+  }
+
+  &.is-mine {
+    border-color: var(--color-accent-line);
+    background: color-mix(in srgb, var(--color-accent) 22%, var(--color-bg-secondary));
+  }
+}
+
+.reaction-count {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+
+.reaction-tip {
+  background: var(--color-bg-popover);
+}
+
+.attachment-images {
+  gap: 6px;
+}
+
+button.attachment-thumb,
+a.attachment-file {
+  border-color: transparent;
+  border-radius: 16px;
+}
+
+a.attachment-file {
+  padding: 10px 14px;
+}
+
+.message-edit-textarea {
+  border-radius: 16px;
+  padding: 10px 14px;
+}
+
+.new-messages-popup {
+  min-height: 40px;
+  bottom: 8px;
+}
+
+.connection-note {
+  background: var(--color-bg-popover);
+  color: var(--color-text-secondary);
+}
+
+.skeleton-line {
+  background: var(--color-bg-tertiary);
+}
+
+// What an owner or a moderator has to look at, over the messages: a card, and rows with room in them
+.build-warning,
+.restart-note {
+  margin: 0 14px 8px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--color-accent) 17%, var(--color-bg-secondary));
+  color: var(--color-text-primary);
+
+  // The list can be longer than the screen: it scrolls inside, and the box to write in keeps its place
+  &[open] {
+    max-height: 62%;
+    overflow-y: auto;
+  }
+
+  summary {
+    cursor: pointer;
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .join-requests {
+    gap: 8px;
+  }
+
+  .join-request {
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--color-bg-secondary);
+  }
+
+  .join-request .avatar {
+    align-self: flex-start;
+    width: 40px;
+    height: 40px;
+  }
+}
+
+.build-warning-grave {
+  background: color-mix(in srgb, var(--color-error) 18%, var(--color-bg-secondary));
+}
+
+// What a search found: who wrote it first, in their colour, then where and when
+.search-panel {
+  background: var(--color-bg-secondary);
+  border-radius: inherit;
+}
+
+.search-panel-bar {
+  padding: 16px var(--row-edge, 24px) 12px;
+  border-bottom: 0;
+  background: transparent;
+}
+
+.search-filter {
+  font-size: 13px;
+  font-weight: 600;
+
+  select,
+  input {
+    min-height: 42px;
+  }
+}
+
+.search-results {
+  padding: 4px calc(var(--row-edge, 24px) - 14px) 24px;
+}
+
+.search-status,
+.search-hint {
+  padding: 0 14px;
+}
+
+.search-hit {
+  gap: 4px;
+  padding: 12px 14px;
+  border: 2px solid transparent;
+  border-radius: 16px;
+
+  &:hover,
+  &:focus-visible {
+    background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+  }
+}
+
+.search-hit-meta {
+  font-size: 13px;
+}
+
+.search-hit-author {
+  order: -1;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--tint-text, var(--color-text-secondary));
+}
+
+.search-hit-snippet {
+  font-size: 15px;
+  font-weight: var(--font-weight-normal);
+
+  mark {
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--color-accent) 42%, transparent);
+  }
+}
+
+// ---- The box to write in ----
+
+.server-chat-page .chat-input-wrapper {
+  padding: 4px var(--row-edge) 6px;
+  background: transparent;
+}
+
+.server-chat-page .message-input-row {
+  gap: 4px;
+  padding: 5px;
+  border-radius: 27px;
+
+  &:focus-within {
+    border-color: var(--color-accent-line);
+    box-shadow: 0 0 0 1px var(--color-accent-line);
+  }
+
+  .btn.composer-attach,
+  .message-send {
+    width: 42px;
+    height: 42px;
+    min-height: 42px;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  .message-input-field {
+    min-height: 42px;
+    padding: 9px 6px;
+    font-size: max(0.9375rem, 15.5px);
+  }
+
+  // No paperclip before it
+  .message-input-box:first-child .message-input-field {
+    padding-left: 16px;
+  }
+}
+
+.notice,
+.reply-bar,
+.composer-file {
+  border-color: transparent;
+  border-radius: 16px;
+  background: var(--color-bg-tertiary);
+}
+
+.reply-bar {
+  min-height: 44px;
+  margin-bottom: 4px;
+}
+
+.typing-line {
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+// ---- Who is here ----
+
+.server-chat-page .members-sidebar {
+  padding: 4px 0 12px 12px;
+}
+
+.server-chat-page .members-title {
+  margin: 0 8px;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.member-group-label {
+  margin: 0 8px 4px;
+  color: var(--color-text-secondary);
+}
+
+.member-item {
+  border-radius: 14px;
+
+  &.is-current-user {
+    background: transparent;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+    }
+  }
+}
+
+.member-row,
+.member-row.clickable {
+  min-height: 48px;
+  padding: 5px 8px;
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: transparent;
+    }
+  }
+}
+
+.avatar.member-avatar {
+  width: 36px;
+  height: 36px;
+}
+
+.member-name {
+  font-size: 15px;
+  font-weight: 600;
+
+  .is-away & {
+    color: var(--color-text-secondary);
+  }
+}
+
+.member-role {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.3;
+  color: var(--color-text-tertiary);
+}
+
+.member-you {
+  font-weight: 600;
+}
+
+// The short forms under a person or a message: a reason, a length, a report
+.safety-field,
+.member-form-field {
+  label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text-secondary);
+  }
+
+  input,
+  select {
+    min-height: 42px;
+    padding: 6px 12px;
+    font-size: 15px;
+
+    // Under 16 px the browser zooms the page when a field takes the focus
+    @media (max-width: 768px) {
+      min-height: 44px;
+      font-size: 16px;
+    }
+  }
+}
+
+.safety-actions,
+.member-form-actions {
+  gap: 8px;
+}
+
+// What one can do about a person: a menu under their row
+.member-actions,
+.has-panels .member-actions {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  margin: 2px 4px 8px;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--color-bg-secondary);
+  box-shadow: var(--shadow-sm);
+
+  > .flex-1 {
+    flex: none;
+    margin-bottom: 4px;
+  }
+
+  .member-moderation,
+  .member-safety-buttons {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 2px;
+
+    > .btn {
+      flex: none;
+      justify-content: flex-start;
+      min-height: 38px;
+      padding: 0 10px;
+      gap: 10px;
+      font-size: 15px;
+
+      &:not(.btn-danger-quiet) {
+        color: var(--color-text-primary);
+      }
+    }
+  }
+
+  .member-form,
+  .safety-form {
+    margin-top: 4px;
+    padding: 8px;
+  }
+}
+
+@media (max-width: 768px) {
+  .has-panels .member-actions :is(.member-moderation, .member-safety-buttons) > .btn {
+    min-height: 44px;
+  }
+}
+
+// The buttons of a row wait for the pointer or the keyboard; a touch screen shows them
+.btn.member-chevron {
+  @media (hover: hover) and (pointer: fine) {
+    opacity: 0;
+    transition: opacity 150ms var(--ease-out);
+
+    .member-item:hover &,
+    .member-item:focus-within &,
+    &.expanded {
+      opacity: 1;
+    }
+  }
+}
+
+.presence-dot,
+.member-item.is-current-user .presence-dot {
+  --presence-ring: var(--color-bg-primary);
+  width: 13px;
+  height: 13px;
+
+  &.presence-online {
+    background: var(--color-online);
+    border-color: var(--color-online);
+  }
+
+  &.presence-idle {
+    background: linear-gradient(90deg, var(--color-accent) 50%, var(--color-bg-primary) 50%); // half full: a shape, for whoever does not see the colour
+    border-color: var(--color-accent);
+  }
+
+  // The heading above says who is not here, so an empty ring says nothing more: it stays for a screen reader
+  &.presence-offline {
+    opacity: 0;
+  }
+}
+
+// Who can really read here: a quiet line under the list for whoever wonders. A warning about it stands over the messages.
+.group-people {
+  margin: 0 0 0 12px;
+  padding: 6px 8px;
+  border-top: 0;
+  border-radius: 14px;
+
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 0;
+    list-style: none;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text-secondary);
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover {
+        color: var(--color-text-primary);
+      }
+    }
+  }
+
+  &[open] {
+    padding: 8px 14px 14px;
+    background: var(--color-bg-secondary);
+    box-shadow: var(--shadow-sm);
+  }
+
+  li {
+    border-top: 0;
+  }
+}
+
+// ---- A call ----
+
+.voice-body {
+  padding: 8px var(--row-edge);
+}
+
+.voice-roster-title {
+  margin-bottom: 12px;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+// Everybody in the call on a card in their own colour, the size of a face
+.voice-room {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 12px;
+  border-top: 0;
+
+  .voice-member {
+    flex-wrap: wrap;
+    justify-content: center;
+    align-content: center;
+    gap: 6px 8px;
+    min-height: 11rem;
+    padding: 20px 12px;
+    border: 0;
+    border-radius: var(--radius-xl);
+    background: color-mix(in srgb, var(--tint, var(--color-edge)) var(--tint-share), var(--color-bg-secondary));
+    transition: box-shadow 150ms var(--ease-out);
+
+    &.is-speaking {
+      box-shadow: 0 0 0 3px var(--color-online);
+    }
+  }
+
+  .voice-avatar {
+    flex-basis: 100%;
+    justify-content: center;
+
+    &::after {
+      content: none;
+    }
+
+    .avatar {
+      width: 72px;
+      height: 72px;
+      font-size: 28px;
+    }
+  }
+
+  .voice-member-name {
+    flex: 0 1 auto;
+    font-weight: 700;
+  }
+
+  .voice-you,
+  .voice-mark:not(.is-moderator) {
+    color: var(--color-text-secondary);
+  }
+
+  .voice-actions {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+
+  // A button, so that nobody reads it as the person's own microphone
+  .voice-action {
+    width: 40px;
+    height: 40px;
+    background: color-mix(in srgb, var(--color-text-primary) 9%, transparent);
+  }
+}
+
+.voice-footer {
+  padding: 12px var(--row-edge) 16px;
+  background: transparent;
+  border-top: 0;
+}
+
+.voice-controls .btn,
+.voice-join {
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: var(--radius-full);
+}
+
+.voice-controls .voice-leave,
+.voice-controls .voice-leave:hover {
+  background: var(--color-error);
+  color: var(--color-danger-ink);
+}
+
+.voice-dock {
+  margin: 0 0 12px;
+  padding: 8px;
+  border-top: 0;
+  border-radius: 18px;
+  background: var(--color-bg-secondary);
+  box-shadow: var(--shadow-sm);
+}
+
+.voice-dock-status {
+  font-weight: 650;
+}
+
+// ---- An empty conversation, and the other pages of one message ----
+
+:is(.state-icon, .sf-mark) svg {
+  width: 28px;
+  height: 28px;
+}
+
+.state-icon,
+.chat-state .state-icon,
+.sf-mark {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 12px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.state-icon.is-tinted {
+  background: var(--tint);
+}
+
+.server-chat-page .chat-state .state-icon {
+  background: var(--tint, var(--color-accent));
+}
+
+.chat-state {
+  gap: 6px;
+
+  .state-title {
+    font-size: 22px;
+    font-weight: 750;
+    letter-spacing: -0.025em;
+  }
+
+  .state-text {
+    max-width: 24rem;
+    font-size: var(--font-size-base);
+  }
+
+  .message-list-start {
+    margin-top: 16px;
+  }
+}
+
+// ---- Pages: a title on the ground, and cards as sheets ----
+
+.page {
+  padding-top: clamp(28px, 4vw, 56px);
+}
+
+.page-title,
+.page:has(.server-rows) .page-title {
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+
+.page-lede,
+.page:has(.server-rows) .page-lede {
+  margin-top: 8px;
+  font-size: 17px;
+}
+
+.settings-section,
+.state-card,
+.sf-card,
+.start-card,
+.waitlist-form,
+.landing-step,
+.roles-card,
+.server-row,
+.modal,
+.factor-dialog {
+  border: 0;
+  border-radius: 26px;
+}
+
+.settings-section,
+.state-card,
+.sf-card,
+.start-card,
+.server-row {
+  background: var(--color-bg-secondary);
+  box-shadow: var(--shadow-sm);
+}
+
+.modal-form,
+.factor-dialog {
+  padding: 28px;
+  box-shadow: var(--shadow-lg);
+}
+
+// ---- The servers a person is in ----
+
+.server-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 25rem), 1fr));
+  align-items: start;
+  gap: 16px;
+
+  + .message-list-start {
+    max-width: 44rem;
+    margin: 32px auto 0;
+  }
+}
+
+.server-row {
+  position: relative; // the name's link covers the card
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  column-gap: 16px;
+  padding: 22px;
+  transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out);
+
+  @media (hover: hover) and (pointer: fine) {
+    &:has(.server-row-link:hover) {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-md);
+    }
+  }
+}
+
+.server-mark {
+  width: 64px;
+  height: 64px;
+  border-radius: 21px;
+  font-size: 27px;
+}
+
+.server-row-name {
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+
+.server-row-link {
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 26px;
+  }
+
+  &:hover,
+  &:focus-visible {
+    color: inherit;
+    text-decoration: none;
+    outline: none;
+  }
+
+  &:focus-visible::after {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: 2px;
+  }
+}
+
+.server-row-open,
+.server-row-manage,
+.server-row .waiting-link {
+  position: relative; // over the link that covers the card
+  z-index: 1;
+}
+
+.server-row-description {
+  margin-top: 4px;
+  font-size: 15px;
+}
+
+.server-row-meta {
+  margin-top: 6px;
+}
+
+.server-row-manage {
+  grid-column: 1 / -1;
+  align-self: end;
+  gap: 8px 16px;
+  margin-top: 18px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+// First what one presses, then what the link allows, then who may write
+.server-row-manage {
+  .btn {
+    order: 0;
+  }
+
+  > .server-row-settings {
+    order: 1;
+    margin-left: auto;
+  }
+
+  .invite-terms {
+    order: 2;
+    flex: 1 1 100%;
+    font-size: 13px;
+  }
+
+  .invite-confirm,
+  .invite-done,
+  .invite-confirm-error {
+    order: 3;
+    flex: 1 1 100%;
+  }
+
+  .switch-field {
+    order: 4;
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+}
+
+.invite-done-link {
+  padding: 0;
+  background: none;
+  font-family: var(--font-sans);
+  font-weight: 600;
+}
+
+.chip {
+  padding: 3px 10px;
+  border-color: transparent;
+  background: var(--color-bg-tertiary);
+  font-weight: 600;
+}
+
+// Somebody waits outside: the one thing on the page that asks for something, so it is the one in mustard
+.waiting-link,
+.server-info-header .waiting-link {
+  min-height: 38px;
+  padding: 4px 12px;
+  gap: 8px;
+  border: 0;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--color-accent) 26%, var(--color-bg-secondary));
+  color: var(--color-text-primary);
+  font-weight: 650;
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: color-mix(in srgb, var(--color-accent) 38%, var(--color-bg-secondary));
+      text-decoration: none;
+    }
+  }
+}
+
+.server-info-header .waiting-link {
+  margin: 8px 0 0;
+}
+
+.start-card {
+  gap: 8px;
+  padding: 32px;
+}
+
+.type-option,
+.terms-check {
+  border: 2px solid var(--color-border);
+  border-radius: 18px;
+
+  &:has(input:checked) {
+    background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  }
+}
+
+// ---- Direct messages ----
+
+// The page has no server, so its name stands on the ground, and the list under it needs no second heading for the eye
+.server-chat-page .direct-column {
+  .server-info-header {
+    margin-bottom: 4px;
+  }
+
+  .server-menu-head {
+    padding: 0 12px;
+    background: transparent;
+    color: var(--color-text-primary);
+  }
+
+  .server-info-title {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+
+  .channel-nav-head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .direct-nav {
+    padding-top: 0;
+  }
+}
+
+.direct-row {
+  min-height: 64px;
+  padding: 8px 12px;
+  gap: 12px;
+  border-radius: 18px;
+
+  &.is-active {
+    background: var(--color-bg-secondary);
+    box-shadow: var(--shadow-sm);
+
+    &::before {
+      content: none;
+    }
+  }
+}
+
+.avatar.direct-avatar {
+  width: 44px;
+  height: 44px;
+  font-size: 18px;
+}
+
+.direct-row-name {
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.direct-row-text {
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.avatar.avatar-xs.direct-bar-avatar {
+  width: 36px;
+  height: 36px;
+  margin-right: 4px;
+  font-size: 15px;
+}
+
+.direct-empty {
+  padding: 8px 12px;
+}
+
+.direct-sealed-top {
+  padding: 0 var(--row-edge, 16px);
+}
+
+.direct-sealed-note {
+  margin-top: 0;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.direct-encryption {
+  margin-bottom: 8px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--color-text-primary) 5%, transparent);
+}
+
+.direct-safety {
+  background: transparent;
+  border-bottom: 0;
+}
+
+.safety-form,
+.member-safety .safety-form {
+  border-color: transparent;
+  border-radius: 16px;
+  background: var(--color-bg-tertiary);
+}
+
+// ---- The way in: one card, one thing to do ----
+
+// Setting up in the chat's place: a column in the middle of the sheet, with room around it
+.server-chat-page .direct-identity,
+.server-chat-page .direct-sealed-state {
+  width: 100%;
+  max-width: 38rem;
+  margin: 0 auto;
+  padding: clamp(16px, 5vh, 56px) var(--row-edge, 16px) 32px;
+}
+
+.server-chat-page p.direct-sealed-state:not(.inline-error) {
+  text-align: center;
+  color: var(--color-text-secondary);
+}
+
+.e2ee-recovery,
+.e2ee-new-device {
+  gap: 18px;
+
+  > .settings-subheading {
+    margin: 0;
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+
+  .settings-lead {
+    font-size: 16px;
+  }
+
+  > .btn {
+    min-height: 48px;
+    padding: 0 24px;
+    font-size: 16px;
+  }
+}
+
+// The first thing the owner of a new server meets: a key to write down, before anything else
+.e2ee-recovery {
+  .state-icon {
+    margin-bottom: 0;
+    background: var(--tint, var(--color-accent));
+  }
+
+  > .settings-lead {
+    margin-top: -8px;
+  }
+
+  .e2ee-ack {
+    width: 100%;
+    margin: 0;
+    padding: 16px 18px;
+    border: 2px solid var(--color-border);
+    border-radius: 18px;
+    line-height: 1.45;
+    cursor: pointer;
+    transition: border-color 150ms var(--ease-out), background-color 150ms var(--ease-out);
+
+    &:has(input:checked) {
+      border-color: var(--color-accent-line);
+      background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover:not(:has(input:checked)) {
+        border-color: var(--color-edge);
+      }
+    }
+  }
+
+  > .btn {
+    width: 100%;
+  }
+}
+
+.recovery-key {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  padding: 16px 18px 18px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--tint, var(--color-accent)) var(--tint-share), var(--color-bg-secondary));
+
+  code {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(7ch, 1fr));
+    gap: 4px 12px;
+    padding: 0;
+    background: none;
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    line-height: 1.6;
+    user-select: all;
+  }
+}
+
+// Digits two people read to each other: on a ground of their own, in one block
+.e2ee-digits code {
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+  font-weight: 600;
+}
+
+.e2ee-safety,
+.e2ee-warning-box {
+  padding: 20px;
+  border-radius: 20px;
+}
+
+.e2ee-safety {
+  margin-bottom: 8px;
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+.recovery-key-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 700;
+
+  .btn {
+    background: var(--color-bg-secondary);
+  }
+}
+
+.e2ee-ack {
+  gap: 10px;
+  font-size: 15px;
+}
+
+// Two ways to add a device: each is a block of its own
+.e2ee-new-device > .factor-form {
+  width: 100%;
+  gap: 12px;
+  padding: 22px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--color-text-primary) 5%, transparent);
+
+  .settings-subheading {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 750;
+  }
+
+  .settings-lead {
+    font-size: 15px;
+  }
+}
+
+.e2ee-warning,
+.e2ee-warning-box {
+  padding: 14px 18px;
+  border: 0;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
+}
+
+.sf-card {
+  gap: 24px;
+  padding: 36px 32px 32px;
+}
+
+.sf-title,
+.state-title {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.sf-submit,
+.state-actions .btn {
+  min-height: 48px;
+}
+
+.sf-code-cell {
+  border: 2px solid var(--color-border);
+  border-radius: 14px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.sf-tabs {
+  border: 0;
+  border-radius: 16px;
+  background: var(--color-bg-tertiary);
+}
+
+button.sf-tab {
+  border-radius: 12px;
+
+  &[aria-selected="true"],
+  &[aria-selected="true"]:active {
+    border-color: transparent;
+    background: var(--color-bg-secondary);
+    box-shadow: var(--shadow-sm);
+  }
+}
+
+.sf-foot {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.sf-key .factor-key,
+.factor-code-list,
+.factor-passkeys {
+  border-color: transparent;
+  background: var(--color-bg-tertiary);
+}
+
+.sf-totp-confirm {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.sf-steps-bar {
+  height: 6px;
+  background: var(--color-bg-tertiary);
+}
+
+.state-card {
+  padding: 40px 32px 32px;
+}
+
+// ---- Settings ----
+
+.settings-section {
+  gap: 16px;
+  padding: 28px;
+}
+
+.settings-heading {
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+}
+
+.settings-lead,
+.gdpr-text,
+.settings-body .sf-lead,
+.settings-body .sf-hint {
+  font-size: 15px;
+}
+
+.settings-nav a,
+.doc-nav a {
+  padding: 9px 14px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 550;
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: var(--color-bg-tertiary);
+    }
+  }
+}
+
+.settings-body .sf-form .sf-submit {
+  background: var(--color-bg-tertiary);
+  border-color: transparent;
+}
+
+.settings-row {
+  padding: 10px 0;
+  border-top: 0;
+}
+
+.notification-servers li + li,
+.restart-groups li,
+.factor-settings > .factor-block + .factor-block {
+  border-top-color: var(--color-border);
+}
+
+.audit-empty {
+  border: 0;
+  border-radius: 16px;
+  background: var(--color-bg-tertiary);
+}
+
+.audit-entry,
+.ban-item,
+.blocked-item,
+.report-item {
+  padding: 14px 18px;
+  border: 0;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--color-text-primary) 5%, transparent);
+}
+
+.audit-badge,
+.report-reason {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-tertiary);
+  font-weight: 650;
+}
+
+.danger-panel {
+  border: 0;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--color-error) 12%, transparent);
+}
+
+.inline-error {
+  border: 0;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-error) 13%, transparent);
+}
+
+// Light, dark or as the device says: a small conversation in each, drawn in the version's own colours
+.theme-choice {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 11rem));
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.theme-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  cursor: pointer;
+
+  input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  &:has(input:checked) .theme-sample {
+    box-shadow: 0 0 0 3px var(--color-accent-line);
+  }
+
+  &:has(input:focus-visible) .theme-sample {
+    outline: 2px solid var(--color-border-focus);
+    outline-offset: 5px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover:not(:has(input:checked)) .theme-sample {
+      box-shadow: 0 0 0 2px var(--color-edge);
+    }
+  }
+}
+
+.theme-sample {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  height: 104px;
+  padding: 0 14px;
+  border-radius: 18px;
+  box-shadow: 0 0 0 1px var(--color-border);
+  transition: box-shadow 150ms var(--ease-out);
+
+  &.is-light {
+    background: #fcf9f3;
+  }
+
+  &.is-dark {
+    background: #2f2b27;
+  }
+
+  &.is-device {
+    background: linear-gradient(105deg, #fcf9f3 50%, #2f2b27 50%); // two halves with an edge between them
+  }
+}
+
+.theme-sample-row {
+  width: 74%;
+  height: 16px;
+  border-radius: 4px 8px 8px 8px;
+  background: var(--tint);
+
+  &:nth-child(2) {
+    width: 48%;
+  }
+
+  &:nth-child(3) {
+    width: 62%;
+  }
+}
+
+.theme-option-name {
+  font-size: 15px;
+  font-weight: 650;
+  text-align: center;
+  color: var(--color-text-primary);
+}
+
+// ---- The start page ----
+
+.landing-title {
+  font-weight: 800;
+}
+
+.landing-step-number {
+  border: 0;
+  border-radius: 12px;
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  font-size: var(--font-size-base);
+  font-weight: 750;
+}
+
+.landing-section {
+  border-top: 0;
+}
+
+.landing-section-inner {
+  padding-block: clamp(24px, 3.5vw, 44px);
+}
+
+.btn.btn-signin {
+  min-height: 52px;
+  background: var(--color-bg-secondary);
+  border-color: var(--color-edge);
+
+  &:hover {
+    background: var(--color-bg-tertiary);
+    border-color: var(--color-text-secondary);
+    color: var(--color-text-primary);
+  }
+}
+
+// ---- The bar of the signed build ----
+
+.build-guard-note {
+  background: transparent;
+  border-bottom: 0;
+}
+
+// The picture viewer stays dark in both versions: a photo is looked at in a dark room
+.viewer {
+  @include dark-colors;
+}
+
+// ---- A phone: the same three parts, one at a time ----
+
+@media (max-width: 768px) {
+  .server-chat-page {
+    --row-edge: 14px;
+    --row-avatar: 36px;
+    --row-gap: 10px;
+  }
+
+  .has-panels .chat-main-area {
+    border: 0;
+  }
+
+  .has-panels .channel-column {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 0 4px;
+  }
+
+  .has-panels .server-rail {
+    padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  }
+
+  .server-chat-page .members-sidebar {
+    padding: 4px 12px 12px;
+    background: transparent;
+  }
+
+  .chat-bar-badge {
+    top: 0;
+    right: -4px;
+  }
+
+  .has-panels .group-people {
+    margin: 0 12px 12px;
+  }
+
+  .has-panels .chat-channel-bar {
+    min-height: calc(60px + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) 8px 0;
+    gap: 6px;
+
+    .chat-channel-title {
+      font-size: 18px;
+    }
+  }
+
+  .has-panels .search-box.is-open {
+    background: var(--color-bg-primary);
+  }
+
+  .search-panel-bar {
+    background: transparent;
+  }
+
+  .server-chat-page .chat-input-wrapper {
+    padding: 4px 10px 6px;
+  }
+
+  .has-panels .chat-input-wrapper {
+    padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .server-chat-page .message-input-row {
+    .btn.composer-attach,
+    .message-send {
+      width: 44px;
+      height: 44px;
+      min-height: 44px;
+    }
+
+    .message-input-field {
+      min-height: 44px;
+      font-size: 16px;
+    }
+  }
+
+  .message-text {
+    font-size: 16px;
+  }
+
+  .reaction-chip {
+    min-height: 44px;
+  }
+
+  // Two faces beside each other
+  .voice-room {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    .voice-member {
+      min-height: 9.5rem;
+    }
+  }
+
+  .voice-controls .btn {
+    flex: 1 1 8rem;
+  }
+
+  .page {
+    padding-top: 24px;
+  }
+
+  .server-rows {
+    gap: 12px;
+  }
+
+  .server-row {
+    grid-template-columns: 56px minmax(0, 1fr);
+    padding: 18px;
+  }
+
+  .server-mark {
+    width: 56px;
+    height: 56px;
+    border-radius: 19px;
+  }
+
+  // The whole card opens the server, so the button is the wide screen's
+  .server-row > .server-row-open {
+    display: none;
+  }
+
+  .settings-section,
+  .start-card,
+  .modal-form,
+  .factor-dialog,
+  .sf-card,
+  .state-card {
+    padding: 22px 18px;
+  }
+
+  .theme-choice {
+    gap: 10px;
+  }
+
+  .theme-sample {
+    height: 84px;
+    padding: 0 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .server-rail .rail-tile:hover,
+  .server-row:has(.server-row-link:hover) {
+    transform: none;
+  }
+}
+
+// The start page's own sample of a conversation: the chat's bubbles on a sheet
+.landing-sample {
+  --row-avatar: 40px;
+  --row-gap: 12px;
+  --row-edge: 24px;
+  padding: 12px 0 28px;
+  border-radius: 26px;
+  background: var(--color-bg-secondary);
+  box-shadow: var(--shadow-md);
+
+  .message-item,
+  .message-item:hover .message-bubble {
+    transition: none;
+  }
+
+  .message-avatar {
+    display: grid;
+    place-items: center;
+  }
+}
+
+.landing-sample-head {
+  margin: 0 12px 8px;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: var(--tint);
+  color: var(--color-accent-ink);
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.landing .roles-card {
+  max-width: 46rem;
+  padding: 28px 28px 12px;
 }

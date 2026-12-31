@@ -6,7 +6,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MessageList from "@/components/chat/MessageList";
 import type { ClientMessage } from "@/components/chat/ChatContainer";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -70,9 +69,7 @@ const render = (anchor: { id: string; n: number } | null, initial = window) =>
   act(async () =>
     root.render(
       <I18nProvider lang="en">
-        <DebugProvider>
           <Harness initial={initial} anchor={anchor} />
-        </DebugProvider>
       </I18nProvider>,
     ),
   );

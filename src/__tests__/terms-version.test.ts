@@ -31,7 +31,7 @@ describe("TERMS_VERSION", () => {
   });
 
   it.each(langs)("holds the date the %s accessibility statement applies from, which moves with what the site does", (lang) => {
-    expect(dateIn(dictionary[lang].accessibility.applies)).toBe("2026-12-29");
+    expect(dateIn(dictionary[lang].accessibility.applies)).toBe("2026-12-31");
   });
 
   it("is 2026-12-29, the version people have accepted, so nobody is asked again", () => {

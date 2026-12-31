@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import GdprActions from "@/components/settings/GdprActions";
 import TwoStepSettings from "@/components/settings/TwoStepSettings";
 import { factorStatus, listPasskeys } from "@/lib/second-factor/store";
+import ThemeChoice from "@/components/settings/ThemeChoice";
 import PictureControl from "@/components/settings/PictureControl";
 import { displayName } from "@/lib/display-name";
 import NotificationSettings from "@/components/settings/NotificationSettings";
@@ -22,6 +23,7 @@ import { hasAcceptedTerms } from "@/lib/terms";
 import TermsGate from "@/site/pages/TermsGate";
 import { secondFactorBarrier } from "@/site/pages/SecondFactorBarrier";
 import OwnDataScreen from "@/site/pages/OwnDataScreen";
+import { themeOf } from "@/site/theme";
 
 export default async function SettingsPage({ lang }: { lang: Lang }) {
   const headersList = await headers();
@@ -75,6 +77,7 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
   const nav = [
     { id: "settings-account", label: t.settings.account },
     { id: "settings-profile", label: t.settings.profileTitle },
+    { id: "settings-look", label: t.settings.lookTitle },
     { id: "settings-two-step", label: t.secondFactor.settingsTitle },
     { id: "settings-blocked", label: t.safety.settingsTitle },
     { id: "settings-security", label: t.settings.securityTitle },
@@ -136,7 +139,15 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
             <h2 id="settings-profile" className="settings-heading">{t.settings.profileTitle}</h2>
             <div className="settings-body">
               <p className="settings-lead">{t.settings.profileLead}</p>
-              <PictureControl name={displayName(userData)} pictureId={userData.avatarId} endpoint="/api/user/avatar" field="avatarId" />
+              <PictureControl tintId={userData.id} name={displayName(userData)} pictureId={userData.avatarId} endpoint="/api/user/avatar" field="avatarId" />
+            </div>
+          </section>
+
+          <section className="settings-section" aria-labelledby="settings-look">
+            <h2 id="settings-look" className="settings-heading">{t.settings.lookTitle}</h2>
+            <div className="settings-body">
+              <p className="settings-lead">{t.settings.lookLead}</p>
+              <ThemeChoice initial={themeOf(headersList.get("cookie"))} />
             </div>
           </section>
 

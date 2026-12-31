@@ -875,7 +875,9 @@ export default function ServerWorkspace({
                       #
                     </span>
                   )}
-                  <span className="chat-channel-name">{active.name}</span>
+                  <span className="chat-channel-name" data-name-locked={active.name === t.sealedChannels.channelNameLocked ? "" : undefined}>
+                    {active.name}
+                  </span>
                   {active.kind === "VOICE" && <span className="sr-only">, {t.channels.kindVoice}</span>}
                   {active.isPrivate && (
                     <span className="chat-channel-lock" title={t.channels.private}>
@@ -962,7 +964,6 @@ export default function ServerWorkspace({
                 timedOut={timedOut}
                 anchor={anchor && anchor.channelId === active.id ? { id: anchor.id, n: anchor.n } : null}
                 sealed={sealed.channels}
-                sealedHint={t.sealedChannels.hint}
                 stoppedNote={sealed.stopped}
                 privateClosed={active.isPrivate}
               />

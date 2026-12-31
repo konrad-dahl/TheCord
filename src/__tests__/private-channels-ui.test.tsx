@@ -5,7 +5,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ChannelList from "@/components/chat/ChannelList";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
@@ -42,7 +41,6 @@ describe("private channels in the channel column", () => {
     await act(async () =>
       root.render(
         <I18nProvider lang={props.lang ?? "en"}>
-          <DebugProvider>
             <ChannelList
               serverId="s1"
               channels={props.list ?? mixed}
@@ -53,7 +51,6 @@ describe("private channels in the channel column", () => {
               roles={roles}
               onChange={onChange}
             />
-          </DebugProvider>
         </I18nProvider>,
       ),
     );

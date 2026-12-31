@@ -11,7 +11,7 @@ export default function HeaderProfile({
   href,
 }: {
   lang: Lang;
-  user: { name: string | null; email: string; avatarId: string | null };
+  user: { id: string; name: string | null; email: string; avatarId: string | null };
   /** Where the link goes, when it is not this origin's settings page (the chat origin's is on the main origin). */
   href?: string;
 }) {
@@ -19,7 +19,7 @@ export default function HeaderProfile({
   const name = displayName(user);
   return (
     <Link href={href ?? pathTo(lang, "settings")} className="header-profile" aria-label={t.header.profile(name)} title={name}>
-      <Avatar className="avatar avatar-sm bg-tertiary header-profile-avatar" name={name} pictureId={user.avatarId} />
+      <Avatar className="avatar avatar-sm header-profile-avatar" name={name} tintId={user.id} pictureId={user.avatarId} />
     </Link>
   );
 }

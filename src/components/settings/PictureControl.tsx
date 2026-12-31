@@ -7,6 +7,8 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { isPictureType, MAX_PICTURE_BYTES, PICTURE_ACCEPT } from "@/lib/pictures";
 
 interface PictureControlProps {
+  /** The id of the person or the server: the colour behind the letter. */
+  tintId: string;
   /** The name the letter fallback is taken from. */
   name: string;
   /** The picture the person or server has now, or null. */
@@ -22,7 +24,7 @@ interface PictureControlProps {
  * file is told at once, and the server checks again from the bytes, which is the check that counts. The picture goes up
  * as the body of the request, as it is, with no form.
  */
-export default function PictureControl({ name, pictureId, endpoint, field }: PictureControlProps) {
+export default function PictureControl({ tintId, name, pictureId, endpoint, field }: PictureControlProps) {
   const router = useRouter();
   const { t, err } = useI18n();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -62,7 +64,7 @@ export default function PictureControl({ name, pictureId, endpoint, field }: Pic
   return (
     <div className="picture-control">
       <div className="picture-control-preview" role="img" aria-label={current ? t.pictures.previewLabel(name) : t.pictures.none}>
-        <Avatar className="avatar avatar-xl bg-tertiary" name={name} pictureId={current} />
+        <Avatar className="avatar avatar-xl" name={name} tintId={tintId} pictureId={current} />
       </div>
       <div className="picture-control-body">
         <div className="picture-control-actions">

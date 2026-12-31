@@ -6,7 +6,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { ServerSettings } from "@/lib/notification-levels";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
@@ -70,7 +69,6 @@ describe("unread in the workspace", () => {
     act(async () =>
       root.render(
         <I18nProvider lang="en">
-          <DebugProvider>
             <ServerWorkspace
               serverId="s1"
               header={<h1>Crew</h1>}
@@ -83,7 +81,6 @@ describe("unread in the workspace", () => {
               sealed={device.sealed}
               initialNotifications={initialNotifications}
             />
-          </DebugProvider>
         </I18nProvider>,
       ),
     );

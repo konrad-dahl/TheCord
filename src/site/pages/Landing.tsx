@@ -8,6 +8,7 @@ import RichText from "@/site/RichText";
 import BetaBanner from "@/components/beta/BetaBanner";
 import TesterSignIn from "@/components/beta/TesterSignIn";
 import WaitlistForm from "@/components/beta/WaitlistForm";
+import LandingSample from "@/site/pages/LandingSample";
 import BetaClosedScreen from "@/site/pages/BetaClosedScreen";
 
 // The steps and the table of who may do what live in the dictionary (src/i18n/dictionary.ts). The table is
@@ -86,42 +87,7 @@ export default function Landing({
           </div>
         </div>
 
-        <div className="roles-card">
-          <table className="roles-table">
-            <caption>{t.landing.tableCaption}</caption>
-            <thead>
-              <tr>
-                <th scope="col">
-                  <span className="sr-only">{t.landing.tableAction}</span>
-                </th>
-                {roles.map((role) => (
-                  <th key={role} scope="col" className={`role-label role-${role.toLowerCase()}`}>
-                    {t.common.roles[role]}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {abilities.map(({ action, allowed }) => (
-                <tr key={action}>
-                  <th scope="row">{action}</th>
-                  {allowed.map((yes, index) => (
-                    <td key={roles[index]}>
-                      {yes ? (
-                        <>
-                          <Icon name="check" size={18} />
-                          <span className="sr-only">{t.common.yes}</span>
-                        </>
-                      ) : (
-                        <span className="sr-only">{t.common.no}</span>
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <LandingSample lang={lang} />
       </section>
 
       <section className="landing-section" aria-labelledby="landing-how">
@@ -130,12 +96,53 @@ export default function Landing({
           <ol className="landing-steps">
             {steps.map((step, index) => (
               <li key={step.title} className="landing-step">
-                <span className="landing-step-number">{String(index + 1).padStart(2, "0")}</span>
+                <span className="landing-step-number">{index + 1}</span>
                 <h3>{step.title}</h3>
                 <p>{step.text}</p>
               </li>
             ))}
           </ol>
+        </div>
+      </section>
+
+      <section className="landing-section" aria-label={t.landing.tableCaption}>
+        <div className="landing-section-inner">
+          <div className="roles-card">
+            <table className="roles-table">
+              <caption>{t.landing.tableCaption}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">
+                    <span className="sr-only">{t.landing.tableAction}</span>
+                  </th>
+                  {roles.map((role) => (
+                    <th key={role} scope="col" className="role-label">
+                      {t.common.roles[role]}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {abilities.map(({ action, allowed }) => (
+                  <tr key={action}>
+                    <th scope="row">{action}</th>
+                    {allowed.map((yes, index) => (
+                      <td key={roles[index]}>
+                        {yes ? (
+                          <>
+                            <Icon name="check" size={18} />
+                            <span className="sr-only">{t.common.yes}</span>
+                          </>
+                        ) : (
+                          <span className="sr-only">{t.common.no}</span>
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 

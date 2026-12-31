@@ -25,9 +25,10 @@ export type StorageEntry = {
 
 export const storageAllowlist: StorageEntry[] = [
   {
-    key: "debug-mode",
-    where: "localStorage",
-    purpose: "Remembers the Show blocked actions switch. Functional: set only when the person flips the switch.",
+    key: "theme",
+    where: "cookie",
+    purpose:
+      "A light or a dark TheCord, when the person has chosen one in Settings (the word light or dark, 400 days). Set in the browser by ThemeChoice.tsx and removed when the person goes back to the device's own setting. A cookie and not local storage, because the choice is made on the main address and the chat, on an address below it, draws itself by it: AppShell.tsx reads it from the request and the chat's shell from document.cookie, both before anything is drawn. Nothing about it is stored on the account. Essential: the person asks for it by choosing.",
     essential: true,
     inProduction: true,
   },

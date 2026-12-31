@@ -59,7 +59,7 @@ export default function ServerIdentityForm({ serverId, serverName, sealed = fals
     <div className="server-identity">
       <div className="server-identity-icon">
         <h3 className="settings-subheading">{s.iconLabel}</h3>
-        <PictureControl name={shown.locked ? "" : shown.name} pictureId={iconId} endpoint={`/api/servers/${serverId}/icon`} field="iconId" />
+        <PictureControl tintId={serverId} name={shown.locked ? "" : shown.name} pictureId={iconId} endpoint={`/api/servers/${serverId}/icon`} field="iconId" />
       </div>
 
       <form className="server-identity-description" onSubmit={save}>

@@ -10,7 +10,6 @@ import ChannelList from "@/components/chat/ChannelList";
 import VoiceDock from "@/components/chat/VoiceDock";
 import VoicePanel from "@/components/chat/VoicePanel";
 import { useVoice, type VoiceConnection } from "@/components/chat/useVoice";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
 import type { PublicUser } from "@/lib/public-user";
@@ -151,7 +150,7 @@ describe("voice in the browser", () => {
   const buttonByText = (label: string) => [...container.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === label);
   const buttonByLabel = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
   const click = (el: Element | null | undefined) => act(async () => void (el as HTMLElement).click());
-  const join = async () => click(buttonByText("Join voice"));
+  const join = async () => click(buttonByText("Join the call"));
   const sent = (method: string) => requests.filter((r) => r.method === method);
 
   beforeEach(() => {
@@ -231,7 +230,7 @@ describe("voice in the browser", () => {
       expect(requests).toHaveLength(before);
 
       // The next call begins with it
-      await click(buttonByText("Leave voice"));
+      await click(buttonByText("Leave the call"));
       await join();
       expect(media.made).toHaveLength(2);
       expect(media.last().setCapture.mock.calls).toEqual([[choice]]);
@@ -274,18 +273,18 @@ describe("voice in the browser", () => {
   describe("joining", () => {
     it("asks the server for a token, connects with it and shows the buttons of a person in the room", async () => {
       await mount();
-      expect(buttonByText("Join voice")).toBeTruthy();
+      expect(buttonByText("Join the call")).toBeTruthy();
       await join();
 
       expect(sent("POST")).toEqual([{ method: "POST", path: "/api/servers/s1/channels/lounge/voice", body: { deviceId: "phone", voiceE2ee: 1 } }]);
       expect(media.last().connect).toHaveBeenCalledWith("wss://voice.example.test", "tok-1", ENCRYPTION);
       expect(seen.connection).toMatchObject({ channelId: "lounge", status: "connected", canSpeak: true });
       expect(buttonByText("Mute")).toBeTruthy();
-      expect(buttonByText("Deafen")).toBeTruthy();
-      expect(buttonByText("Leave voice")).toBeTruthy();
+      expect(buttonByText("Turn off sound")).toBeTruthy();
+      expect(buttonByText("Leave the call")).toBeTruthy();
       // Red words are for a button with no fill: on the amber one they cannot be read
-      expect(buttonByText("Leave voice")!.classList.contains("btn-ghost")).toBe(true);
-      expect(buttonByText("Join voice")).toBeUndefined();
+      expect(buttonByText("Leave the call")!.classList.contains("btn-ghost")).toBe(true);
+      expect(buttonByText("Join the call")).toBeUndefined();
       // The person is in the list at once, with "you" beside the name
       expect(container.querySelector(".voice-room")!.textContent).toContain("Mona (you)");
     });
@@ -320,7 +319,7 @@ describe("voice in the browser", () => {
       await join();
       expect(text()).toContain(dictionary.en.voice.unavailable);
       expect(media.made).toHaveLength(0);
-      expect(buttonByText("Join voice")).toBeTruthy();
+      expect(buttonByText("Join the call")).toBeTruthy();
     });
 
     it("says when the person is timed out, with when it ends and why", async () => {
@@ -439,7 +438,7 @@ describe("voice in the browser", () => {
       await mount();
       await join();
       await act(async () => media.last().handlers.onAudioBlocked?.(true));
-      await click(buttonByText("Leave voice"));
+      await click(buttonByText("Leave the call"));
       expect(seen.connection.audioBlocked).toBe(false);
       expect(text()).not.toContain(dictionary.en.voice.soundBlocked);
     });
@@ -448,7 +447,7 @@ describe("voice in the browser", () => {
       await mount();
       await join();
       const old = media.last();
-      await click(buttonByText("Leave voice"));
+      await click(buttonByText("Leave the call"));
       await act(async () => old.handlers.onAudioBlocked?.(true));
       expect(seen.connection.audioBlocked).toBe(false);
     });
@@ -473,20 +472,20 @@ describe("voice in the browser", () => {
     });
 
     it("deafens: the sound goes off and the microphone with it, and it comes back with undeafen", async () => {
-      await click(buttonByText("Deafen"));
+      await click(buttonByText("Turn off sound"));
       expect(sent("PATCH")[0].body).toEqual({ deafened: true });
       expect(media.last().setDeafened).toHaveBeenLastCalledWith(true);
       expect(media.last().setMicrophone).toHaveBeenLastCalledWith(false);
 
-      await click(buttonByText("Undeafen"));
+      await click(buttonByText("Turn on sound"));
       expect(media.last().setDeafened).toHaveBeenLastCalledWith(false);
       expect(media.last().setMicrophone).toHaveBeenLastCalledWith(true);
     });
 
     it("keeps the microphone shut after undeafening when the person had muted themselves", async () => {
       await click(buttonByText("Mute"));
-      await click(buttonByText("Deafen"));
-      await click(buttonByText("Undeafen"));
+      await click(buttonByText("Turn off sound"));
+      await click(buttonByText("Turn on sound"));
       expect(media.last().setMicrophone).toHaveBeenLastCalledWith(false);
     });
 
@@ -520,13 +519,13 @@ describe("voice in the browser", () => {
       await mount();
       await join();
       const connection = media.last();
-      await click(buttonByText("Leave voice"));
+      await click(buttonByText("Leave the call"));
 
       expect(sent("DELETE")).toEqual([{ method: "DELETE", path: "/api/servers/s1/channels/lounge/voice", body: null }]);
       expect(connection.disconnect).toHaveBeenCalled();
       expect(seen.connection).toMatchObject({ channelId: null, status: "idle" });
       expect(seen.voice.participants.me).toBeUndefined();
-      expect(buttonByText("Join voice")).toBeTruthy();
+      expect(buttonByText("Join the call")).toBeTruthy();
     });
 
     it("leaves when the page goes away, with a request that may finish after it", async () => {
@@ -668,7 +667,7 @@ describe("voice in the browser", () => {
       await mount();
       await join();
       await act(async () => media.last().handlers.onDisconnected("dropped"));
-      await click(buttonByText("Leave voice"));
+      await click(buttonByText("Leave the call"));
       await act(async () => void vi.advanceTimersByTime(300_000));
       expect(sent("POST")).toHaveLength(1);
     });
@@ -703,7 +702,7 @@ describe("voice in the browser", () => {
 
     it("says so when no one is in the room", async () => {
       await mount();
-      expect(text()).toContain("No one is here yet.");
+      expect(text()).toContain("Nobody is here yet. Join, and the others see that you are.");
     });
 
     it("gives an owner mute and move on a moderator and a guest, and nothing on themselves", async () => {
@@ -771,7 +770,7 @@ describe("voice in the browser", () => {
       await mount({ lang: "sv", initial: [person("bob", "lounge", "GUEST", { muted: true })] });
       expect(text()).toContain("Personer i lounge");
       expect(container.querySelector(".voice-mark .sr-only")!.textContent).toBe("tyst");
-      expect(buttonByText("Gå med i rösten")).toBeTruthy();
+      expect(buttonByText("Gå med i samtalet")).toBeTruthy();
     });
   });
 
@@ -859,9 +858,9 @@ describe("voice in the browser", () => {
       await act(async () => ready({ self: { userId: "me", deviceId: "phone" } }));
       expect(seen.connection.status).toBe("connected");
 
-      await click(buttonByText("Leave voice"));
+      await click(buttonByText("Leave the call"));
       await join();
-      await click(buttonByText("Leave voice"));
+      await click(buttonByText("Leave the call"));
       await act(async () => ready({ self: { userId: "me", deviceId: "phone" } }));
       expect(sent("POST")).toHaveLength(1);
     });
@@ -1056,7 +1055,7 @@ describe("voice in the browser", () => {
       expect(sent("PATCH")).toEqual([]);
 
       // Whoever was speaking is not heard any more once this device has left
-      await click(buttonByText("Leave voice"));
+      await click(buttonByText("Leave the call"));
       expect(container.querySelector(".voice-member.is-speaking")).toBeNull();
       expect(sent("PATCH")).toEqual([]);
     });
@@ -1152,7 +1151,7 @@ describe("voice in the browser", () => {
       expect(dock.textContent).toContain("lounge");
       await click(dock.querySelector<HTMLButtonElement>('button[aria-label="Mute"]'));
       expect(sent("PATCH")[0].body).toEqual({ muted: true });
-      await click(dock.querySelector<HTMLButtonElement>('button[aria-label="Leave voice"]'));
+      await click(dock.querySelector<HTMLButtonElement>('button[aria-label="Leave the call"]'));
       expect(container.querySelector(".voice-dock")).toBeNull();
     });
   });
@@ -1170,7 +1169,6 @@ describe("the channel list with voice channels", () => {
     await act(async () =>
       root.render(
         <I18nProvider lang="en">
-          <DebugProvider>
             <ChannelList
               serverId="s1"
               channels={channels}
@@ -1182,7 +1180,6 @@ describe("the channel list with voice channels", () => {
               currentUserId="me"
               voiceAvailable={props.voiceAvailable ?? true}
             />
-          </DebugProvider>
         </I18nProvider>,
       ),
     );

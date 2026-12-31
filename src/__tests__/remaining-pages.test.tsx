@@ -146,13 +146,13 @@ describe("the legal texts as documents", () => {
 describe("the stylesheet of the remaining pages", () => {
   it("gives the direct messages' page the rail, the column and the chat", () => {
     expect(bodyOf(".server-chat-page.direct-page", 1440)).toMatch(/grid-template-columns:\s*var\(--rail-w\) var\(--channels-w\) minmax\(0,\s*1fr\)/);
-    expect(bodyOf(".server-chat-page", 1440)).toMatch(/--rail-w:\s*64px/);
+    expect(bodyOf(".server-chat-page", 1440)).toMatch(/--rail-w:\s*76px/);
   });
 
-  it("draws every button with the 8px radius and an outline button that does not turn into a cream block when pointed at", () => {
-    expect(bodyOf(".btn", 1440)).toMatch(/border-radius:\s*var\(--radius-md\)/);
+  it("draws every button with one radius and a quiet button that does not turn into a cream block when pointed at", () => {
+    expect(bodyOf(".btn", 1440)).toMatch(/border-radius:\s*14px/);
     expect(bodyOf(".btn.btn-secondary:hover", 1440)).not.toMatch(/background:\s*var\(--color-text-primary\)/);
-    expect(bodyOf(".btn.btn-secondary:hover", 1440)).toMatch(/background:\s*var\(--color-bg-tertiary\)/);
+    expect(bodyOf(".btn.btn-secondary:hover", 1440)).toMatch(/background:\s*color-mix\(in srgb, var\(--color-bg-tertiary\) 86%/);
   });
 
   it("sets the sections of the settings page as cards and the list of them aside on a wide screen only", () => {

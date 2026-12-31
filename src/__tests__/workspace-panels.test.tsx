@@ -6,7 +6,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import { Panel, PanelTrack } from "@/components/chat/Panels";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { PHONE_QUERY } from "@/lib/panels";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
@@ -49,7 +48,6 @@ describe("the workspace as panels", () => {
     act(async () =>
       root.render(
         <I18nProvider lang="en">
-          <DebugProvider>
             <PanelTrack className="row">
               <ServerWorkspace
                 serverId="s1"
@@ -67,7 +65,6 @@ describe("the workspace as panels", () => {
                 <div data-testid="members" />
               </Panel>
             </PanelTrack>
-          </DebugProvider>
         </I18nProvider>,
       ),
     );
@@ -230,7 +227,6 @@ describe("the workspace on a wide screen", () => {
     const root = createRoot(container);
     const tree: ReactNode = (
       <I18nProvider lang="en">
-        <DebugProvider>
           <PanelTrack>
             <ServerWorkspace
               serverId="s1"
@@ -244,7 +240,6 @@ describe("the workspace on a wide screen", () => {
               sealed={device.sealed}
             />
           </PanelTrack>
-        </DebugProvider>
       </I18nProvider>
     );
     await act(async () => root.render(tree));

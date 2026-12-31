@@ -22,6 +22,7 @@ import { pathTo } from "@/site/routes";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import { fontClasses } from "./fonts";
+import { themeOf } from "./theme";
 
 /**
  * Whether this request gets Clerk's provider: a request that carries a session (a signed-in person, or one Clerk signed in and
@@ -39,6 +40,7 @@ async function clerkFor(): Promise<boolean> {
 
 export default async function AppShell({ lang, children }: { lang: Lang; children: React.ReactNode }) {
   const withClerk = await clerkFor();
+  const theme = themeOf((await headers()).get("cookie"));
   const page = (
     <SiteFrame lang={lang} header={(user) => <Header lang={lang} user={user} clerk={withClerk} />}>
       {children}
@@ -46,7 +48,8 @@ export default async function AppShell({ lang, children }: { lang: Lang; childre
   );
 
   return (
-    <html lang={lang} className={fontClasses}>
+    // ThemeChoice changes the attribute in the browser, so React is told to leave a difference on this element alone
+    <html lang={lang} className={fontClasses} data-theme={theme ?? undefined} suppressHydrationWarning>
       <body className="layout-body">
         <I18nProvider lang={lang}>
           {isDemoAuth || appAuth.mode === "demo" ? (

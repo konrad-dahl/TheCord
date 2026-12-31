@@ -147,10 +147,13 @@ describe("the chat origin in a production build", () => {
     expect(response.headers["cross-origin-opener-policy"]).toBe("same-origin");
     expect(response.headers["permissions-policy"]).toContain("microphone=(self)");
     const scripts = [...response.body.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
-    expect(scripts).toHaveLength(1);
-    expect(scripts[0][1]).toMatch(/\bsrc="\/chat-app\//);
-    expect(scripts[0][1]).not.toContain("nonce");
-    expect(scripts[0][2]).toBe("");
+    // The choice of light or dark, and the app
+    expect(scripts).toHaveLength(2);
+    for (const [, attributes, inline] of scripts) {
+      expect(attributes).toMatch(/\bsrc="\/chat-app\//);
+      expect(attributes).not.toContain("nonce");
+      expect(inline).toBe("");
+    }
     expect(response.body).not.toMatch(/clerk/i);
   });
 

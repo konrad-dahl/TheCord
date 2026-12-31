@@ -19,7 +19,6 @@ import { PresenceProvider } from "@/components/chat/PresenceContext";
 import DirectProvider from "@/components/direct/DirectProvider";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, translateError, type Lang } from "@/i18n/dictionary";
 import { PRIVATE_CHANNEL_CLOSED, PRIVATE_CHANNELS_UNAVAILABLE } from "@/lib/private-channel-block";
@@ -192,7 +191,6 @@ async function mount(person: Who, options: { channel?: string; lang?: Lang; list
   await act(async () =>
     root.render(
       <I18nProvider lang={options.lang ?? "en"}>
-        <DebugProvider>
           <BlocksProvider initial={[]}>
             <DirectProvider>
               <E2eeProvider enabled profile={people[person].id} open={openDevice(person, browser)}>
@@ -215,7 +213,6 @@ async function mount(person: Who, options: { channel?: string; lang?: Lang; list
               </E2eeProvider>
             </DirectProvider>
           </BlocksProvider>
-        </DebugProvider>
       </I18nProvider>,
     ),
   );
@@ -333,7 +330,7 @@ describe("two members use a channel through the mounted screens", () => {
     await click(document.querySelector(".e2ee-ack input"));
     await click([...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Finish set-up")));
     await settle(() => !!composer(), "the composer once the device is ready");
-    expect(text()).toContain(dictionary.en.sealedChannels.hint);
+    expect(text()).toContain(dictionary.en.sealedChannels.note);
     await screen.unmount();
   });
 
@@ -342,7 +339,8 @@ describe("two members use a channel through the mounted screens", () => {
     const alice = await mount("alice");
     await send("hello team, the secret is 7f3a-needle");
     await settle(() => /7f3a-needle/.test(feed()) && allSent(), "Alice's own message, sent");
-    expect(document.querySelector(".message-input-hint")?.textContent).toBe(dictionary.en.sealedChannels.hint);
+    // Who can read it is said where the conversation begins
+    expect(document.querySelector(".message-list-start")?.textContent).toBe(dictionary.en.sealedChannels.note);
     await alice.unmount();
 
     // Bob opens the channel on his own device: the welcome is taken, Alice's message is read and shown under her name

@@ -28,6 +28,6 @@ describe("a link styled as a button, hovered", () => {
 
   it("keeps the dark ink on the primary and danger backgrounds", () => {
     expect(bodyOf(".btn:hover")).toContain("color: var(--color-accent-ink)");
-    expect(bodyOf(".btn.btn-danger:hover")).toContain("color: var(--color-accent-ink)");
+    expect(bodyOf(".btn.btn-danger:hover")).toContain("color: var(--color-danger-ink)");
   });
 });

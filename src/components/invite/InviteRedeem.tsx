@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import Avatar from "@/components/Avatar";
 import Icon from "@/components/Icon";
 import { useDirect } from "@/components/direct/DirectProvider";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -259,9 +260,8 @@ export default function InviteRedeem() {
   return (
     <div className="state-page">
       <div className="state-card">
-        <span className="state-icon">
-          <Icon name="users" size={24} />
-        </span>
+        {/* The server as whoever is in it sees it: its colour and its letter. Without the key there is no name, and so a lock */}
+        <Avatar className="server-mark" tintId={shown.serverId} name={shown.serverName} locked={!shown.serverName} />
         <p className="state-text">{t.invite.cardLead}</p>
         <h1 className="state-title">{nameOf(shown.serverName)}</h1>
         {/* Every server has its owner, so none means that the server did not say: it does not for a sealed name */}

@@ -5,7 +5,6 @@ import { headers } from "next/headers";
 import type { Account } from "@/lib/address";
 import ConditionalFooter from "@/components/ConditionalFooter";
 import SkipLink from "@/components/SkipLink";
-import { DebugProvider } from "@/contexts/DebugContext";
 import DirectProvider from "@/components/direct/DirectProvider";
 import RemovalWatch from "@/components/e2ee/RemovalWatch";
 import MutedServersMove from "@/components/notifications/MutedServersMove";
@@ -37,13 +36,13 @@ export default async function SiteFrame({
   const proven = me?.secondFactor.step === "ok";
   const factors = me && proven ? me.factors : null;
   const frame = (
-    <DebugProvider>
+    <>
       <SkipLink />
       {header(user)}
       {factors && <ReverificationHost totp={factors.totp} passkeys={factors.passkeys} />}
       <main id={MAIN_ID} className="layout-main" tabIndex={-1}>{children}</main>
       <ConditionalFooter signedIn={Boolean(user)} />
-    </DebugProvider>
+    </>
   );
   return user && me && me.unreadTotal !== null ? (
     <DirectProvider>

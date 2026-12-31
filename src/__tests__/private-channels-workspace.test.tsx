@@ -4,7 +4,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { RealtimeChannel, WireEvent } from "@/lib/realtime/bus";
 import { fakeSealed } from "./fake-sealed";
@@ -68,7 +67,6 @@ describe("ServerWorkspace and private channels", () => {
     act(async () =>
       root.render(
         <I18nProvider lang="en">
-          <DebugProvider>
             <ServerWorkspace
               serverId="s1"
               header={<h1>Crew</h1>}
@@ -81,7 +79,6 @@ describe("ServerWorkspace and private channels", () => {
               initialUnread={{}}
               sealed={device.sealed}
             />
-          </DebugProvider>
         </I18nProvider>,
       ),
     );

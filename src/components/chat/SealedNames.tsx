@@ -126,8 +126,8 @@ export function ServerNameText({ plain, sealed }: { plain: string; sealed: boole
   );
 }
 
-/** The server's icon: the picture when there is one, else the first letter of the opened name (a question mark while there is none). */
-export function ServerIcon({ plain, sealed, pictureId, className }: { plain: string; sealed: boolean; pictureId: string | null; className: string }) {
+/** The server's icon: the picture when there is one, else the first letter of the opened name on the server's own colour (a lock while the name is not open). */
+export function ServerIcon({ serverId, plain, sealed, pictureId, className }: { serverId: string; plain: string; sealed: boolean; pictureId: string | null; className: string }) {
   const { name, locked } = useServerName(plain, sealed);
-  return <Avatar className={className} name={locked ? "" : name} locked={locked} pictureId={pictureId} />;
+  return <Avatar className={className} name={locked ? "" : name} locked={locked} tintId={serverId} pictureId={pictureId} />;
 }

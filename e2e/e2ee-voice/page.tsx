@@ -9,7 +9,6 @@ import { PresenceProvider } from "@/components/chat/PresenceContext";
 import DirectProvider from "@/components/direct/DirectProvider";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { E2eeClient } from "@/lib/e2ee/client";
 import { createSpeakingMeter } from "@/lib/voice/levels";
@@ -99,7 +98,6 @@ function member() {
   window.check = common as Window["check"];
   createRoot(document.getElementById("root")!).render(
     <I18nProvider lang="en">
-      <DebugProvider>
         <BlocksProvider initial={[]}>
           <DirectProvider>
             <PresenceProvider>
@@ -123,7 +121,6 @@ function member() {
             </PresenceProvider>
           </DirectProvider>
         </BlocksProvider>
-      </DebugProvider>
     </I18nProvider>,
   );
 }

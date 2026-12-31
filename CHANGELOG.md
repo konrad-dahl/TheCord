@@ -113,6 +113,13 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 - Email addresses are stored sealed, with a keyed hash to find an account by, so a copy of the database or its log shows none. The server itself still opens them, to send security mail and to show you your own. What describes another member no longer reads their address.
 - The app signs in to the database with an account of its own, which can read and change rows and cannot touch the tables themselves, and what it does for a visitor is no longer written to the database log. Reads by hand still are. The privacy policy says so.
+- TheCord has a new look. Every person and every server has a colour of its own, taken from the id and stored nowhere, and a message sits in a bubble in its author's colour. Names are no longer coloured by role: the member list shows who is online first, and says Owner or Moderator under the ones who are.
+- A conversation says which day it is where a new one begins, and a message of one, two or three emoji is drawn large.
+- What an owner or a moderator can do about a member, and blocking and reporting, open from one button on the member's row.
+- The details of the signed build moved from a line over every chat page to a button in the header. A warning about a build still stands over the page.
+- The page with the recovery key says first what to do, shows the key in its groups with the copy button beside it, and has the warning next to the tick it belongs to. The list of who can really read a server's messages is called "Who can read here", without a number.
+- There is a light TheCord beside the dark one. It follows the device, or the choice made in Settings, which a cookie keeps in that browser.
+- Times, counts and labels are in the page's own type, and the lines about keyboard shortcuts are gone from under the message box and from the search box. The shortcuts work as before.
 - TheCord is open to everyone. The README, the start page and the privacy policy say so, and the sign-up for the opening message takes no new addresses. The start page says that you accept the terms after you have signed in, which is how it works.
 - Owners and moderators see how many people wait to be let into a server, on the server list and on the server's page, and get to them with one press. The number follows by itself.
 - Whoever was invited reads that an owner or a moderator lets them in, sets up their encryption with one press meanwhile, and is told when only the yes is left. The page then opens the server by itself. The texts that promised to let anybody with the link straight in are corrected.
@@ -137,6 +144,10 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - A signed-in visitor who only reads has no account row; it is created when they start setting up the second step.
 - Both deletions also remove the newsletter sign-up under the account's address.
 - The privacy policy says that what is deleted can stay in backups for up to 14 days, not 7, and that deleting the account from the account menu removes only the sign-in.
+
+### Removed
+
+- The switch "Show blocked actions" in a server's member list, which showed the buttons a role lacks so that the server could be seen refusing them, with the panel that printed the requests. The server checks every action as before.
 
 ### Added
 

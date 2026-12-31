@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Icon from "@/components/Icon";
 import ApplicantRow from "@/components/e2ee/ApplicantRow";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Applicant, ShownPerson } from "@/lib/e2ee/people";
@@ -130,7 +131,7 @@ export function PeopleToLetIn({ applicants, nameOf, onLetIn }: { applicants: App
   const list = (people: Applicant[]) => (
     <ul className="join-requests">
       {people.map((a) => (
-        <ApplicantRow key={a.userId} name={nameOf(a.userId).name} avatarId={nameOf(a.userId).avatarId ?? null} applicant={a} busy={busy} onLetIn={() => void run(() => onLetIn(a))} />
+        <ApplicantRow key={a.userId} userId={a.userId} name={nameOf(a.userId).name} avatarId={nameOf(a.userId).avatarId ?? null} applicant={a} busy={busy} onLetIn={() => void run(() => onLetIn(a))} />
       ))}
     </ul>
   );
@@ -181,7 +182,7 @@ export function ConfirmOwner({ applicant, nameOf, onConfirm }: { applicant: Appl
       <p>{t.letIn.ownerWhy(name)}</p>
       <p>{t.letIn.ownerCompare(name)}</p>
       <ul className="join-requests">
-        <ApplicantRow name={name} avatarId={avatarId ?? null} applicant={applicant} busy={busy} onLetIn={() => void confirmOwner()} />
+        <ApplicantRow userId={applicant.userId} name={name} avatarId={avatarId ?? null} applicant={applicant} busy={busy} onLetIn={() => void confirmOwner()} />
       </ul>
       {error && (
         <p className="inline-error" role="alert">
@@ -232,7 +233,9 @@ export default function GroupPeople() {
   };
   return (
     <details className="group-people" data-group-people onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{s.title(view.people.filter((p) => p.userId).length)}</summary>
+      <summary>
+        <Icon name="lock" size={14} /> {s.title}
+      </summary>
       <p>{s.lead}</p>
       {people.some(askable) && <p data-compare-first>{s.recogniseLead}</p>}
       <ul>

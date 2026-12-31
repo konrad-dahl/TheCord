@@ -7,6 +7,7 @@ import type { PublicUser } from "@/lib/public-user";
 import type { ClientMessage } from "./ChatContainer";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
 import { MIN_QUERY_LENGTH, type SnippetPart } from "@/lib/search";
+import { tintOf } from "@/lib/tint";
 import { messageAuthor } from "@/lib/message-author";
 import { useBlocks } from "@/components/safety/BlocksProvider";
 
@@ -92,7 +93,7 @@ export function SearchBox({ value, open, panelId, inputRef, onChange, onClose, o
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
       />
-      {value ? (
+      {value && (
         <button
           type="button"
           className="search-box-clear"
@@ -105,10 +106,6 @@ export function SearchBox({ value, open, panelId, inputRef, onChange, onClose, o
         >
           <Icon name="x" size={14} />
         </button>
-      ) : (
-        <kbd className="search-box-hint" title={t.search.shortcutLabel} aria-hidden="true">
-          {t.search.shortcut}
-        </kbd>
       )}
     </div>
   );
@@ -359,7 +356,7 @@ export function SearchPanel({ id, state, members, channels, inputRef, onChange, 
                         </span>
                         {hit.channel.name}
                       </span>
-                      <span className={`search-hit-author${author ? "" : " is-gone"}`}>{author?.name ?? t.chat.deletedUser}</span>
+                      <span className={`search-hit-author${author ? ` ${tintOf(author.id)}` : " is-gone"}`}>{author?.name ?? t.chat.deletedUser}</span>
                       <time className="search-hit-time" dateTime={hit.message.sentAt}>
                         {time(hit.message.sentAt)}
                       </time>

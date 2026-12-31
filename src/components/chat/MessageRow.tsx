@@ -7,7 +7,9 @@ import Icon from "@/components/Icon";
 import Avatar from "@/components/Avatar";
 import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
+import { isEmojiOnly } from "@/lib/emoji-only";
 import { mentionsAsText } from "@/lib/mentions";
+import { tintOf } from "@/lib/tint";
 import { mentionsUser } from "@/lib/realtime/unread";
 import MessageText from "./MessageText";
 import ReactionChips from "./ReactionChips";
@@ -53,6 +55,8 @@ export interface MessageRowProps {
   names: ReadonlyMap<string, string>;
   /** The row has the list's one tab stop (the arrow keys move it). */
   isTabStop: boolean;
+  /** It came from somebody else while the list was on show. */
+  arrived: boolean;
   /** A message in a run by the same person: no avatar and no name, the time shows in the gutter on hover. */
   grouped: boolean;
   isEditing: boolean;
@@ -71,7 +75,6 @@ export interface MessageRowProps {
   /** The composer is answering a message: Escape on a row cancels it. */
   replying: boolean;
   canPost: boolean;
-  isDebug: boolean;
   /** The row is in a direct conversation: no link to copy and no moderation. */
   isDirect: boolean;
 }
@@ -83,6 +86,7 @@ function MessageRowView({
   currentMember,
   names,
   isTabStop,
+  arrived,
   grouped,
   isEditing,
   editContent,
@@ -96,7 +100,6 @@ function MessageRowView({
   revealed,
   replying,
   canPost,
-  isDebug,
   isDirect,
 }: MessageRowProps): ReactNode {
   const { t, err } = useI18n();
@@ -105,7 +108,7 @@ function MessageRowView({
   const [hovered, setHovered] = useState(false);
   const [focusWithin, setFocusWithin] = useState(false);
 
-  // On a phone the toolbar stands over the row (theme.scss), and under it when the list has no room above: the top of the
+  // On a phone the toolbar stands over the message (theme.scss), and under it when the list has no room above: the top of the
   // list cuts it off
   const placeToolbar = useCallback(
     (toolbar: HTMLElement | null) => {
@@ -133,14 +136,6 @@ function MessageRowView({
   const author = message.member;
   const person = messageAuthor(message);
 
-  const roleColor = !author
-    ? "var(--color-text-tertiary)"
-    : author.role === "OWNER"
-    ? "var(--color-accent)"
-    : author.role === "MODERATOR"
-    ? "var(--color-signal)"
-    : "var(--color-text-secondary)";
-
   // Delete permission logic (matches RBAC matrix: the ladder of canKickMember)
   const isOwnMessage = !!person && person.id === currentMember.user.id;
   const isOwner = currentMember.role === MemberRole.OWNER;
@@ -150,8 +145,6 @@ function MessageRowView({
     ? isOwnMessage || isOwner || isModerator // A message whose author has left: an owner or a moderator removes it
     : isOwnMessage || // Anyone can delete own messages
       outranks(currentMember.role, author.role as MemberRole); // Owner: moderators' and guests'; Moderator: guests'
-  // In debug mode, show delete button on all messages (a direct conversation has no roles to try)
-  const showDeleteButton = canDelete || (isDebug && !isDirect);
 
   // A message of a person the viewer has blocked is a notice with a button, until the viewer opens it
   const authorId = person ? person.id : null;
@@ -164,8 +157,6 @@ function MessageRowView({
   const isSent = message.status === "SENT";
   const clock = new Date(message.sentAt).toLocaleTimeString(t.dateLocale, { hour: "2-digit", minute: "2-digit", hour12: false });
 
-  // Replying and reacting are posting, so the same rule applies; debug mode shows them to try a server's refusal
-  const mayPost = canPost || (isDebug && !isDirect);
   const showActions = isSent && !isEditing && !hidden && (hovered || focusWithin || pickerOpen || safety || refusal !== null);
   // The buttons are tab stops only while the message has the focus or the pointer
   const buttonTab = showActions ? 0 : -1;
@@ -180,8 +171,8 @@ function MessageRowView({
         <div
           data-message-id={message.id}
           tabIndex={isTabStop ? 0 : -1}
-          aria-keyshortcuts={isSent && mayPost ? "r" : undefined}
-          className={`message-item${grouped ? " is-grouped" : ""} ${isOwnMessage ? "message-own" : "message-other"}${isEditing ? " message-editing" : ""}${mentionsViewer ? " message-mentions-you" : ""}${flash ? " is-flash" : ""}`}
+          aria-keyshortcuts={isSent && canPost ? "r" : undefined}
+          className={`message-item${person ? ` ${tintOf(person.id)}` : ""}${grouped ? " is-grouped" : ""}${arrived ? " has-arrived" : ""} ${isOwnMessage ? "message-own" : "message-other"}${isEditing ? " message-editing" : ""}${mentionsViewer ? " message-mentions-you" : ""}${flash ? " is-flash" : ""}`}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
           onFocus={() => {
@@ -197,7 +188,7 @@ function MessageRowView({
             if (e.key === "Escape" && replying) {
               e.preventDefault();
               api.cancelReply();
-            } else if ((e.key === "r" || e.key === "R") && !e.ctrlKey && !e.metaKey && !e.altKey && isSent && mayPost) {
+            } else if ((e.key === "r" || e.key === "R") && !e.ctrlKey && !e.metaKey && !e.altKey && isSent && canPost) {
               e.preventDefault();
               api.startReply(message);
             } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
@@ -210,119 +201,6 @@ function MessageRowView({
             }
           }}
         >
-          {/* Reply, react, edit and delete float at the top of the message */}
-          {showActions && (
-            <div ref={placeToolbar} className="message-actions">
-              {mayPost && (
-                <>
-                  <button
-                    type="button"
-                    tabIndex={buttonTab}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      const anchor = e.currentTarget;
-                      api.togglePicker(message.id, anchor);
-                    }}
-                    className="btn btn-ghost btn-icon"
-                    title={t.chat.react}
-                    aria-label={t.chat.react}
-                    aria-haspopup="dialog"
-                    aria-expanded={pickerOpen}
-                  >
-                    <Icon name="smile" />
-                  </button>
-                  <button
-                    type="button"
-                    tabIndex={buttonTab}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      api.startReply(message);
-                    }}
-                    className="btn btn-ghost btn-icon"
-                    title={t.chat.reply}
-                    aria-label={t.chat.reply}
-                  >
-                    <Icon name="reply" />
-                  </button>
-                </>
-              )}
-              {isOwnMessage && (
-                <button
-                  type="button"
-                  tabIndex={buttonTab}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    api.startEdit(message);
-                  }}
-                  className="btn btn-ghost btn-icon"
-                  title={t.chat.edit}
-                  aria-label={t.chat.edit}
-                >
-                  <Icon name="pencil" />
-                </button>
-              )}
-              {canSafety && (
-                <>
-                  <button
-                    type="button"
-                    tabIndex={buttonTab}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (isBlockedAuthor) {
-                        void unblock(authorId);
-                      } else {
-                        api.toggleSafety(message.id);
-                      }
-                    }}
-                    className="btn btn-ghost btn-icon"
-                    title={isBlockedAuthor ? t.safety.unblock : t.safety.blockTitle(authorName)}
-                    aria-label={isBlockedAuthor ? t.safety.unblock : t.safety.blockTitle(authorName)}
-                    aria-expanded={safety}
-                  >
-                    <Icon name="ban" />
-                  </button>
-                </>
-              )}
-              {!isDirect && (
-                <button
-                  type="button"
-                  tabIndex={buttonTab}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    api.copyLink(message);
-                  }}
-                  className="btn btn-ghost btn-icon"
-                  title={copied ? t.pins.linkCopied : t.pins.copyLink}
-                  aria-label={copied ? t.pins.linkCopied : t.pins.copyLink}
-                >
-                  <Icon name={copied ? "check" : "link"} />
-                </button>
-              )}
-              {showDeleteButton && (
-                <button
-                  type="button"
-                  tabIndex={buttonTab}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    api.askDelete(message.id);
-                  }}
-                  disabled={isDeleting}
-                  className="btn btn-ghost btn-icon btn-danger-quiet message-action-delete"
-                  title={isDebug && !canDelete ? t.members.blocked : t.chat.delete}
-                  aria-label={t.chat.delete}
-                >
-                  <Icon name="x" />
-                </button>
-              )}
-              {/* Hung from the buttons, so it is where the press was, however long the message is */}
-              {refusal && (
-                <p key={refusal} ref={placeRefusal} className="message-refusal" role="alert">
-                  {refusal}
-                </p>
-              )}
-            </div>
-          )}
-
           {hidden ? (
             <div className="message-content message-blocked">
               <Icon name="ban" size={14} />
@@ -343,34 +221,15 @@ function MessageRowView({
             </span>
           ) : (
             <Avatar
-              className="avatar avatar-sm bg-tertiary message-avatar"
-              style={{ borderColor: roleColor }}
+              className="avatar avatar-sm message-avatar"
+              tintId={person?.id ?? null}
               name={person ? person.name : "?"}
               pictureId={person ? person.avatarId : null}
             />
           )}
           <div className="message-content">
-            {quote ? (
-              <button
-                type="button"
-                className="message-quote"
-                onClick={() => void api.jumpTo(quote.id)}
-                aria-label={t.chat.replyQuoteLabel(quoteAuthor, quoteText)}
-              >
-                <Icon name="reply" size={12} />
-                <span className="message-quote-author">{quoteAuthor}</span>
-                <span className="message-quote-text">{quoteText}</span>
-              </button>
-            ) : (
-              message.replyToDeleted && (
-                <p className="message-quote message-quote-gone">
-                  <Icon name="reply" size={12} />
-                  <span>{isDirect ? t.direct.originalGone : t.chat.originalDeleted}</span>
-                </p>
-              )
-            )}
             <div className={`message-header${grouped ? " message-header-quiet" : ""}`}>
-              <span className="message-author" style={{ color: roleColor }}>
+              <span className="message-author">
                 {person ? person.name : t.chat.deletedUser}
               </span>
               {isOwnMessage && <span className="message-you">{t.chat.you}</span>}
@@ -473,14 +332,37 @@ function MessageRowView({
                 </div>
               </div>
             ) : (
-              message.content && (
-                <div className="message-text">
-                  <MessageText
-                    content={message.content}
-                    names={names}
-                    deletedLabel={t.chat.deletedUser}
-                    viewerId={currentMember.user.id}
-                  />
+              (message.content || quote || message.replyToDeleted) && (
+                <div className={`message-bubble${!quote && !message.replyToDeleted && isEmojiOnly(message.content) ? " is-emoji" : ""}`}>
+                  {quote ? (
+                    <button
+                      type="button"
+                      className="message-quote"
+                      onClick={() => void api.jumpTo(quote.id)}
+                      aria-label={t.chat.replyQuoteLabel(quoteAuthor, quoteText)}
+                    >
+                      <Icon name="reply" size={12} />
+                      <span className="message-quote-author">{quoteAuthor}</span>
+                      <span className="message-quote-text">{quoteText}</span>
+                    </button>
+                  ) : (
+                    message.replyToDeleted && (
+                      <p className="message-quote message-quote-gone">
+                        <Icon name="reply" size={12} />
+                        <span>{isDirect ? t.direct.originalGone : t.chat.originalDeleted}</span>
+                      </p>
+                    )
+                  )}
+                  {message.content && (
+                    <div className="message-text">
+                      <MessageText
+                        content={message.content}
+                        names={names}
+                        deletedLabel={t.chat.deletedUser}
+                        viewerId={currentMember.user.id}
+                      />
+                    </div>
+                  )}
                 </div>
               )
             )}
@@ -541,9 +423,121 @@ function MessageRowView({
               <ReactionChips
                 reactions={message.reactions ?? []}
                 viewerId={currentMember.user.id}
-                canReact={mayPost}
+                canReact={canPost}
                 onToggle={(emoji) => void api.react(message, emoji)}
               />
+            )}
+            {/* Reply, react, edit and delete stand beside the message (under or over it on a phone) */}
+            {showActions && (
+              <div ref={placeToolbar} className="message-actions">
+                {canPost && (
+                  <>
+                    <button
+                      type="button"
+                      tabIndex={buttonTab}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const anchor = e.currentTarget;
+                        api.togglePicker(message.id, anchor);
+                      }}
+                      className="btn btn-ghost btn-icon"
+                      title={t.chat.react}
+                      aria-label={t.chat.react}
+                      aria-haspopup="dialog"
+                      aria-expanded={pickerOpen}
+                    >
+                      <Icon name="smile" />
+                    </button>
+                    <button
+                      type="button"
+                      tabIndex={buttonTab}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        api.startReply(message);
+                      }}
+                      className="btn btn-ghost btn-icon"
+                      title={t.chat.reply}
+                      aria-label={t.chat.reply}
+                    >
+                      <Icon name="reply" />
+                    </button>
+                  </>
+                )}
+                {isOwnMessage && (
+                  <button
+                    type="button"
+                    tabIndex={buttonTab}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      api.startEdit(message);
+                    }}
+                    className="btn btn-ghost btn-icon"
+                    title={t.chat.edit}
+                    aria-label={t.chat.edit}
+                  >
+                    <Icon name="pencil" />
+                  </button>
+                )}
+                {canSafety && (
+                  <>
+                    <button
+                      type="button"
+                      tabIndex={buttonTab}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (isBlockedAuthor) {
+                          void unblock(authorId);
+                        } else {
+                          api.toggleSafety(message.id);
+                        }
+                      }}
+                      className="btn btn-ghost btn-icon"
+                      title={isBlockedAuthor ? t.safety.unblock : t.safety.blockTitle(authorName)}
+                      aria-label={isBlockedAuthor ? t.safety.unblock : t.safety.blockTitle(authorName)}
+                      aria-expanded={safety}
+                    >
+                      <Icon name="ban" />
+                    </button>
+                  </>
+                )}
+                {!isDirect && (
+                  <button
+                    type="button"
+                    tabIndex={buttonTab}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      api.copyLink(message);
+                    }}
+                    className="btn btn-ghost btn-icon"
+                    title={copied ? t.pins.linkCopied : t.pins.copyLink}
+                    aria-label={copied ? t.pins.linkCopied : t.pins.copyLink}
+                  >
+                    <Icon name={copied ? "check" : "link"} />
+                  </button>
+                )}
+                {canDelete && (
+                  <button
+                    type="button"
+                    tabIndex={buttonTab}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      api.askDelete(message.id);
+                    }}
+                    disabled={isDeleting}
+                    className="btn btn-ghost btn-icon btn-danger-quiet message-action-delete"
+                    title={t.chat.delete}
+                    aria-label={t.chat.delete}
+                  >
+                    <Icon name="x" />
+                  </button>
+                )}
+                {/* Hung from the buttons, so it is where the press was, however long the message is */}
+                {refusal && (
+                  <p key={refusal} ref={placeRefusal} className="message-refusal" role="alert">
+                    {refusal}
+                  </p>
+                )}
+              </div>
             )}
           </div>
           </>

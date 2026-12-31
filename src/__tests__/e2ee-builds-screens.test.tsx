@@ -16,7 +16,6 @@ import { PresenceProvider } from "@/components/chat/PresenceContext";
 import DirectProvider from "@/components/direct/DirectProvider";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
 import { setBuildPinFrom } from "@/lib/build-pin";
@@ -172,7 +171,6 @@ async function mount(person: Who, options: { channel?: string; lang?: Lang } = {
   await act(async () =>
     root.render(
       <I18nProvider lang={options.lang ?? "en"}>
-        <DebugProvider>
           <BlocksProvider initial={[]}>
             <DirectProvider>
               <E2eeProvider enabled profile={people[person].id} open={openDevice(person, browser)}>
@@ -195,7 +193,6 @@ async function mount(person: Who, options: { channel?: string; lang?: Lang } = {
               </E2eeProvider>
             </DirectProvider>
           </BlocksProvider>
-        </DebugProvider>
       </I18nProvider>,
     ),
   );

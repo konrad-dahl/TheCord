@@ -9,7 +9,6 @@ import ConversationList from "@/components/direct/ConversationList";
 import EncryptedDirectWorkspace from "@/components/direct/EncryptedDirectWorkspace";
 import { SearchPanel, emptySearch, type SearchHit } from "@/components/chat/MessageSearch";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
 import type { ConversationSummary } from "@/lib/direct";
@@ -96,7 +95,6 @@ describe.each(["en", "sv"] as const)("the bar of a conversation (%s)", (lang: La
       root.render(
         fresh(
           <I18nProvider lang={lang}>
-            <DebugProvider>
               <BlocksProvider initial={props.blocked ?? []}>
                 <DirectProvider>
                   <EncryptedDirectWorkspace
@@ -107,7 +105,6 @@ describe.each(["en", "sv"] as const)("the bar of a conversation (%s)", (lang: La
                   />
                 </DirectProvider>
               </BlocksProvider>
-            </DebugProvider>
           </I18nProvider>,
         ),
       ),

@@ -9,7 +9,6 @@
 import type { ComponentProps } from "react";
 import Link from "next/link";
 import Avatar from "@/components/Avatar";
-import DebugToggle from "@/components/DebugToggle";
 import Icon from "@/components/Icon";
 import InviteControls from "@/components/InviteControls";
 import LeaveServerButton from "@/components/LeaveServerButton";
@@ -33,6 +32,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import type { MessagesPageOk, ReportsOk, ServerPageOk, ServerSettingsOk, ServersPage } from "@/lib/chat-page-data/types";
 import ReportsView from "@/site/pages/ReportsView";
 import ServerSettingsView from "@/site/pages/ServerSettingsView";
+import { tintOf } from "@/lib/tint";
 import { pathTo } from "@/site/routes";
 
 /** Opens the person's device for the groups under it; the chat client gives the loader of its lazy chunk (e2ee-loader.ts). */
@@ -129,16 +129,16 @@ export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageO
       <ServerMenu>
         <div className="server-info-head">
           {serverNameSealed ? (
-            <ServerIcon className="avatar avatar-md bg-tertiary server-info-icon" plain="" sealed pictureId={server.iconId} />
+            <ServerIcon className="avatar avatar-md server-info-icon" plain="" sealed serverId={serverId} pictureId={server.iconId} />
           ) : (
-            <Avatar className="avatar avatar-md bg-tertiary server-info-icon" name={server.name} pictureId={server.iconId} />
+            <Avatar className="avatar avatar-md server-info-icon" name={server.name} tintId={serverId} pictureId={server.iconId} />
           )}
           <h1 className="server-info-title">{serverNameSealed ? <ServerNameText plain="" sealed /> : server.name}</h1>
         </div>
         {/* The description is plain text, placed as a text node */}
         {server.description && <p className="server-info-description">{server.description}</p>}
         <p className="server-info-meta">
-          <span className={`role-label role-${member.role.toLowerCase()}`}>{t.common.roles[member.role] ?? member.role}</span>
+          <span className="role-label">{t.common.roles[member.role] ?? member.role}</span>
           {server.isRestricted && (
             <span className="chip">
               <Icon name="lock" size={12} /> {t.server.restricted}
@@ -198,7 +198,7 @@ export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageO
       <PresenceProvider>
         {/* Three columns on a wide screen; on a phone a row of panels to swipe between: drawer, chat, members */}
         <GroupPeopleProvider>
-        <PanelTrack className="server-chat-page has-panels">
+        <PanelTrack className={`server-chat-page has-panels ${tintOf(serverId)}`}>
           {/* Channel column (server name on top) and the chat; the workspace holds the live connection for both */}
           <E2eeProvider enabled profile={data.viewer.id} open={() => openDevice(data.viewer.id)}>
             <EncryptedServerWorkspace key={serverId} {...workspaceProps} serverNameSealed={serverNameSealed} saysOpen={data.encrypted !== true} />
@@ -209,7 +209,6 @@ export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageO
             <div className="chat-sidebar">
               <MembersList members={data.members} currentUserId={data.viewer.id} currentUserRole={member.role} serverId={serverId} timeouts={timeouts} />
               <GroupPeople />
-              <DebugToggle />
             </div>
           </Panel>
         </PanelTrack>

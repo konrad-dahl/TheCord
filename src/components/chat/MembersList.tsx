@@ -3,7 +3,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MemberRole } from "@prisma/client";
-import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
 import Avatar from "@/components/Avatar";
 import type { PublicUser } from "@/lib/public-user";
@@ -11,6 +10,7 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { onlineFirst, stateOf } from "@/lib/realtime/presence-state";
 import { usePutOut } from "./GroupPeople";
 import { usePresence } from "./PresenceContext";
+import { tintOf } from "@/lib/tint";
 import { pathTo } from "@/site/routes";
 import { outranks, REASON_MAX, TIMEOUT_PRESET_SECONDS } from "@/lib/moderation";
 import SafetyChoices, { type SafetyMode } from "@/components/safety/SafetyChoices";
@@ -80,7 +80,6 @@ export default function MembersList({
     }, Math.max(0, Math.min(...ends) - Date.now()));
     return () => clearTimeout(timer);
   }, [timeoutUntil]);
-  const { isDebug, logAction } = useDebug();
   const { lang, t, err } = useI18n();
   const presence = usePresence();
   const putOut = usePutOut(serverId);
@@ -103,16 +102,7 @@ export default function MembersList({
       const data = await res.json();
 
       if (!res.ok) {
-        // Log debug action for failed role change
-        if (isDebug) {
-          logAction("PATCH", `/api/servers/${serverId}/members/${memberId}`, res.status, err(data.error || "Failed to update role"));
-        }
         throw new Error(data.error || "Failed to update role");
-      }
-
-      // Log debug action for successful role change
-      if (isDebug) {
-        logAction("PATCH", `/api/servers/${serverId}/members/${memberId}`, res.status, t.members.roleUpdated(t.common.roles[newRole] ?? newRole));
       }
 
       const { member: updatedMember } = data;
@@ -141,7 +131,6 @@ export default function MembersList({
         body: JSON.stringify({ userId }),
       });
       const data = await res.json().catch(() => ({}));
-      if (isDebug) logAction("POST", "/api/conversations", res.status, res.ok ? t.direct.message : err(data.error || "Failed to open conversation"));
       if (!res.ok || !data.conversation?.id) {
         setActionError(typeof data.error === "string" ? err(data.error) : t.direct.openFailed);
         setOpeningUserId(null);
@@ -186,15 +175,14 @@ export default function MembersList({
     const base = `/api/servers/${serverId}/members/${member.id}`;
     const request =
       form.kind === "kick"
-        ? { path: base, method: "DELETE", body: text ? { reason: text } : null, fallback: "Failed to kick member", done: t.members.kicked }
+        ? { path: base, method: "DELETE", body: text ? { reason: text } : null, fallback: "Failed to kick member" }
         : form.kind === "ban"
-          ? { path: `${base}/ban`, method: "POST", body: { reason: text }, fallback: "Failed to ban member", done: t.moderation.didBan }
+          ? { path: `${base}/ban`, method: "POST", body: { reason: text }, fallback: "Failed to ban member" }
           : {
               path: `${base}/timeout`,
               method: "PUT",
               body: { durationSeconds: duration, reason: text },
               fallback: "Failed to time out member",
-              done: t.moderation.didTimeout,
             };
 
     setActionError(null);
@@ -208,10 +196,8 @@ export default function MembersList({
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        if (isDebug) logAction(request.method, request.path, res.status, err(data.error || request.fallback));
         throw new Error(data.error || request.fallback);
       }
-      if (isDebug) logAction(request.method, request.path, res.status, request.done);
 
       setForm(null);
       setReason("");
@@ -239,10 +225,8 @@ export default function MembersList({
       const res = await fetch(path, { method: "DELETE", credentials: "include" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (isDebug) logAction("DELETE", path, res.status, err(data.error || "Failed to lift the time-out"));
         throw new Error(data.error || "Failed to lift the time-out");
       }
-      if (isDebug) logAction("DELETE", path, res.status, t.moderation.didLift);
       setTimeoutUntil((prev) => Object.fromEntries(Object.entries(prev).filter(([userId]) => userId !== member.user.id)));
     } catch (error) {
       console.error("Failed to lift the time-out:", error);
@@ -252,28 +236,23 @@ export default function MembersList({
     }
   };
 
-  // Group members by role (use local state)
-  // Within each role the ones who are online come first
-  const inRole = (role: MemberRole) =>
+  // Who is here comes first. In each part the owner stands on top, then the moderators, then everybody else.
+  const inOrder = [MemberRole.OWNER, MemberRole.MODERATOR, MemberRole.GUEST].flatMap((role) =>
     onlineFirst(
       membersList.filter((m) => m.role === role),
       (m) => m.user.id,
       presence,
-    );
-  const owners = inRole(MemberRole.OWNER);
-  const moderators = inRole(MemberRole.MODERATOR);
-  const guests = inRole(MemberRole.GUEST);
+    ),
+  );
+  const isHere = (m: Member) => stateOf(presence, m.user.id) !== "offline";
+  const groups = [
+    { key: "here", label: t.members.here, people: inOrder.filter(isHere) },
+    { key: "away", label: t.members.away, people: inOrder.filter((m) => !isHere(m)) },
+  ];
 
   const renderMember = (member: Member) => {
     const isCurrentUser = member.user.id === currentUserId;
     const isExpanded = expandedMemberId === member.id;
-    const roleColor =
-      member.role === MemberRole.OWNER
-        ? "var(--color-accent)"
-        : member.role === MemberRole.MODERATOR
-        ? "var(--color-signal)"
-        : "var(--color-text-secondary)";
-
     const canManageRole =
       isOwner && member.role !== MemberRole.OWNER && !isCurrentUser;
     const isUpdating = updatingMemberId === member.id;
@@ -287,10 +266,7 @@ export default function MembersList({
     const presenceState = stateOf(presence, member.user.id);
     const presenceLabel = t.members.presence[presenceState];
 
-    // In debug mode, show ALL actions (even on owners, except managing self)
-    const showManageRole = canManageRole || (isDebug && !isCurrentUser);
-    const showKick = canKick || (isDebug && !isCurrentUser);
-    const hasActions = showManageRole || showKick;
+    const hasActions = canManageRole || canKick;
     const confirmLabel =
       openKind === "ban" ? t.moderation.confirmBan(member.user.name)
       : openKind === "timeout" ? t.moderation.confirmTimeout(member.user.name)
@@ -298,24 +274,25 @@ export default function MembersList({
 
     const toggleExpand = () => {
       if (!hasActions) return;
+      setSafety(null);
       setExpandedMemberId(isExpanded ? null : member.id);
     };
 
     return (
       <div
         key={member.id}
-        className={`member-item ${isCurrentUser ? "is-current-user" : ""}`}
+        className={`member-item ${tintOf(member.user.id)}${isCurrentUser ? " is-current-user" : ""}${isHere(member) ? "" : " is-away"}`}
       >
-        {/* Main Row: Avatar + Email + Chevron. A press anywhere on the row opens the actions; the chevron is the button for the keyboard. */}
+        {/* The row: picture, name and buttons. A press anywhere on the row opens the actions; the button at its end is the keyboard's. */}
         <div
           className={`member-row ${hasActions ? "clickable" : ""}`}
           onClick={hasActions ? toggleExpand : undefined}
         >
           <div className="member-avatar-wrap">
             <Avatar
-              className="avatar avatar-sm bg-tertiary member-avatar"
-              style={{ borderColor: roleColor }}
+              className="avatar avatar-sm member-avatar"
               name={member.user.name}
+              tintId={member.user.id}
               pictureId={member.user.avatarId}
             />
             <span
@@ -328,10 +305,11 @@ export default function MembersList({
           <div className="member-info">
             <p
               className="member-name"
-              style={{ color: roleColor }}
             >
               {member.user.name}
             </p>
+            {/* Only the ones who run the server are told apart: for everybody else the word would say nothing */}
+            {member.role !== MemberRole.GUEST && <p className="member-role">{t.common.roles[member.role]}</p>}
           </div>
           {isCurrentUser && <span className="member-you">{t.members.you}</span>}
 
@@ -352,8 +330,8 @@ export default function MembersList({
             </button>
           )}
 
-          {/* Block and report: open to everyone on everyone else, apart from the moderation actions below */}
-          {!isCurrentUser && (
+          {/* Block and report: open to everyone on everyone else. For an owner or a moderator it is in the one panel with what they may do */}
+          {!isCurrentUser && !hasActions && (
             <button
               type="button"
               className="btn btn-ghost btn-icon member-safety-toggle"
@@ -370,7 +348,7 @@ export default function MembersList({
             </button>
           )}
 
-          {/* Chevron (only if has actions) */}
+          {/* What an owner or a moderator may do about this person, blocking and reporting included */}
           {hasActions && (
             <button
               type="button"
@@ -379,17 +357,18 @@ export default function MembersList({
                 e.stopPropagation();
                 toggleExpand();
               }}
+              data-safety-toggle={member.id}
               title={t.members.actionsFor(member.user.name)}
               aria-label={t.members.actionsFor(member.user.name)}
               aria-expanded={isExpanded}
             >
-              <Icon name="chevron-down" />
+              <Icon name="more" />
             </button>
           )}
         </div>
 
         {/* Block and report this person */}
-        {!isCurrentUser && safety?.memberId === member.id && (
+        {!isCurrentUser && !hasActions && safety?.memberId === member.id && (
           <div className="member-safety">
             <SafetyChoices
               userId={member.user.id}
@@ -402,11 +381,11 @@ export default function MembersList({
           </div>
         )}
 
-        {/* Expandable Actions Row */}
+        {/* Everything one can do about this person, as a menu under the row */}
         {hasActions && isExpanded && (
           <div className="member-actions">
-            {/* Role Management (Owner only, or debug mode) */}
-            {showManageRole && (
+            {/* Role Management (owner only) */}
+            {canManageRole && (
               <div className="flex-1">
                 {isUpdating ? (
                   <span className="text-xs text-secondary">{t.members.updatingRole}</span>
@@ -420,9 +399,8 @@ export default function MembersList({
                       }}
                       className="member-role-select"
                       aria-label={t.members.changeRoleOf(member.user.name)}
-                      title={isDebug && !canManageRole ? t.members.blocked : t.members.changeRole}
+                      title={t.members.changeRole}
                     >
-                      {isDebug && <option value="OWNER">{t.common.roles.OWNER}</option>}
                       <option value="MODERATOR">{t.common.roles.MODERATOR}</option>
                       <option value="GUEST">{t.common.roles.GUEST}</option>
                     </select>
@@ -431,8 +409,8 @@ export default function MembersList({
               </div>
             )}
 
-            {/* Moderation (Owner/Moderator, or debug mode): the ladder of the kick decides who may act on whom */}
-            {showKick && (
+            {/* Moderation (owner and moderators): the ladder of the kick decides who may act on whom */}
+            {canKick && (
               <div className="member-moderation">
                 {isTimedOut && (
                   <span className="member-timeout-badge">
@@ -465,7 +443,7 @@ export default function MembersList({
                   disabled={isKicking || isUpdating}
                   aria-expanded={openKind === "timeout"}
                   className="btn btn-ghost btn-sm"
-                  title={isDebug && !canKick ? t.members.blocked : t.moderation.timeoutTitle}
+                  title={t.moderation.timeoutTitle}
                 >
                   <Icon name="clock" size={14} /> {t.moderation.timeout}
                 </button>
@@ -478,7 +456,7 @@ export default function MembersList({
                   disabled={isKicking || isUpdating}
                   aria-expanded={openKind === "ban"}
                   className="btn btn-ghost btn-sm btn-danger-quiet"
-                  title={isDebug && !canKick ? t.members.blocked : t.moderation.banTitle}
+                  title={t.moderation.banTitle}
                 >
                   <Icon name="ban" size={14} /> {t.moderation.ban}
                 </button>
@@ -491,15 +469,31 @@ export default function MembersList({
                   disabled={isKicking || isUpdating}
                   aria-expanded={openKind === "kick"}
                   className="btn btn-ghost btn-sm btn-danger-quiet"
-                  title={isDebug && !canKick ? t.members.blocked : t.members.removeTitle}
+                  title={t.members.removeTitle}
                 >
-                  {isKicking && openKind === "kick" ? t.members.removing : t.members.remove}
+                  <Icon name="log-out" size={14} /> {isKicking && openKind === "kick" ? t.members.removing : t.members.remove}
                 </button>
               </div>
             )}
 
+            {/* Blocking and reporting, which everybody has */}
+            {!openKind && (
+              <SafetyChoices
+                userId={member.user.id}
+                name={member.user.name}
+                serverId={serverId}
+                mode={safety?.memberId === member.id ? safety.mode : "menu"}
+                onMode={(mode) => setSafety({ memberId: member.id, mode })}
+                onClose={() => {
+                  setSafety(null);
+                  setExpandedMemberId(null);
+                  document.querySelector<HTMLElement>(`[data-safety-toggle="${CSS.escape(member.id)}"]`)?.focus();
+                }}
+              />
+            )}
+
             {/* The form of the action that was chosen: a length (time-out), a reason, and the button that sends it */}
-            {showKick && openKind && (
+            {canKick && openKind && (
               <form
                 className="member-form"
                 onSubmit={(e) => {
@@ -569,40 +563,16 @@ export default function MembersList({
         </p>
       )}
 
-      {/* Owners */}
-      {owners.length > 0 && (
-        <div className="member-group">
-          <p className="member-group-label">
-            {t.common.rolesPlural.OWNER} <span className="count">{owners.length}</span>
-          </p>
-          <div className="flex flex-col gap-xs">
-            {owners.map(renderMember)}
-          </div>
-        </div>
-      )}
-
-      {/* Moderators */}
-      {moderators.length > 0 && (
-        <div className="member-group">
-          <p className="member-group-label">
-            {t.common.rolesPlural.MODERATOR} <span className="count">{moderators.length}</span>
-          </p>
-          <div className="flex flex-col gap-xs">
-            {moderators.map(renderMember)}
-          </div>
-        </div>
-      )}
-
-      {/* Guests */}
-      {guests.length > 0 && (
-        <div className="member-group">
-          <p className="member-group-label">
-            {t.common.rolesPlural.GUEST} <span className="count">{guests.length}</span>
-          </p>
-          <div className="flex flex-col gap-xs">
-            {guests.map(renderMember)}
-          </div>
-        </div>
+      {groups.map(
+        ({ key, label, people }) =>
+          people.length > 0 && (
+            <div key={key} className="member-group">
+              <p className="member-group-label">
+                {label} <span className="count">{people.length}</span>
+              </p>
+              <div className="flex flex-col">{people.map(renderMember)}</div>
+            </div>
+          ),
       )}
     </div>
   );

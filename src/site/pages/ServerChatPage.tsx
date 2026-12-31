@@ -19,9 +19,9 @@ import InviteControls from "@/components/InviteControls";
 import LeaveServerButton from "@/components/LeaveServerButton";
 import Icon from "@/components/Icon";
 import Avatar from "@/components/Avatar";
-import DebugToggle from "@/components/DebugToggle";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { getT, type Lang } from "@/i18n/dictionary";
+import { tintOf } from "@/lib/tint";
 import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
 import TermsGate from "@/site/pages/TermsGate";
@@ -117,16 +117,16 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
       <ServerMenu>
         <div className="server-info-head">
           {serverNameSealed ? (
-            <ServerIcon className="avatar avatar-md bg-tertiary server-info-icon" plain="" sealed pictureId={server.iconId} />
+            <ServerIcon className="avatar avatar-md server-info-icon" plain="" sealed serverId={serverId} pictureId={server.iconId} />
           ) : (
-            <Avatar className="avatar avatar-md bg-tertiary server-info-icon" name={server.name} pictureId={server.iconId} />
+            <Avatar className="avatar avatar-md server-info-icon" name={server.name} tintId={serverId} pictureId={server.iconId} />
           )}
           <h1 className="server-info-title">{serverNameSealed ? <ServerNameText plain="" sealed /> : server.name}</h1>
         </div>
         {/* The description is plain text, placed as a text node */}
         {server.description && <p className="server-info-description">{server.description}</p>}
         <p className="server-info-meta">
-          <span className={`role-label role-${member.role.toLowerCase()}`}>{t.common.roles[member.role] ?? member.role}</span>
+          <span className="role-label">{t.common.roles[member.role] ?? member.role}</span>
           {server.isRestricted && (
             <span className="chip">
               <Icon name="lock" size={12} /> {t.server.restricted}
@@ -191,7 +191,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
     <PresenceProvider>
       {/* Three columns on a wide screen; on a phone a row of panels to swipe between: drawer, chat, members */}
       <GroupPeopleProvider>
-      <PanelTrack className="server-chat-page has-panels">
+      <PanelTrack className={`server-chat-page has-panels ${tintOf(serverId)}`}>
         {/* Channel column (server name on top) and the chat; the workspace holds the live connection for both */}
         {encrypted ? (
           <E2eeProvider enabled profile={user.id}>
@@ -214,7 +214,6 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
             />
 
             {encrypted && <GroupPeople />}
-            <DebugToggle />
           </div>
         </Panel>
       </PanelTrack>

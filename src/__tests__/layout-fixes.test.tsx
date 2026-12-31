@@ -18,11 +18,11 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** A colour token's value from :root. */
-const token = (name: string) => new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(css)![1];
+/** A colour token's value in each theme, the light one first (theme.scss writes them in that order). */
+const tokens = (name: string) => [...css.matchAll(new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`, "g"))].slice(0, 2).map((m) => m[1]);
 
 /** The token a rule's colour names, resolved. */
-const colourOf = (selector: string) => token(/color:\s*var\((--[\w-]+)\)/.exec(bodyOf(selector))![1]);
+const coloursOf = (selector: string) => tokens(/color:\s*var\((--[\w-]+)\)/.exec(bodyOf(selector))![1]);
 
 describe("search results", () => {
   it("are left-aligned and wrap on desktop as on a phone (a button centres and does not wrap by default)", () => {
@@ -38,11 +38,11 @@ describe("search results", () => {
 
 describe("the tag on one's own row in the members panel", () => {
   it("has a contrast of 4.5:1 or better on the surface of that row", () => {
-    expect(contrast(colourOf(".member-you"), token("--color-bg-tertiary"))).toBeGreaterThanOrEqual(4.5);
+    for (const theme of [0, 1]) expect(contrast(coloursOf(".member-you")[theme], tokens("--color-bg-tertiary")[theme])).toBeGreaterThanOrEqual(4.5);
   });
 
   it("also on the panel itself", () => {
-    expect(contrast(colourOf(".member-you"), token("--color-bg-secondary"))).toBeGreaterThanOrEqual(4.5);
+    for (const theme of [0, 1]) expect(contrast(coloursOf(".member-you")[theme], tokens("--color-bg-primary")[theme])).toBeGreaterThanOrEqual(4.5);
   });
 });
 

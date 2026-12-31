@@ -2,10 +2,9 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { MemberRole } from "@prisma/client";
-import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
-import { nameInitial } from "@/lib/graphemes";
+import Avatar from "@/components/Avatar";
 import { filterMembers, mentionQueryAt, mentionsAsText, toTokens, type MentionPick } from "@/lib/mentions";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
@@ -30,8 +29,6 @@ interface MessageInputProps {
   /** The message this one will answer. A bar above the box names it; Escape or its button cancels the reply. */
   replyingTo?: ReplyQuote | null;
   onCancelReply?: () => void;
-  /** Replaces the line under the box that explains the keys (a direct conversation has no @ list). */
-  hint?: string;
   /** Where the draft of this box is kept (`draftScope`, per person and per channel or conversation): it is put back when that person comes back or reloads. */
   draftScope?: string;
   /** When set, the composer is replaced by this note: the person cannot send here now. */
@@ -61,7 +58,6 @@ export default function MessageInput({
   onTyping,
   replyingTo = null,
   onCancelReply,
-  hint,
   blockedNote = null,
   blockedAlert = false,
   draftScope,
@@ -72,7 +68,6 @@ export default function MessageInput({
   const [active, setActive] = useState(0);
   // The "@" the person closed the list at with Escape: the list stays shut until they start a new one
   const [dismissedAt, setDismissedAt] = useState<number | null>(null);
-  const { isDebug } = useDebug();
   const { t, err } = useI18n();
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
@@ -111,9 +106,6 @@ export default function MessageInput({
   // Check if user can post
   const canPost = !isRestricted || userRole !== MemberRole.GUEST;
 
-  // In debug mode, always show input even if user can't post
-  const shouldShowInput = canPost || isDebug;
-
   /** Look at where the caret is: inside an "@..." opens or narrows the list, anywhere else closes it. */
   const sync = (text: string, caret: number) => {
     const found = mentionQueryAt(text, caret);
@@ -145,7 +137,7 @@ export default function MessageInput({
     if (uploads.busy) return;
 
     // In debug mode, allow submission even if user can't post (to test API rejection)
-    if (!canPost && !isDebug) return;
+    if (!canPost) return;
 
     // Send message (optimistic - doesn't wait): the mentions go as tokens
     void onSendMessage(toTokens(content.trim(), picks), uploads.attachments);
@@ -204,7 +196,7 @@ export default function MessageInput({
     );
   }
 
-  if (!shouldShowInput) {
+  if (!canPost) {
     return (
       <div className="notice">
         <Icon name="lock" />
@@ -216,13 +208,6 @@ export default function MessageInput({
   const optionId = (index: number) => `${listId}-${index}`;
 
   return (
-    <>
-      {!canPost && isDebug && (
-        <div className="notice notice-debug">
-          <Icon name="warning" />
-          <p>{t.chat.debugGuestNotice}</p>
-        </div>
-      )}
     <form onSubmit={handleSubmit} className="message-input-form">
       {replyingTo && (
         <div className="reply-bar" role="status">
@@ -232,9 +217,6 @@ export default function MessageInput({
               {t.chat.replyingTo(replyingTo.author?.name ?? t.chat.deletedUser)}
             </span>
             <span className="reply-bar-excerpt">{mentionsAsText(replyingTo.excerpt, new Map(members.map((m) => [m.id, m.name])), t.chat.deletedUser) || t.chat.attachmentFallback}</span>
-          </span>
-          <span className="reply-bar-hint" aria-hidden="true">
-            {t.chat.cancelReplyHint}
           </span>
           <button
             type="button"
@@ -307,9 +289,7 @@ export default function MessageInput({
                   }}
                   onMouseMove={() => setActive(index)}
                 >
-                  <span className="mention-option-initial" aria-hidden="true">
-                    {nameInitial(member.name)}
-                  </span>
+                  <Avatar className="avatar avatar-xs" name={member.name} tintId={member.id} pictureId={member.avatarId} />
                   <span className="mention-option-name">{member.name}</span>
                 </li>
               ))}
@@ -349,15 +329,15 @@ export default function MessageInput({
         <button
           type="submit"
           className="btn message-send"
+          title={t.chat.send}
           disabled={(!content.trim() && uploads.attachments.length === 0) || uploads.busy}
         >
-          <Icon name="send" /> {t.chat.send}
+          <Icon name="send" size={18} />
+          <span className="sr-only">{t.chat.send}</span>
         </button>
       </div>
       <TypingLine names={typingNames} />
-      <p className="message-input-hint">{hint ?? t.chat.hint}</p>
     </form>
-    </>
   );
 }
 

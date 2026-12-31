@@ -249,7 +249,7 @@ describe("who is in the group", () => {
       </GroupPeopleProvider>,
     );
     const block = document.querySelector<HTMLDetailsElement>("[data-group-people]")!;
-    expect(block.querySelector("summary")?.textContent).toBe(t.groupPeople.title(2));
+    expect(block.querySelector("summary")?.textContent?.trim()).toBe(t.groupPeople.title);
     await act(async () => {
       block.open = true;
       block.dispatchEvent(new Event("toggle"));

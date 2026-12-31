@@ -7,7 +7,6 @@ import ReverificationHost from "@/components/auth/ReverificationHost";
 import SecondFactorGate from "@/components/auth/SecondFactorGate";
 import TwoStepSettings from "@/components/settings/TwoStepSettings";
 import Footer from "@/components/Footer";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { fetchWithReverification } from "@/lib/reverify-client";
 import { qrSvg } from "@/lib/second-factor/qr";
@@ -69,7 +68,6 @@ function Screen() {
 
 createRoot(document.getElementById("root")!).render(
   <I18nProvider lang={lang}>
-    <DebugProvider>
       <header className="header">
         <div className="header-container">
           <div className="header-nav">
@@ -93,6 +91,5 @@ createRoot(document.getElementById("root")!).render(
         )}
       </main>
       <Footer signedIn />
-    </DebugProvider>
   </I18nProvider>,
 );

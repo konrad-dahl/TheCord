@@ -7,7 +7,6 @@ import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { NotificationChoices, levelOfChannel, useServerNotifications } from "@/components/notifications/ServerNotifications";
 import ChannelAccessFields from "./ChannelAccessFields";
-import { useDebug } from "@/contexts/DebugContext";
 import { useI18n } from "@/i18n/I18nProvider";
 import { ENCRYPTED_ONLY } from "@/lib/encrypted-only";
 import { createChannelSchema, typedChannelName } from "@/lib/validations/channel";
@@ -77,7 +76,6 @@ export default function ChannelList({
 }: ChannelListProps) {
   const router = useRouter();
   const { lang, t, err } = useI18n();
-  const { isDebug, logAction } = useDebug();
 
   const [adding, setAdding] = useState(false);
   const [addName, setAddName] = useState("");
@@ -110,9 +108,6 @@ export default function ChannelList({
   const menuRef = useRef<HTMLDivElement>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
 
-  const mayAdd = isOwner || isDebug;
-  const mayEdit = isOwner || isDebug;
-  const mayChangeAccess = canManageAccess || isDebug;
   const tabStopId = channels.some((c) => c.id === stopId) ? stopId : (activeId ?? channels[0]?.id ?? null);
 
   // An open menu closes on a click or a tap outside it.
@@ -145,8 +140,8 @@ export default function ChannelList({
     }
   }
 
-  /** One request to the channels API: logged for the debug console, refused with the server's own words. */
-  async function request<T>(method: string, path: string, body: unknown, done: string, failed: string): Promise<T> {
+  /** One request to the channels API, refused with the server's own words. */
+  async function request<T>(method: string, path: string, body: unknown, failed: string): Promise<T> {
     const res = await fetch(path, {
       method,
       headers: body === undefined ? undefined : { "Content-Type": "application/json" },
@@ -155,11 +150,9 @@ export default function ChannelList({
     });
     const data = await res.json();
     if (!res.ok) {
-      if (isDebug) logAction(method, path, res.status, err(data.error || failed));
       // The names were sealed between the look and the send, and the route takes no readable one any more
       throw new Error(data.error === "sealed_name_required" ? t.sealedChannels.justSealed : data.error || failed);
     }
-    if (isDebug) logAction(method, path, res.status, done);
     return data as T;
   }
 
@@ -197,7 +190,6 @@ export default function ChannelList({
         "POST",
         channelsPath,
         { ...(await newChannelName(validation.data.name)), kind: validation.data.kind, ...(addPrivate && { isPrivate: true, userIds: guestsOf(addPicked) }) },
-        t.channels.created,
         "Failed to create channel",
       );
       onChange(sortChannels([...channels.filter((c) => c.id !== channel.id), channel]));
@@ -240,7 +232,6 @@ export default function ChannelList({
         "PATCH",
         `${channelsPath}/${channel.id}`,
         change,
-        t.channels.renamed,
         "Failed to rename channel",
       );
       onChange(channels.map((c) => (c.id === renamed.id ? renamed : c)));
@@ -266,7 +257,6 @@ export default function ChannelList({
         "PATCH",
         `${channelsPath}/${channel.id}`,
         { topic: topicText },
-        t.channels.topicSaved,
         "Failed to save the topic",
       );
       onChange(channels.map((c) => (c.id === updated.id ? updated : c)));
@@ -289,7 +279,7 @@ export default function ChannelList({
     setAccessPrivate(channel.isPrivate);
     setAccessPicked([]);
     setAccessState("loading");
-    request<{ isPrivate: boolean; userIds: string[] }>("GET", `${channelsPath}/${channel.id}/members`, undefined, t.channels.access, "Failed to load the list")
+    request<{ isPrivate: boolean; userIds: string[] }>("GET", `${channelsPath}/${channel.id}/members`, undefined, "Failed to load the list")
       .then((data) => {
         if (accessIdRef.current !== channel.id) return;
         setAccessPicked(data.userIds);
@@ -315,7 +305,6 @@ export default function ChannelList({
         "PATCH",
         `${channelsPath}/${channel.id}`,
         { isPrivate: accessPrivate, ...(accessPrivate && { userIds: guestsOf(accessPicked) }) },
-        t.channels.accessSaved,
         "Failed to save who can read the channel",
       );
       onChange(channels.map((c) => (c.id === updated.id ? updated : c)));
@@ -336,7 +325,6 @@ export default function ChannelList({
         "PATCH",
         `${channelsPath}/${channel.id}`,
         { position: place },
-        t.channels.moved,
         "Failed to move channel",
       );
       onChange(moveChannel(channels, channel.id, place));
@@ -356,7 +344,6 @@ export default function ChannelList({
         "DELETE",
         `${channelsPath}/${channel.id}`,
         undefined,
-        t.channels.deleted,
         "Failed to delete channel",
       );
       onChange(channels.filter((c) => c.id !== channel.id));
@@ -397,15 +384,13 @@ export default function ChannelList({
     items[to]?.focus();
   };
 
-  const blocked = (allowed: boolean) => (isDebug && !isOwner && !allowed ? t.members.blocked : undefined);
-
   return (
     <nav className="channel-nav" aria-label={t.channels.title}>
       <div className="channel-nav-head">
         <h2 className="channel-nav-title">
-          {t.channels.title} <span className="count">{channels.length}</span>
+          {t.channels.title}
         </h2>
-        {mayAdd && (
+        {isOwner && (
           <button
             ref={addButtonRef}
             type="button"
@@ -419,7 +404,7 @@ export default function ChannelList({
             }}
             aria-expanded={adding}
             aria-label={t.channels.add}
-            title={blocked(false) ?? t.channels.add}
+            title={t.channels.add}
           >
             <Icon name="plus" />
           </button>
@@ -672,7 +657,9 @@ export default function ChannelList({
                         #
                       </span>
                     )}
-                    <span className="channel-name">{channel.name}</span>
+                    <span className="channel-name" data-name-locked={channel.name === t.sealedChannels.channelNameLocked ? "" : undefined}>
+                      {channel.name}
+                    </span>
                     {isVoice && <span className="sr-only">, {t.channels.kindVoice}</span>}
                     {channel.isPrivate && (
                       <>
@@ -715,7 +702,6 @@ export default function ChannelList({
                     aria-haspopup="menu"
                     aria-expanded={isMenuOpen}
                     aria-label={t.channels.menu(channel.name)}
-                    title={blocked(false)}
                     tabIndex={isStop ? 0 : -1}
                     data-channel-menu-trigger={channel.id}
                   >
@@ -776,7 +762,7 @@ export default function ChannelList({
                           <button type="button" role="menuitem" className="channel-menu-item" onClick={() => setNotifyId(channel.id)}>
                             {t.notifications.menuItemCurrent(t.notifications.levels[levelOfChannel(notifySettings, channel.id)])}
                           </button>
-                          {mayEdit && (
+                          {isOwner && (
                             <>
                               <button
                                 type="button"
@@ -808,7 +794,7 @@ export default function ChannelList({
                                 type="button"
                                 role="menuitem"
                                 className="channel-menu-item"
-                                disabled={isFirst && !isDebug}
+                                disabled={isFirst}
                                 onClick={() => handleMove(channel, index - 1)}
                               >
                                 {t.channels.moveUp}
@@ -817,24 +803,24 @@ export default function ChannelList({
                                 type="button"
                                 role="menuitem"
                                 className="channel-menu-item"
-                                disabled={isLast && !isDebug}
+                                disabled={isLast}
                                 onClick={() => handleMove(channel, index + 1)}
                               >
                                 {t.channels.moveDown}
                               </button>
                             </>
                           )}
-                          {mayChangeAccess && (
+                          {canManageAccess && (
                             <button type="button" role="menuitem" className="channel-menu-item" onClick={() => openAccess(channel)}>
                               {t.channels.access}
                             </button>
                           )}
-                          {mayEdit && (
+                          {isOwner && (
                             <button
                               type="button"
                               role="menuitem"
                               className="channel-menu-item is-danger"
-                              disabled={isOnly && !isDebug}
+                              disabled={isOnly}
                               title={isOnly ? t.channels.onlyChannel : undefined}
                               onClick={() => setConfirmDeleteId(channel.id)}
                             >
@@ -867,7 +853,6 @@ export default function ChannelList({
         })}
       </ul>
 
-      <p className="channel-shortcut">{t.channels.moveHint}</p>
     </nav>
   );
 }

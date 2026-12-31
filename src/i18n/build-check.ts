@@ -2,7 +2,7 @@ import type { Lang } from "./dictionary";
 
 /**
  * The words of the public page that says how the chat's code is checked (/en/code-check, /kodkontroll), of the page the server
- * shows when it has stopped the chat client, and of the link in the signed-build strip. They live in one file of their own
+ * shows when it has stopped the chat client, and of the link in the signed build's panel. They live in one file of their own
  * because the stop page is written by the proxy, which has no React around it. Written for a person who is no developer: one idea to
  * a paragraph, and nothing promised that the code does not do (docs/build-verification.md, "The outside check").
  */

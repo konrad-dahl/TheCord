@@ -6,7 +6,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import type { WireEvent } from "@/lib/realtime/bus";
@@ -60,7 +59,6 @@ describe("the workspace of a member a moderator acts on", () => {
     act(async () =>
       root.render(
         <I18nProvider lang={lang}>
-          <DebugProvider>
             <PresenceProvider>
               <ServerWorkspace
                 serverId="s1"
@@ -75,7 +73,6 @@ describe("the workspace of a member a moderator acts on", () => {
                 initialTimeout={initialTimeout}
               />
             </PresenceProvider>
-          </DebugProvider>
         </I18nProvider>,
       ),
     );

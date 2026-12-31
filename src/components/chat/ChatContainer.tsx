@@ -6,7 +6,6 @@ import MessageList from "./MessageList";
 import { draftScope as draftScopeOf } from "@/lib/drafts";
 import { useKeepRefused } from "./useKeepRefused";
 import MessageInput from "./MessageInput";
-import DebugConsole from "./DebugConsole";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReactionGroup } from "@/lib/reactions";
@@ -105,10 +104,9 @@ interface ChatContainerProps {
   privateClosed?: boolean;
   /**
    * An end-to-end encrypted server's channel: send, edit, delete, react, older pages and files go through the device
-   * (see sealed.ts). `sealedHint` is the line that explains the keys. One of `sealed` and `direct` is always set.
+   * (see sealed.ts). One of `sealed` and `direct` is always set.
    */
   sealed?: SealedChannels;
-  sealedHint?: string;
   /**
    * A direct conversation shown in this chat: the same list and composer, over the conversation's own functions on the device.
    * `serverId` is empty and `channelId` is the conversation's id. There is no typing signal and no mention list, and
@@ -116,7 +114,6 @@ interface ChatContainerProps {
    */
   direct?: {
     empty: { title: string; text: string };
-    hint: string;
     blockedNote: string | null;
     blockedAlert?: boolean;
     sealed: SealedDirect;
@@ -143,7 +140,6 @@ export default function ChatContainer({
   privateClosed = false,
   stoppedNote = null,
   sealed,
-  sealedHint,
   direct,
 }: ChatContainerProps) {
   const names = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
@@ -325,15 +321,11 @@ export default function ChatContainer({
           onTyping={canPost && !direct ? signalTyping : undefined}
           replyingTo={replyingTo}
           onCancelReply={() => setReplyingTo(null)}
-          hint={direct?.hint ?? sealedHint}
           draftScope={draftScopeOf(currentMember.user.id, channelId, !!direct)}
           blockedNote={direct?.blockedNote ?? stoppedNote ?? closedNote ?? timeoutNote}
           blockedAlert={direct?.blockedAlert || stoppedNote !== null}
         />
       </div>
-
-      {/* Debug Console - Only visible in debug mode */}
-      <DebugConsole />
     </div>
   );
   // The bytes of an encrypted file are opened on this device: the provider tells the list and the viewer where

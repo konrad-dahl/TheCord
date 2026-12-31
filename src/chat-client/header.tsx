@@ -2,6 +2,7 @@
 // row the server's frame reads. The same brand, navigation, language switch and picture, the picture linking to the account page on the
 // main origin, because there is no Clerk on this origin.
 import Link from "next/link";
+import BuildInfo from "@/components/chat/BuildInfo";
 import HeaderNav from "@/components/HeaderNav";
 import HeaderProfile from "@/components/HeaderProfile";
 import LangSwitch from "@/i18n/LangSwitch";
@@ -20,6 +21,7 @@ export default function ChatClientHeader({ lang, me }: { lang: Lang; me: ChatMe 
           <HeaderNav />
         </div>
         <div className="header-auth">
+          <BuildInfo />
           <LangSwitch />
           <HeaderProfile lang={lang} user={me.user} href={`${me.mainOrigin}${pathTo(lang, "settings")}`} />
         </div>

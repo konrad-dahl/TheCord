@@ -9,7 +9,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MembersList from "@/components/chat/MembersList";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -93,11 +92,9 @@ describe("the markup those rules hold", () => {
     await act(async () =>
       root.render(
         <I18nProvider lang="en">
-          <DebugProvider>
             <PresenceProvider>
               <MembersList members={members} currentUserId="u1" currentUserRole="OWNER" serverId="s1" />
             </PresenceProvider>
-          </DebugProvider>
         </I18nProvider>,
       ),
     );

@@ -65,7 +65,7 @@ describe("cookies and browser storage", () => {
   const uses = findUses();
 
   it("finds the uses TheCord has today", () => {
-    expect(uses.map((u) => u.key)).toEqual(expect.arrayContaining(["debug-mode", "demo_user"]));
+    expect(uses.map((u) => u.key)).toEqual(expect.arrayContaining(["theme", "demo_user"]));
   });
 
   it("finds the two caches the chat origin's service worker opens", () => {

@@ -18,7 +18,6 @@ import { PresenceProvider } from "@/components/chat/PresenceContext";
 import DirectProvider from "@/components/direct/DirectProvider";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { E2eeApi } from "@/lib/e2ee/api";
 import { E2eeClient } from "@/lib/e2ee/client";
@@ -161,7 +160,6 @@ async function mount(person: Who) {
   await act(async () =>
     root.render(
       <I18nProvider lang="en">
-        <DebugProvider>
           <BlocksProvider initial={[]}>
             <DirectProvider>
               <E2eeProvider enabled profile={people[person].id} open={device}>
@@ -184,7 +182,6 @@ async function mount(person: Who) {
               </E2eeProvider>
             </DirectProvider>
           </BlocksProvider>
-        </DebugProvider>
       </I18nProvider>,
     ),
   );

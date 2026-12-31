@@ -65,7 +65,7 @@ export default function ConversationList({
                   aria-current={isActive ? "page" : undefined}
                   data-conversation-link
                 >
-                  <Avatar className="avatar avatar-sm bg-tertiary direct-avatar" name={name} pictureId={conversation.other?.avatarId ?? null} />
+                  <Avatar className="avatar avatar-sm direct-avatar" name={name} tintId={conversation.other?.id ?? null} pictureId={conversation.other?.avatarId ?? null} />
                   <span className="direct-row-body">
                     <span className="direct-row-top">
                       <span className="direct-row-name">{name}</span>

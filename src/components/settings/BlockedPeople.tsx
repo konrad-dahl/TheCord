@@ -48,7 +48,7 @@ export default function BlockedPeople({ people }: { people: BlockedPerson[] }) {
         <ul className="blocked-list" aria-label={t.safety.settingsListLabel}>
           {list.map((person) => (
             <li key={person.user.id} className="blocked-item">
-              <Avatar className="avatar avatar-sm bg-tertiary" name={person.user.name} pictureId={person.user.avatarId} />
+              <Avatar className="avatar avatar-sm" name={person.user.name} tintId={person.user.id} pictureId={person.user.avatarId} />
               <div className="blocked-text">
                 <p className="blocked-name">{person.user.name}</p>
                 <p className="blocked-meta">

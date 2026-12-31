@@ -10,7 +10,6 @@ import MembersList from "@/components/chat/MembersList";
 import MessageInput from "@/components/chat/MessageInput";
 import ChatContainer from "@/components/chat/ChatContainer";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import type { WireEvent } from "@/lib/realtime/bus";
@@ -68,7 +67,6 @@ describe("the typing line and the dots, driven by the stream", () => {
     act(async () =>
       root.render(
         <I18nProvider lang={lang}>
-          <DebugProvider>
             <PresenceProvider>
               <ServerWorkspace
                 serverId="s1"
@@ -88,7 +86,6 @@ describe("the typing line and the dots, driven by the stream", () => {
                 serverId="s1"
               />
             </PresenceProvider>
-          </DebugProvider>
         </I18nProvider>,
       ),
     );
@@ -202,21 +199,27 @@ describe("the typing line and the dots, driven by the stream", () => {
 
     await emit({ type: "presence.changed", userId: "u-anna", state: "online" });
     await emit({ type: "presence.changed", userId: "u-bo", state: "idle" });
-    expect(dots()).toEqual({ Me: "Offline", Anna: "Online", Bo: "Idle", Cleo: "Offline" });
+    expect(dots()).toEqual({ Me: "Offline", Anna: "Online", Bo: "Away for a moment", Cleo: "Offline" });
 
     await emit({ type: "presence.changed", userId: "u-anna", state: "offline" });
     expect(dots().Anna).toBe("Offline");
   });
 
-  it("puts the people who are online above those who are not, inside each role", async () => {
-    expect(order("Guests")).toEqual(["Anna", "Bo", "Cleo"]);
+  it("puts the people who are here in a part of their own above the others, whoever runs the server first in each", async () => {
+    expect(order("Offline")).toEqual(["Me", "Anna", "Bo", "Cleo"]);
+    expect(container.querySelectorAll(".member-group")).toHaveLength(1);
 
     await emit({ type: "presence.changed", userId: "u-cleo", state: "online" });
     await emit({ type: "presence.changed", userId: "u-bo", state: "idle" });
-    expect(order("Guests")).toEqual(["Bo", "Cleo", "Anna"]);
+    // Somebody who stepped away for a moment is still here
+    expect(order("Online")).toEqual(["Bo", "Cleo"]);
+    expect(order("Offline")).toEqual(["Me", "Anna"]);
 
-    // a person's role keeps them in their group: the owner stays alone under Owner
-    expect(order("Owner")).toEqual(["Me"]);
+    await emit({ type: "presence.changed", userId: "u-me", state: "online" });
+    expect(order("Online")).toEqual(["Me", "Bo", "Cleo"]);
+    // The owner is told apart in words, and a guest is not told that they are one
+    const roles = [...container.querySelectorAll(".member-item")].map((item) => item.querySelector(".member-role")?.textContent ?? null);
+    expect(roles).toEqual(["Owner", null, null, null]);
   });
 
   it("tells the server which tab is in front when the stream opens and when the tab is hidden or shown", async () => {
@@ -292,9 +295,7 @@ describe("the composer's typing signal", () => {
     act(async () =>
       root.render(
         <I18nProvider lang="en">
-          <DebugProvider>
             <Chat role={role} />
-          </DebugProvider>
         </I18nProvider>,
       ),
     );
@@ -345,10 +346,8 @@ describe("the typing line on its own", () => {
     act(async () =>
       root.render(
         <I18nProvider lang="en">
-          <DebugProvider>
             <MessageInput userRole="OWNER" isRestricted={false} onSendMessage={async () => {}} members={people} typingNames={names} />
             {node}
-          </DebugProvider>
         </I18nProvider>,
       ),
     );

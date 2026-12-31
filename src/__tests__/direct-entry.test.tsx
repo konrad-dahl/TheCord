@@ -9,7 +9,6 @@ import DirectProvider, { useDirect, type DirectSignal } from "@/components/direc
 import HeaderNav from "@/components/HeaderNav";
 import MembersList from "@/components/chat/MembersList";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import type { ConversationSummary } from "@/lib/direct";
@@ -209,11 +208,9 @@ describe("the Message button in the member list", () => {
     act(async () =>
       root.render(
         fresh(<I18nProvider lang={lang}>
-          <DebugProvider>
             <PresenceProvider>
               <MembersList members={members} currentUserId="u-me" currentUserRole="OWNER" serverId="s1" />
             </PresenceProvider>
-          </DebugProvider>
         </I18nProvider>),
       ),
     );

@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClientMessage } from "@/components/chat/ChatContainer";
 import MessageList from "@/components/chat/MessageList";
 import { continuesRun, GROUP_WINDOW_MS } from "@/lib/message-groups";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -108,9 +107,7 @@ async function render(initial: ClientMessage[], lang: "en" | "sv" = "en") {
   await act(async () =>
     root.render(
       <I18nProvider lang={lang}>
-        <DebugProvider>
           <Harness initial={initial} />
-        </DebugProvider>
       </I18nProvider>,
     ),
   );

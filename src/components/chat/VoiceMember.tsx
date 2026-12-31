@@ -6,6 +6,7 @@ import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { RealtimeVoiceParticipant } from "@/lib/realtime/bus";
 import type { PublicUser } from "@/lib/public-user";
+import { tintOf } from "@/lib/tint";
 
 interface VoiceMemberProps {
   person: RealtimeVoiceParticipant;
@@ -31,9 +32,9 @@ export default function VoiceMember({ person, user, speaking, isSelf, compact = 
   const name = user?.name ?? t.chat.deletedUser;
 
   return (
-    <li className={`voice-member${compact ? " is-compact" : ""}${speaking ? " is-speaking" : ""}`}>
+    <li className={`voice-member${user ? ` ${tintOf(user.id)}` : ""}${compact ? " is-compact" : ""}${speaking ? " is-speaking" : ""}`}>
       <span className="voice-avatar">
-        <Avatar name={name} pictureId={user?.avatarId ?? null} className={`avatar ${compact ? "avatar-xs" : "avatar-sm"} bg-tertiary`} />
+        <Avatar name={name} tintId={user?.id ?? null} pictureId={user?.avatarId ?? null} className={`avatar ${compact ? "avatar-xs" : "avatar-md"}`} />
       </span>
       <span className="voice-member-name" title={name}>
         {name}

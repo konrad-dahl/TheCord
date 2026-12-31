@@ -3,7 +3,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { MAX_FILE_BYTES, type AttachmentWire } from "@/lib/attachments";
 
@@ -46,9 +45,7 @@ async function mount(lang: "en" | "sv" = "en") {
   await act(async () =>
     root.render(
       <I18nProvider lang={lang}>
-        <DebugProvider>
           <MessageInput userRole="GUEST" isRestricted={false} onSendMessage={send} upload={upload} members={[]} />
-        </DebugProvider>
       </I18nProvider>,
     ),
   );
@@ -336,9 +333,7 @@ describe("a note in place of the composer", () => {
     await act(async () =>
       root.render(
         <I18nProvider lang="en">
-          <DebugProvider>
             <MessageInput userRole="GUEST" isRestricted={false} onSendMessage={async () => {}} blockedNote="Could not open it" blockedAlert={alert} />
-          </DebugProvider>
         </I18nProvider>,
       ),
     );

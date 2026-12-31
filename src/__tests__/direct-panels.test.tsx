@@ -8,7 +8,6 @@ import DirectProvider from "@/components/direct/DirectProvider";
 import EncryptedDirectWorkspace from "@/components/direct/EncryptedDirectWorkspace";
 import ServerRail from "@/components/chat/ServerRail";
 import { Panel, PanelTrack } from "@/components/chat/Panels";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import type { ConversationSummary } from "@/lib/direct";
@@ -57,7 +56,6 @@ describe("the messages pages as panels", () => {
     act(async () =>
       root.render(
         <I18nProvider lang={lang}>
-          <DebugProvider>
             <DirectProvider>
               <PanelTrack className="row" initial={active ? "chat" : "drawer"}>
                 <EncryptedDirectWorkspace
@@ -69,7 +67,6 @@ describe("the messages pages as panels", () => {
                 />
               </PanelTrack>
             </DirectProvider>
-          </DebugProvider>
         </I18nProvider>,
       ),
     );

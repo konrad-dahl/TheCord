@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ChannelList from "@/components/chat/ChannelList";
 import MessageText from "@/components/chat/MessageText";
 import ServersList, { type ServerSummary } from "@/components/ServersList";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
@@ -43,9 +42,7 @@ describe("the channel column", () => {
     act(async () =>
       root.render(
         <I18nProvider lang={lang}>
-          <DebugProvider>
             <ChannelList serverId="s1" channels={channels} activeId="c1" isOwner={false} onChange={vi.fn()} unread={unread} />
-          </DebugProvider>
         </I18nProvider>,
       ),
     );

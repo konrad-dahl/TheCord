@@ -11,7 +11,6 @@ import type { ClientMessage } from "@/components/chat/ChatContainer";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
 import BlockedPeople from "@/components/settings/BlockedPeople";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
 
@@ -91,15 +90,12 @@ const hover = (id: string) => act(async () => void item(id).dispatchEvent(new Mo
 const body = (call: number) => JSON.parse(fetchMock.mock.calls[call][1].body);
 
 async function render(lang: Lang, ui: ReactElement, blockedIds: string[] = []) {
-  localStorage.setItem("debug-mode", "false");
   await act(async () =>
     root.render(
       <I18nProvider lang={lang}>
-        <DebugProvider>
           <PresenceProvider>
             <BlocksProvider initial={blockedIds}>{ui}</BlocksProvider>
           </PresenceProvider>
-        </DebugProvider>
       </I18nProvider>,
     ),
   );
@@ -329,9 +325,7 @@ describe("the safety strings", () => {
   it("renders to static markup without a provider: nobody is blocked", () => {
     const html = renderToStaticMarkup(
       <I18nProvider lang="en">
-        <DebugProvider>
           <List />
-        </DebugProvider>
       </I18nProvider>,
     );
     expect(html).toContain("a rude thing from Bob");

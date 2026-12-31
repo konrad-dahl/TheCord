@@ -329,9 +329,10 @@ export default function EncryptedDirectWorkspace({
             </button>
             {active && (
               <>
-                <Avatar className="avatar avatar-xs bg-tertiary direct-bar-avatar" name={otherName} pictureId={active.other?.avatarId ?? null} />
+                <Avatar className="avatar avatar-xs direct-bar-avatar" name={otherName} tintId={active.other?.id ?? null} pictureId={active.other?.avatarId ?? null} />
                 <h2 className="chat-channel-title">
-                  <span className="chat-channel-name">{t.direct.conversationWith(otherName)}</span>
+                  <span className="sr-only">{t.direct.conversationWith(otherName)}</span>
+                  <span className="chat-channel-name" aria-hidden="true">{otherName}</span>
                 </h2>
                 {active.other && (
                   <button
@@ -657,7 +658,6 @@ function ConversationPane({
   const chat = useMemo(
     () => ({
       empty: { title: t.direct.chatEmptyTitle, text: t.direct.chatEmptyText(otherName) },
-      hint: t.direct.sealedHint,
       blockedNote: canSend ? null : blockedNote,
       blockedAlert: !canSend && (status === "failed" || stopped !== null),
       sealed,

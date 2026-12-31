@@ -59,11 +59,27 @@ describe("BuildInfo", () => {
     expect(container.querySelector("[data-build-info-sequence]")?.textContent).toBe("1700000000");
     expect(container.querySelector("[data-build-info-commit]")?.textContent).toBe(COMMIT);
     expect(container.querySelector("[data-build-info-fingerprint]")?.textContent).toBe(fingerprint(README_BUILD_KEY));
-    expect(container.querySelector("summary")?.textContent).toContain("0123456");
+    expect(container.querySelector("summary")?.textContent).toBe("Signed build");
     const hrefs = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(hrefs).toContain(BUILD_VERIFICATION_URL);
     expect(hrefs.some((h) => h?.startsWith("https://github.com/konrad-dahl/TheCord#"))).toBe(true);
     expect(container.querySelector("[data-build-info-result]")).toBeNull();
+  });
+
+  it("is a button that opens a panel, and Escape or a press beside it closes the panel again", async () => {
+    await show();
+    await pin(README_BUILD_KEY);
+    const box = container.querySelector("details")!;
+    expect(box.open).toBe(false);
+    box.open = true;
+    await act(async () => void box.querySelector("a")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(box.open).toBe(false);
+    expect(document.activeElement).toBe(box.querySelector("summary"));
+    box.open = true;
+    await act(async () => void box.querySelector("dl")!.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    expect(box.open).toBe(true);
+    await act(async () => void document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    expect(box.open).toBe(false);
   });
 
   it("confirms a pinned key that is the README's", async () => {

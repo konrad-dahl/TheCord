@@ -13,6 +13,7 @@ import type { SearchHit, SearchState } from "./MessageSearch";
 import type { SealedChannels, SealedListed, SealedServer } from "./sealed";
 import { useDirect, type DirectSignal } from "@/components/direct/DirectProvider";
 import { useE2ee } from "@/components/e2ee/E2eeProvider";
+import Icon from "@/components/Icon";
 import IdentitySetup from "@/components/e2ee/IdentitySetup";
 import type { IdentityEvent, Subscribe } from "@/components/e2ee/types";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -823,10 +824,21 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     );
   } else if (!ready) {
     gate = <IdentitySetup client={client} subscribe={subscribeIdentity} onReady={() => setReady(true)} />;
+  } else if (standing === "waiting" || standing === "joining") {
+    // Nothing to press: the page opens by itself when somebody has opened the door
+    gate = (
+      <div className="chat-state" role="status">
+        <span className="state-icon">
+          <Icon name={standing === "joining" ? "users" : "lock"} size={28} />
+        </span>
+        <h3 className="state-title">{standing === "joining" ? t.sealedChannels.joiningTitle : t.sealedChannels.waitingTitle}</h3>
+        <p className="state-text">{standing === "joining" ? t.sealedChannels.joining : t.sealedChannels.waitingForAdmin}</p>
+      </div>
+    );
   } else if (standing !== "ready") {
     gate = (
       <p className={`direct-sealed-state${standing === "failed" ? " inline-error" : ""}`} role={standing === "failed" ? "alert" : "status"}>
-        {standing === "opening" ? t.sealedChannels.starting : standing === "waiting" ? t.sealedChannels.waitingForAdmin : standing === "joining" ? t.sealedChannels.joining : t.sealedChannels.failed}
+        {standing === "opening" ? t.sealedChannels.starting : t.sealedChannels.failed}
       </p>
     );
   }

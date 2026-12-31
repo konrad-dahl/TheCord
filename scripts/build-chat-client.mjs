@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
 import { build } from "vite";
+import { createHash } from "node:crypto";
 import { integrityOf } from "./lib/manifest.mjs";
 
 function option(name, fallback) {
@@ -91,6 +92,11 @@ function staticImports(name, seen = new Set()) {
 }
 const preloads = [...staticImports(entry.fileName)].sort();
 
+// The one script that runs before the page is drawn: it puts the person's choice of light or dark on <html> (src/chat-client/theme-boot.js)
+const boot = readFileSync(path.join(root, "src/chat-client/theme-boot.js"));
+const bootName = `assets/theme-${createHash("sha256").update(boot).digest("hex").slice(0, 8)}.js`;
+writeFileSync(path.join(outDir, bootName), boot);
+
 const hashed = (name) => `href="${BASE}${name}" integrity="${integrityOf(readFileSync(path.join(outDir, name)))}" crossorigin="anonymous"`;
 const shell = [
   "<!doctype html>",
@@ -100,6 +106,7 @@ const shell = [
   '<meta name="viewport" content="width=device-width, initial-scale=1">',
   '<meta name="robots" content="noindex, nofollow">',
   "<title>TheCord</title>",
+  `<script src="${BASE}${bootName}" integrity="${integrityOf(boot)}" crossorigin="anonymous"></script>`,
   ...styles.map((name) => `<link rel="stylesheet" ${hashed(name)}>`),
   ...preloads.map((name) => `<link rel="modulepreload" ${hashed(name)}>`),
   `<script type="module" src="${BASE}${entry.fileName}" integrity="${integrityOf(readFileSync(path.join(outDir, entry.fileName)))}" crossorigin="anonymous"></script>`,

@@ -5,7 +5,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import type { RealtimeChannel, WireEvent } from "@/lib/realtime/bus";
@@ -92,7 +91,6 @@ describe("search in the workspace", () => {
     act(async () =>
       root.render(
         <I18nProvider lang={lang}>
-          <DebugProvider>
             <ServerWorkspace
               serverId="s1"
               header={<h1>Crew</h1>}
@@ -104,7 +102,6 @@ describe("search in the workspace", () => {
               initialUnread={{}}
               sealed={device.sealed}
             />
-          </DebugProvider>
         </I18nProvider>,
       ),
     );
@@ -189,9 +186,7 @@ describe("search in the workspace", () => {
       await act(async () =>
         root.render(
           <I18nProvider lang="en">
-            <DebugProvider>
               <ServerWorkspace serverId="s1" header={<h1>Crew</h1>} initialChannels={channels} channelId="c1" currentMember={me} isRestricted={false} initialMembers={members} initialUnread={{}} />
-            </DebugProvider>
           </I18nProvider>,
         ),
       );

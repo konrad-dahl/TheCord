@@ -4,7 +4,7 @@
 // PATH_HEADER) and draws the site frame itself: <html lang>, header and footer, with the 404 text in that language alone.
 // An address under /api has no page to go back to, so it gets the bilingual page without the frame. Needs
 // `experimental.globalNotFound` in next.config.ts.
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import "@/styles/theme.scss";
 import AppShell from "@/site/AppShell";
@@ -12,10 +12,12 @@ import NotFound from "@/site/NotFound";
 import { fontClasses } from "@/site/fonts";
 import { PATH_HEADER } from "@/site/request-path";
 import { langOf, routes, SITE } from "@/site/routes";
-import { siteViewport } from "@/site/viewport";
+import { themeOf, viewportFor } from "@/site/theme";
 import { dictionary } from "@/i18n/dictionary";
 
-export const viewport = siteViewport;
+export async function generateViewport(): Promise<Viewport> {
+  return viewportFor(themeOf((await headers()).get("cookie")));
+}
 
 const isApi = (path: string) => path === "/api" || path.startsWith("/api/");
 
@@ -35,7 +37,7 @@ export default async function GlobalNotFound() {
   const path = await requestPath();
   if (isApi(path)) {
     return (
-      <html lang="en" className={fontClasses}>
+      <html lang="en" className={fontClasses} data-theme={themeOf((await headers()).get("cookie")) ?? undefined}>
         <body className="layout-body">
           <main className="layout-main">
             <NotFound />

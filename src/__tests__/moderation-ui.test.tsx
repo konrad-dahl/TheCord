@@ -10,7 +10,6 @@ import MembersList from "@/components/chat/MembersList";
 import MessageList from "@/components/chat/MessageList";
 import ChatContainer, { type ClientMessage } from "@/components/chat/ChatContainer";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
-import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
 import { fakeSealed } from "./fake-sealed";
@@ -52,14 +51,11 @@ const type = (input: HTMLInputElement | HTMLSelectElement, value: string) =>
 const submit = (form: HTMLFormElement) => act(async () => void form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
 const flush = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 0))));
 
-async function render(lang: Lang, ui: React.ReactNode, { debug = false } = {}) {
-  localStorage.setItem("debug-mode", String(debug));
+async function render(lang: Lang, ui: React.ReactNode) {
   await act(async () =>
     root.render(
       <I18nProvider lang={lang}>
-        <DebugProvider>
           <PresenceProvider>{ui}</PresenceProvider>
-        </DebugProvider>
       </I18nProvider>,
     ),
   );
@@ -158,17 +154,7 @@ describe("who the member list offers the actions to (the ladder)", () => {
     expect(container.querySelector(".member-moderation")).toBeNull();
   });
 
-  it("shows the buttons a role lacks in the debug mode, marked as blocked, for the server to refuse", async () => {
-    await render("en", list(carla, "MODERATOR"), { debug: true });
-    expect(clickable()).toContain("Erin");
-    await openRow("Erin");
-    const ban = buttonWithText("Ban", rowOf("Erin"))!;
-    expect(ban.getAttribute("title")).toBe(dictionary.en.members.blocked);
-    // Never on oneself
-    expect(clickable()).not.toContain("Carla");
-  });
-
-  it("has the chevron as a button that names the member, says whether the actions are open and toggles them once a press", async () => {
+  it("has one button that names the member, says whether the actions are open and toggles them once a press, with blocking and reporting among them", async () => {
     await render("en", list(alice, "OWNER"));
     const chevron = () => rowOf("Bob").querySelector<HTMLButtonElement>("button.member-chevron")!;
     expect(chevron().type).toBe("button");
@@ -179,6 +165,8 @@ describe("who the member list offers the actions to (the ladder)", () => {
     await click(chevron());
     expect(chevron().getAttribute("aria-expanded")).toBe("true");
     expect(actionsOf("Bob")).toEqual(["Time out", "Ban", "Remove"]);
+    expect([...rowOf("Bob").querySelectorAll(".member-safety-buttons button")].map((b) => b.textContent!.trim())).toEqual(["Block", "Report"]);
+    expect(rowOf("Bob").querySelectorAll(".member-row button")).toHaveLength(2);
     await click(chevron());
     expect(chevron().getAttribute("aria-expanded")).toBe("false");
     expect(rowOf("Bob").querySelector(".member-actions")).toBeNull();

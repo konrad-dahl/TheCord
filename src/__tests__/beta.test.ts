@@ -120,6 +120,8 @@ describe("the user store while the beta is closed", () => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
     vi.stubEnv("NEXT_PUBLIC_AUTH_MODE", "clerk");
+    // An address is sealed on its way into an account, so the store needs the key
+    vi.stubEnv("TWO_FACTOR_KEY", Buffer.alloc(32, 7).toString("base64"));
     vi.stubEnv("BETA_CLOSED", "true");
     vi.stubEnv("TESTER_EMAILS", "anna@example.se");
     vi.stubEnv("TESTER_DOMAINS", "konradsystems.se");

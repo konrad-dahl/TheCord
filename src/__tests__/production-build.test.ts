@@ -111,7 +111,7 @@ describe("the demo login in development", () => {
     // The kit asks for demo users only when the app hands them over: src/lib/auth.ts hands over none in production
     const source = readFileSync(path.join(root, "src/lib/auth.ts"), "utf8");
     expect(source).toMatch(/const demo = process\.env\.NODE_ENV === "production" \? undefined : demoUsers;/);
-    expect(source).toMatch(/createClerkAuth<User>\(\{ store, demo \}\)/);
-    expect(source).toMatch(/createNodeAuth<User>\(\{ store, demo \}\)/);
+    expect(source).toMatch(/createClerkAuth<Account>\(\{ store, demo \}\)/);
+    expect(source).toMatch(/createNodeAuth<Account>\(\{ store, demo \}\)/);
   });
 });

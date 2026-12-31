@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { User } from "@prisma/client";
+import type { Account } from "@/lib/address";
 import { MissingKeyError } from "@/lib/second-factor/crypto";
 import { secondFactorUnavailable } from "@/lib/second-factor/gate";
 import type { Lang } from "@/i18n/dictionary";
@@ -18,7 +18,7 @@ export const unauthorized = () => NextResponse.json({ error: "Unauthorized" }, {
  * them, and stand in the answer as `kind` when not passed (no data of the screen is read then); otherwise the screen's loader runs.
  * The status is 200 for every `kind`: what a page did with a redirect or a missing address is a field of the answer.
  */
-export async function answerScreen(user: User, headers: Headers, load: () => Promise<unknown>): Promise<NextResponse> {
+export async function answerScreen(user: Account, headers: Headers, load: () => Promise<unknown>): Promise<NextResponse> {
   try {
     const gate = await loadGate(user, headers);
     return NextResponse.json(gate ?? (await load()));

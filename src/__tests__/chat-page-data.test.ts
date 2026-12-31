@@ -94,7 +94,7 @@ const serverRow = (extra: Record<string, unknown> = {}) => ({
   e2eeEnabledAt: null,
   members: [
     { id: "m-me", role: "OWNER", userId: "u-me", serverId: "s1", createdAt: at, user: { id: "u-me", name: "Me", email: "me@example.test", avatarId: null } },
-    { id: "m-2", role: "MEMBER", userId: "u-2", serverId: "s1", createdAt: at, user: { id: "u-2", name: null, email: "two@example.test", avatarId: "a2" } },
+    { id: "m-2", role: "MEMBER", userId: "u-2", serverId: "s1", createdAt: at, user: { id: "u-2", name: "two", email: "two@example.test", avatarId: "a2" } },
   ],
   invites: [],
   ...extra,

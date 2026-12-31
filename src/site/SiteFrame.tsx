@@ -2,7 +2,7 @@
 // main origin's frame (AppShell) draws it; the chat client's frame (src/chat-client/frame.tsx) draws the same parts from
 // /api/chat/me. The header differs: on the main origin it holds Clerk's account control (docs/decisions/chat-origin.md).
 import { headers } from "next/headers";
-import type { User } from "@prisma/client";
+import type { Account } from "@/lib/address";
 import ConditionalFooter from "@/components/ConditionalFooter";
 import SkipLink from "@/components/SkipLink";
 import { DebugProvider } from "@/contexts/DebugContext";
@@ -22,7 +22,7 @@ export default async function SiteFrame({
   children,
 }: {
   lang: Lang;
-  header: (user: User | null) => React.ReactNode;
+  header: (user: Account | null) => React.ReactNode;
   children: React.ReactNode;
 }) {
   void lang;

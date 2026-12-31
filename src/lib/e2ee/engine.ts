@@ -280,6 +280,8 @@ export interface EngineDeps {
   api: E2eeApi;
   /** Where the ciphertext of a file goes and comes from (the page's own routes); a test gives its own. */
   files?: FileTransport;
+  /** Called when a removal of this person's is kept, and when it is done with: the other pages of the browser look again (tabs.ts). */
+  removing?: () => void;
   randomUUID?: () => string;
   now?: () => number;
 }
@@ -1016,6 +1018,7 @@ export class E2eeEngine {
       await this.publishList(s, identity, (current) => current.filter((d) => d.deviceId !== deviceId));
       for (const [groupId, gm] of Object.entries(s.meta.groups)) if (!gm.removed && this.commits(s, groupId)) gm.dropped = [...new Set([...(gm.dropped ?? []), deviceId])];
       await this.save(s);
+      this.deps.removing?.();
       try {
         await this.deps.api.revokeDevice(deviceId);
       } catch (error) {
@@ -1029,6 +1032,7 @@ export class E2eeEngine {
       // Every group is asked, not only those whose tree shows the device here: this device's tree may be behind
       await this.removeDevices(group.groupId, [deviceId]).catch(() => (pending += 1));
     }
+    this.deps.removing?.();
     return { pending };
   }
 
@@ -2413,6 +2417,7 @@ export class E2eeEngine {
       };
       forget();
       await this.save(s);
+      this.deps.removing?.();
       const wasIn = (await theirs()).length > 0;
       await this.pull(s, groupId);
       this.alive(gm);
@@ -2434,7 +2439,7 @@ export class E2eeEngine {
       for (const [id, known] of mine) people[id] ??= known;
       if (gm.untold !== "everyone" && mine.length > 0) gm.untold = [...new Set([...(gm.untold ?? []), ...mine.map(([id]) => id)])];
       await this.save(s);
-    });
+    }).finally(() => this.deps.removing?.());
   }
 
   /**

@@ -5,6 +5,7 @@ import { createHandler } from "./handler";
 import { IdbKeyStore, IdbStateStore, openDatabase } from "./idb";
 import { webLocks } from "./locks";
 import type { Reply, Request } from "./rpc";
+import { removalTeller } from "./tabs";
 import { Vault } from "./vault";
 import { loadMls } from "./wasm";
 
@@ -25,6 +26,7 @@ const handle = createHandler(async (options) => {
     locks: webLocks(),
     api: new E2eeApi((input, init) => fetch(input, init), options.apiBase),
     files: new HttpFileTransport((input, init) => fetch(input, init)),
+    removing: removalTeller(options.profile),
   });
 });
 

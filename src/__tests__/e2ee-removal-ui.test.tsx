@@ -8,6 +8,7 @@ import type { DirectSignal } from "@/components/direct/DirectProvider";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary } from "@/i18n/dictionary";
 import type { E2eeClient } from "@/lib/e2ee/client";
+import { removalTeller } from "@/lib/e2ee/tabs";
 import { KeyFollower } from "@/lib/voice/key-follower";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -152,6 +153,27 @@ describe("a call while its own person removes somebody", () => {
     } else {
       expect(call.rekey).toHaveBeenCalledWith(expect.objectContaining({ epoch: 5 }));
     }
+    follower.stop();
+  });
+});
+
+describe("a call while its person removes somebody in another tab", () => {
+  it("is told by the browser and closes its microphone, with a server that keeps still", async () => {
+    await draw();
+    const said: unknown[] = [];
+    const call = { rekey: vi.fn(async () => {}), suspend: vi.fn(async () => {}) };
+    const follower = new KeyFollower(page.sealed.voice, "lounge", (hold) => said.push(hold));
+    await follower.start();
+    follower.attach(call);
+    // Another person's removal in the same browser is nothing to this call
+    removalTeller("somebody-else")();
+    await settle();
+    log = [];
+    await settle();
+    expect(log).toEqual([]);
+    owed = true;
+    removalTeller("me")();
+    await vi.waitFor(() => expect(said).toEqual(["owed_removal"]));
     follower.stop();
   });
 });

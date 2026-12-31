@@ -58,10 +58,10 @@ const rows = () => db.current.tables;
 const says = (who: Who, role = "GUEST", serverId = S) => void rows().member.rows.push({ id: `m-${who}-${serverId}`, userId: people[who].id, serverId, role, createdAt: new Date() });
 const roleOf = (who: Who, role: string) => void (rows().member.rows.find((m) => m.userId === people[who].id && m.serverId === S)!.role = role);
 
-const tab = (who: Who, browser: Browser) => {
+const tab = (who: Who, browser: Browser, removing?: () => void) => {
   const real = routeFetch(who, (path, method, answer) => lies?.(who, path, method, answer));
   const held: Fetch = async (input, init) => (await gate?.(who, new URL(input, "http://localhost").pathname.replace(/^\/api\/e2ee/, ""), init?.method ?? "GET")) ?? real(input, init);
-  return openTab(browser, held, { profile: who, now: () => Date.now() + clock });
+  return openTab(browser, held, { profile: who, now: () => Date.now() + clock, removing });
 };
 const refused = () => new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: { "content-type": "application/json" } });
 async function person(who: Who): Promise<Person> {
@@ -1125,7 +1125,6 @@ describe("a removal that does not follow the person", () => {
     gate = refusesAlice;
     await alice.engine.channels.receive(S);
     expect((await alice.engine.groups()).find((g) => g.groupId === G)!.devices).toContain(ghost.deviceId);
-    const from = Number(rows().e2eeGroup.rows.find((g) => g.id === G)!.epoch);
     let taken = 0;
     gate = async (who, path, method) => (who === "alice" && method === "POST" && path.endsWith("/commits") && taken++ > 0 ? refused() : undefined);
     await alice.engine.people.putOut(S, D);
@@ -1137,6 +1136,41 @@ describe("a removal that does not follow the person", () => {
     expect((await say(alice, "a secret")).queued).toBe(true);
     const key = await alice.engine.voiceKey(G, LOUNGE, S);
     expect(key.blocked).toBe("uncertified_device");
+  });
+});
+
+describe("a call in one tab while something is removed in another", () => {
+  // The call has a key and asks again when it is told to (lib/voice/key-follower.ts, lib/e2ee/tabs.ts)
+  it.each(["a device of one's own", "a member"])("is told as soon as the removal is kept, and finds its key blocked: %s", async (what) => {
+    const { alice } = await world();
+    const G = groupId();
+    const laptop = what === "a member" ? null : await further(alice);
+    if (laptop) {
+      await open(laptop);
+      await open(alice, [A, B, C]);
+      await open(laptop);
+      expect((await alice.engine.groups()).find((g) => g.groupId === G)!.devices).toContain(laptop.deviceId);
+    }
+    let told = 0;
+    let answered = false;
+    let first: boolean | null = null;
+    const other = await tab("alice", alice.browser, () => {
+      told += 1;
+      first ??= answered;
+    });
+    await other.open();
+    expect((await alice.engine.voiceKey(G, LOUNGE, S)).blocked).toBeUndefined();
+    // The server refuses every commit of hers, and says nothing to anybody
+    gate = async (who, path, method) => {
+      if (who !== "alice" || method !== "POST" || !path.endsWith("/commits")) return;
+      answered = true;
+      return refused();
+    };
+    if (laptop) await other.revokeDevice(laptop.deviceId);
+    else await other.people.putOut(S, C).catch(() => undefined);
+    expect(first).toBe(false);
+    expect(told).toBeGreaterThan(1);
+    expect((await alice.engine.voiceKey(G, LOUNGE, S)).blocked).toBe("owed_removal");
   });
 });
 

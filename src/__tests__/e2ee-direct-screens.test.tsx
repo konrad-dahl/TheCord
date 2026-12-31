@@ -24,6 +24,7 @@ import { dictionary, type Lang } from "@/i18n/dictionary";
 import type { ConversationSummary } from "@/lib/direct";
 import { E2eeApi } from "@/lib/e2ee/api";
 import { E2eeClient } from "@/lib/e2ee/client";
+import { HttpFileTransport } from "@/lib/e2ee/dm-http";
 import { E2eeEngine as Engine, type E2eeEngine } from "@/lib/e2ee/engine";
 import { createHandler } from "@/lib/e2ee/handler";
 import type { Reply, Request } from "@/lib/e2ee/rpc";
@@ -94,9 +95,13 @@ class BusEventSource {
   }
 }
 
-/** The rest of the server, as far as the screens ask it: the list of conversations. */
+/** The rest of the server, as far as the screens ask it: the list of conversations and the stored files. */
 const plaintext = {
   requests: [] as string[],
+  files: new Map<string, Uint8Array>(),
+  sent: [] as string[],
+  /** Set by a test: an upload waits for this before it is stored, as a big file on a slow line does. */
+  storing: null as Promise<void> | null,
 };
 
 let who: Who = "alice";
@@ -110,11 +115,31 @@ function pageFetch(person: Who) {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     plaintext.requests.push(`${init?.method ?? "GET"} ${url}`);
     if (url.startsWith("/api/e2ee")) return e2ee(url, init as never);
-    const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    const method = init?.method ?? "GET";
+    if (url === `/api/conversations/${CONVERSATION}/attachments`) {
+      // The rule of the route: the two share a server and neither blocked the other (attachment routes: e2ee-direct-files.test.ts)
+      if (!mayWrite()) return json({ error: "You cannot message this person" }, 403);
+      await plaintext.storing;
+      const id = webcrypto.randomUUID();
+      plaintext.files.set(id, new Uint8Array(init!.body as Uint8Array));
+      return json({ attachment: { id, size: plaintext.files.get(id)!.length } }, 201);
+    }
+    const file = /^\/api\/attachments\/([^/?]+)(\/sent)?$/.exec(url);
+    if (file && method === "GET") return plaintext.files.has(file[1]) ? new Response(plaintext.files.get(file[1]) as unknown as BodyInit) : json({ error: "Attachment not found" }, 404);
+    if (file && method === "POST") return plaintext.sent.push(file[1]), json({ success: true });
+    if (file && method === "DELETE") return plaintext.files.delete(file[1]), json({ success: true });
     if (url.startsWith("/api/conversations")) return json({ conversations: [listRow(person)], unreadTotal: 0 });
     return json({});
   };
 }
+
+/** Whether the two may write to each other now; a test ends it the way a block or a left server does. */
+const mayWrite = () => db.current.tables.member.rows.filter((m) => m.userId === A.id || m.userId === B.id).length === 2;
+const endWriting = () => {
+  const rows = db.current.tables.member.rows;
+  rows.splice(rows.findIndex((m) => m.userId === B.id), 1);
+};
 
 const listRow = (person: Who): ConversationSummary => {
   const other = person === "alice" ? B : A;
@@ -142,6 +167,7 @@ async function engineFor(person: Who, browser: Browser): Promise<E2eeEngine> {
       if (init?.method === "POST" && url === "/api/e2ee/devices") await registration;
       return routeFetch(person)(url, init);
     }),
+    files: new HttpFileTransport(pageFetch(person) as never),
   });
 }
 
@@ -263,7 +289,7 @@ beforeEach(({ signal }) => {
   db.current.tables.conversation.rows.push({ id: CONVERSATION, userOneId: one, userTwoId: two });
   browsers.clear();
   registration = null;
-  plaintext.requests = [];
+  Object.assign(plaintext, { requests: [], files: new Map(), sent: [], storing: null });
   vi.stubGlobal("EventSource", BusEventSource);
   vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => pageFetch(who)(input, init));
   vi.stubGlobal("alert", vi.fn());
@@ -292,7 +318,7 @@ describe("two people exchange direct messages through the mounted screens", () =
     await settle(() => !!composer(), "Alice's composer");
     expect(text()).toContain(dictionary.en.direct.sealedNote);
     expect(document.querySelector(".message-input-hint")?.textContent).toBe(dictionary.en.direct.sealedHint);
-    expect(document.querySelector(".composer-attach")).toBeNull();
+    expect(document.querySelector(".composer-attach")).not.toBeNull();
     await send("hello Bob, the secret is 7f3a-needle");
     await settle(() => /7f3a-needle/.test(document.querySelector(".chat-feed")?.textContent ?? ""), "Alice's own message in her list");
     await alice.unmount();
@@ -397,6 +423,265 @@ describe("two people exchange direct messages through the mounted screens", () =
 
     const dump = db.current.dump();
     for (const needle of ["3b8e-needle", "c9a1-needle"]) expect(dump).not.toContain(needle);
+  });
+});
+
+describe("replies, reactions and files in a direct conversation", () => {
+  const chat = dictionary.en.chat;
+  const feed = () => document.querySelector(".chat-feed")?.textContent ?? "";
+  const rowWith = (needle: string) => [...document.querySelectorAll<HTMLElement>(".chat-feed [data-message-id]")].find((m) => m.querySelector(".message-content > :not(.message-quote)") && m.textContent?.includes(needle) && !m.querySelector(".message-quote-text")?.textContent?.includes(needle));
+  /** Gives a message the focus, which shows its buttons, and presses one of them. */
+  const press = async (needle: string, label: string) => {
+    await act(async () => rowWith(needle)!.focus());
+    await click(rowWith(needle)!.querySelector(`button[aria-label="${label}"]`));
+  };
+  const sent = (needle: string) => () => !!rowWith(needle)?.querySelector(".message-status-sent");
+  const chips = () => [...document.querySelectorAll<HTMLButtonElement>(".chat-feed .reaction-chip")];
+  const pick = async (...files: File[]) => {
+    const input = document.querySelector<HTMLInputElement>("input.composer-file-input")!;
+    await act(async () => {
+      Object.defineProperty(input, "files", { value: files, configurable: true });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+  const uploaded = () => document.querySelectorAll(".composer-file.is-done").length;
+
+  /** Both people set up, and Alice's page on the conversation with one message of hers in it. */
+  async function aliceWrote(needle: string) {
+    await setUp("alice");
+    await setUp("bob");
+    const alice = await mount("alice");
+    await send(needle);
+    await settle(sent(needle), "Alice's message, sent");
+    return alice;
+  }
+
+  it("shows a reply with its quote, and a reaction added and taken back, on both people's screens", async () => {
+    await (await aliceWrote("shall we meet, 1a2b-needle")).unmount();
+
+    const bob = await mount("bob");
+    await settle(() => !!rowWith("1a2b-needle") && !!composer(), "the message on Bob's screen");
+    await press("1a2b-needle", chat.reply);
+    expect(document.querySelector(".reply-bar")?.textContent).toContain(A.name);
+    await send("yes at noon, 3c4d-needle");
+    await settle(sent("3c4d-needle"), "Bob's reply, sent");
+    expect(rowWith("3c4d-needle")!.querySelector(".message-quote-author")?.textContent).toBe(A.name);
+    await press("1a2b-needle", chat.react);
+    await click(document.querySelector(".emoji-picker-item"));
+    const reacted = db.current.tables.e2eeMessage.rows.length;
+    await settle(() => chips()[0]?.classList.contains("is-mine") && db.current.tables.e2eeMessage.rows.length >= reacted, "Bob's reaction");
+    const emoji = chips()[0].querySelector(".reaction-emoji")!.textContent!;
+    // What is on screen went out: another page of Bob's reads it back
+    await settle(async () => {
+      const device = await engineFor("bob", browsers.get("bob")!);
+      await device.open();
+      return (await device.dm.messages(CONVERSATION)).some((m) => m.reactions.length === 1);
+    }, "the reaction kept on Bob's device");
+    await bob.unmount();
+
+    const alice = await mount("alice");
+    await settle(() => chips().length === 1 && !!rowWith("3c4d-needle"), "the reply and the reaction on Alice's screen");
+    const quote = rowWith("3c4d-needle")!.querySelector(".message-quote")!;
+    expect(quote.textContent).toContain("shall we meet, 1a2b-needle");
+    expect(quote.querySelector(".message-quote-author")?.textContent).toBe(A.name);
+    expect(chips()[0].classList.contains("is-mine")).toBe(false);
+    expect(document.querySelector(".reaction-tip")?.textContent).toBe(B.name);
+    // Alice adds the same one, and takes it back
+    await click(chips()[0]);
+    await settle(() => chips()[0].classList.contains("is-mine") && chips()[0].textContent!.includes("2"), "both on the chip");
+    await click(chips()[0]);
+    await settle(() => !chips()[0].classList.contains("is-mine") && chips()[0].textContent!.includes("1"), "Bob's alone");
+    await alice.unmount();
+
+    // Bob takes his back, and it is gone for Alice
+    const bobAgain = await mount("bob");
+    await settle(() => chips().length === 1 && !!composer(), "his reaction after a reload");
+    await click(chips()[0]);
+    await settle(() => chips().length === 0, "the reaction gone from Bob's screen");
+    await settle(async () => {
+      const device = await engineFor("bob", browsers.get("bob")!);
+      await device.open();
+      return (await device.dm.messages(CONVERSATION)).every((m) => m.reactions.length === 0);
+    }, "the reaction gone from Bob's device");
+    await bobAgain.unmount();
+    const last = await mount("alice");
+    await settle(() => !!rowWith("1a2b-needle") && chips().length === 0, "the reaction gone from Alice's screen");
+    await last.unmount();
+
+    const dump = db.current.dump();
+    for (const needle of ["1a2b-needle", "3c4d-needle", emoji]) expect(dump).not.toContain(needle);
+  });
+
+  it("stops quoting a message once it is deleted, and a reply begun before that goes without it", async () => {
+    await (await aliceWrote("take this back, 5e6f-needle")).unmount();
+    const device = await engineFor("bob", browsers.get("bob")!);
+    await device.open();
+    await device.dm.open(CONVERSATION, A.id);
+    const [original] = (await device.dm.receive(CONVERSATION)).messages;
+    await device.dm.send(CONVERSATION, { text: "about that, 7a8b-needle", replyTo: original.id });
+
+    const alice = await mount("alice");
+    await settle(() => !!rowWith("7a8b-needle") && !!composer(), "the reply");
+    await press("5e6f-needle", chat.reply);
+    expect(document.querySelector(".reply-bar")).not.toBeNull();
+    await press("5e6f-needle", chat.delete);
+    await click([...document.querySelectorAll(".message-confirm button")].find((b) => b.textContent === chat.delete));
+    await settle(() => !feed().includes("5e6f-needle"), "the words gone, the quote's included");
+    expect(rowWith("7a8b-needle")!.textContent).toContain(dictionary.en.direct.originalGone);
+    expect(document.querySelector(".reply-bar")).toBeNull();
+    await send("never mind, 9c0d-needle");
+    await settle(sent("9c0d-needle"), "the message without a quote");
+    await alice.unmount();
+
+    const again = await mount("alice");
+    await settle(() => !!rowWith("7a8b-needle"), "the conversation after a reload");
+    expect(feed()).not.toContain("5e6f-needle");
+    expect(rowWith("7a8b-needle")!.textContent).toContain(dictionary.en.direct.originalGone);
+    await again.unmount();
+  });
+
+  it("sends a picture and another file as ciphertext, and the other person opens the same bytes", async () => {
+    await (await aliceWrote("files next, 0f1e-needle")).unmount();
+    const blobs: Blob[] = [];
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn((blob: Blob) => (blobs.push(blob), `blob:test-${blobs.length}`)), revokeObjectURL: vi.fn() }));
+    const picture = webcrypto.getRandomValues(new Uint8Array(3000));
+    const notes = "the file's own words, 2d3c-needle";
+
+    const alice = await mount("alice");
+    await settle(() => !!composer(), "Alice's composer");
+    await pick(new File([picture], "holiday-needle.png", { type: "image/png" }), new File([notes], "notes-needle.txt", { type: "text/plain" }));
+    await settle(() => uploaded() === 2, "both files uploaded");
+    expect(plaintext.sent).toEqual([]);
+    await click(document.querySelector("button.message-send"));
+    await settle(() => !!document.querySelector(".chat-feed .attachment-thumb") && /notes-needle/.test(feed()), "the files on the message");
+    await settle(() => plaintext.sent.length === 2, "the files said to be sent");
+    await alice.unmount();
+
+    for (const stored of plaintext.files.values()) {
+      const bytes = Buffer.from(stored);
+      for (const needle of ["needle", "text/plain", "image/png"]) expect(bytes.includes(needle)).toBe(false);
+      expect(bytes.includes(Buffer.from(picture.subarray(0, 32)))).toBe(false);
+    }
+    const dump = db.current.dump();
+    for (const needle of ["holiday-needle", "notes-needle", "text/plain", "image/png"]) expect(dump).not.toContain(needle);
+
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    blobs.length = 0;
+    const bob = await mount("bob");
+    await settle(() => !!document.querySelector<HTMLImageElement>(".chat-feed .attachment-thumb img")?.src.startsWith("blob:"), "the picture on Bob's screen");
+    expect(blobs[0].type).toBe("image/png");
+    expect(new Uint8Array(await blobs[0].arrayBuffer())).toEqual(picture);
+    await act(async () => void document.querySelector(".chat-feed a.attachment-file")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+    await settle(() => blobs.length > 1, "the opened file");
+    expect(await blobs[1].text()).toBe(notes);
+    // Not a picture, so it is saved and never drawn as what its sender called it
+    expect(blobs[1].type).toBe("application/octet-stream");
+    expect(clicked).toHaveBeenCalledTimes(1);
+    clicked.mockRestore();
+    await bob.unmount();
+
+    // Deleting the message takes its files from the server
+    const again = await mount("alice");
+    await settle(() => /notes-needle/.test(feed()), "the files after a reload");
+    await press("notes-needle", chat.delete);
+    await click([...document.querySelectorAll(".message-confirm button")].find((b) => b.textContent === chat.delete));
+    await settle(() => plaintext.files.size === 0, "the ciphertext deleted");
+    await again.unmount();
+  });
+
+  it("deletes the ciphertext of a file taken out while it is on its way, and of one taken out before it is sent", async () => {
+    const alice = await aliceWrote("cancel, 4b5a-needle");
+    let store = () => {};
+    plaintext.storing = new Promise((resolve) => (store = resolve));
+    const asked = () => plaintext.requests.filter((r) => r.endsWith("/attachments")).length;
+    await pick(new File(["one"], "one.txt", { type: "text/plain" }));
+    await settle(() => asked() === 1, "the upload on its way");
+    await click(document.querySelector(".composer-file-remove"));
+    expect(document.querySelector(".composer-file")).toBeNull();
+    store();
+    await settle(() => plaintext.requests.some((r) => r.startsWith("DELETE /api/attachments/")), "the delete of what got there");
+    expect(plaintext.files.size).toBe(0);
+
+    await pick(new File(["two"], "two.txt", { type: "text/plain" }));
+    await settle(() => uploaded() === 1, "the second file");
+    await click(document.querySelector(".composer-file-remove"));
+    await settle(() => plaintext.files.size === 0, "the second one deleted");
+    expect(plaintext.sent).toEqual([]);
+    await alice.unmount();
+  });
+
+  it("sends no message, reaction or file once the two may not write to each other, and says so in the person's language", async () => {
+    await setUp("alice");
+    await setUp("bob");
+    const alice = await mount("alice", { lang: "sv" });
+    const sv = dictionary.sv;
+    const words = "Du kan inte skicka meddelanden till den här personen";
+    await send("before the block, 6e7d-needle");
+    await settle(sent("6e7d-needle"), "the first message");
+    // A file is ready in the composer when the block comes
+    await pick(new File(["ready"], "ready.txt", { type: "text/plain" }));
+    await settle(() => uploaded() === 1, "the file that is ready");
+    await settle(() => db.current.tables.e2eeMessage.rows.length > 0, "the stored message");
+    endWriting();
+    const stored = db.current.tables.e2eeMessage.rows.length;
+
+    await pick(new File(["late"], "late.txt", { type: "text/plain" }));
+    await settle(() => !!document.querySelector(".composer-file.is-error"), "the refused upload");
+    expect(document.querySelector(".composer-file.is-error")!.textContent).toContain(words);
+    expect(plaintext.files.size).toBe(1);
+
+    await press("6e7d-needle", sv.chat.react);
+    await click(document.querySelector(".emoji-picker-item"));
+    await settle(() => vi.mocked(alert).mock.calls.length > 0, "the refused reaction");
+    expect(alert).toHaveBeenCalledWith(words);
+    await settle(() => chips().length === 0, "the reaction taken off the screen");
+
+    await send("after the block, 8a9b-needle");
+    await settle(() => !!rowWith("8a9b-needle")?.querySelector(".message-retry"), "the failed message");
+    expect(rowWith("8a9b-needle")!.querySelector("[role=alert]")!.textContent).toContain(words);
+    // Its file was never said to be sent: the other person cannot fetch it, and the server clears it away after a day
+    expect(plaintext.sent).toEqual([]);
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(stored);
+    await alice.unmount();
+  });
+
+  it("uploads nothing and reacts to nothing when the other person's key has changed", async () => {
+    const alice = await aliceWrote("the first key, 1c2d-needle");
+    browsers.set("bob", newBrowser());
+    const fresh = await engineFor("bob", browsers.get("bob")!);
+    await fresh.open();
+    await fresh.beginSetup();
+    await fresh.completeSetup({ acknowledged: true });
+    const stored = db.current.tables.e2eeMessage.rows.length;
+
+    await pick(new File(["held"], "held.txt", { type: "text/plain" }));
+    await settle(() => !!document.querySelector(".e2ee-warning-box"), "the warning, from a file alone");
+    expect(composer()).toBeNull();
+    expect(plaintext.files.size).toBe(0);
+    expect(plaintext.requests.some((r) => r.endsWith("/attachments"))).toBe(false);
+    // With the composer gone, no message offers a reply or a reaction
+    await act(async () => rowWith("1c2d-needle")!.focus());
+    expect(document.querySelector(`.chat-feed button[aria-label="${chat.react}"]`)).toBeNull();
+    expect(document.querySelector(`.chat-feed button[aria-label="${chat.reply}"]`)).toBeNull();
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(stored);
+    await alice.unmount();
+  });
+
+  it("holds a reaction at a key that changed under the open page", async () => {
+    const alice = await aliceWrote("react to me, 3e4f-needle");
+    browsers.set("bob", newBrowser());
+    const fresh = await engineFor("bob", browsers.get("bob")!);
+    await fresh.open();
+    await fresh.beginSetup();
+    await fresh.completeSetup({ acknowledged: true });
+    const stored = db.current.tables.e2eeMessage.rows.length;
+    await press("3e4f-needle", chat.react);
+    await click(document.querySelector(".emoji-picker-item"));
+    await settle(() => !!document.querySelector(".e2ee-warning-box"), "the warning");
+    expect(alert).toHaveBeenCalledWith(dictionary.en.e2ee.contactChangedTitle(B.name));
+    expect(chips()).toHaveLength(0);
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(stored);
+    await alice.unmount();
   });
 });
 

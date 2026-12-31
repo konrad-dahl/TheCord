@@ -71,7 +71,7 @@ export interface MessageRowProps {
   replying: boolean;
   canPost: boolean;
   isDebug: boolean;
-  /** The row is in a direct conversation: no replies, reactions or moderation. */
+  /** The row is in a direct conversation: no link to copy and no moderation. */
   isDirect: boolean;
 }
 
@@ -163,8 +163,8 @@ function MessageRowView({
   const isSent = message.status === "SENT";
   const clock = new Date(message.sentAt).toLocaleTimeString(t.dateLocale, { hour: "2-digit", minute: "2-digit", hour12: false });
 
-  // Replying and reacting are posting, so the same rule applies; debug mode shows them to try the refusal
-  const mayPost = !isDirect && (canPost || isDebug);
+  // Replying and reacting are posting, so the same rule applies; debug mode shows them to try a server's refusal
+  const mayPost = canPost || (isDebug && !isDirect);
   const showActions = isSent && !isEditing && !hidden && (hovered || focusWithin || pickerOpen || safety || refusal !== null);
   // The buttons are tab stops only while the message has the focus or the pointer
   const buttonTab = showActions ? 0 : -1;
@@ -364,7 +364,7 @@ function MessageRowView({
               message.replyToDeleted && (
                 <p className="message-quote message-quote-gone">
                   <Icon name="reply" size={12} />
-                  <span>{t.chat.originalDeleted}</span>
+                  <span>{isDirect ? t.direct.originalGone : t.chat.originalDeleted}</span>
                 </p>
               )
             )}
@@ -529,7 +529,7 @@ function MessageRowView({
                 onOpenImage={(imageId, opener) => api.openImage(message.id, imageId, opener)}
               />
             )}
-            {isSent && !isDirect && (
+            {isSent && (
               <ReactionChips
                 reactions={message.reactions ?? []}
                 viewerId={currentMember.user.id}

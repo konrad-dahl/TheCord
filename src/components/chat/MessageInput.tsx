@@ -19,7 +19,7 @@ interface MessageInputProps {
   isRestricted: boolean;
   /** Send the text with the files already uploaded for it (the ids go with the message). */
   onSendMessage: (content: string, attachments: AttachmentWire[]) => Promise<void>;
-  /** The channel's way to upload a picked file, sealed on the device first. Absent, no files can be attached (a direct conversation takes text only for now) and the paperclip is not drawn. */
+  /** The chat's way to upload a picked file, sealed on the device first. Absent, no files can be attached and the paperclip is not drawn. */
   upload?: (file: File, onProgress: (fraction: number) => void) => Upload;
   /** The server's members, offered when the person types @. */
   members: PublicUser[];

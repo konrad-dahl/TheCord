@@ -121,6 +121,21 @@ describe("uploading to an encrypted conversation", () => {
     session.userId = "carol";
     expect((await upload(bucket(1))).status).toBe(404);
   });
+
+  it.each(["alice", "bob"])("is refused to both once %s has blocked the other, and leaves nothing behind", async (blocker) => {
+    const row = { blockerId: blocker, blockedId: blocker === "alice" ? "bob" : "alice" };
+    const userBlock = (db.prisma as unknown as { userBlock: { create: (args: unknown) => Promise<unknown>; deleteMany: (args: unknown) => Promise<unknown> } }).userBlock;
+    await userBlock.create({ data: row });
+    for (const person of ["alice", "bob"]) {
+      session.userId = person;
+      const res = await upload(bucket(1));
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: "You cannot message this person" });
+    }
+    expect(await readdir(dir)).toEqual([]);
+    expect(db.attachments).toHaveLength(0);
+    await userBlock.deleteMany({ where: row });
+  });
 });
 
 describe("reading and removing an encrypted file", () => {

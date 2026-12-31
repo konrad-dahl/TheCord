@@ -42,8 +42,7 @@ export interface AttachmentWire {
   size: number;
   /**
    * Which file of which message it is, for the device that fetches the ciphertext and opens it. `ref` is what the composer holds for a
-   * file it has encrypted and uploaded, and is read only by the device's own code. Absent in a direct conversation, whose screens
-   * draw no files yet.
+   * file it has encrypted and uploaded, and is read only by the device's own code.
    */
   sealed?: { messageId: string; index: number; ref?: unknown };
 }

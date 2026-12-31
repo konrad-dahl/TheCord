@@ -16,12 +16,9 @@ import { useE2ee } from "@/components/e2ee/E2eeProvider";
 import IdentitySetup from "@/components/e2ee/IdentitySetup";
 import type { IdentityEvent, Subscribe } from "@/components/e2ee/types";
 import { useI18n } from "@/i18n/I18nProvider";
-import type { AttachmentWire } from "@/lib/attachments";
 import { useBuildPin } from "@/lib/build-pin";
-import { isInlineImage, UNKNOWN_TYPE } from "@/lib/file-type";
 import type { ChannelMessageView } from "@/lib/e2ee/channels";
 import type { Delivered } from "@/lib/e2ee/engine";
-import type { FileRef } from "@/lib/e2ee/dm-protocol";
 import type { Applicant, ShownPerson } from "@/lib/e2ee/people";
 import { letPersonIn } from "@/lib/let-in";
 import { madeHere, toldMadeHere } from "@/lib/made-here";
@@ -32,7 +29,7 @@ import { readServerGroup } from "@/lib/server-read";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
 import { MIN_QUERY_LENGTH, SNIPPET_ELLIPSIS, snippetSource, type SnippetPart } from "@/lib/search";
-import { UploadAborted } from "./useAttachments";
+import { filesOnMessage, fileRefs, sealedUpload, useOpenedFiles } from "./sealedAttachments";
 import type { VoiceDevice, VoiceKeySignal, VoiceKeySource, VoiceRefusal } from "@/lib/voice/types";
 
 /** The messages a page of the open channel holds before an older one is asked for. */
@@ -232,7 +229,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
         replyToDeleted: false,
         editedAt: view.edited ? at : null,
         reactions: view.reactions.map((r) => ({ emoji: r.emoji, count: r.count, users: r.people.map(userOf) })),
-        attachments: view.files.map((f): AttachmentWire => ({ id: `${view.id}:${f.index}`, name: f.name, type: f.type, size: f.size, sealed: { messageId: view.id, index: f.index } })),
+        attachments: filesOnMessage(view.id, view.files),
       };
     },
     [serverId, userOf, rolesNow],
@@ -702,14 +699,15 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
 
   // ---- the objects the shared pages are given ----
 
-  const objectUrls = useRef(new Map<string, Promise<{ url: string; name: string; type: string }>>());
-  useEffect(() => {
-    const urls = objectUrls.current;
-    return () => {
-      for (const opened of urls.values()) void opened.then((file) => URL.revokeObjectURL(file.url), () => undefined);
-      urls.clear();
-    };
-  }, []);
+  const openFile = useOpenedFiles(
+    useCallback(
+      async (messageId: string, index: number) => {
+        if (!client) throw new Error("The device is not ready");
+        return client.channels.download(serverId, messageId, index);
+      },
+      [client, serverId],
+    ),
+  );
 
   const channels = useMemo<SealedChannels | null>(() => {
     if (!client) return null;
@@ -731,7 +729,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     return {
       send: async (channelId, input) => {
         refuseClosed(channelId);
-        const files = input.attachments.map((a) => a.sealed?.ref as FileRef).filter(Boolean);
+        const files = fileRefs(input.attachments);
         const sent = await write(() => device.send(serverId, channelId, { text: input.content, replyTo: input.replyTo?.id, ...(files.length ? { files } : {}) }));
         if (!sent.message) throw new Error(t.sealedChannels.sendFailed);
         return toClient(sent.message);
@@ -751,45 +749,14 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
         mustHaveGone(await write(() => device.react(serverId, channelId, messageId, emoji, on)));
       },
       older: async (channelId, beforeId) => (await device.messages(serverId, channelId, { before: beforeId, limit: 50 })).map(toClient),
-      upload: (channelId, file, onProgress) => {
-        let stopped = false;
-        const promise = (async (): Promise<AttachmentWire> => {
+      upload: (channelId, file, onProgress) =>
+        sealedUpload(file, onProgress, async (data) => {
           refuseClosed(channelId);
-          const data = new Uint8Array(await file.arrayBuffer());
-          if (stopped) throw new UploadAborted();
-          onProgress(0.2);
-          const ref = await serial(() => device.attach(serverId, channelId, file.name, file.type, data));
-          if (stopped) {
-            // Stopped while the ciphertext was on its way: it is the person's own upload, and theirs to delete
-            void fetch(`/api/attachments/${ref.id}`, { method: "DELETE", credentials: "include" }).catch(() => undefined);
-            throw new UploadAborted();
-          }
-          onProgress(1);
-          return { id: ref.id, name: ref.name, type: ref.type, size: ref.size, sealed: { messageId: "", index: -1, ref } };
-        })();
-        return {
-          promise,
-          abort: () => {
-            stopped = true;
-          },
-        };
-      },
-      openFile: (messageId, index) => {
-        const key = `${messageId}:${index}`;
-        let opened = objectUrls.current.get(key);
-        if (!opened) {
-          opened = device.download(serverId, messageId, index).then((file) => {
-            // What the sender called the type is shown only as a picture it really is; every other file is a plain download
-            const type = isInlineImage(file.type) ? file.type : UNKNOWN_TYPE;
-            return { url: URL.createObjectURL(new Blob([file.data as BlobPart], { type })), name: file.name, type };
-          });
-          opened.catch(() => objectUrls.current.delete(key));
-          objectUrls.current.set(key, opened);
-        }
-        return opened;
-      },
+          return serial(() => device.attach(serverId, channelId, file.name, file.type, data));
+        }),
+      openFile,
     };
-  }, [client, serverId, serial, toClient, rolesNow, t, sawRefusal, stopped]);
+  }, [client, serverId, serial, toClient, rolesNow, t, sawRefusal, stopped, openFile]);
 
   const subscribeIdentity = useCallback<Subscribe>((handler) => direct.subscribe((signal) => handler(signal as IdentityEvent)), [direct]);
 

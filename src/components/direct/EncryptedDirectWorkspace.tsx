@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import Avatar from "@/components/Avatar";
 import ChatContainer, { type ClientMessage, type SealedDirect } from "@/components/chat/ChatContainer";
 import { Panel, usePanels } from "@/components/chat/Panels";
+import { filesOnMessage, fileRefs, sealedUpload, serverWords, useOpenedFiles } from "@/components/chat/sealedAttachments";
 import Icon from "@/components/Icon";
 import ApproveDevice from "@/components/e2ee/ApproveDevice";
 import DeviceHistory from "@/components/e2ee/DeviceHistory";
@@ -41,10 +42,27 @@ const READ_DEBOUNCE_MS = 400;
 
 const errorName = (error: unknown) => (error as { name?: string } | null)?.name ?? "";
 
-/** An encrypted message as the shared message list takes it: the author is the "member", the conversation stands where a channel would. */
-function toClientMessage(view: MessageView, conversationId: string, people: ReadonlyMap<string, PublicUser>, fallback: string): ClientMessage {
-  const author = people.get(view.from) ?? { id: view.from, name: fallback, avatarId: null };
+/** What an encrypted message is drawn with: whose conversation it is, and who wrote each message the device holds in it. */
+export interface Conversation {
+  id: string;
+  viewer: PublicUser;
+  /** The other person; null once their account is gone. */
+  other: PublicUser | null;
+  /** The name of a person whose account is gone. */
+  gone: string;
+  /** Message id to its author's id, of every message the device holds in the conversation. */
+  authors: ReadonlyMap<string, string>;
+}
+
+/**
+ * An encrypted message as the shared message list takes it: the author is the "member", the conversation stands where a channel would.
+ * A quote is shown only while the device holds the message it quotes, so the words of a deleted one do not live on above its answers.
+ */
+export function toClientMessage(view: MessageView, { id: conversationId, viewer, other, gone, authors }: Conversation): ClientMessage {
+  const person = (id: string): PublicUser => (id === viewer.id ? viewer : other && id === other.id ? other : { id, name: gone, avatarId: null });
+  const author = person(view.from);
   const at = new Date(view.at).toISOString();
+  const quoted = view.replyTo ? authors.get(view.replyTo.id) : undefined;
   return {
     id: view.id,
     clientId: view.id,
@@ -57,12 +75,16 @@ function toClientMessage(view: MessageView, conversationId: string, people: Read
     member: { id: author.id, role: "GUEST", user: author },
     author,
     createdAt: at,
-    replyToId: null,
-    replyTo: null,
-    replyToDeleted: false,
+    replyToId: quoted ? view.replyTo!.id : null,
+    replyTo: quoted ? { id: view.replyTo!.id, excerpt: view.replyTo!.excerpt, author: person(quoted) } : null,
+    replyToDeleted: view.replyTo !== null && !quoted,
     editedAt: view.edited ? at : null,
-    reactions: [],
-    attachments: [],
+    // The device counts and says whether one is the viewer's; with two people the rest is the other person's
+    reactions: view.reactions.map((r) => {
+      const users = [...(r.mine ? [viewer] : []), ...(r.count > (r.mine ? 1 : 0) ? [other ?? person("")] : [])];
+      return { emoji: r.emoji, count: users.length, users };
+    }),
+    attachments: filesOnMessage(view.id, view.files),
   };
 }
 
@@ -341,9 +363,9 @@ export default function EncryptedDirectWorkspace({
 type PaneStatus = "opening" | "ready" | "joining" | "noIdentity" | "otherPerson" | "failed";
 
 /**
- * One open conversation on the device: it makes or joins the conversation's group, reads what the group holds, and sends, edits and
- * deletes as signed ciphertext. A key of the
- * other person that changed since it was first seen stops the conversation behind the warning until it is accepted.
+ * One open conversation on the device: it makes or joins the conversation's group, reads what the group holds, and sends, answers,
+ * reacts, edits and deletes as signed ciphertext, with files sealed here before they are uploaded. A key of the other person that
+ * changed since it was first seen stops the conversation behind the warning until it is accepted.
  */
 function ConversationPane({
   client,
@@ -382,11 +404,12 @@ function ConversationPane({
   const [visible, setVisible] = useState(true);
   const [reopen, setReopen] = useState(0);
 
-  const people = useMemo(() => {
-    const map = new Map<string, PublicUser>([[viewer.id, viewer]]);
-    if (other) map.set(other.id, other);
-    return map as ReadonlyMap<string, PublicUser>;
-  }, [viewer, other]);
+  // Who wrote each message the device holds here: what a quote is named by, and what can still be answered
+  const authors = useRef(new Map<string, string>());
+  const toClient = useCallback(
+    (view: MessageView) => toClientMessage(view, { id: conversationId, viewer, other, gone: t.chat.deletedUser, authors: authors.current }),
+    [conversationId, viewer, other, t.chat.deletedUser],
+  );
 
   const sending = useRef(0);
   const closing = useRef(false);
@@ -401,7 +424,8 @@ function ConversationPane({
   const posted = useRef(0);
 
   const load = useCallback(async () => {
-    // A read while a message is being sent waits for it, so the list never holds the sent message twice
+    // A read while a message or a reaction is being sent waits for it, so the list never holds the sent message twice and a reaction
+    // that is on its way is not taken off the screen
     if (sending.current > 0) {
       reloadAfterSend.current = true;
       return;
@@ -410,8 +434,14 @@ function ConversationPane({
     try {
       const result = await client.dm.receive(conversationId);
       if (request !== latestLoad.current) return;
+      if (sending.current > 0) {
+        reloadAfterSend.current = true;
+        return;
+      }
       setUnreadable(result.rejected > 0);
-      setMessages((prev) => mergeViews(prev, result.messages.map((view) => toClientMessage(view, conversationId, people, t.chat.deletedUser))));
+      authors.current = new Map(result.messages.map((view) => [view.id, view.from]));
+      const read = result.messages.map(toClient);
+      setMessages((prev) => mergeViews(prev, read));
       setLoaded(true);
       setStatus((was) => (was === "joining" || was === "opening" ? "ready" : was));
       // The list's last line and unread count follow what was just read
@@ -421,7 +451,7 @@ function ConversationPane({
       // A page that was left while it read closed the device under it: nothing to report
       else if (!closing.current) console.error("Failed to read the conversation:", error);
     }
-  }, [client, conversationId, people, t.chat.deletedUser, onChanged]);
+  }, [client, conversationId, toClient, onChanged]);
 
   // Open the conversation's group (make it, or join it), check the other person's key, then read
   useEffect(() => {
@@ -511,36 +541,87 @@ function ConversationPane({
   }, [client, conversationId, loaded, atBottom, visible, newest, onChanged]);
 
   const stopped = saysOpen ? t.sealedChannels.saysOpen : status === "otherPerson" ? t.direct.otherPerson : null;
-  const sealed = useMemo<SealedDirect>(
-    () => ({
-      send: async (content) => {
-        if (stopped) throw new Error(stopped);
-        sending.current++;
-        try {
-          return toClientMessage(await client.dm.send(conversationId, { text: content }), conversationId, people, t.chat.deletedUser);
-        } catch (error) {
-          // The other person's key changed while the conversation was open: look again, which puts the warning in place of the composer
-          if (errorName(error) === "KeyChangedError") setReopen((n) => n + 1);
-          if (errorName(error) === "UnverifiedDeviceError") throw new Error(t.direct.sealedHeld);
-          throw error;
-        } finally {
-          sending.current--;
-          if (sending.current === 0 && reloadAfterSend.current) {
-            reloadAfterSend.current = false;
-            void load();
-          }
+  const openFile = useOpenedFiles(useCallback((messageId: string, index: number) => client.dm.download(conversationId, messageId, index), [client, conversationId]));
+  // One reaction at a time, in the order they were pressed: on and then off again must not arrive the other way round
+  const reactions = useRef<Promise<unknown>>(Promise.resolve());
+  const sealed = useMemo<SealedDirect>(() => {
+    /** What the person is told when the device or the server refuses: the server's own words, or `otherwise`. */
+    const refused = (error: unknown, otherwise: string): Error => {
+      const name = errorName(error);
+      if (name === "KeyChangedError") {
+        // The other person's key changed while the conversation was open: look again, which puts the warning in place of the composer
+        setReopen((n) => n + 1);
+        return new Error(t.e2ee.contactChangedTitle(otherName));
+      }
+      if (name === "UnverifiedDeviceError") return new Error(t.direct.sealedHeld);
+      console.error("The conversation refused a change:", error);
+      const words = serverWords(error);
+      // The server hides the key of a person one shares no server with, so the look at it before a send is what is refused first
+      return new Error(words === "Person not found" ? "You cannot message this person" : (words ?? otherwise));
+    };
+    /** Holds back every read of the conversation until `work` is done (see `load`). */
+    const whileSending = async <T,>(work: () => Promise<T>): Promise<T> => {
+      sending.current++;
+      try {
+        return await work();
+      } finally {
+        sending.current--;
+        if (sending.current === 0 && reloadAfterSend.current) {
+          reloadAfterSend.current = false;
+          void load();
         }
-      },
+      }
+    };
+    return {
+      send: ({ content, replyTo, attachments }) =>
+        whileSending(async () => {
+          if (stopped) throw new Error(stopped);
+          const files = fileRefs(attachments);
+          // A message deleted since the answer was begun is not there to quote any more: the answer goes without the quote
+          const answers = replyTo && authors.current.has(replyTo.id) ? replyTo.id : null;
+          try {
+            const view = await client.dm.send(conversationId, { text: content, ...(answers ? { replyTo: answers } : {}), ...(files.length ? { files } : {}) });
+            authors.current.set(view.id, view.from);
+            return toClient(view);
+          } catch (error) {
+            throw refused(error, t.direct.sealedSendFailed);
+          }
+        }),
       edit: async (messageId, content) => {
         if (stopped) throw new Error(stopped);
-        await client.dm.edit(conversationId, messageId, content);
+        await client.dm.edit(conversationId, messageId, content).catch((error) => {
+          throw refused(error, "Failed to edit message");
+        });
         const view = (await client.dm.messages(conversationId)).find((m) => m.id === messageId);
         return { content: view?.text ?? content, editedAt: new Date().toISOString() };
       },
-      remove: (messageId) => client.dm.remove(conversationId, messageId),
-    }),
-    [client, conversationId, people, load, t.chat.deletedUser, t.direct.sealedHeld, stopped],
-  );
+      remove: (messageId) =>
+        client.dm.remove(conversationId, messageId).catch((error) => {
+          throw refused(error, "Failed to delete message");
+        }),
+      react: (messageId, emoji, on) =>
+        whileSending(async () => {
+          if (stopped) throw new Error(stopped);
+          const mine = reactions.current.then(() => client.dm.react(conversationId, messageId, emoji, on));
+          reactions.current = mine.catch(() => undefined);
+          await mine.catch((error) => {
+            throw refused(error, t.direct.sealedReactFailed);
+          });
+        }),
+      upload: (file, onProgress) =>
+        sealedUpload(file, onProgress, async (data) => {
+          if (stopped) throw new Error(stopped);
+          try {
+            // Nothing goes to the server for a person whose key changed, the ciphertext of a file included
+            if (other && (await client.contact(other.id)).status === "changed") throw Object.assign(new Error("changed"), { name: "KeyChangedError" });
+            return await client.dm.attach(conversationId, file.name, file.type, data);
+          } catch (error) {
+            throw refused(error, "Failed to upload the file");
+          }
+        }),
+      openFile,
+    };
+  }, [client, conversationId, other, otherName, toClient, load, openFile, t, stopped]);
 
   const canSend = !stopped && active.canSend && other !== null && !blockedByViewer && status === "ready";
   const blockedNote = stopped

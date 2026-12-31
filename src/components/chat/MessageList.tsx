@@ -110,7 +110,7 @@ interface MessageListProps {
    * of `sealed` and `direct` is always set.
    */
   sealed?: SealedChannels;
-  /** A direct conversation shown in place of a channel: the empty-state text and the device's functions. It has no replies and no reactions, and only the author deletes. */
+  /** A direct conversation shown in place of a channel: the empty-state text and the device's functions. Only the author deletes. */
   direct?: {
     empty: { title: string; text: string };
     sealed: SealedDirect;
@@ -292,13 +292,13 @@ export default function MessageList({
 
   /** Add or take back the viewer's reaction: the list changes at once, and goes back if it could not be sent. */
   const toggleReaction = async (message: ClientMessage, emoji: string) => {
-    if (!sealed) return;
     const viewer = currentMember.user;
     const mine = hasReacted(message.reactions ?? [], emoji, viewer.id);
 
     setMessages((prev) => withOwnReaction(prev, message.id, emoji, viewer, !mine));
     try {
-      await sealed.react(channelId, message.id, emoji, !mine);
+      if (sealed) await sealed.react(channelId, message.id, emoji, !mine);
+      else await direct?.sealed.react(message.id, emoji, !mine);
     } catch (error) {
       setMessages((prev) => withOwnReaction(prev, message.id, emoji, viewer, mine));
       alert(err(error instanceof Error ? error.message : "Failed to add reaction"));

@@ -15,6 +15,7 @@ import type { AttachmentWire } from "@/lib/attachments";
 import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 import type { SealedChannels } from "./sealed";
 import { SealedFilesProvider } from "./SealedFiles";
+import type { Upload } from "./useAttachments";
 
 /** `WAITING`: an encrypted channel's message the device holds and has not been able to send yet (see sealed.ts). */
 export type MessageStatus = "PENDING" | "SENT" | "FAILED" | "WAITING";
@@ -24,9 +25,15 @@ export type MessageStatus = "PENDING" | "SENT" | "FAILED" | "WAITING";
  * list and the composer call these and fetch nothing. Each answers the message as the device now holds it.
  */
 export interface SealedDirect {
-  send: (content: string) => Promise<ClientMessage>;
+  send: (input: { content: string; replyTo: ReplyQuote | null; attachments: AttachmentWire[] }) => Promise<ClientMessage>;
   edit: (messageId: string, content: string) => Promise<{ content: string; editedAt: string }>;
   remove: (messageId: string) => Promise<void>;
+  /** Puts this person's reaction on, or takes it off. */
+  react: (messageId: string, emoji: string, on: boolean) => Promise<void>;
+  /** Encrypts a picked file here and uploads the ciphertext; the answer's attachment carries what the message needs. */
+  upload: (file: File, onProgress: (fraction: number) => void) => Upload;
+  /** Fetches and opens a file of a message, as a channel's does. */
+  openFile: SealedChannels["openFile"];
 }
 
 export interface ClientMessage {
@@ -102,8 +109,8 @@ interface ChatContainerProps {
   sealedHint?: string;
   /**
    * A direct conversation shown in this chat: the same list and composer, over the conversation's own functions on the device.
-   * `serverId` is empty and `channelId` is the conversation's id. There is no typing signal, no reply, no file and no
-   * mention list, and `blockedNote` (when the two share no server any more) replaces the composer with that note.
+   * `serverId` is empty and `channelId` is the conversation's id. There is no typing signal and no mention list, and
+   * `blockedNote` (when the two share no server any more) replaces the composer with that note.
    */
   direct?: {
     empty: { title: string; text: string };
@@ -140,7 +147,9 @@ export default function ChatContainer({
   const names = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
   const [lastReadMessageId, setLastReadMessageId] = useState<string | null>(null);
   // The message the composer is answering. It is cleared when the message is sent, or by Escape.
-  const [replyingTo, setReplyingTo] = useState<ReplyQuote | null>(null);
+  const [picked, setReplyingTo] = useState<ReplyQuote | null>(null);
+  // A conversation's list holds all of it: a message that is not there any more was deleted, and cannot be answered
+  const replyingTo = direct && picked && !messages.some((m) => m.id === picked.id) ? null : picked;
   const { t, err } = useI18n();
   // A person who is timed out reads and cannot post: the composer is replaced by the note, and replying and reacting go
   const timeoutNote = !direct && timedOut
@@ -170,7 +179,7 @@ export default function ChatContainer({
     async (content: string, reply: ReplyQuote | null, attachments: AttachmentWire[]): Promise<ClientMessage> => {
       // The device says whether it went out or waits
       if (sealed) return sealed.send(channelId, { content, replyTo: reply, attachments });
-      if (direct) return { ...(await direct.sealed.send(content)), status: "SENT" };
+      if (direct) return { ...(await direct.sealed.send({ content, replyTo: reply, attachments })), status: "SENT" };
       throw new Error("Failed to send message");
     },
     [sealed, direct, channelId],
@@ -308,7 +317,7 @@ export default function ChatContainer({
           userRole={currentMember.role}
           isRestricted={isRestricted}
           onSendMessage={sendMessage}
-          upload={sealed ? (file, onProgress) => sealed.upload(channelId, file, onProgress) : undefined}
+          upload={sealed ? (file, onProgress) => sealed.upload(channelId, file, onProgress) : direct?.sealed.upload}
           members={members}
           typingNames={typingNames}
           onTyping={canPost && !direct ? signalTyping : undefined}
@@ -325,6 +334,7 @@ export default function ChatContainer({
       <DebugConsole />
     </div>
   );
-  // The bytes of an encrypted channel's files are opened on this device: the provider tells the list and the viewer where
-  return sealed ? <SealedFilesProvider openFile={sealed.openFile}>{body}</SealedFilesProvider> : body;
+  // The bytes of an encrypted file are opened on this device: the provider tells the list and the viewer where
+  const openFile = sealed?.openFile ?? direct?.sealed.openFile;
+  return openFile ? <SealedFilesProvider openFile={openFile}>{body}</SealedFilesProvider> : body;
 }

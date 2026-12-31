@@ -129,6 +129,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - The full licence texts and copyright notices of the JavaScript packages and the two typefaces, committed to the repository and listed on a licences page that the footer links to.
 - A device checks who made a change to an encrypted group, and what the change really does, before it applies it. A change it refuses leaves the group where it was, and the server's owner is offered a restart ([design](docs/security/design.md)).
 - End-to-end encrypted channel and direct messages, files, replies, reactions, edits and mentions, built on MLS, with search and unread worked out on the device ([design](docs/security/design.md)).
+- Direct conversations take replies, reactions and files, as channels do. The server gets none of it readable: not a file's name or type, not an emoji, and not which message is answered. A quote disappears with the message it quotes.
 - A device identity for every person, safety numbers, a recovery key that can be unlocked by passkey, adding a device through an old one, and the history handed to a new device on approval.
 - Private channels as their own encrypted groups, in the server and the engine; the chat pages do not use them yet. No role reads a private channel by rank once encryption is on.
 - Sealed server and channel names, under a key that only the members' devices hold and that is replaced when a member leaves ([how](docs/security/design.md#the-names-of-a-server-and-its-channels)).

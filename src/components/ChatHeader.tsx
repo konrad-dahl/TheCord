@@ -1,4 +1,4 @@
-import type { User } from "@prisma/client";
+import type { Account } from "@/lib/address";
 import Link from "next/link";
 import HeaderNav from "@/components/HeaderNav";
 import HeaderProfile from "@/components/HeaderProfile";
@@ -12,7 +12,7 @@ import { pathTo } from "@/site/routes";
  * bring Clerk's script into the origin that holds the keys: the account page and the sign-in are on the main origin, and
  * these are links to it. Its own file, so that the page frame can load it only where it is used.
  */
-export default function ChatHeader({ lang, user, chat }: { lang: Lang; user: User | null; chat: ChatSplit }) {
+export default function ChatHeader({ lang, user, chat }: { lang: Lang; user: Account | null; chat: ChatSplit }) {
   const { t } = getT(lang);
   return (
     <header className="header">

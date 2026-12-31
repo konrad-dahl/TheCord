@@ -1,4 +1,4 @@
-import type { User } from "@prisma/client";
+import type { Account } from "@/lib/address";
 import { secondFactorGate } from "@/lib/second-factor/gate";
 import { secondFactorExempt } from "@/lib/second-factor/config";
 import { factorStatus } from "@/lib/second-factor/store";
@@ -19,7 +19,7 @@ export interface LoadOptions {
  * the terms and which factors they have. `unreadTotal` is null for a session with no proof or a person who has not accepted the
  * terms: no live connection is opened for them, and it would be refused.
  */
-export async function loadMe(user: User, headers: Headers, options: LoadOptions = {}): Promise<ChatMe> {
+export async function loadMe(user: Account, headers: Headers, options: LoadOptions = {}): Promise<ChatMe> {
   const { step, session } = await secondFactorGate(user, headers, { renew: options.renew });
   const impersonated = Boolean(session?.impersonated);
   const accepted = hasAcceptedTerms(user);
@@ -38,7 +38,7 @@ export async function loadMe(user: User, headers: Headers, options: LoadOptions 
  * What stands in front of a screen's data, as the fields the client draws: the second factor first, then the terms, as the
  * pages have always ordered them. Null when the person may see the screen.
  */
-export async function loadGate(user: User, headers: Headers, options: LoadOptions = {}): Promise<FactorNeeded | TermsNeeded | null> {
+export async function loadGate(user: Account, headers: Headers, options: LoadOptions = {}): Promise<FactorNeeded | TermsNeeded | null> {
   const { step, session } = await secondFactorGate(user, headers, { renew: options.renew });
   if (step !== "ok") {
     const status = await factorStatus(user.id);

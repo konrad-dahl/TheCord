@@ -111,7 +111,7 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
               </div>
               <div className="settings-row">
                 <dt>{t.settings.email}</dt>
-                <dd>{userData.email}</dd>
+                <dd>{user.email}</dd>
               </div>
               <div className="settings-row">
                 <dt>{t.settings.memberSince}</dt>

@@ -1,4 +1,4 @@
-import type { User } from "@prisma/client";
+import type { Account } from "@/lib/address";
 import Link from "next/link";
 import HeaderNav from "@/components/HeaderNav";
 import HeaderProfile from "@/components/HeaderProfile";
@@ -15,7 +15,7 @@ import { betaExempt, isBetaClosed } from "@/lib/beta";
  * and so loads no Clerk script: the header then shows the sign-in as a link to the sign-in page, drawn like the kit's button.
  * A signed-in person always has the provider, so the account menu needs no check.
  */
-export default function Header({ lang, user, clerk = false }: { lang: Lang; user: User | null; clerk?: boolean }) {
+export default function Header({ lang, user, clerk = false }: { lang: Lang; user: Account | null; clerk?: boolean }) {
   const { t } = getT(lang);
   // Demo builds run without Clerk: the control shows the demo switcher and mounts none of Clerk's parts.
   // The NODE_ENV test stands here as well as inside isDemoAuth: the bundler folds it where it is written and does not follow an

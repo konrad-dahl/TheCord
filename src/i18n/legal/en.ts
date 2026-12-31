@@ -128,7 +128,7 @@ export const privacy: LegalDoc = {
           "**Devices and key changes:** how many devices you have, when you add or remove one, and when your key log changes.",
           "**Reports:** what a report holds, as described under What we store.",
           "**IP addresses:** the web server's log sees them, and so does the voice server for a call.",
-          "**Database log:** each statement that the app or the operator sends to the database is written to a log, with the database account and the program that sent it, and without the values the app passes along with a statement. A value typed by hand into a statement is written as typed. The log is deleted automatically: every day, log files older than 31 days are removed.",
+          "**Database log:** each statement sent through the operator's database accounts is written to a log, with the account and the program that sent it. It is there so that a person who reads the database by hand leaves a trace. A value typed by hand into a statement is written as typed. The app has an account of its own, and what it does for you while you use the service is not written there, apart from a statement the database answers with an error, which is written without its values. The log is deleted automatically: every day, log files older than 31 days are removed.",
         ],
         "A database dump or a backup holds this and ciphertext, and no message text, no file and no key to either.",
       ],

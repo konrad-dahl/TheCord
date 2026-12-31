@@ -108,6 +108,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Changed
 
+- The app signs in to the database with an account of its own, which can read and change rows and cannot touch the tables themselves, and what it does for a visitor is no longer written to the database log. Reads by hand still are. The privacy policy says so.
 - TheCord is open to everyone. The README, the start page and the privacy policy say so, and the sign-up for the opening message takes no new addresses. The start page says that you accept the terms after you have signed in, which is how it works.
 - Owners and moderators see how many people wait to be let into a server, on the server list and on the server's page, and get to them with one press. The number follows by itself.
 - Whoever was invited reads that an owner or a moderator lets them in, sets up their encryption with one press meanwhile, and is told when only the yes is left. The page then opens the server by itself. The texts that promised to let anybody with the link straight in are corrected.

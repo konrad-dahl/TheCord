@@ -85,7 +85,7 @@ The settings the app reads from its environment, and when each one is needed. Th
 
 | Variable | When | What it holds |
 | -------- | ---- | ------------- |
-| `DATABASE_URL` | always | The PostgreSQL connection string. |
+| `DATABASE_URL` | always | The PostgreSQL connection string. The app reads and changes rows and never the schema, so in production it is an account with those rights only; the migrations run with the owner's. |
 | `DIRECT_URL` | always | The same value as `DATABASE_URL`. |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Clerk sign-in, at build and at run | Clerk's publishable key. |
 | `CLERK_SECRET_KEY` | Clerk sign-in | Clerk's secret key. A production process stops at start without it. |

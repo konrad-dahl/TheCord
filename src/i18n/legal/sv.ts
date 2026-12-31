@@ -128,7 +128,7 @@ export const privacy: LegalDoc = {
           "**Enheter och nyckelbyten:** hur många enheter du har, när du lägger till eller tar bort en och när din nyckellogg ändras.",
           "**Rapporter:** vad en rapport innehåller, som det beskrivs under Vilka uppgifter vi sparar.",
           "**IP-adresser:** webbserverns logg ser dem, och röstservern gör det för ett samtal.",
-          "**Databasloggen:** varje fråga som appen eller den driftansvarige skickar till databasen skrivs i en logg, med databaskontot och programmet som skickade den, och utan de värden appen skickar med frågan. Ett värde som skrivs för hand i en fråga loggas så som det skrevs. Loggen raderas automatiskt: varje dag tas loggfiler som är äldre än 31 dagar bort.",
+          "**Databasloggen:** varje fråga som skickas genom den driftansvariges databaskonton skrivs i en logg, med kontot och programmet som skickade den. Den finns för att den som läser i databasen för hand ska lämna spår efter sig. Ett värde som skrivs för hand i en fråga loggas så som det skrevs. Appen har ett eget konto, och det den gör åt dig när du använder tjänsten skrivs inte där, utom en fråga som databasen svarar på med ett fel, som skrivs utan sina värden. Loggen raderas automatiskt: varje dag tas loggfiler som är äldre än 31 dagar bort.",
         ],
         "En databasdump eller en säkerhetskopia innehåller det här och chiffertext, och ingen meddelandetext, ingen fil och ingen nyckel till någon av dem.",
       ],

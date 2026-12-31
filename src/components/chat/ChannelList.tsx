@@ -11,6 +11,7 @@ import { useDebug } from "@/contexts/DebugContext";
 import { useI18n } from "@/i18n/I18nProvider";
 import { ENCRYPTED_ONLY } from "@/lib/encrypted-only";
 import { createChannelSchema, typedChannelName } from "@/lib/validations/channel";
+import type { SealChannelName } from "./sealed";
 import { participantsIn, type VoiceState } from "@/lib/voice/state";
 import VoiceMember from "./VoiceMember";
 import { characterCount } from "@/lib/validations/plain-text";
@@ -35,7 +36,9 @@ interface ChannelListProps {
   /** The list after a change this person made. The stream carries the same change to everyone else. */
   onChange: (channels: RealtimeChannel[]) => void;
   /** Given for a server on end-to-end encryption, or one this device could not find out about: seals a channel's name on this device, and only the sealed name is sent. */
-  sealName?: (channelId: string, name: string) => Promise<string>;
+  sealName?: SealChannelName;
+  /** Given to the owner of a server whose names are about to be sealed: waited for before a name is sent, so none goes out readable meanwhile. */
+  sealNamesFirst?: () => Promise<SealChannelName | undefined>;
   /** What is unread in each channel: a channel with unread messages shows a dot, and its mentions a mustard count. */
   unread?: UnreadMap;
   /** Who is in each voice channel and who is speaking: a voice channel lists its people under its name. */
@@ -65,6 +68,7 @@ export default function ChannelList({
   roles = {},
   onChange,
   sealName,
+  sealNamesFirst,
   unread = {},
   voice,
   currentUserId,
@@ -152,7 +156,8 @@ export default function ChannelList({
     const data = await res.json();
     if (!res.ok) {
       if (isDebug) logAction(method, path, res.status, err(data.error || failed));
-      throw new Error(data.error || failed);
+      // The names were sealed between the look and the send, and the route takes no readable one any more
+      throw new Error(data.error === "sealed_name_required" ? t.sealedChannels.justSealed : data.error || failed);
     }
     if (isDebug) logAction(method, path, res.status, done);
     return data as T;
@@ -169,10 +174,11 @@ export default function ChannelList({
 
   /** A new channel as the route takes it: a plain name, or an id picked here and the name sealed for it. */
   const newChannelName = async (name: string) => {
-    if (!sealName) return { name };
+    const seal = sealName ?? (await sealNamesFirst?.());
+    if (!seal) return { name };
     refuseTaken(name);
     const id = crypto.randomUUID();
-    return { id, sealedName: await sealName(id, name) };
+    return { id, sealedName: await seal(id, name) };
   };
 
   const handleCreate = async (event: React.FormEvent) => {
@@ -225,9 +231,10 @@ export default function ChannelList({
     setBusy(true);
     try {
       let change: { name: string } | { sealedName: string } = { name: validation.data.name };
-      if (sealName) {
+      const seal = sealName ?? (await sealNamesFirst?.());
+      if (seal) {
         refuseTaken(validation.data.name, channel.id);
-        change = { sealedName: await sealName(channel.id, validation.data.name) };
+        change = { sealedName: await seal(channel.id, validation.data.name) };
       }
       const { channel: renamed } = await request<{ channel: RealtimeChannel }>(
         "PATCH",

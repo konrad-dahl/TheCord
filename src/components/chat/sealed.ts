@@ -55,6 +55,8 @@ export interface SealedNames {
   search(list: SealedListed[], query: string): Promise<string[]>;
 }
 
+export type SealChannelName = (channelId: string, name: string) => Promise<string>;
+
 export interface SealedServer {
   /** The names of the channels of a server that was switched; absent where nothing is sealed. */
   names?: SealedNames;
@@ -62,7 +64,12 @@ export interface SealedServer {
    * Seals a channel's name under the newest name key this device holds, for the routes that make and rename channels. Throws, with
    * words for the person, while this device cannot. Absent only for a server that is not switched, as far as this device knows too.
    */
-  sealChannelName?: (channelId: string, name: string) => Promise<string>;
+  sealChannelName?: SealChannelName;
+  /**
+   * For the owner of a server that is not switched yet: waits for this page to seal the server's names, and answers what seals the
+   * new one. Undefined when the server still keeps readable names afterwards. Asked right before a name is sent.
+   */
+  sealNamesFirst?: () => Promise<SealChannelName | undefined>;
   /**
    * While set, this stands in the chat's place (the identity screens, or a note that the device is not in the server's group yet):
    * no message is read and none can be sent. Null once the device can read and write.

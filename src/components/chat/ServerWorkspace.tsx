@@ -821,6 +821,7 @@ export default function ServerWorkspace({
             roles={roles}
             onChange={updateChannels}
             sealName={sealed?.sealChannelName}
+            sealNamesFirst={sealed?.sealNamesFirst}
             unread={unread}
             voice={voice}
             currentUserId={currentMember.user.id}

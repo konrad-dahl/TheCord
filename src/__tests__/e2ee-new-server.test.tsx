@@ -77,6 +77,9 @@ const mounted: { root: Root; container: HTMLDivElement }[] = [];
 /** The switch requests the page sent, and whether the next ones are lost on the way (a tab closed, no network). */
 let switches: unknown[] = [];
 let lost = false;
+/** Holds the switch back until it is let go, and the bodies the page sent to make a channel. */
+let held: Promise<void> | null = null;
+let made: Record<string, unknown>[] = [];
 
 function pageFetch(person: Who) {
   const e2ee = routeFetch(person);
@@ -90,6 +93,7 @@ function pageFetch(person: Who) {
       if (cut[2]) {
         switches.push(JSON.parse(String(init!.body)));
         if (lost) throw new TypeError("Failed to fetch");
+        await held;
       }
       const result = await call(cut[2] ? switching.POST : cutover.GET, person, {
         method,
@@ -99,6 +103,10 @@ function pageFetch(person: Who) {
         ...(typeof init?.body === "string" ? { body: init.body } : {}),
       });
       return json(result.data, result.status);
+    }
+    if (/\/channels$/.test(url) && method === "POST") {
+      made.push(JSON.parse(String(init!.body)));
+      return json({ channel: { ...listedRows()[0], id: crypto.randomUUID(), name: "", position: 1 } }, 201);
     }
     if (/\/channels$/.test(url)) return json({ channels: listedRows() });
     if (url.endsWith("/members")) return json({ members: [{ user: publicUser(A), role: "OWNER" }, { user: publicUser(B), role: "GUEST" }] });
@@ -248,6 +256,8 @@ beforeEach(() => {
   browsers.clear();
   switches = [];
   lost = false;
+  held = null;
+  made = [];
   router.refresh.mockReset();
   vi.stubGlobal("EventSource", QuietEventSource);
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
@@ -315,6 +325,43 @@ describe("a server made while the encryption is on", () => {
 
     await mount("bob");
     await settle(() => title() === SERVER_NAME && listed().join() === "general", "the member's names");
+  });
+
+  /** The owner opens "Add a channel", types a name and presses Create. */
+  async function addChannel(name: string) {
+    await act(async () => document.querySelector<HTMLElement>('button[aria-label="Add a channel"]')!.click());
+    const field = document.querySelector<HTMLInputElement>("#new-channel-name")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, name);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => document.querySelector("form.channel-form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  }
+
+  it("takes a channel made right after the sealing, before the page has read its data again, with a sealed name", async () => {
+    await provision(await engineFor("alice"));
+    await create();
+    await mount("alice");
+    // The page's data is never read again here, so it still says that the server has a readable name
+    await settle(() => router.refresh.mock.calls.length > 0, "the switch");
+    await addChannel("second");
+    await settle(() => made.length > 0, "the channel");
+    expect(made).toEqual([{ id: expect.any(String), sealedName: expect.any(String), kind: "TEXT" }]);
+  });
+
+  it("lets a channel made during the sealing wait for it, and sends no readable name", async () => {
+    await provision(await engineFor("alice"));
+    await create();
+    let go = () => {};
+    held = new Promise((resolve) => (go = resolve));
+    await mount("alice");
+    await settle(() => switches.length === 1, "the switch on its way");
+    await addChannel("second");
+    await pause();
+    expect(made).toEqual([]);
+    go();
+    await settle(() => made.length > 0, "the channel");
+    expect(made).toEqual([{ id: expect.any(String), sealedName: expect.any(String), kind: "TEXT" }]);
   });
 
   it("waits while the owner has no identity on any device, and is sealed at the open that has one", async () => {

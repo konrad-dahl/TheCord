@@ -308,6 +308,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
 
   /** Set once there is nothing more to seal from this page: it switched the server, or the server is switched already. */
   const nothingToSeal = useRef(false);
+  // The same for the drawing: the page's data says it only once it has been read again
+  const [sealedNow, setSealedNow] = useState(false);
 
   /** The owner's device seals the names of a server that is not switched yet (lib/server-names.ts). A try that fails is made again. */
   const sealNames = useCallback(async () => {
@@ -315,6 +317,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     try {
       const sealed = await sealNewServer({ serverId, groupId: groupId.current, names: client.names });
       nothingToSeal.current = true;
+      setSealedNow(true);
       if (!sealed) return;
       // The header keeps the name while the page reads its data again, which now holds only the sealed one
       rememberServerName(serverId, sealed.sealedName, sealed.name);
@@ -324,6 +327,24 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
       if ((error as Error)?.message !== "closed") console.error("Failed to seal the server's names:", error);
     }
   }, [client, serverId, serverNameSealed, stopped, currentMember.role, router]);
+
+  const sealChannelName = useCallback(
+    async (channelId: string, name: string) => {
+      try {
+        if (!client) throw new Error("The device is not ready");
+        // A key another device of the owner made since the last read is the one to seal with
+        await serial(takeKey);
+        return await client.names.seal(serverId, "channel", channelId, name);
+      } catch {
+        throw new Error(t.sealedChannels.cannotSealName);
+      }
+    },
+    [client, serverId, serial, takeKey, t],
+  );
+  const sealNamesFirst = useCallback(async () => {
+    await serial(sealNames);
+    return nothingToSeal.current ? sealChannelName : undefined;
+  }, [serial, sealNames, sealChannelName]);
 
   /** Sends this client's pinned build into the group (nothing while there is no pin), for the other members' clients to compare. */
   const publishBuild = useCallback(async () => {
@@ -842,18 +863,8 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
             search: async (list: SealedListed[], query: string) => (await client!.names.searchChannels(serverId, list, query)).map((c) => c.id),
           }
         : undefined,
-      sealChannelName: serverNameSealed
-        ? async (channelId: string, name: string) => {
-            try {
-              if (!client) throw new Error("The device is not ready");
-              // A key another device of the owner made since the last read is the one to seal with
-              await serial(takeKey);
-              return await client.names.seal(serverId, "channel", channelId, name);
-            } catch {
-              throw new Error(t.sealedChannels.cannotSealName);
-            }
-          }
-        : undefined,
+      sealChannelName: serverNameSealed || sealedNow ? sealChannelName : undefined,
+      sealNamesFirst: currentMember.role === "OWNER" ? sealNamesFirst : undefined,
       voice,
       // The functions in `channels` read refs only when they are called, not while the page draws
       // eslint-disable-next-line react-hooks/refs
@@ -903,7 +914,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     };
     // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels, client, serverId, serverNameSealed, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice, stopped, wasSealed, inside, viewerId, toLetIn, ownerToConfirm, confirmOwner, userOf, letIn, nameHolds]);
+  }, [channels, client, serverId, serverNameSealed, sealedNow, sealChannelName, sealNamesFirst, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice, stopped, wasSealed, inside, viewerId, toLetIn, ownerToConfirm, confirmOwner, userOf, letIn, nameHolds]);
 
   return (
     <SealedServerName name={serverName}>

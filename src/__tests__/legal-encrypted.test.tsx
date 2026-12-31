@@ -49,7 +49,7 @@ describe("the encrypted texts", () => {
 
   it("apply from the date of the encrypted service's terms, which is the version a person is asked to accept", () => {
     for (const lang of langs) {
-      for (const key of LEGAL_KEYS) expect(encryptedTexts[lang][key].applies).toContain(key === "privacy" ? "2026-12-30" : E2EE_TERMS_VERSION);
+      for (const key of LEGAL_KEYS) expect(encryptedTexts[lang][key].applies).toContain(key === "privacy" ? "2026-12-31" : E2EE_TERMS_VERSION);
     }
   });
 
@@ -183,12 +183,14 @@ describe("the encrypted texts", () => {
     expect(part("sv", "Vad servern fortfarande ser")).toContain("**Samtal:** vem som är i vilket röstrum och när, vem som har stängt av mikrofonen eller ljudet, och hur stora");
   });
 
-  it("do not say the old readable messages are deleted until a server's purge has run, and say that they stay readable until then", () => {
-    // Card #1348: no purge has run in production; the owner's switch and purge are per server (docs/security/legacy-purge.md)
-    const claims = [/The old messages are gone/i, /deleted in the same release/i, /De gamla meddelandena är borta/i, /raderades varje meddelande och fil/i];
-    for (const lang of langs) for (const pattern of claims) expect(everything(lang), `${lang} ${pattern}`).not.toMatch(pattern);
-    expect(everything("en")).toMatch(/stay readable to us until they are purged/);
-    expect(everything("sv")).toMatch(/finns kvar läsbara för oss tills de rensas/);
+  it("say that the old readable messages are deleted, and that backups and the disk can still hold them for a while", () => {
+    // The last ones went on 25 December 2026; a server image that holds a database copy from before that is kept until 8 January 2027
+    expect(everything("en")).toMatch(/deleted from the service by 25 December 2026/);
+    expect(everything("en")).toMatch(/Backups made before that still hold them until the last one runs out on 8 January 2027/);
+    expect(everything("sv")).toMatch(/raderades från tjänsten senast den 25 december 2026/);
+    expect(everything("sv")).toMatch(/tills den sista går ut den 8 januari 2027/);
+    const old = [/purged/i, /that we can still read/i, /rensningen/i, /som vi fortfarande kan läsa/i];
+    for (const lang of langs) for (const pattern of old) expect(text(encryptedTexts[lang].privacy), `${lang} ${pattern}`).not.toMatch(pattern);
   });
 
   it("keep no copy of an encrypted message's text on the server, and say so", () => {

@@ -6445,12 +6445,17 @@ a.attachment-file {
   color: var(--color-text-primary);
 
   &.is-compact {
-    min-height: 30px;
+    min-height: 32px;
     font-size: var(--font-size-sm);
     color: var(--color-text-secondary);
 
     &.is-speaking {
       color: var(--color-text-primary);
+    }
+
+    // A 24 px picture and its ring take 30 px, so two people speaking on rows next to each other keep their own rings
+    .voice-avatar::after {
+      inset: -1px;
     }
   }
 }

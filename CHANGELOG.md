@@ -8,6 +8,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Security
 
+- The privacy policy says that the names of a server and its channels are encrypted by the owner's device, and that until then the server can read them. Before, it said that they never were. It also says when a file that was uploaded and never sent is removed.
 - Signing in from an invite no longer hands the invite link to the sign-in service. The part after the `#` waits in your own tab and is put back when you return.
 - The server can no longer store a readable message or file. The routes, the screens and the server-side search that did are gone from the code, and with them the switch and the deletion an owner made by hand for a server with older messages. Those messages were deleted by 25 December 2026, and the last backup that holds any runs out on 8 January 2027 ([the record](docs/security/legacy-purge.md)).
 - A file on a message is served only as ciphertext to save, never drawn from its address, and the server stores no name or type for it.

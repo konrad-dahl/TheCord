@@ -10172,6 +10172,11 @@ input.sf-backup-input {
   scroll-margin-top: var(--space-lg);
 }
 
+// On a page that stacks its cards without .settings-main (a server's settings, the code check) the same space goes between them
+.page > .settings-section ~ .settings-section {
+  margin-top: var(--space-md);
+}
+
 .settings-heading {
   margin: 0;
   font-size: var(--font-size-lg);

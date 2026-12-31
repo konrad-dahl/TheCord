@@ -9,6 +9,7 @@ const matches = (row: Row, where: Row): boolean =>
       const c = condition as Row;
       if ("in" in c) return (c.in as unknown[]).includes(row[key]);
       if ("lt" in c) return row[key] !== null && row[key] !== undefined && (row[key] as number) < (c.lt as number);
+      if ("gt" in c) return row[key] !== null && row[key] !== undefined && (row[key] as number) > (c.gt as number);
       if ("not" in c) return row[key] !== c.not;
     }
     return row[key] === condition;
@@ -77,6 +78,8 @@ export function fakeSecondFactorDb() {
     // The log the routes write to, and the person the mail is addressed to (a test that reads them seeds `user`)
     securityEvent: new Table(["id"]),
     user: new Table(["id"]),
+    // What outlives a suspended account that was deleted: asked before anybody new is given an account
+    suspensionAfterDeletion: new Table(["clerkIdHash"]),
     // Both forms of Prisma's transaction: a list of operations, and a callback that gets the client (no rollback here: a test
     // that needs one makes an operation throw before it changes anything)
     $transaction: async function (this: Record<string, unknown>, work: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)) {

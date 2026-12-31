@@ -9,6 +9,8 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    // The chat client's build test makes and deletes it, which may happen while the linter runs.
+    ".next-chat-build-test/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

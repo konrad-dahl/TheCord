@@ -168,7 +168,7 @@ describe("the export of a person's moderation", () => {
   };
 
   it("is empty for a person nothing has been done to", async () => {
-    expect((await exported()).moderation).toEqual({ bans: [], timeouts: [], actions: [] });
+    expect((await exported()).moderation).toEqual({ bans: [], timeouts: [], actions: [], account: [] });
   });
 
   it("asks only for the person's own rows: the bans and time-outs on them, and the entries they acted in or were the target of", async () => {

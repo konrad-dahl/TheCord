@@ -107,7 +107,9 @@ vi.mock("@/lib/prisma", () => {
     create: async ({ data }: { data: Record<string, unknown> }) => void world.events.push(data),
     findFirst: async ({ where }: { where: Record<string, unknown> }) => world.events.find((event) => matches(event, where)) ?? null,
   };
-  const db = { user, securityEvent, $transaction: async (fn: (tx: unknown) => unknown) => fn(db) };
+  // Nobody here deleted a suspended account
+  const suspensionAfterDeletion = { findFirst: async () => null };
+  const db = { user, securityEvent, suspensionAfterDeletion, $transaction: async (fn: (tx: unknown) => unknown) => fn(db) };
   return { prisma: db };
 });
 

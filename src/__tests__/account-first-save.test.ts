@@ -44,7 +44,7 @@ const post = (handler: (request: NextRequest) => Promise<Response>) =>
   handler(new NextRequest("http://localhost:3000/api/user/second-factor", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }));
 /** Every row in every table. */
 const rows = () => Object.fromEntries(Object.entries(db).flatMap(([name, table]) => (typeof table === "function" ? [] : [[name, (table as { rows: unknown[] }).rows.length]])));
-const NOTHING = { twoFactor: 0, twoFactorBackupCode: 0, passkey: 0, webauthnChallenge: 0, securityEvent: 0, user: 0 };
+const NOTHING = { twoFactor: 0, twoFactorBackupCode: 0, passkey: 0, webauthnChallenge: 0, securityEvent: 0, user: 0, suspensionAfterDeletion: 0 };
 
 beforeEach(() => {
   vi.stubEnv("TWO_FACTOR_KEY", Buffer.alloc(32, 7).toString("base64"));

@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
   signInTo: null as string | null,
 }));
 vi.mock("@/lib/auth", () => ({
-  getAuthenticatedUser: async () => state.user,
+  getSessionState: async () => ({ user: state.user, betaClosed: false }),
   redirectToSignIn: async (to: string) => {
     state.signInTo = to;
     return new Response(null, { status: 307, headers: { location: `https://clerk.example/sign-in?return=${encodeURIComponent(to)}` } });

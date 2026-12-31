@@ -43,7 +43,10 @@ vi.mock("@konrad-dahl/clerk-kit/node", () => ({
   verifySessionToken: vi.fn(),
 }));
 vi.mock("@/lib/prisma", () => ({
-  prisma: { user: { findUnique: async ({ where }: { where: { clerkId: string } }) => world.rows.get(where.clerkId) ?? null } },
+  prisma: {
+    user: { findUnique: async ({ where }: { where: { clerkId: string } }) => world.rows.get(where.clerkId) ?? null },
+    suspensionAfterDeletion: { findFirst: async () => null },
+  },
 }));
 vi.mock("@/lib/session-sync", () => ({ syncSession: async (user: unknown) => user }));
 vi.mock("next/headers", () => ({ headers: async () => world.headers, cookies: async () => ({ set: () => undefined }) }));

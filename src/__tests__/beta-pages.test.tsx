@@ -202,7 +202,7 @@ describe("a person whose account is suspended", () => {
   const account = { id: "u1", email: "anna@example.test", suspendedAt: new Date("2026-12-31T17:00:00Z"), suspendedUntil: new Date("2027-01-07T17:00:00Z"), suspensionReason: "Spam <b>to 14 people</b>" };
   beforeEach(() => {
     vi.stubEnv("BETA_CLOSED", "");
-    session.state = { user: null, betaClosed: false, suspended: account };
+    session.state = { user: null, betaClosed: false, suspended: account, turnedAway: account };
     session.clerkSession = true;
   });
 

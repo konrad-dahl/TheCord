@@ -45,6 +45,7 @@ vi.mock("@/lib/prisma", () => ({
     twoFactorBackupCode: factors.twoFactorBackupCode,
     passkey: factors.passkey,
     webauthnChallenge: factors.webauthnChallenge,
+    suspensionAfterDeletion: factors.suspensionAfterDeletion,
     $transaction: (work: unknown) => (typeof work === "function" ? factors.$transaction(work as never) : Promise.all(work as Promise<unknown>[])),
     // What the export reads of the person
     user: {
@@ -106,7 +107,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 200 }));
   vi.mocked(deleteClerkUser).mockClear();
   db.reset();
-  for (const table of [factors.twoFactor, factors.twoFactorBackupCode, factors.passkey, factors.webauthnChallenge]) table.rows = [];
+  for (const table of [factors.twoFactor, factors.twoFactorBackupCode, factors.passkey, factors.webauthnChallenge, factors.suspensionAfterDeletion]) table.rows = [];
   for (const id of ["alice", "bob"]) {
     db.addUser(id, id);
     Object.assign(db.users.find((u) => u.id === id)!, { clerkId: `user_${id}`, email: `${id}@example.test`, sealedEmail: `${id}@example.test` });
@@ -207,6 +208,8 @@ describe("a person whose account is suspended", () => {
     expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
     expect(db.users.map((u) => u.id)).toEqual(["bob"]);
     expect(deleteClerkUser).toHaveBeenCalledTimes(signInsDeleted);
+    // The suspension outlives the account (src/lib/suspension-after-deletion.ts)
+    expect(factors.suspensionAfterDeletion.rows).toHaveLength(1);
   });
 });
 

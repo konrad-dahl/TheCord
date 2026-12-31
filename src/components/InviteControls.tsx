@@ -187,7 +187,8 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
         disabled={disabled || pending || confirming}
         aria-expanded={confirming}
       >
-        <Icon name="link" /> {t.servers.newLink}
+        <Icon name="link" />
+        {t.servers.newLink}
       </button>
       {confirming && (
         <div className="invite-confirm" role="group" aria-label={t.servers.newLink}>

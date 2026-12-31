@@ -123,8 +123,13 @@ describe("a database dump after a conversation", () => {
 
   it("sends the browser no name, no address and no kind either: only ids, numbers and bytes", async () => {
     const { read, state, theirDevices, file } = await conversation();
-    const wire = JSON.stringify([read.data, state.data, theirDevices.data]) + file.data.toString("hex");
-    for (const needle of [...NAMES, ...SECRETS, "email", "name"]) expect(wire.toLowerCase(), needle).not.toContain(needle.toLowerCase());
+    // Encoded bytes are searched as hex: written as letters, random bytes spell a short name now and then
+    const asHex = (_key: string, value: unknown) => (typeof value === "string" && /^[\w-]{40,}$/.test(value) ? Buffer.from(value, "base64url").toString("hex") : value);
+    const wire = (JSON.stringify([read.data, state.data, theirDevices.data], asHex) + file.data.toString("hex")).toLowerCase();
+    for (const needle of [...NAMES, ...SECRETS, "email", "name"]) {
+      expect(wire, needle).not.toContain(needle.toLowerCase());
+      expect(wire, `${needle}, as bytes`).not.toContain(Buffer.from(needle).toString("hex"));
+    }
     expect(Object.keys(read.data.messages[0]).sort()).toEqual(["ciphertext", "createdAt", "epoch", "id", "seq"]);
   });
 

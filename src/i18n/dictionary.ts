@@ -1123,7 +1123,10 @@ export function durationUnit(seconds: number): { n: number; unit: "week" | "day"
 const en = {
   htmlLang: "en",
   dateLocale: "en-GB",
-  meta: { description: "Chat servers for closed groups. Create a server, share an invite link and talk." },
+  meta: {
+    description: "Private chat for closed groups, with channels, direct messages, files and calls. It is end-to-end encrypted: your device locks what you write, and our server cannot open it.",
+    picture: "TheCord: group chat our server cannot read. Beside the words, a conversation on a phone.",
+  },
   common: {
     skipToContent: "Skip to content",
     cancel: "Cancel",
@@ -2313,7 +2316,10 @@ export type Dict = typeof en;
 const sv: Dict = {
   htmlLang: "sv",
   dateLocale: "sv-SE",
-  meta: { description: "Chattservrar för slutna grupper. Skapa en server, dela en inbjudningslänk och prata." },
+  meta: {
+    description: "Privat chatt för slutna grupper, med kanaler, direktmeddelanden, filer och samtal. Den är end-to-end-krypterad: din enhet låser det du skriver, och vår server kan inte öppna det.",
+    picture: "TheCord: gruppchatt som vår server inte kan läsa. Bredvid orden syns en konversation på en telefon.",
+  },
   common: {
     skipToContent: "Hoppa till innehållet",
     cancel: "Avbryt",

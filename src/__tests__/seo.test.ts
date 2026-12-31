@@ -1,4 +1,5 @@
 // The canonical address, the alternates and the Open Graph locale of a page.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { routes } from "@/site/routes";
 import { appPageMetadata, pageMetadata } from "@/site/seo";
@@ -20,6 +21,17 @@ describe("pageMetadata", () => {
   it("takes the Open Graph locale from the language", () => {
     expect(pageMetadata("en", "home", meta).openGraph).toMatchObject({ locale: "en_GB" });
     expect(pageMetadata("sv", "home", meta).openGraph).toMatchObject({ locale: "sv_SE" });
+  });
+  it("shows a picture of the language's own that is in the repository, at the size it says", () => {
+    for (const lang of ["en", "sv"] as const) {
+      const card = pageMetadata(lang, "home", meta);
+      const [picture] = card.openGraph?.images as { url: string; width: number; height: number; alt: string }[];
+      const file = readFileSync(`public${picture.url}`);
+      expect([file.readUInt32BE(16), file.readUInt32BE(20)]).toEqual([picture.width, picture.height]);
+      expect(picture.url).toContain(lang);
+      expect(picture.alt).toBeTruthy();
+      expect(card.twitter).toMatchObject({ card: "summary_large_image" });
+    }
   });
   it("accepts both addresses of a page that routes.ts does not list", () => {
     expect(pageMetadata("sv", { en: "/en/x", sv: "/x" }, meta).alternates?.canonical).toBe("/x");

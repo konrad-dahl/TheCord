@@ -93,6 +93,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Changed
 
+- A link to TheCord shows a picture of the chat and says that it is end-to-end encrypted, in the language of the page, wherever the link is shared.
 - The start page and the About page say that messages and files are end-to-end encrypted, and link to what that covers.
 - **For a deployment:** without `E2EE_ENABLED=true` there are no messages, direct messages or files, and the chat says that the encryption is switched off. The demo data holds no messages.
 - The tables that held readable messages are dropped from the database, with the columns that pointed at them. The migration refuses to drop anything while one row is left in them.

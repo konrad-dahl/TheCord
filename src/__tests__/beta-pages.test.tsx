@@ -10,7 +10,7 @@ import { dictionary, type Lang } from "@/i18n/dictionary";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const session = vi.hoisted(() => ({ state: { user: null, betaClosed: false } as { user: unknown; betaClosed: boolean; turnedAway?: unknown }, clerkSession: false }));
+const session = vi.hoisted(() => ({ state: { user: null, betaClosed: false } as { user: unknown; betaClosed: boolean; turnedAway?: unknown; suspended?: unknown }, clerkSession: false }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }), redirect: vi.fn((to: string) => { throw new Error(`redirect:${to}`); }) }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 // Clerk's own components: the sign-in button wraps whatever it is given, the way the real one does
@@ -195,6 +195,47 @@ describe("a tester who was taken off the list and has an account", () => {
   it("is asked for the second factor there first", async () => {
     barrier.shown = <p>second factor</p>;
     expect(markup("en", (await SettingsPage({ lang: "en" })) as ReactElement)).toBe("<p>second factor</p>");
+  });
+});
+
+describe("a person whose account is suspended", () => {
+  const account = { id: "u1", email: "anna@example.test", suspendedAt: new Date("2026-12-31T17:00:00Z"), suspendedUntil: new Date("2027-01-07T17:00:00Z"), suspensionReason: "Spam <b>to 14 people</b>" };
+  beforeEach(() => {
+    vi.stubEnv("BETA_CLOSED", "");
+    session.state = { user: null, betaClosed: false, suspended: account };
+    session.clerkSession = true;
+  });
+
+  it.each(langs)("reads that it is, until when, why and where to object, on the start, about and invite pages in %s", async (lang) => {
+    const t = dictionary[lang].suspension;
+    for (const page of [await HomePage({ lang }), await AboutPage({ lang }), await InvitePage({ lang })]) {
+      const html = markup(lang, page);
+      expect(html).toContain(t.title);
+      expect(html).toContain("Spam &lt;b&gt;to 14 people&lt;/b&gt;");
+      expect(html).toContain(lang === "en" ? "7 January 2027" : "7 januari 2027");
+      expect(html).toContain("18:00");
+      expect(html).toContain('href="mailto:contact@konradsystems.se"');
+      expect(html).toContain(`href="${pathTo(lang, "settings")}"`);
+      expect(html).toContain("sign-out");
+      expect(html).not.toContain(dictionary[lang].landing.refused);
+    }
+  });
+
+  it("reads that one with no end lasts until it is lifted", async () => {
+    session.state = { user: null, betaClosed: false, suspended: { ...account, suspendedUntil: null } };
+    expect(markup("en", await HomePage({ lang: "en" }))).toContain("until we lift it");
+  });
+
+  it.each(langs)("gets the reason, the export and both deletions on the settings address in %s, after the second factor, and no other setting", async (lang) => {
+    const page = (await SettingsPage({ lang })) as ReactElement<Parameters<typeof OwnDataScreen>[0]>;
+    expect(page.type).toBe(OwnDataScreen);
+    const html = markup(lang, await OwnDataScreen(page.props));
+    const t = dictionary[lang].settings;
+    for (const text of [dictionary[lang].suspension.title, "Spam", t.exportButton, t.deleteDataButton, t.deleteButton]) expect(html).toContain(text);
+    expect(html).not.toContain(t.offListLead);
+    expect(html).not.toContain(t.profileTitle);
+    barrier.shown = <p>second factor</p>;
+    expect(markup(lang, (await SettingsPage({ lang })) as ReactElement)).toBe("<p>second factor</p>");
   });
 });
 

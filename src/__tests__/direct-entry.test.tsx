@@ -247,3 +247,18 @@ describe("the Message button in the member list", () => {
     expect(container.querySelector("[role='alert']")!.textContent).toBe("Du kan inte skicka meddelanden till den här personen");
   });
 });
+
+describe("a live connection that is refused", () => {
+  it("asks once whether the account is suspended, and not when the browser reconnects by itself", async () => {
+    fetchMock.mockImplementation(() => answer({ error: "beta_closed" }, 403));
+    await act(async () => root.render(fresh(<DirectProvider>page</DirectProvider>)));
+    const stream = FakeEventSource.latest;
+    await act(async () => stream.open());
+    stream.readyState = 0;
+    await act(async () => stream.onerror?.());
+    expect(fetchMock).not.toHaveBeenCalled();
+    stream.readyState = FakeEventSource.CLOSED;
+    await act(async () => stream.onerror?.());
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/chat/me"]);
+  });
+});

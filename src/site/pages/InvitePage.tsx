@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { getSessionState } from "@/lib/auth";
 import { betaExempt, isBetaClosed } from "@/lib/beta";
 import BetaClosedScreen from "@/site/pages/BetaClosedScreen";
+import SuspendedScreen from "@/site/pages/SuspendedScreen";
 import { hasAcceptedTerms } from "@/lib/terms";
 import TermsGate from "@/site/pages/TermsGate";
 import { secondFactorBarrier } from "@/site/pages/SecondFactorBarrier";
@@ -17,8 +18,9 @@ import type { Lang } from "@/i18n/dictionary";
  */
 export default async function InvitePage({ lang }: { lang: Lang }) {
   const headersList = await headers();
-  const { user, betaClosed, turnedAway } = await getSessionState(headersList);
+  const { user, betaClosed, turnedAway, suspended } = await getSessionState(headersList);
 
+  if (suspended) return <SuspendedScreen lang={lang} user={suspended} hasData={Boolean(turnedAway)} />;
   // A person Clerk signed in who is not a tester (BETA_CLOSED, src/lib/beta.ts) gets the plain screen, never the invite
   if (betaClosed) return <BetaClosedScreen lang={lang} hasData={Boolean(turnedAway)} />;
   if (!user) return <InviteSignIn closed={isBetaClosed() && !betaExempt()} />;

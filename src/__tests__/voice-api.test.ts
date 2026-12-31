@@ -7,6 +7,7 @@ import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isFor, subscribe, type RealtimeEvent } from "@/lib/realtime/bus";
 import { verifyJwt } from "@/lib/voice/livekit";
+import { endSuspendedConnections } from "@/lib/suspension-watch";
 import { dropVoiceOfDevice, endUnencryptedCalls, startUnencryptedCallsEnd } from "@/lib/voice-db";
 
 const { db, session } = await vi.hoisted(async () => {
@@ -1072,5 +1073,46 @@ describe("a call is end-to-end encrypted, always", () => {
       expect((await published({ sid: "TR_1" })).status).toBe(500);
     });
 
+  });
+});
+
+describe("a suspended account", () => {
+  const suspend = (userId: string, until: Date | null = null) => Object.assign(db.users.find((u) => u.id === userId)!, { suspendedAt: new Date(), suspendedUntil: until });
+  const removals = () => calls.filter((c) => c.action === "RemoveParticipant").map((c) => c.body.identity);
+
+  it("is taken out of its call, and the call goes on for the others", async () => {
+    db.enter("bob", "lounge");
+    db.enter("dmitri", "lounge");
+    suspend("bob");
+    await endSuspendedConnections();
+    expect(new Set(removals())).toEqual(new Set(["bob"]));
+    expect(db.voice.map((v) => v.userId)).toEqual(["dmitri"]);
+    expect(events).toMatchObject([{ type: "voice.left", userId: "bob", channelId: "lounge" }]);
+  });
+
+  it("is tried again while the media server does not answer, and stays on the list until it is out", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    db.enter("bob", "lounge");
+    suspend("bob");
+    answers.RemoveParticipant = 500;
+    await endSuspendedConnections();
+    expect(db.voice).toHaveLength(1);
+    answers.RemoveParticipant = 200;
+    await endSuspendedConnections();
+    expect(db.voice).toHaveLength(0);
+  });
+
+  it("is left alone once the end has passed", async () => {
+    db.enter("bob", "lounge");
+    suspend("bob", new Date(Date.now() - 1));
+    await endSuspendedConnections();
+    expect(removals()).toEqual([]);
+  });
+
+  it("that owns the server leaves it open to the others: they join its calls as before", async () => {
+    suspend("alice");
+    await endSuspendedConnections();
+    as("bob");
+    expect((await join("lounge")).status).toBe(200);
   });
 });

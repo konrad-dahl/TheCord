@@ -66,6 +66,14 @@ enum SecurityEventKind {
   SECOND_FACTOR_LOCKED
   SESSION_ENDED
   STEP_UP_USED
+  ACCOUNT_SUSPENDED
+  ACCOUNT_RESTORED
+}
+
+// What whoever runs the site did to an account (see SuspensionEntry).
+enum SuspensionAction {
+  SUSPENDED
+  LIFTED
 }
 
 // Where a person who came through an invite of a server that needs approval stands (see JoinRequest).
@@ -123,6 +131,17 @@ model User {
   avatarId   String? @unique
   avatarType String?
   avatarSize Int?
+
+  // The suspension the account is under, set and cleared together by scripts/suspend-account.mjs and by nothing in the app:
+  // since when (null: not suspended), until when (null: until it is lifted) and why, in words the person reads. One whose end
+  // has passed is over by comparison with the clock and may still stand here (src/lib/suspension.ts). The person is refused
+  // everywhere but where they read the reason, download their data and delete it; what the account holds is left as it is.
+  suspendedAt      DateTime?
+  suspendedUntil   DateTime?
+  suspensionReason String?
+
+  // Every time the account was suspended or restored
+  suspensionEntries SuspensionEntry[]
 
   memberships Member[]
   servers     Server[] @relation("ServerOwner")
@@ -185,10 +204,56 @@ model User {
   pushSubscriptions PushSubscription[]
 
   createdAt DateTime @default(now())
+
+  // The look for suspended people who are still connected (src/lib/suspension-watch.ts)
+  @@index([suspendedAt])
+}
+
+// One time an account was suspended or restored by whoever runs the site: what was done, why, until when and when. Written by
+// scripts/suspend-account.mjs in the same transaction as the change to User, and never changed or deleted, so the history is
+// whole when the columns on User say something else. A suspension that ran out writes no entry: `until` says when it did. The
+// person reads their own in the data export. When the account is deleted the entry stays with no link to it (the column is set
+// to null), so a reason names nobody.
+model SuspensionEntry {
+  id String @id @default(uuid())
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  action SuspensionAction
+
+  // Why, as the person reads it; null for a lift
+  reason String?
+
+  // When the suspension ends by itself; null for one with no end, and for a lift
+  until DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+// The suspension of an account that was deleted while it was suspended, so that deleting it and signing in again does not end it
+// (src/lib/suspension-after-deletion.ts). Written by the deletion, read for a signed-in person who has no row in User, removed by
+// a lift and by a daily job once it has ended.
+model SuspensionAfterDeletion {
+  // The id the account had, which the person gives when they object and the lift takes. No row in User has it any more
+  id String @id
+
+  // A keyed hash (HMAC-SHA-256 under a key made from TWO_FACTOR_KEY) of the Clerk user id; the id itself is not kept
+  clerkIdHash String @unique
+
+  suspendedAt      DateTime
+  // When it ends: the suspension's own end, or 12 months after the deletion for one that had none
+  suspendedUntil   DateTime
+  suspensionReason String?
+
+  @@index([suspendedUntil])
 }
 
 // One thing that happened to a person's own account: a sign-in from a browser the account had not been seen in, a second
-// factor or a passkey added or removed, backup codes made, a session ended, a step-up used. The person reads their own in
+// factor or a passkey added or removed, backup codes made, a session ended, a step-up used, the account suspended or restored
+// by whoever runs the site (scripts/suspend-account.mjs writes those two). The person reads their own in
 // Settings and in the data export, and nobody else reads them. Each is written where it is seen (src/lib/security-events.ts);
 // Clerk does the signing in and the managing, so what is seen there is seen by comparing with what the last sign-in saw
 // (User.securityState). The row goes with the account, and one older than 12 months is deleted (SECURITY_EVENT_RETENTION_DAYS).

@@ -11,8 +11,8 @@ import SignOutButton, { SignOutNow } from "@/components/auth/SignOutButton";
 /** The two deletions: `data` removes what TheCord holds and keeps the shared sign-in, `signIn` deletes that too. */
 type Choice = "data" | "signIn";
 
-/** `turnedAway`: a person off the tester list, who can open no server's settings and cannot sign in to a new account. */
-export default function GdprActions({ turnedAway = false }: { turnedAway?: boolean }) {
+/** `away`: a person who is let nowhere else (off the tester list, or suspended), so no server's settings can be opened to hand it over. */
+export default function GdprActions({ away }: { away?: "offList" | "suspended" }) {
   const { lang, t, err } = useI18n();
   const [isExporting, setIsExporting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -111,7 +111,7 @@ export default function GdprActions({ turnedAway = false }: { turnedAway?: boole
     {
       choice: "data" as const,
       title: t.settings.deleteDataTitle,
-      text: t.settings.deleteDataText,
+      text: away === "suspended" ? t.suspension.deleteDataText : t.settings.deleteDataText,
       open: t.settings.deleteDataButton,
       warning: t.settings.deleteDataWarning,
       keep: t.settings.keepData,
@@ -158,16 +158,18 @@ export default function GdprActions({ turnedAway = false }: { turnedAway?: boole
             {t.settings.deleteText}
           </p>
 
+          {away === "suspended" && <p className="gdpr-text">{t.suspension.deleteKeeps}</p>}
+
           {blocking.length > 0 && (
             <div className="danger-panel" role="alert">
               <p className="danger-panel-title">
                 <Icon name="warning" /> {t.settings.deleteBlockedTitle}
               </p>
-              <p className="gdpr-text">{turnedAway ? t.settings.offListBlockedText : t.settings.deleteBlockedText}</p>
+              <p className="gdpr-text">{away === "suspended" ? t.suspension.ownedText : away ? t.settings.offListBlockedText : t.settings.deleteBlockedText}</p>
               <ul className="owned-servers">
                 {blocking.map((server) => (
                   <li key={server.id}>
-                    {turnedAway ? (
+                    {away ? (
                       server.name || t.sealedChannels.serverNameLocked
                     ) : (
                       <Link href={pathTo(lang, "serverSettings", { id: server.id })} aria-label={t.settings.deleteBlockedOpen(server.name || t.sealedChannels.serverNameLocked)}>
@@ -214,7 +216,7 @@ export default function GdprActions({ turnedAway = false }: { turnedAway?: boole
           ))}
           {signInLeft && (
             <div className="danger-panel" role="alert">
-              <p className="gdpr-text">{turnedAway ? t.settings.offListSignInLeft : t.settings.deleteSignInLeft}</p>
+              <p className="gdpr-text">{away ? t.settings.offListSignInLeft : t.settings.deleteSignInLeft}</p>
               <div className="gdpr-actions">
                 <SignOutButton />
               </div>

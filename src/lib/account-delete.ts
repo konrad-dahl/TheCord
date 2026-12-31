@@ -9,6 +9,8 @@ import { removeStoredFiles } from "@/lib/uploads";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { announceRemovals, deleteUnreachableGroups } from "@/lib/e2ee-server/removal";
 import { hangUp, voiceConnectionsOfAccount } from "@/lib/voice-db";
+import type { Suspension } from "@/lib/suspension";
+import { keepSuspension } from "@/lib/suspension-after-deletion";
 
 /**
  * What a person's deletion removes from TheCord, the same whether the shared sign-in stays (DELETE /api/user/data) or
@@ -24,6 +26,10 @@ import { hangUp, voiceConnectionsOfAccount } from "@/lib/voice-db";
  * the person is under go with the cascade, and so do those of a server they owned. The audit entries they appear in stay in
  * the server's log with the person set to null (it reads "Deleted user"); an entry holds links to accounts and no names,
  * and no message text.
+ *
+ * An account that is suspended leaves its suspension behind, in the same transaction: a keyed hash of the Clerk user id, the dates
+ * and the reason, until it ends (src/lib/suspension-after-deletion.ts). The history of suspensions (SuspensionEntry) stays with
+ * the person set to null.
  *
  * The person's open streams are closed in the same request (the stream guard asks Clerk too, but need not wait).
  *
@@ -56,7 +62,7 @@ export async function ownerRefusal(userId: string): Promise<NextResponse | null>
 }
 
 /** Deletes the person's row and everything that goes with it, and tells whoever has to know. */
-export async function removeUserData(user: Pick<Account, "id" | "avatarId" | "email">): Promise<void> {
+export async function removeUserData(user: Suspension & Pick<Account, "clerkId" | "avatarId" | "email">): Promise<void> {
   // The memberships that go with the account are read first, to tell the open clients of those servers afterwards:
   // in a server the person only belonged to, the lists that are open take their name off what they wrote; in one they owned, every member goes.
   const memberships = await prisma.member.findMany({
@@ -75,7 +81,9 @@ export async function removeUserData(user: Pick<Account, "id" | "avatarId" | "em
   // still connected to the media server when the rows go: they are read now and disconnected after
   const voiceRows = await voiceConnectionsOfAccount(user.id);
   await prisma.$transaction([
-    prisma.user.delete({ where: { id: user.id } }),
+    // Only the row that was read: a suspension written since makes this fail, and the next try carries it
+    prisma.user.delete({ where: { id: user.id, suspendedAt: user.suspendedAt, suspendedUntil: user.suspendedUntil, suspensionReason: user.suspensionReason } }),
+    ...keepSuspension(user),
     // The newsletter sign-up belongs to no account; the address is all that ties it to the person, stored in lower case
     prisma.waitlistSignup.deleteMany({ where: { email: user.email.toLowerCase() } }),
     // The database has set this person's side of each conversation to null; one with both sides gone has no reader left

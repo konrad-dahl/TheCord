@@ -231,6 +231,24 @@ describe("a direct message to a closed browser", () => {
     }
   });
 
+  it("sends nothing to somebody whose account is suspended, keeps their subscription, and sends again when it is over", async () => {
+    const g = await conversation();
+    await subscribe("bob");
+    const now = Date.now();
+    const alerts = async (columns: Record<string, unknown>) => {
+      posted = [];
+      db.current.suspensions.set(people.bob.id, columns);
+      expect((await send("alice", g.id, g.devs.alice.deviceId, [people.bob.id])).status).toBe(201);
+      await pushesSettled();
+      return posted.length;
+    };
+    expect(await alerts({ suspendedAt: new Date(now - 1000), suspendedUntil: null })).toBe(0);
+    expect(await alerts({ suspendedAt: new Date(now - 1000), suspendedUntil: new Date(now + 60_000) })).toBe(0);
+    expect(db.current.tables.pushSubscription.rows).toHaveLength(1);
+    expect(await alerts({ suspendedAt: new Date(now - 1000), suspendedUntil: new Date(now - 1) })).toBe(1);
+    expect(await alerts({ suspendedAt: null, suspendedUntil: null })).toBe(1);
+  });
+
   it("tells nobody when the sender's device names nobody (an edit, a reaction, a delete), and never the sender", async () => {
     const g = await conversation();
     await subscribe("bob");

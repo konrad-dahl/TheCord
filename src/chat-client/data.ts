@@ -82,7 +82,8 @@ type Read<T> =
 export type Reading<T> = { status: "loading" } | { status: "failed"; retry: () => void } | { status: "ready"; data: T };
 
 /**
- * Reads `url` as JSON. A 401 calls `onSignedOut` (the person is sent to /chat-start). While the address moves to another one of the
+ * Reads `url` as JSON. A 401 calls `onSignedOut` (the person is sent to /chat-start), and so does the 403 of a suspended account:
+ * the way in ends at the main origin's start page, which says why. While the address moves to another one of the
  * same `family` the answer on show stays until the new one arrives, as a soft navigation keeps the page, so a workspace that
  * lives across channels is not torn down; another family shows `loading`. `reload` reads the same address again and keeps what is
  * on show, and a reload that fails leaves it there.
@@ -102,6 +103,7 @@ export function useChatJson<T>(url: string | null, family: string, onSignedOut: 
       try {
         const response = await fetch(url, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }, signal: controller.signal });
         if (response.status === 401) return signedOut.current();
+        if (response.status === 403 && (await response.json().catch(() => null))?.error === "account_suspended") return signedOut.current();
         if (!response.ok) throw new Error(`${url}: ${response.status}`);
         const data = (await response.json()) as T;
         setRead({ status: "ready", data, url, family });

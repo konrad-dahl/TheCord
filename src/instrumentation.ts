@@ -13,7 +13,7 @@ export async function register() {
     // The newsletter form's rate counter keys its hash of the caller's address with a server secret that production must have
     const { validateCallerKey } = await import("@/lib/beta");
     validateCallerKey();
-    // The security log keeps 12 months: what is older is deleted now and once a day (retention is time, so a daily job is the right shape)
+    // The security log keeps 12 months: what is older is deleted now and once a day (retention is time, so a daily job is the right shape), and so is the ended suspension of a deleted account
     const { startSecurityEventPurge } = await import("@/lib/security-events");
     startSecurityEventPurge();
     // Addresses that are not sealed yet, or sealed under the key before this one, are sealed some minutes from now and once a day
@@ -28,5 +28,8 @@ export async function register() {
     // Calls from before calls were encrypted end when the version that encrypts them starts
     const { startUnencryptedCallsEnd } = await import("@/lib/voice-db");
     startUnencryptedCallsEnd();
+    // The streams and the call of somebody whose account is suspended end within half a minute
+    const { startSuspensionWatch } = await import("@/lib/suspension-watch");
+    startSuspensionWatch();
   }
 }

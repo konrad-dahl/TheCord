@@ -22,6 +22,8 @@ import { onChatOrigin, startUrl } from "./chat-origin";
 import { chatSessionOf } from "./chat-session";
 import { chatRequest } from "./chat-origin-server";
 import { BetaClosedError, betaClosedRefusal, betaExempt, isBetaClosed, isBetaRefused } from "./beta";
+import { isSuspended, suspendedRefusal, type Suspension } from "./suspension";
+import { SuspendedReturnError, suspensionOfDeleted } from "./suspension-after-deletion";
 
 /**
  * Sign-in goes through the shared Clerk kit (contract: docs/CONTRACT.md in the kit, pattern:
@@ -52,6 +54,9 @@ function unsavedUser(clerkId: string, email: string, name: string): Account {
     avatarId: null,
     avatarType: null,
     avatarSize: null,
+    suspendedAt: null,
+    suspendedUntil: null,
+    suspensionReason: null,
     createdAt: new Date(),
   };
   unsaved.add(user);
@@ -95,7 +100,15 @@ export async function linkOrOrphan(user: Account, clerkId: string): Promise<Acco
 const opened = (row: Parameters<typeof openAccount>[0] | null): Account | null => row && openAccount(row);
 
 const store: AppUserStore<Account> = {
-  findByClerkId: async (clerkId) => opened(await prisma.user.findUnique({ where: { clerkId } })),
+  // Every path that would give a person an account asks here first, so this is where somebody who deleted a suspended account is
+  // stopped (src/lib/suspension-after-deletion.ts)
+  findByClerkId: async (clerkId) => {
+    const row = await prisma.user.findUnique({ where: { clerkId } });
+    if (row) return openAccount(row);
+    const suspension = await suspensionOfDeleted(clerkId);
+    if (suspension) throw new SuspendedReturnError(suspension);
+    return null;
+  },
   // Only a live row can be found by its address: an orphaned one is nobody's
   findByEmail: async (email) => opened(await prisma.user.findFirst({ where: { ...holdsEmail(email), orphanedAt: null } })),
   clerkIdOf: (user) => user.clerkId,
@@ -171,12 +184,14 @@ export async function getAuthenticatedUser(headers: Headers, options: SessionOpt
 /**
  * Who the request is: the user, or null with `betaClosed` when the closed beta turned a signed-in person away. A person who
  * is turned away and has an account (they were a tester, and were taken off the list) is in `turnedAway`: what is in it stays
- * theirs to download and delete, and nothing else reads that field.
+ * theirs to download and delete, and nothing else reads that field. A person whose account is suspended (src/lib/suspension.ts)
+ * is no user either: `suspended` is what the pages that say why read, and `turnedAway` their account, unless they deleted it.
  */
 export interface SessionState {
   user: Account | null;
   betaClosed: boolean;
   turnedAway?: Account;
+  suspended?: Suspension;
 }
 
 /**
@@ -202,9 +217,12 @@ async function resolveUser(headers: Headers, options: SessionOptions): Promise<S
   } catch (error) {
     // The store refused to make an account for a stranger: nothing was written
     if (error instanceof BetaClosedError) return { user: null, betaClosed: true };
+    if (error instanceof SuspendedReturnError) return { user: null, betaClosed: false, suspended: error.suspension };
     if (isGoneAtClerk(error)) return { user: null, betaClosed: false };
     throw error;
   }
+  // The row was read for this request, so a suspension counts from the next one and stops counting when its end has passed
+  if (user && isSuspended(user)) return { user: null, betaClosed: false, suspended: user, turnedAway: user };
   // An account that exists (a tester's from before, or one made while the beta was open) is held to the list as well, by the
   // address Clerk last reported as verified (session-sync copies it at the first request of every session)
   if (user && isBetaRefused(user.email)) return { user: null, betaClosed: true, turnedAway: user };
@@ -240,6 +258,12 @@ async function loadUser(headers: Headers, options: SessionOptions): Promise<Acco
   return syncSession(user, { sessionId, browserId: headers.get(BROWSER_HEADER), userAgent: headers.get("user-agent") });
 }
 
+/** The 403 of a person who is signed in and is no user here: suspended, or turned away by the closed beta. Null for everyone else. */
+function standingRefusal({ suspended, betaClosed }: SessionState): NextResponse | null {
+  if (suspended) return suspendedRefusal();
+  return betaClosed ? betaClosedRefusal() : null;
+}
+
 /** What an API route gets from getAcceptedUser: the user to act for, or the answer to send. */
 export type AcceptedUser =
   | { user: Account; refusal: null }
@@ -248,9 +272,10 @@ export type AcceptedUser =
 /**
  * The gates of the API. Every route that acts for a signed-in person reads the person through this and not
  * through getAuthenticatedUser. The second factor comes first (see secondFactorRefusalFor below): a session that has
- * not shown it gets 403 { error: "second_factor_required" } and no `user`. Before that comes the closed beta (BETA_CLOSED, see
- * src/lib/beta.ts): a person who is not a tester gets 403 { error: "beta_closed" } and no `user`, whatever else holds (but
- * see getVerifiedUser for their own data). Then the terms: a person who has not accepted the current terms version (TERMS_VERSION) gets
+ * not shown it gets 403 { error: "second_factor_required" } and no `user`. Before that comes a suspension (src/lib/suspension.ts):
+ * a person whose account is suspended gets 403 { error: "account_suspended" } and no `user`, whatever else holds, and so does,
+ * with { error: "beta_closed" }, a person who is not a tester while the beta is closed (BETA_CLOSED, src/lib/beta.ts); but see
+ * getVerifiedUser for their own data. Then the terms: a person who has not accepted the current terms version (TERMS_VERSION) gets
  * `refusal`, a 403 { error: "terms_required" }, and no `user`. No session gives `user` null and no refusal, so
  * the route keeps its own 401. Only the routes that must stay open to a person who has not accepted call
  * getVerifiedUser (the second factor, without the terms): POST /api/user/terms (the way through the gate), GET
@@ -261,9 +286,9 @@ export type AcceptedUser =
  * @param options - `outsideProxy` for a route the proxy does not run on (see getAuthenticatedUser)
  */
 export async function getAcceptedUser(headers: Headers, options: SessionOptions = {}): Promise<AcceptedUser> {
-  const { user, betaClosed } = await resolveUser(headers, options);
-  if (betaClosed) return { user: null, refusal: betaClosedRefusal() };
-  if (!user) return { user: null, refusal: null };
+  const state = await resolveUser(headers, options);
+  const { user } = state;
+  if (!user) return { user: null, refusal: standingRefusal(state) };
   const second = await secondFactorRefusalFor(user, headers, options);
   if (second) return { user: null, refusal: second };
   if (!hasAcceptedTerms(user)) {
@@ -276,13 +301,13 @@ export async function getAcceptedUser(headers: Headers, options: SessionOptions 
  * For /api/chat/*, the routes that hand the chat client what each screen is made of. They read the person without the second
  * factor and the terms in front, because the answer for a person who has not passed them is a body the client draws (`kind:
  * "factorNeeded"` and `"termsNeeded"`, see lib/chat-page-data), and no screen data is read before those two are checked
- * (`loadGate`). No session gives `user` null and no refusal, so the route keeps its own 401; a person the closed beta turned away
- * is refused as everywhere.
+ * (`loadGate`). No session gives `user` null and no refusal, so the route keeps its own 401; a person who is suspended, or whom the
+ * closed beta turned away, is refused as everywhere.
  */
 export async function getChatPageUser(headers: Headers, options: SessionOptions = {}): Promise<AcceptedUser> {
-  const { user, betaClosed } = await resolveUser(headers, options);
-  if (betaClosed) return { user: null, refusal: betaClosedRefusal() };
-  if (!user) return { user: null, refusal: null };
+  const state = await resolveUser(headers, options);
+  const { user } = state;
+  if (!user) return { user: null, refusal: standingRefusal(state) };
   return { user, refusal: null };
 }
 
@@ -305,9 +330,10 @@ async function secondFactorRefusalFor(user: Account, headers: Headers, options: 
 }
 
 /**
- * For the routes a person takes their data out by: the export, the two deletions and the second factor those ask for. The
- * closed beta does not stand in front of an account that exists, so a tester who was taken off the list can still do both.
- * A stranger has no account, and is turned away here as everywhere.
+ * For the routes a person takes their data out by: the export, the two deletions and the second factor those ask for. Neither a
+ * suspension nor the closed beta stands in front of them for an account that exists, so a suspended person, and a tester who was
+ * taken off the list, can still do both.
+ * A stranger has no account, nor has somebody who deleted a suspended one, and is turned away here as everywhere.
  */
 export interface OwnDataOptions extends SessionOptions {
   ownData?: boolean;
@@ -321,12 +347,12 @@ async function resolveFor(headers: Headers, options: OwnDataOptions): Promise<Se
 /**
  * The same as getAcceptedUser without the terms gate, for the routes that stay open to a person who has not accepted
  * (the data export and the account deletion): the session still has to hold a proof of the second factor. With `ownData`
- * those are open to a person the closed beta turned away as well.
+ * those are open to a person who is suspended, or whom the closed beta turned away, as well.
  */
 export async function getVerifiedUser(headers: Headers, options: OwnDataOptions = {}): Promise<AcceptedUser> {
-  const { user, betaClosed } = await resolveFor(headers, options);
-  if (betaClosed) return { user: null, refusal: betaClosedRefusal() };
-  if (!user) return { user: null, refusal: null };
+  const state = await resolveFor(headers, options);
+  const { user } = state;
+  if (!user) return { user: null, refusal: standingRefusal(state) };
   const second = await secondFactorRefusalFor(user, headers, options);
   if (second) return { user: null, refusal: second };
   return { user, refusal: null };
@@ -343,14 +369,14 @@ export type FactorUser =
  * their factor). A person who already has a factor must hold a proof to change anything about it, unless the route is
  * the one that takes the proof (`unproven`). A person who has none is let through to set up the first one.
  * `save` is for the routes that start a set-up: they are the first thing a new person saves, so their row is written here.
- * `ownData` is for the routes that set up and show a factor: a person the closed beta turned away needs one to download or
- * delete their data.
+ * `ownData` is for the routes that set up and show a factor: a person who is suspended, or whom the closed beta turned away, needs
+ * one to download or delete their data.
  */
 export async function getFactorUser(headers: Headers, options: OwnDataOptions & { unproven?: boolean; save?: boolean } = {}): Promise<FactorUser> {
   const none = (refusal: NextResponse | null): FactorUser => ({ user: null, session: null, hasFactor: false, refusal });
-  const { user, betaClosed } = await resolveFor(headers, options);
-  if (betaClosed) return none(betaClosedRefusal());
-  if (!user) return none(null);
+  const state = await resolveFor(headers, options);
+  const { user } = state;
+  if (!user) return none(standingRefusal(state));
   try {
     const session = await readSession(headers, { outsideProxy: options.outsideProxy, demo: isDemoLogin(), demoUserId: user.clerkId });
     if (session.impersonated) return none(impersonationRefusal());

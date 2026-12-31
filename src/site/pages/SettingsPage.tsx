@@ -29,9 +29,9 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
   const { t } = getT(lang);
 
   if (!user) {
-    // A tester taken off the list: this address still gives them their data, or takes it away
-    const { turnedAway } = await getSessionState(headersList);
-    if (turnedAway) return (await secondFactorBarrier(turnedAway, headersList)) ?? <OwnDataScreen lang={lang} user={turnedAway} />;
+    // Somebody whose account is suspended, or a tester taken off the list: this address still gives them their data, or takes it away
+    const { suspended, turnedAway } = await getSessionState(headersList);
+    if (turnedAway) return (await secondFactorBarrier(turnedAway, headersList)) ?? <OwnDataScreen lang={lang} user={turnedAway} suspended={Boolean(suspended)} />;
     await redirectToSignIn(pathTo(lang, "settings"));
     return null;
   }

@@ -18,13 +18,14 @@ const same = (a: unknown, b: unknown): boolean => {
 const order = (a: any, b: any) => (a instanceof Date ? a.getTime() - b.getTime() : Buffer.isBuffer(a) ? Buffer.compare(a, b) : a < b ? -1 : a > b ? 1 : 0); // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /** The relations to one row that a filter may go through (see `join`). */
-const RELATIONS = ["server", "channel", "closedChannel", "member", "group"];
+const RELATIONS = ["server", "channel", "closedChannel", "member", "group", "user"];
 
 function matches(row: Row, where: Row | undefined): boolean {
   if (!where) return true;
   return Object.entries(where).every(([key, want]) => {
     if (key === "OR") return (want as Row[]).some((w) => matches(row, w));
     if (key === "AND") return (want as Row[]).every((w) => matches(row, w));
+    if (key === "NOT") return !matches(row, want as Row);
     const have = row[key];
     // A relation, which only a joined row has: a list is asked for `some` of it, a single one is matched itself
     if (Array.isArray(have)) return have.some((r) => matches(r as Row, (want as Row).some as Row));
@@ -145,6 +146,8 @@ function table(spec: TableSpec) {
 const now = () => new Date();
 
 export function createFakeE2eeDb() {
+  /** Whose account is suspended, by user id: the columns of User that a filter reads. */
+  const suspensions = new Map<string, Row>();
   let seq = 0;
   /** A group with its devices, its server's members and its channel's list. */
   const groupWithRelations = (group: Row): Row => {
@@ -203,7 +206,11 @@ export function createFakeE2eeDb() {
     conversation: table({ unique: [["id"], ["userOneId", "userTwoId"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
     e2eeDirect: table({ unique: [["conversationId"], ["groupId"]], defaults: () => ({ createdAt: now() }) }),
     // Web Push subscriptions, and the per-server and per-channel levels a person chose
-    pushSubscription: table({ unique: [["id"], ["endpoint"]], defaults: () => ({ id: randomUUID(), language: "en", createdAt: now() }) }),
+    pushSubscription: table({
+      unique: [["id"], ["endpoint"]],
+      defaults: () => ({ id: randomUUID(), language: "en", createdAt: now() }),
+      join: (row): Row => ({ ...row, user: { suspendedAt: null, suspendedUntil: null, ...suspensions.get(row.userId as string) } }),
+    }),
     notificationSetting: table({ unique: [["id"], ["memberId", "channelId"]], defaults: () => ({ id: randomUUID() }) }),
     e2eeSelfGroup: table({ unique: [["userId"], ["groupId"]], defaults: () => ({ createdAt: now() }) }),
     // The stored limits, which the raw statements below write
@@ -283,5 +290,5 @@ export function createFakeE2eeDb() {
     return lines.join("\n");
   }
 
-  return { prisma, tables, dump, size };
+  return { prisma, tables, dump, size, suspensions };
 }

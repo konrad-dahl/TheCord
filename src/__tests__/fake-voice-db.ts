@@ -57,6 +57,13 @@ export function createFakeVoiceDb() {
 
   const prisma = {
     ...moderation.models,
+    // The people who are suspended now, with the call they are in: what the suspension's watch asks
+    user: {
+      findMany: async () =>
+        users
+          .filter((u) => u.suspendedAt && (!u.suspendedUntil || u.suspendedUntil > new Date()))
+          .map((u) => ({ id: u.id, voice: voice.filter((v) => v.userId === u.id).map((v) => ({ channelId: v.channelId, channel: { serverId: channelOf(v.channelId)!.serverId } }))[0] ?? null })),
+    },
     member: {
       // The staff in the audience of a private channel's events
       findMany: vi.fn(async ({ where }: { where: { serverId: string; role: { in: string[] } } }) =>

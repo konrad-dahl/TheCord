@@ -11,13 +11,15 @@ import { listStreams, resetLimits } from "@/lib/limits";
 import { resetStreamGuard, setGuardHooks } from "@/lib/realtime/stream-guard";
 import { signProof } from "@/lib/second-factor/proof";
 import { TERMS_VERSION } from "@/lib/terms";
+import { endSuspendedConnections } from "@/lib/suspension-watch";
+import { GET as CHAT_ME } from "@/app/api/chat/me/route";
 import { GET as ME_STREAM } from "@/app/api/me/stream/route";
 import { GET as SERVER_STREAM } from "@/app/api/servers/[id]/stream/route";
 
 // Set before the imports: which login runs is read when src/lib/auth.ts is loaded, and the suite's default is the demo login
 const world = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_AUTH_MODE = "clerk";
-  return { headers: new Headers(), termsVersion: "", onFactorCheck: () => {} };
+  return { headers: new Headers(), termsVersion: "", onFactorCheck: () => {}, suspension: {} as { suspendedAt?: Date; suspendedUntil?: Date } };
 });
 
 vi.mock("next/headers", () => ({ headers: async () => world.headers, cookies: async () => ({ set: () => undefined }) }));
@@ -31,7 +33,17 @@ vi.mock("@clerk/nextjs/server", () => ({
 vi.mock("@konrad-dahl/clerk-kit/next", () => ({ createClerkAuth: () => ({ getAppUser: async () => null }) }));
 vi.mock("@konrad-dahl/clerk-kit/node", () => ({ createNodeAuth: () => ({ authenticate: async () => null }) }));
 vi.mock("@/lib/prisma", () => ({
-  prisma: { user: { findUnique: async () => ({ id: "u1", clerkId: "user_1", sealedEmail: "a@example.se", orphanedAt: null, termsVersion: world.termsVersion }) } },
+  prisma: {
+    user: {
+      findUnique: async () => ({ id: "u1", clerkId: "user_1", sealedEmail: "a@example.se", orphanedAt: null, termsVersion: world.termsVersion, ...world.suspension }),
+      // What the suspension's watch asks: which of the people who hold a stream are suspended now
+      findMany: async ({ where }: { where: { AND: [unknown, { OR: [{ id: { in: string[] } }, unknown] }] } }) => {
+        const { suspendedAt, suspendedUntil } = world.suspension;
+        const now = suspendedAt && (!suspendedUntil || suspendedUntil.getTime() > Date.now());
+        return now && where.AND[1].OR[0].id.in.includes("u1") ? [{ id: "u1", voice: null }] : [];
+      },
+    },
+  },
 }));
 vi.mock("@/lib/session-sync", () => ({ syncSession: async (user: unknown) => user }));
 vi.mock("@/lib/second-factor/store", () => ({
@@ -73,6 +85,7 @@ beforeEach(() => {
   setGuardHooks({ sessionEnded: (stream) => void ended.push(String(stream.sessionId)), userRead: () => {} });
   world.termsVersion = TERMS_VERSION;
   world.onFactorCheck = () => {};
+  world.suspension = {};
   const chat = signChatSession({ clerkId: "user_1", sessionId: "sess_1" });
   const proof = signProof({ userId: "u1", sessionId: "sess_1", verifiedAt: T0, renewedAt: T0 });
   world.headers = new Headers({ host: HOST, cookie: `thecord_chat=${chat}; thecord_2fa=${proof}` });
@@ -149,5 +162,28 @@ describe("a sign-out while the chat's streams are open", () => {
       expect((await open()).status).toBe(401);
     }
     expect(listStreams()).toHaveLength(0);
+  });
+});
+
+describe("a suspension while the chat's streams are open", () => {
+  it("closes both at the next look, refuses the reconnection on the chat host, and lets it in when the end has passed", async () => {
+    const streams = [watch(await openServer()), watch(await openMe())];
+    await endSuspendedConnections();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(streams.map((s) => s.closed)).toEqual([false, false]);
+
+    world.suspension = { suspendedAt: new Date(), suspendedUntil: new Date(Date.now() + MINUTE) };
+    await endSuspendedConnections();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(streams.map((s) => s.closed)).toEqual([true, true]);
+    expect(listStreams()).toHaveLength(0);
+
+    for (const answer of [await openMe(), await openServer(), await CHAT_ME(new NextRequest(`https://${HOST}/api/chat/me`, { headers: world.headers }))]) {
+      expect(answer.status).toBe(403);
+      expect(await answer.json()).toEqual({ error: "account_suspended" });
+    }
+
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect((await openMe()).status).toBe(200);
   });
 });

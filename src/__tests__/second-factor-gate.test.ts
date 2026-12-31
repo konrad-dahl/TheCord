@@ -580,3 +580,85 @@ describe("the closed beta", () => {
     expect((await run(entry, cookieHeader(null))).body).toEqual({ error: "beta_closed" });
   });
 });
+
+// ---- a suspended account ------------------------------------------------------------------------------------------------
+
+// A suspension (src/lib/suspension.ts) comes before everything else: the person is 403 account_suspended on every route but the ones
+// that hand them their data, whatever factor and proof they hold, and nothing of the data is read.
+describe("a suspended account", () => {
+  const readsAPerson = entries.filter((e) => e.path !== "/api/health" && e.path !== "/api/waitlist" && e.path !== "/api/voice/webhook");
+  /** What stays open: the person's own data, and the second factor it asks for. */
+  const OWN_DATA = [
+    "DELETE /api/user/data",
+    "DELETE /api/user/delete",
+    "GET /api/user/export",
+    "POST /api/user/second-factor/passkeys/authenticate/options",
+    "POST /api/user/second-factor/passkeys/register/options",
+    "POST /api/user/second-factor/passkeys/register/verify",
+    "POST /api/user/second-factor/totp/confirm",
+    "POST /api/user/second-factor/totp/setup",
+    "POST /api/user/second-factor/verify",
+  ];
+  const ownData = readsAPerson.filter((e) => OWN_DATA.includes(e.name));
+  const refused = readsAPerson.filter((e) => !OWN_DATA.includes(e.name));
+  const suspend = (until: number | null) => {
+    session.person = { ...person(), suspendedAt: new Date(NOW - 60 * MIN), suspendedUntil: until === null ? null : new Date(until), suspensionReason: "Spam" };
+  };
+
+  beforeEach(() => {
+    giveFactor();
+    suspend(null);
+  });
+
+  it("is tried on every kind of route: uploads, downloads, streams, a call, push, invites, the chat's screens", () => {
+    expect(ownData.map((e) => e.name).sort()).toEqual([...OWN_DATA].sort());
+    expect(refused.map((e) => e.name)).toEqual(
+      expect.arrayContaining([
+        "PUT /api/user/avatar",
+        "PUT /api/servers/[id]/icon",
+        "POST /api/servers/[id]/channels/[channelId]/attachments",
+        "POST /api/conversations/[id]/attachments",
+        "GET /api/attachments/[id]",
+        "GET /api/pictures/[id]",
+        "GET /api/e2ee/blobs/[id]",
+        "GET /api/me/stream",
+        "GET /api/servers/[id]/stream",
+        "POST /api/servers/[id]/channels/[channelId]/voice",
+        "PUT /api/e2ee/push",
+        "POST /api/invites/preview",
+        "POST /api/servers/join",
+        "POST /api/e2ee/groups/[groupId]/messages",
+        "GET /api/chat/me",
+        "POST /api/user/terms",
+      ]),
+    );
+  });
+
+  it.each(refused.map((e) => [e.name, e] as const))("%s: refused with a factor and a valid proof, before any data", async (_name, entry) => {
+    const outcome = await run(entry, cookieHeader(proofOf()));
+    expect(outcome.threw).toBeNull();
+    expect(outcome).toMatchObject({ status: 403, body: { error: "account_suspended" } });
+  });
+
+  it.each(refused.map((e) => [e.name, e] as const))("%s: open again once the end has passed, with nothing written", async (_name, entry) => {
+    suspend(NOW + 1);
+    expect((await run(entry, cookieHeader(proofOf()))).body).toEqual({ error: "account_suspended" });
+    suspend(NOW);
+    expect((await run(entry, cookieHeader(proofOf()))).body.error).not.toBe("account_suspended");
+  });
+
+  it.each(ownData.map((e) => [e.name, e] as const))("%s: open, for the person's own data", async (_name, entry) => {
+    expect((await run(entry, cookieHeader(proofOf()))).body.error).not.toBe("account_suspended");
+  });
+
+  it.each(ownData.filter((e) => e.path in NOT_GATED === false).map((e) => [e.name, e] as const))("%s: still asks for the second factor", async (_name, entry) => {
+    expect((await run(entry, cookieHeader(null))).body).toEqual({ error: "second_factor_required", step: "verify" });
+  });
+
+  it("is said before the closed beta, and keeps the way to the data of somebody who is off the list as well", async () => {
+    vi.stubEnv("BETA_CLOSED", "true");
+    vi.stubEnv("TESTER_EMAILS", "");
+    expect((await run(refused[0], cookieHeader(proofOf()))).body).toEqual({ error: "account_suspended" });
+    for (const entry of ownData) expect(["beta_closed", "account_suspended"], entry.name).not.toContain((await run(entry, cookieHeader(proofOf()))).body.error);
+  });
+});

@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
+import { getSessionState, redirectToSignIn } from "@/lib/auth";
 import { chatSplit, enterUrl, safeChatTarget, secondFactorUrl, startUrl } from "@/lib/chat-origin";
 import { isNonceHash, mintTicket } from "@/lib/chat-session";
 import { MissingKeyError } from "@/lib/second-factor/crypto";
 import { secondFactorGate } from "@/lib/second-factor/gate";
 import { readSession } from "@/lib/second-factor/session";
+import { langOf, pathTo } from "@/site/routes";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,9 @@ export async function GET(request: Request) {
   const nonceHash = params.get("n");
   // A link with no browser nonce (an old one) starts from the chat origin, which makes one
   if (!isNonceHash(nonceHash)) return NextResponse.redirect(startUrl(split, to), 303);
-  const user = await getAuthenticatedUser(request.headers);
+  const { user, suspended } = await getSessionState(request.headers);
+  // No ticket for somebody whose account is suspended: the start page says why, in the language of the page they wanted
+  if (suspended) return NextResponse.redirect(`${split.main}${pathTo(langOf(to), "home")}`, { status: 303, headers: NO_STORE });
   if (!user) {
     // Back here after the sign-in, on the main origin: the address Clerk returns to is this route, and the route sends the person on
     return redirectToSignIn(enterUrl(split, to, nonceHash));

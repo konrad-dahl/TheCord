@@ -69,6 +69,7 @@ The encryption is MLS ([RFC 9420](https://www.rfc-editor.org/rfc/rfc9420.html)),
 | [Checking a build](docs/security/verify-build.md) | Step by step, from the published key to the served file |
 | [Engineering notes](docs/engineering.md) | Features, setup, configuration, limits, tests and the reasons behind the choices |
 | [Privacy and data](docs/privacy-and-data.md) | What is stored, who sees it and what removes it |
+| [Suspending an account](docs/suspending-an-account.md) | What whoever runs the site can do to an account that breaks the terms, and what the person keeps |
 | [Changelog](CHANGELOG.md) | What changed and when |
 
 <a id="the-chat-origin-and-the-signed-build"></a>

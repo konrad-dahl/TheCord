@@ -551,6 +551,17 @@ describe("a visitor with no session", () => {
   });
 });
 
+describe("a person whose account is suspended", () => {
+  it("leaves the chat by the same way in, which ends at the page that says why", async () => {
+    answers["/api/chat/me"] = { status: 403, body: { error: "account_suspended" } };
+    answers["/api/chat/conversations/d1"] = { status: 403, body: { error: "account_suspended" } };
+    await open("/en/messages/d1");
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith("/chat-start?to=%2Fen%2Fmessages%2Fd1");
+    expect(host.querySelector("header")).toBeNull();
+  });
+});
+
 describe("a read that fails", () => {
   it("says so with a way to try again, and reads again on the button", async () => {
     answers["/api/chat/servers?lang=sv"] = { status: 500, body: { error: "Internal server error" } };

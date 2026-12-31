@@ -2,12 +2,14 @@ import type { Prisma, SecurityEvent, SecurityEventKind } from "@prisma/client";
 import { hashBrowserId } from "./browser-id";
 import { prisma } from "./prisma";
 import { queueSecurityAlert } from "./security-mail";
+import { purgeEndedSuspensions } from "./suspension-after-deletion";
 
 export { hashBrowserId };
 
 /**
  * The log of what happened to a person's own account (the SecurityEvent table). Each event is written by the code that sees
- * it happen (the sign-in sync, the stream guard, the sensitive account routes), through `recordSecurityEvent`; the person
+ * it happen (the sign-in sync, the stream guard, the sensitive account routes), through `recordSecurityEvent`; the two about a
+ * suspension are written by scripts/suspend-account.mjs, which is no part of the app, and are not mailed. The person
  * reads their own in Settings and in the data export, and no route reads another person's.
  *
  * TheCord's own second step (authenticator app, passkeys, backup codes) is changed by its own routes under
@@ -33,6 +35,8 @@ export const SECURITY_EVENT_KINDS = [
   "SECOND_FACTOR_LOCKED",
   "SESSION_ENDED",
   "STEP_UP_USED",
+  "ACCOUNT_SUSPENDED",
+  "ACCOUNT_RESTORED",
 ] as const satisfies readonly SecurityEventKind[];
 
 /** The oldest time an event may have and still be kept. */
@@ -157,14 +161,18 @@ export async function purgeSecurityEvents(now: Date = new Date()): Promise<numbe
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Deletes the events past the retention now and once a day after that. Retention is time and nothing else (no event tells the
+ * Deletes the events past the retention now and once a day after that, and with them the suspensions of deleted accounts that have
+ * ended. Retention is time and nothing else (no event tells the
  * app that a row has turned a year old), so a daily job is the right shape here. It is started once per process, by
  * src/instrumentation.ts, and does not keep the process alive.
  */
 export function startSecurityEventPurge(): void {
   const globalState = globalThis as unknown as { thecordSecurityPurge?: ReturnType<typeof setInterval> };
   if (globalState.thecordSecurityPurge) return;
-  const run = () => purgeSecurityEvents().catch((error) => console.error("security event purge failed:", error));
+  const run = async () => {
+    await purgeSecurityEvents().catch((error) => console.error("security event purge failed:", error));
+    await purgeEndedSuspensions().catch((error) => console.error("purge of ended suspensions failed:", error));
+  };
   void run();
   globalState.thecordSecurityPurge = setInterval(run, DAY_MS);
   globalState.thecordSecurityPurge.unref?.();

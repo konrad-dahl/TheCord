@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DirectEvent } from "@/lib/realtime/direct";
+import { langOf, pathTo } from "@/site/routes";
 
 /** What a listener gets: the stream's events, and `connected` each time the stream opens (so it can fetch what it missed). */
 export type DirectSignal = DirectEvent | { type: "connected" };
@@ -54,6 +55,16 @@ const EVENT_TYPES = [
   "e2ee.epoch",
   "e2ee.group.restarted",
 ] as const satisfies readonly DirectEvent["type"][];
+
+/**
+ * The stream gives no reason when it is refused, so a page that is refused asks once: somebody whose account was suspended while
+ * the page was open is taken to the start page, which says why, and does not sit before a page that tries to reconnect.
+ */
+async function leaveIfSuspended(): Promise<void> {
+  const answer = await fetch("/api/chat/me", { cache: "no-store" });
+  if (answer.status !== 403 || (await answer.json()).error !== "account_suspended") return;
+  window.location.assign(pathTo(langOf(window.location.pathname), "home"));
+}
 
 /**
  * The person's one live connection to GET /api/me/stream, shared by every page that listens: the messages pages, a server's page
@@ -110,6 +121,7 @@ export default function DirectProvider({ children }: { children: ReactNode }) {
         // A dropped connection is retried by the browser. A closed one will not be: make a new one.
         if (stream.readyState === EventSource.CLOSED) {
           stream.close();
+          if (!disposed && attempts === 0) void leaveIfSuspended().catch(() => {});
           if (!disposed && !reconnectTimer) {
             reconnectTimer = setTimeout(
               () => {

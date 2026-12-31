@@ -150,8 +150,8 @@ async function browser() {
       }
     }
     try {
-      if (url.pathname === "/") {
-        await HomePage({ lang: "sv" });
+      if (url.pathname === "/" || url.pathname === "/en") {
+        await HomePage({ lang: url.pathname === "/" ? "sv" : "en" });
         return { status: 200 };
       }
       // the second-factor screen, which the settings address shows to a session that has not shown one (SecondFactorBarrier)
@@ -289,5 +289,21 @@ describe("the same with TheCord open to everyone", () => {
     const { redirectToSignIn } = await import("@/lib/auth");
     world.headers = mainHeaders();
     await expect(redirectToSignIn("/en/settings")).rejects.toMatchObject({ to: expect.stringContaining("clerk.example") });
+  });
+});
+
+describe("a person whose account is suspended, walked through the way in", () => {
+  it.each([
+    ["/servers", "/"],
+    ["/en/servers/s1", "/en"],
+  ])("from %s ends on the start page of that language, with no ticket and no chat cookie", async (from, home) => {
+    vi.stubEnv("BETA_CLOSED", "");
+    world.signedIn = true;
+    world.rows.set("user_1", { id: "u1", clerkId: "user_1", sealedEmail: "tester@example.se", orphanedAt: null, suspendedAt: new Date(), suspendedUntil: null } as never);
+    const { visit, cookies } = await browser();
+    const { path, last } = await visit(`${CHAT}/chat-start?to=${encodeURIComponent(from)}`);
+    expect(path).toEqual([`${CHAT}/chat-start`, `${MAIN}/chat-enter`, `${MAIN}${home}`]);
+    expect(last.status).toBe(200);
+    expect(cookies(new URL(CHAT).host).get("thecord_chat")).toBeUndefined();
   });
 });

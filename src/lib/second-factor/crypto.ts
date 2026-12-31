@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, ti
 
 /**
  * The application key: `TWO_FACTOR_KEY`, 32 random bytes as base64 (`openssl rand -base64 32`). It seals the TOTP secrets
- * and the email addresses (AES-256-GCM), keys the hash of the backup codes and signs the proof cookie, the chat ticket and the chat session cookie; each use gets its own key from HKDF, so
+ * and the email addresses (AES-256-GCM), keys the hash of the backup codes and of a suspended person's Clerk id, and signs the proof cookie, the chat ticket and the chat session cookie; each use gets its own key from HKDF, so
  * one use never reveals another's. There is no fallback value: without the key the factor cannot run, and a request
  * that needs it is refused (a 503), never let through.
  *
@@ -38,7 +38,7 @@ function acceptedKeys(): Buffer[] {
   return previous ? [current, previous] : [current];
 }
 
-export type KeyPurpose = "totp-secret" | "email" | "email-lookup" | "backup-code" | "proof-cookie" | "chat-ticket" | "chat-session";
+export type KeyPurpose = "totp-secret" | "email" | "email-lookup" | "backup-code" | "proof-cookie" | "chat-ticket" | "chat-session" | "suspended-clerk-id";
 
 function derived(key: Buffer, purpose: KeyPurpose | "key-id", length = 32): Buffer {
   return Buffer.from(hkdfSync("sha256", key, Buffer.alloc(0), `thecord:2fa:${purpose}`, length));

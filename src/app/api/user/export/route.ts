@@ -27,7 +27,7 @@ import { encryptedConversationsExport } from "@/lib/e2ee-server/export";
  * version of the terms the person accepted and when
  * (null before they accept), the moderation that concerns the person (the bans and time-outs they are under, and the
  * actions they took or that were taken on them, with the server, the action, the reason and the time, and no name or
- * address of the other person), a private channel the person does not read (they were taken off it) left out of the read
+ * address of the other person; and each time the account was suspended or restored, with the reason), a private channel the person does not read (they were taken off it) left out of the read
  * markers and not named over their own files, the people
  * the person has blocked (their display names and when) and the reports the person filed (the reason, their line, what kind
  * of thing was reported, the server and the time, and whether it is handled; never who or what was reported, and never a
@@ -36,7 +36,7 @@ import { encryptedConversationsExport } from "@/lib/e2ee-server/export";
  * session ended, a step-up used; no id of a browser and no address), the person's devices for end-to-end encryption (the id, when
  * it was added and when it was removed), their passkeys (the name and when it was added and last used; no key), the addresses
  * push alerts are sent to (not the keys that encrypt them) and the invites the person made (the server, the times and the uses;
- * not the token, which still lets people in while the invite lasts), and stays open to a person who has not accepted the current terms: it reads the user with getVerifiedUser (the second factor still applies). It is open to a person the closed beta turned away too (`ownData`).
+ * not the token, which still lets people in while the invite lasts), and stays open to a person who has not accepted the current terms: it reads the user with getVerifiedUser (the second factor still applies). It is open to a person who is suspended, or whom the closed beta turned away, too (`ownData`).
  *
  * The file says much about the person, so it asks what the deletions ask: a proof of the second factor younger than
  * ten minutes (403 `reverification_required`, which the client answers with its prompt and a retry), and no impersonated
@@ -93,6 +93,7 @@ export async function GET(request: NextRequest) {
           },
         },
         servers: { include: { _count: { select: { members: true } } } },
+        suspensionEntries: { select: { action: true, reason: true, until: true, createdAt: true }, orderBy: { createdAt: "asc" } },
       },
     });
 
@@ -304,6 +305,8 @@ export async function GET(request: NextRequest) {
           role: entry.role,
           at: entry.createdAt,
         })),
+        // Each time whoever runs the site suspended the account or restored it
+        account: (userData.suspensionEntries ?? []).map((entry) => ({ action: entry.action, reason: entry.reason, until: entry.until, at: entry.createdAt })),
       },
       // What happened to the account itself, newest first; the same list Settings shows, without its limit
       securityLog: securityLog.map((event) => ({ kind: event.kind, detail: event.detail, at: event.at })),

@@ -4,7 +4,7 @@
 
 Every table PostgreSQL holds, with what may be in it and what removes it.
 
-[`User`](#user) · [`SecurityEvent`](#securityevent) · [`Invite`](#invite) · [`JoinRequest`](#joinrequest) · [`Server`](#server) · [`Channel`](#channel) · [`Member`](#member) · [`ChannelMember`](#channelmember) · [`VoiceParticipant`](#voiceparticipant) · [`ChannelRead`](#channelread) · [`NotificationSetting`](#notificationsetting) · [`Conversation`](#conversation) · [`ConversationRead`](#conversationread) · [`Attachment`](#attachment) · [`Ban`](#ban) · [`Timeout`](#timeout) · [`AuditEntry`](#auditentry) · [`UserBlock`](#userblock) · [`Report`](#report) · [`RateCounter`](#ratecounter) · [`TwoFactor`](#twofactor) · [`TwoFactorBackupCode`](#twofactorbackupcode) · [`Passkey`](#passkey) · [`WebauthnChallenge`](#webauthnchallenge) · [`E2eeDevice`](#e2eedevice) · [`E2eeKeyPackage`](#e2eekeypackage) · [`E2eeGroup`](#e2eegroup) · [`E2eeGroupMember`](#e2eegroupmember) · [`E2eeCommit`](#e2eecommit) · [`E2eeWelcome`](#e2eewelcome) · [`E2eeMessage`](#e2eemessage) · [`E2eeBlob`](#e2eeblob) · [`E2eePendingJoin`](#e2eependingjoin) · [`E2eeKeyLogEntry`](#e2eekeylogentry) · [`E2eeRecovery`](#e2eerecovery) · [`E2eeRecoveryPasskey`](#e2eerecoverypasskey) · [`E2eeEnrolment`](#e2eeenrolment) · [`WaitlistSignup`](#waitlistsignup) · [`CallerRateCounter`](#callerratecounter) · [`E2eeDirect`](#e2eedirect) · [`E2eeSelfGroup`](#e2eeselfgroup) · [`PushSubscription`](#pushsubscription) · [Enums](#enums)
+[`User`](#user) · [`SuspensionEntry`](#suspensionentry) · [`SuspensionAfterDeletion`](#suspensionafterdeletion) · [`SecurityEvent`](#securityevent) · [`Invite`](#invite) · [`JoinRequest`](#joinrequest) · [`Server`](#server) · [`Channel`](#channel) · [`Member`](#member) · [`ChannelMember`](#channelmember) · [`VoiceParticipant`](#voiceparticipant) · [`ChannelRead`](#channelread) · [`NotificationSetting`](#notificationsetting) · [`Conversation`](#conversation) · [`ConversationRead`](#conversationread) · [`Attachment`](#attachment) · [`Ban`](#ban) · [`Timeout`](#timeout) · [`AuditEntry`](#auditentry) · [`UserBlock`](#userblock) · [`Report`](#report) · [`RateCounter`](#ratecounter) · [`TwoFactor`](#twofactor) · [`TwoFactorBackupCode`](#twofactorbackupcode) · [`Passkey`](#passkey) · [`WebauthnChallenge`](#webauthnchallenge) · [`E2eeDevice`](#e2eedevice) · [`E2eeKeyPackage`](#e2eekeypackage) · [`E2eeGroup`](#e2eegroup) · [`E2eeGroupMember`](#e2eegroupmember) · [`E2eeCommit`](#e2eecommit) · [`E2eeWelcome`](#e2eewelcome) · [`E2eeMessage`](#e2eemessage) · [`E2eeBlob`](#e2eeblob) · [`E2eePendingJoin`](#e2eependingjoin) · [`E2eeKeyLogEntry`](#e2eekeylogentry) · [`E2eeRecovery`](#e2eerecovery) · [`E2eeRecoveryPasskey`](#e2eerecoverypasskey) · [`E2eeEnrolment`](#e2eeenrolment) · [`WaitlistSignup`](#waitlistsignup) · [`CallerRateCounter`](#callerratecounter) · [`E2eeDirect`](#e2eedirect) · [`E2eeSelfGroup`](#e2eeselfgroup) · [`PushSubscription`](#pushsubscription) · [Enums](#enums)
 
 ## User
 
@@ -24,16 +24,57 @@ A person, one row per Clerk account (src/lib/auth.ts).
 | `avatarId` | String? | unique. The profile picture, when the person has set one: a file stored under UPLOADS_DIR by avatarId (a random id the server makes, new at every change, so a browser never shows an old picture under a new one), the type found from its bytes (one of the four inline image types) and its size. The three are set and cleared together. Whoever shares a server or a conversation with the person may read the file (getReadablePicture in src/lib/rbac.ts). It goes with the account: the delete route reads avatarId before the row goes and removes the file after. |
 | `avatarType` | String? |  |
 | `avatarSize` | Int? |  |
+| `suspendedAt` | DateTime? | The suspension the account is under, set and cleared together by scripts/suspend-account.mjs and by nothing in the app: since when (null: not suspended), until when (null: until it is lifted) and why, in words the person reads. One whose end has passed is over by comparison with the clock and may still stand here (src/lib/suspension.ts). The person is refused everywhere but where they read the reason, download their data and delete it; what the account holds is left as it is. |
+| `suspendedUntil` | DateTime? |  |
+| `suspensionReason` | String? |  |
 | `createdAt` | DateTime |  |
 
 Keys and rules:
 
+- index (`suspendedAt`)
 - check `("avatarId" IS NULL AND "avatarType" IS NULL AND "avatarSize" IS NULL) OR ("avatarId" IS NOT NULL AND "avatarType" IS NOT NULL AND "avatarSize" IS NOT NULL AND "avatarType" IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp') AND "avatarSize" > 0 AND "avatarSize" <= 2097152)`
 - unique (`emailHash`) where `"orphanedAt" IS NULL`
 
+## SuspensionEntry
+
+One time an account was suspended or restored by whoever runs the site: what was done, why, until when and when. Written by scripts/suspend-account.mjs in the same transaction as the change to User, and never changed or deleted, so the history is whole when the columns on User say something else. A suspension that ran out writes no entry: `until` says when it did. The person reads their own in the data export. When the account is deleted the entry stays with no link to it (the column is set to null), so a reason names nobody.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | String | primary key |
+| `userId` | String? |  |
+| `action` | SuspensionAction |  |
+| `reason` | String? | Why, as the person reads it; null for a lift |
+| `until` | DateTime? | When the suspension ends by itself; null for one with no end, and for a lift |
+| `createdAt` | DateTime |  |
+
+Relations:
+
+- `userId` points at `User`, set to null when it goes
+
+Keys and rules:
+
+- index (`userId`, `createdAt`)
+
+## SuspensionAfterDeletion
+
+The suspension of an account that was deleted while it was suspended, so that deleting it and signing in again does not end it (src/lib/suspension-after-deletion.ts). Written by the deletion, read for a signed-in person who has no row in User, removed by a lift and by a daily job once it has ended.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| `id` | String | primary key. The id the account had, which the person gives when they object and the lift takes. No row in User has it any more |
+| `clerkIdHash` | String | unique. A keyed hash (HMAC-SHA-256 under a key made from TWO_FACTOR_KEY) of the Clerk user id; the id itself is not kept |
+| `suspendedAt` | DateTime |  |
+| `suspendedUntil` | DateTime | When it ends: the suspension's own end, or 12 months after the deletion for one that had none |
+| `suspensionReason` | String? |  |
+
+Keys and rules:
+
+- index (`suspendedUntil`)
+
 ## SecurityEvent
 
-One thing that happened to a person's own account: a sign-in from a browser the account had not been seen in, a second factor or a passkey added or removed, backup codes made, a session ended, a step-up used. The person reads their own in Settings and in the data export, and nobody else reads them. Each is written where it is seen (src/lib/security-events.ts); Clerk does the signing in and the managing, so what is seen there is seen by comparing with what the last sign-in saw (User.securityState). The row goes with the account, and one older than 12 months is deleted (SECURITY_EVENT_RETENTION_DAYS). `detail` is a short plain line of at most 120 characters (a browser's or a passkey's name, the action a step-up was for, `at-clerk` for a change seen at Clerk), never an address, a token or a code; `browserHash` is the SHA-256 of the id in the browser's own cookie, so the id itself is not kept.
+One thing that happened to a person's own account: a sign-in from a browser the account had not been seen in, a second factor or a passkey added or removed, backup codes made, a session ended, a step-up used, the account suspended or restored by whoever runs the site (scripts/suspend-account.mjs writes those two). The person reads their own in Settings and in the data export, and nobody else reads them. Each is written where it is seen (src/lib/security-events.ts); Clerk does the signing in and the managing, so what is seen there is seen by comparing with what the last sign-in saw (User.securityState). The row goes with the account, and one older than 12 months is deleted (SECURITY_EVENT_RETENTION_DAYS). `detail` is a short plain line of at most 120 characters (a browser's or a passkey's name, the action a step-up was for, `at-clerk` for a change seen at Clerk), never an address, a token or a code; `browserHash` is the SHA-256 of the id in the browser's own cookie, so the id itself is not kept.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -975,6 +1016,7 @@ Keys and rules:
 | `NotificationLevel` | `ALL`, `MENTIONS`, `MUTED` | How much of a channel or a server a member wants to hear (see NotificationSetting). |
 | `ChannelKind` | `TEXT`, `VOICE` | What a channel is for: TEXT holds messages, VOICE is a room people talk in (see src/lib/voice/). |
 | `ModerationAction` | `KICK`, `BAN`, `UNBAN`, `TIMEOUT`, `TIMEOUT_LIFTED`, `MESSAGE_DELETE`, `INVITE_REGENERATED`, `TRANSFER`, `ROLE_CHANGE`, `PIN`, `UNPIN`, `CHANNEL_ACCESS` (Who may read a channel changed: it was made private or public, or its list of readers was set (see the channel route)), `E2EE_SWITCH` (The owner switched the server to end-to-end encryption and its names were sealed (see src/lib/legacy-cutover.ts)), `LEGACY_PURGE` (The owner had the server's readable messages and files from before the encryption deleted. Nothing writes this any more; old entries of the log hold it), `E2EE_RESTART` (The owner closed a broken encrypted group so that a new one can open in its place) | What an owner or a moderator did to a member or a message; the audit log (AuditEntry) holds one entry per action. |
-| `SecurityEventKind` | `SIGN_IN_NEW_BROWSER`, `SECOND_FACTOR_ADDED`, `SECOND_FACTOR_REMOVED`, `PASSKEY_ADDED`, `PASSKEY_REMOVED`, `BACKUP_CODES_REGENERATED`, `BACKUP_CODE_USED`, `SECOND_FACTOR_LOCKED`, `SESSION_ENDED`, `STEP_UP_USED` | What happened to a person's own account that they would want to know about (see SecurityEvent). |
+| `SecurityEventKind` | `SIGN_IN_NEW_BROWSER`, `SECOND_FACTOR_ADDED`, `SECOND_FACTOR_REMOVED`, `PASSKEY_ADDED`, `PASSKEY_REMOVED`, `BACKUP_CODES_REGENERATED`, `BACKUP_CODE_USED`, `SECOND_FACTOR_LOCKED`, `SESSION_ENDED`, `STEP_UP_USED`, `ACCOUNT_SUSPENDED`, `ACCOUNT_RESTORED` | What happened to a person's own account that they would want to know about (see SecurityEvent). |
+| `SuspensionAction` | `SUSPENDED`, `LIFTED` | What whoever runs the site did to an account (see SuspensionEntry). |
 | `JoinRequestStatus` | `PENDING`, `REFUSED` | Where a person who came through an invite of a server that needs approval stands (see JoinRequest). |
 | `ReportReason` | `SPAM`, `HARASSMENT`, `HATE`, `THREATS`, `ILLEGAL`, `OTHER` | Why a person reported a message or another person: a short list the reporter picks from. |

@@ -169,6 +169,47 @@ describe("a tester taken off the list", () => {
   });
 });
 
+describe("a person whose account is suspended", () => {
+  const suspend = (columns: Record<string, unknown> = {}) => {
+    vi.stubEnv("BETA_CLOSED", "");
+    Object.assign(db.users.find((u) => u.id === "alice")!, { suspendedAt: new Date(), suspendedUntil: null, suspensionReason: "Spam", ...columns });
+  };
+
+  it("exports their data, the suspension and its reason included, and is refused the rest", async () => {
+    await enrol();
+    const entry = { action: "SUSPENDED", reason: "Spam", until: null, createdAt: new Date() };
+    suspend({ suspensionEntries: [entry] });
+    const exported = await call(EXPORT, "GET");
+    expect(exported.status, JSON.stringify(exported.body)).toBe(200);
+    expect(exported.body.attachments.map((f: { id: string }) => f.id)).toEqual([FILE]);
+    expect(exported.body.moderation.account).toEqual([{ action: "SUSPENDED", reason: "Spam", until: null, at: entry.createdAt.toISOString() }]);
+    expect(await call(TERMS, "POST", {})).toEqual({ status: 403, body: { error: "account_suspended" } });
+  });
+
+  it("who comes back in a new session shows the second factor and then has their data", async () => {
+    const secret = await enrol();
+    suspend();
+    vi.setSystemTime(new Date("2026-12-22T10:00:00Z"));
+    session.sid = "sess_2";
+    session.jar = {};
+    expect((await call(EXPORT, "GET")).body).toEqual({ error: "second_factor_required", step: "verify" });
+    expect((await call(VERIFY, "POST", { method: "code", code: codeFor(secret) })).status).toBe(200);
+    expect((await call(EXPORT, "GET")).status).toBe(200);
+  });
+
+  it.each([
+    ["their data here", DELETE_DATA, 0],
+    ["their data and the shared sign-in", DELETE_SIGN_IN, 1],
+  ] as const)("deletes %s", async (_what, handler, signInsDeleted) => {
+    await enrol();
+    suspend();
+    const deleted = await call(handler, "DELETE");
+    expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
+    expect(db.users.map((u) => u.id)).toEqual(["bob"]);
+    expect(deleteClerkUser).toHaveBeenCalledTimes(signInsDeleted);
+  });
+});
+
 describe("a stranger with no account", () => {
   it("is turned away from the export, both deletions and the second factor", async () => {
     session.userId = "mallory";

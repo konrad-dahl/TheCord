@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { suspendedWhere } from "@/lib/suspension";
 import { NOTICE_TEXT, type NoticeLanguage } from "@/lib/content-free-notice";
 import { isNotificationLevel } from "@/lib/notification-levels";
 import { sendPush, vapidConfig } from "./webpush";
@@ -69,7 +70,8 @@ export function announceToClosedBrowsers(a: Announcement): void {
   const job = (async () => {
     const people = await recipients(a);
     if (people.length === 0) return;
-    const subscriptions = await prisma.pushSubscription.findMany({ where: { userId: { in: people } } });
+    // A suspended person keeps their subscription and is sent nothing until the suspension is over
+    const subscriptions = await prisma.pushSubscription.findMany({ where: { userId: { in: people }, NOT: { user: suspendedWhere() } } });
     const gone: string[] = [];
     await Promise.all(
       subscriptions.map(async (s) => {

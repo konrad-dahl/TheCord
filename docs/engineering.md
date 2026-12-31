@@ -40,6 +40,7 @@ What a person can do, and the rules they meet. How each works is in [architectur
 - **Member management.** The owner promotes and demotes; owners and moderators remove, time out (a minute up to a week) and ban on one ladder, each with its entry in the moderation log, which they read in the server's settings beside the ban list.
 - **Leaving and handing over.** A guest or a moderator leaves from the server's header. The owner hands the server to another member first. An account that owns a server with other members is not deleted until each is handed over or deleted.
 - **Blocking and reports.** Block a person from a message, their row or a conversation; take it back there or in Settings. Report a person with one of six reasons and a line of up to 300 characters; a single message has no report button. A server's owner and moderators handle its reports on a page of their own, and a report about the owner also reaches the person who runs the site.
+- **Suspending an account.** Whoever runs the site suspends an account that breaks the terms, and lifts it, with a script ([the manual](suspending-an-account.md)). The person reads why, and keeps the way to their data.
 - **Try the rules yourself.** The "Show blocked actions" switch shows the buttons your role lacks, and the server refuses them.
 
 **Around it.**
@@ -124,7 +125,7 @@ The settings the app reads from its environment, and when each one is needed. Th
    SELECT count(*) FROM "User" WHERE split_part("email", '.', 5) <> '<id>';   -- has to be 0: an address nobody can open stops its person's sign-in
    ```
 
-4. Remove `TWO_FACTOR_KEY_PREVIOUS` and restart. The apps counted in step 3 stop working, and so do unused backup codes made before the change: only their hashes are kept, so they cannot be moved to the new key. Somebody who has nothing else (no passkey, no newer codes) cannot pass the second step after this, so leave the old key listed for as long as the count is not zero.
+4. Remove `TWO_FACTOR_KEY_PREVIOUS` and restart. The apps counted in step 3 stop working, and so do unused backup codes made before the change: only their hashes are kept, so they cannot be moved to the new key. Somebody who has nothing else (no passkey, no newer codes) cannot pass the second step after this, so leave the old key listed for as long as the count is not zero. The suspensions of deleted accounts that were kept before the change (`SuspensionAfterDeletion`) are not recognised after this either.
 
 If the old key has leaked, whoever holds it can sign a proof for as long as it is listed. Leaving it out ends that at once, at the price described in step 4.
 

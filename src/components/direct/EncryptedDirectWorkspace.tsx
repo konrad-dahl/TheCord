@@ -666,7 +666,10 @@ function ConversationPane({
     <>
       <div className={contact?.status === "changed" || showSafety ? "direct-sealed-top direct-sealed-top-room" : "direct-sealed-top"}>
         <p className="direct-sealed-note">
-          <Icon name="lock" size={14} /> {t.direct.sealedNote}
+          <span className="direct-sealed-words">
+            <Icon name="lock" size={14} />
+            <span>{t.direct.sealedNote}</span>
+          </span>
           {contact && contact.status !== "changed" && (
             <button type="button" className="btn btn-ghost btn-sm direct-safety-toggle" aria-expanded={showSafety} onClick={() => setShowSafety((open) => !open)}>
               {t.direct.safetyButton}

@@ -5440,6 +5440,20 @@ input[type="search"].emoji-picker-search {
   color: var(--color-text-tertiary);
 }
 
+// The padlock and its sentence are one thing in the row: on a phone the button beside them goes under, and the padlock stays on the
+// sentence's first line
+.direct-sealed-words {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  min-width: 0;
+
+  > svg {
+    flex-shrink: 0;
+    margin-top: calc((1lh - 14px) / 2);
+  }
+}
+
 .direct-sealed-state,
 .direct-identity {
   margin: 0;

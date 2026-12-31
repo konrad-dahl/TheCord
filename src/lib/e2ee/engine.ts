@@ -1330,10 +1330,11 @@ export class E2eeEngine {
     let missing: string[] = [];
     let most = Number.MAX_SAFE_INTEGER;
     let tried = 0;
-    const keys = await this.entering(s, groupId, userId);
     const build = async () => {
       added = [];
       missing = [];
+      // At every try: another commit won the epoch when this runs again, and it can have been this person's removal
+      const keys = await this.entering(s, groupId, userId);
       const inGroup = new Set((await api.group(groupId)).devices.map((d) => d.deviceId));
       const certificates = await this.certifiedDevices(userId, keys, await api.userDevices(userId));
       if (deviceIds) {
@@ -2510,6 +2511,17 @@ export class E2eeEngine {
 
   // ---- catching up ----
 
+  /** Whether everybody whose devices a commit adds may still be added, by what this device knows now: it can have been made long ago. */
+  private async stillLetIn(s: Session, groupId: string, commit: CommitBody): Promise<boolean> {
+    try {
+      for (const userId of new Set(commit.adds.flatMap((a) => s.meta.verified[a.deviceId]?.userId ?? []))) await this.entering(s, groupId, userId);
+      return true;
+    } catch (error) {
+      if (error instanceof NotApprovedError || error instanceof KeyChangedError || error instanceof IdentityError || error instanceof SetupRequiredError) return false;
+      throw error;
+    }
+  }
+
   /** Settles a commit this device sent and did not see the end of. */
   private async reconcile(s: Session, groupId: string) {
     const gm = this.group(s, groupId);
@@ -2520,6 +2532,8 @@ export class E2eeEngine {
     let mine: boolean;
     if (stored) {
       mine = equalBytes(fromB64u(stored.commit), fromB64u(pending.commit));
+    } else if (!(await this.stillLetIn(s, groupId, pending))) {
+      mine = false;
     } else {
       try {
         mine = (await this.deps.api.postCommit(groupId, pending)).ok;

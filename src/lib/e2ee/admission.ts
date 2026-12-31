@@ -6,6 +6,7 @@
  *  - A person enters only on a decision: an owner or a moderator pressed approve for exactly that identity key, on this device, or
  *    on another one that said so in an `admit` message of the group (dm-protocol.ts), signed with that person's identity.
  *  - Everything here is kept by group. A decision for one group is none for another, not for the one that takes its place either.
+ *  - A decision is looked at again at every try to make the commit that carries it out: the group may have moved on in between.
  *  - Somebody who is in enters with further devices on the word of their own signed device list, for as long as this device's own tree
  *    has them in the group with the same identity key. Whoever has no device left in it needs a new decision, whoever took the last
  *    one out.

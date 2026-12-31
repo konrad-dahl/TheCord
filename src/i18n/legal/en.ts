@@ -121,6 +121,7 @@ export const privacy: LegalDoc = {
         [
           "**Membership:** which accounts are in which servers and conversations, with their roles, and when they joined.",
           "**Names and pictures:** your name, the names of a server and its channels until the owner's device has encrypted them, server descriptions, channel topics, which channels are private and who may read them, profile pictures and server icons. They are not encrypted.",
+          "**Your email address:** it is encrypted in the database, so a copy of the database does not show it. The key is on the server, which has to be able to write to you and to show you your own address. That is why we can reach it.",
           "**Presence and typing:** whether you are online, idle or typing, while you are connected. Only in memory.",
           "**Read markers:** that one of your devices told the others that you had read something, and when. Where it was and how far you read is encrypted.",
           "**Timing and size:** that an encrypted message or file of some size arrived in some group at some time, that your devices fetched it, and how far each of them has come. The request comes from your signed-in account, so the server sees who sends at the moment it happens, even though it does not keep the sender with the message. For a file it keeps the account that uploaded it.",

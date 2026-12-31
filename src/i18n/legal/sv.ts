@@ -121,6 +121,7 @@ export const privacy: LegalDoc = {
         [
           "**Medlemskap:** vilka konton som är med i vilka servrar och konversationer, med sina roller, och när de gick med.",
           "**Namn och bilder:** ditt namn, namnen på en server och dess kanaler tills ägarens enhet har krypterat dem, serverbeskrivningar, kanalämnen, vilka kanaler som är privata och vem som får läsa dem, profilbilder och serverikoner. De är inte krypterade.",
+          "**Din e-postadress:** den ligger krypterad i databasen, så en kopia av databasen visar den inte. Nyckeln finns på servern, som måste kunna skriva till dig och visa adressen för dig själv. Därför kommer vi åt den.",
           "**Närvaro och skrivning:** om du är online, inaktiv eller skriver, medan du är ansluten. Bara i minnet.",
           "**Läsmarkörer:** att en av dina enheter talade om för de andra att du hade läst något, och när. Var det var och hur långt du läste är krypterat.",
           "**Tid och storlek:** att ett krypterat meddelande eller en fil av en viss storlek kom in i en viss grupp vid en viss tid, att dina enheter hämtade det och hur långt var och en av dem har kommit. Anropet kommer från ditt inloggade konto, så servern ser vem som skickar i det ögonblick det sker, även om den inte sparar avsändaren med meddelandet. För en fil sparar den kontot som laddade upp den.",

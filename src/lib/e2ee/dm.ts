@@ -1,5 +1,5 @@
 import type { E2eeApi } from "./api";
-import { bare, fromB64u, parseKept, text, toB64u, utf8 } from "./bytes";
+import { bare, fromB64u, parseKept, toB64u, utf8 } from "./bytes";
 import {
   cleanName,
   cleanText,

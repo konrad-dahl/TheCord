@@ -1,5 +1,5 @@
 import { ApiError, type E2eeApi, type Restarted } from "./api";
-import { bare, fromB64u, parseKept, text, toB64u, utf8 } from "./bytes";
+import { bare, fromB64u, parseKept, toB64u, utf8 } from "./bytes";
 import type { DirectMessages, FileTransport } from "./dm";
 import {
   cleanName,

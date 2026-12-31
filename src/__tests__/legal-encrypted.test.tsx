@@ -334,9 +334,12 @@ describe("the claims of the audit", () => {
     }
   });
 
-  it("keeps the export's claim about messages in servers the person left, which the export does cover", () => {
-    expect(text(dictionary.en.privacy)).toContain("also those in servers you have left or been removed or banned from");
-    expect(src("src/app/api/user/export/route.ts")).toMatch(/where: \{ authorId: user\.id \}/);
+  it("promises no message in the export, which reads none: the server has nothing readable to put there", () => {
+    expect(text(encryptedTexts.en.privacy)).toContain("It cannot hold what the server cannot read.");
+    expect(text(encryptedTexts.sv.privacy)).toContain("Den kan inte innehålla det servern inte kan läsa.");
+    for (const doc of [dictionary.en.privacy, encryptedTexts.en.privacy]) expect(text(doc)).not.toMatch(/every message you have written/);
+    for (const doc of [dictionary.sv.privacy, encryptedTexts.sv.privacy]) expect(text(doc)).not.toMatch(/varje meddelande du har skrivit/);
+    expect(src("src/app/api/user/export/route.ts")).not.toMatch(/authorId|prisma\.(message|directMessage|reaction)\b/);
   });
 
   it("keeps the presence and typing claim true: no code writes them to the database", () => {

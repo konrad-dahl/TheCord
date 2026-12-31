@@ -188,11 +188,11 @@ describe("direct messages in the texts", () => {
 
   it("say what the export holds and what deleting the account does with them", () => {
     const en = text({ ...dictionary.en.privacy, sections: [section(dictionary.en.privacy, "Export and deletion")] });
-    expect(en).toContain("the display name of the other person; it holds nothing the other person wrote");
+    expect(en).toContain("The file holds no messages and no reactions.");
     expect(en).toContain("Your direct messages stay in the other person's conversation");
     expect(en).toContain("Deleted user");
     const sv = text({ ...dictionary.sv.privacy, sections: [section(dictionary.sv.privacy, "Exportera och radera")] });
-    expect(sv).toContain("den andra personens visningsnamn; den innehåller inget som den andra personen har skrivit");
+    expect(sv).toContain("Filen innehåller inga meddelanden och inga reaktioner.");
     expect(sv).toContain("Dina direktmeddelanden ligger kvar i den andra personens konversation");
     expect(sv).toContain("Raderad användare");
   });

@@ -111,6 +111,8 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
   // Each join (and each leave) starts a new attempt; an answer that arrives for an older one is dropped
   const attempt = useRef(0);
   const room = useRef<string | null>(null);
+  // From a join's start until the server has answered it
+  const asking = useRef(false);
   const retry = useRef<{ timer: ReturnType<typeof setTimeout> | null; tries: number }>({ timer: null, tries: 0 });
   const latest = useRef({ dispatch, createTransport, serverId, encryption });
   useEffect(() => {
@@ -186,6 +188,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
       const make = latest.current.createTransport;
       const mine = ++attempt.current;
       room.current = target;
+      asking.current = true;
       setChannelId(target);
       setProblem(null);
       if (!make) {
@@ -263,6 +266,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
         return fail({ kind: "failed", message: "Failed to join the voice channel" });
       }
       if (attempt.current !== mine) return;
+      asking.current = false;
 
       latest.current.dispatch({ type: "voice.joined", participant: answer.participant });
       const next = latest.current.createTransport!({
@@ -387,6 +391,9 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
       if (event.type === "voice.moved" && event.userId === userId) {
         void joinRef.current(event.channelId);
       } else if (event.type === "voice.left" && event.userId === userId && event.channelId === target) {
+        // Told while a join is being asked for, it is the end of the person's last connection (a crash, a lost network), which the media
+        // server notices late. Somebody taken out in that moment has no place in the room, and the media server removes them.
+        if (asking.current) return;
         // The server took the person out (kicked, timed out, the connection was reported ended): let go of the media too
         attempt.current += 1;
         room.current = null;

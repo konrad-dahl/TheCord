@@ -231,7 +231,7 @@ export default function VoicePanel({ serverId, channel, channels, voice, members
               <Icon name={self?.deafened ? "headphones-off" : "headphones"} />
               <span>{self?.deafened ? t.voice.undeafen : t.voice.deafen}</span>
             </button>
-            <button type="button" className="btn btn-danger-quiet voice-leave" onClick={connection.leave}>
+            <button type="button" className="btn btn-ghost btn-danger-quiet voice-leave" onClick={connection.leave}>
               <Icon name="log-out" />
               <span>{t.voice.leave}</span>
             </button>

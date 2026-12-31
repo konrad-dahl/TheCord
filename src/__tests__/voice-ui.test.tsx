@@ -204,6 +204,8 @@ describe("voice in the browser", () => {
       expect(buttonByText("Mute")).toBeTruthy();
       expect(buttonByText("Deafen")).toBeTruthy();
       expect(buttonByText("Leave voice")).toBeTruthy();
+      // Red words are for a button with no fill: on the amber one they cannot be read
+      expect(buttonByText("Leave voice")!.classList.contains("btn-ghost")).toBe(true);
       expect(buttonByText("Join voice")).toBeUndefined();
       // The person is in the list at once, with "you" beside the name
       expect(container.querySelector(".voice-room")!.textContent).toContain("Mona (you)");
@@ -496,6 +498,26 @@ describe("voice in the browser", () => {
       expect(seen.connection).toMatchObject({ channelId: null, status: "idle" });
       // The server already knows: nothing is sent back
       expect(sent("DELETE")).toHaveLength(0);
+    });
+
+    it("stays in the call being joined when the end of the person's last connection is told late", async () => {
+      await mount();
+      const answers = fetch;
+      let letIn = () => {};
+      const asked = new Promise<void>((resolve) => (letIn = resolve));
+      vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+        const answer = await answers(path, init);
+        if (init?.method === "POST") await asked;
+        return answer;
+      });
+      await join();
+      expect(sent("POST")).toHaveLength(1);
+      await act(async () => seen.connection.onServerEvent({ type: "voice.left", userId: "me", channelId: "lounge" }));
+      await act(async () => letIn());
+      expect(seen.connection).toMatchObject({ channelId: "lounge", status: "connected" });
+      // Once in, the same word is about this call
+      await act(async () => seen.connection.onServerEvent({ type: "voice.left", userId: "me", channelId: "lounge" }));
+      expect(seen.connection).toMatchObject({ channelId: null, status: "idle" });
     });
 
     it("does not leave for someone else's leaving, or for another room's", async () => {

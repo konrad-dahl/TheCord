@@ -55,6 +55,8 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- Somebody who comes back to a call right after their connection was cut stays in it. Before, the late word that the old connection had ended could take them out of the new one, while the others still saw them in the room.
+- The button that leaves a call can be read: its red words stand on the page's own background and no longer on amber. The ring round whoever speaks keeps clear of the name in the list of channels.
 - On a phone, somebody who opens the messages for the first time is taken to the recovery key. Before, the list of conversations lay over it.
 - A new device that was slow to register after its approval is added to the conversations as soon as it is ready. Before, it could stay outside them until the messages were opened again on a device already in use.
 - The sections of a server's settings and of the page on how the chat's code is checked have space between them. Before, their frames touched.

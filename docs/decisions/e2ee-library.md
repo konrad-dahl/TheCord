@@ -2,6 +2,8 @@
 
 Status: built and live in production, where `E2EE_ENABLED=true`; with the switch unset the package stays shut. Card #1122 (the browser half of #1070, which the server half of the same work, the `/api/e2ee` routes, preceded).
 
+*Note, 31 December 2026:* the readable messages from before the encryption are gone from the code. With the switch unset the package still stays shut, and an instance then has no messages at all, where this page says that nothing a person can see changes ([what was deleted](../security/legacy-purge.md)).
+
 ## Decision
 
 | | |

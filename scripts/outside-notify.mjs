@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Sends what scripts/outside-check.mjs decided to say, over the phone path of docs/outside-watch.md: a push to a long, secret
-// topic on ntfy.sh, which SFG's phone subscribes to, and which does not touch the VPS. The topic is the repository secret
-// OUTSIDE_NTFY_TOPIC (the same topic the outside node's outside-watch-notify uses); it is never printed.
+// Sends what scripts/outside-check.mjs decided to say, over a path that does not touch the server: a push to a long, secret
+// topic on ntfy.sh, which the owner's phone subscribes to. The topic is the repository secret
+// OUTSIDE_NTFY_TOPIC (the same topic the outside node uses); it is never printed.
 //   node scripts/outside-notify.mjs result.json
 // NTFY_URL replaces https://ntfy.sh (a test's stand-in listener). Exit 0 when everything that had to be said was sent or nothing had
 // to be; 1 when something had to be said and could not be (no topic, or the push failed twice).

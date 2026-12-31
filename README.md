@@ -42,7 +42,7 @@ Encryption hides what you say. It does not hide everything, and some of it is st
 
 - **A call is closed to us and open to the whole server.** Our voice server passes on sound it cannot hear. The keys belong to everybody in the server, so a member who got hold of a call's packets could open them without having joined.
 - **There are no private channels yet.** While the encryption is on, none can be made or written in, and there are no calls in one: whatever is said in a server reaches everybody in it.
-- **Older messages can still be readable.** What was written before the encryption was switched on stays readable to the server until that group's owner [clears it](docs/security/legacy-purge.md).
+- **Older messages are deleted, their last backup is not yet.** What was written before the encryption could be read by the server. It was deleted by 25 December 2026, and [the last backup that holds any of it](docs/security/legacy-purge.md) runs out on 8 January 2027.
 - **The server knows who and when.** It sees which groups exist, who is in them, who is in a call, when something is sent and roughly how big it is. [The full list](docs/security/server-visible-data.md) is public.
 - **A web page has a limit.** Whoever controls a web server could try to send altered code to a visitor. The checks above exist to make that visible, and [this page](docs/security/web-client-limit.md) says honestly how far they reach.
 - **Whoever runs the server can lie about who somebody is.** So an owner or a moderator lets each person in by comparing twenty digits with them. Skip the comparison and you trust our word for the name. [What a hostile server could still do](docs/security/threat-model.md#what-a-hostile-server-can-still-do-with-the-published-code) is written down.

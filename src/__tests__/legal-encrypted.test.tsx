@@ -77,9 +77,9 @@ describe("the encrypted texts", () => {
     for (const lang of langs) expect(text(encryptedTexts[lang].privacy), lang).toContain("90");
     expect(text(encryptedTexts.en.privacy)).toMatch(/commitment/i);
     expect(text(encryptedTexts.sv.privacy)).toMatch(/åtagande/i);
-    // No screen sends a signed copy, so the report page says what the two report buttons send
-    expect(text(encryptedTexts.en.report)).toContain("A report made with the flag also names the message, and we keep a copy of its text.");
-    expect(text(encryptedTexts.sv.report)).toContain("En rapport som görs med flaggan anger också meddelandet, och vi sparar en kopia av texten.");
+    // No screen sends a message with a report, so the report page speaks of none
+    expect(text(encryptedTexts.en.report)).not.toMatch(/made with the flag|flagged message|copy of its text/i);
+    expect(text(encryptedTexts.sv.report)).not.toMatch(/flaggan|flaggat meddelande|kopia av texten/i);
     for (const lang of langs) expect(text(encryptedTexts[lang].report), lang).not.toMatch(/signed it|signerade|commitment|åtagande|90/i);
   });
 

@@ -2,6 +2,8 @@
 
 Status: built and live in production, where `E2EE_ENABLED=true` and `CHAT_ORIGIN` are set; with either unset the chat origin is off. Card #1073, step 19 of the audit plan (section 2.2.1, measures 1 to 3). Written before the code, and kept in step with it. Item 2 below and the paragraphs "How the session crosses" and "How the second factor crosses" were rewritten by card #1294 after the first live try (see there). Items 3 and 4 and the notes on the chat pages were rewritten by card #1312 (step D of #1285), when the origin began to serve the fixed shell ("The chat client's static build" and "The chat client app" below).
 
+*Note, 31 December 2026:* the readable messages from before the encryption are gone from the code, and with them two things this page names. `NotificationBridge` is removed, and the frame draws `MutedServersMove` in its place. The settings answer still carries `backupWindowDays`, for a browser that holds an older build; the encryption panel no longer reads it. The privacy policy has said that messages are end-to-end encrypted since the switch was turned on ([what was deleted](../security/legacy-purge.md)).
+
 ## The problem
 
 Any script that runs in the origin that holds the key store can read decrypted messages and call the unlock functions. Clerk's loader and its widgets are third-party JavaScript, and the main origin loads them for a request with a session and on the sign-in and invite pages (`ClerkProvider` in `src/site/AppShell.tsx`, `src/site/clerk-scope.ts`). So Clerk is inside the trusted computing base of the end-to-end encrypted client unless the client runs somewhere Clerk's script does not.

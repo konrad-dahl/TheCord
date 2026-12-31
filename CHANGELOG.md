@@ -4,10 +4,12 @@ All notable changes to TheCord are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-How each part works is in [the architecture](docs/architecture.md), its rules and limits in [the engineering notes](docs/engineering.md), and what it stores in [privacy and data](docs/privacy-and-data.md). This list only says what changed. Everything about end-to-end encryption sits behind `E2EE_ENABLED`.
+How each part works is in [the architecture](docs/architecture.md), its rules and limits in [the engineering notes](docs/engineering.md), and what it stores in [privacy and data](docs/privacy-and-data.md). This list only says what changed. Everything about end-to-end encryption sits behind `E2EE_ENABLED`, and without it there are no messages.
 
 ### Security
 
+- The server can no longer store a readable message or file. The routes, the screens and the server-side search that did are gone from the code, and with them the switch and the deletion an owner made by hand for a server with older messages. Those messages were deleted by 25 December 2026, and the last backup that holds any runs out on 8 January 2027 ([the record](docs/security/legacy-purge.md)).
+- A file on a message is served only as ciphertext to save, never drawn from its address, and the server stores no name or type for it.
 - An owner or a moderator now lets each person into a server's encrypted group with one press, on their own device, for the identity shown on the screen, which the two can compare. Before, the server's word that somebody was a member was enough. The decision is signed and counts in that one group. The device of an owner or a moderator who let the decider in carries it out as well. A moderator's device only found the owner there, so it asks its person once to compare the owner's digits and confirm them; until then the moderator is asked about each person. An approval stops counting when whoever gave it is an owner or a moderator no more, has left the group, or has a new identity. A member's further device needs no press where the member was let in, for as long as they are in the group. Whoever has no device left in it needs a new one: somebody who left, was removed or was banned, and somebody who restored their identity on a new device after their only one was taken out. Everybody who is in stays in with this update. A browser that has not taken this version still goes by the server's word ([what a hostile server can still do](docs/security/threat-model.md#what-a-hostile-server-can-still-do-with-the-published-code)).
 - After a restart of the encryption nobody comes along by themselves. Whoever sets up the new group is shown the people their device knows from the old one, with their identities, and lets in each of them, after comparing the digits as with anybody new.
 - What a device knows of a server stays, whatever the server says: that the group is gone, or a member list that leaves people out, no longer makes somebody the server put there pass for a member. The same holds for an owner who is still alone in their server, and for a server made in this browser. Nobody new is let into a group that holds somebody the device does not know.
@@ -65,7 +67,6 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - An encrypted message shows the server's time, not the clock of the sender's device.
 - A device is let into a new encrypted group even when many old welcomes it can no longer use are waiting.
 - Deleting the shared sign-in removes the data here first and the sign-in last, so a failure never leaves data that no sign-in reaches. When only the sign-in is left, the page says so.
-- A request with no session to a closed plaintext route is answered 401, not 409.
 - `/api/health` answers down when the database does not answer.
 - The chat client's hashed files and the other public files are no longer sent with `max-age=0`, `X-Powered-By` is no longer sent, and there is a robots file.
 - Every page starts with a link that skips to its content, and a screen reader reads out a message that arrives in the open chat.
@@ -91,11 +92,17 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 ### Changed
 
 - The start page and the About page say that messages and files are end-to-end encrypted, and link to what that covers.
+- **For a deployment:** without `E2EE_ENABLED=true` there are no messages, direct messages or files, and the chat says that the encryption is switched off. The demo data holds no messages.
+- The tables that held readable messages are out of the schema and still in the database, empty and unused, until the next release drops them. A migration gives two columns of the file table fixed defaults.
+- The data export holds no messages, reactions or mentions, since the server has none it can read, and lists a file by its size, time and place.
+- The settings of a server say whether its names are sealed, and hold nothing to switch or delete.
 - Who is speaking is worked out on each device in the call and told to nobody, so people who are not in a call no longer see who speaks in it.
+- The privacy policy applies from 31 December 2026. It says that the readable messages from before the encryption are deleted, and when their last backup runs out.
+- The page on how the chat's code is checked says how often the outside check really runs: the server asks GitHub for it twice an hour, a second computer looks every five minutes, and if the server stops asking, GitHub's own schedule starts it hours apart ([build verification](docs/build-verification.md#the-outside-check)).
 - There are no calls in private channels, and no calls where the encryption is off.
 - The texts no longer promise what the encrypted service does not have: private channels, a report button on an encrypted message, or published test vectors for the hybrid key agreement.
 - The privacy policy of the encrypted service applies from 30 December 2026: it says that calls are end-to-end encrypted, and what the server still sees of them. Nobody is asked to accept the terms again.
-- A server made on the encrypted service has its name and its channel's name sealed the first time its owner opens it, with nothing to press. So has an older server that holds no earlier messages, and the settings offer neither a switch. A server with earlier messages is switched by its owner as before.
+- A server made on the encrypted service has its name and its channel's name sealed the first time its owner opens it, with nothing to press. So has an older server.
 - The legal pages of the encrypted service apply from 29 December 2026, and every account is asked to accept the terms again. They now say that somebody under 18 needs a parent's or guardian's agreement, warn against sending pictures of child abuse, and are more exact about files, old direct messages, mail to the contact address and signing in with Google.
 - A contribution now gives the maintainer the right to change it, sublicense it and distribute it under other terms, and the pull request template asks for that to be accepted ([contributing](CONTRIBUTING.md#contributions-and-licensing)).
 - A release is built twice, signed and recorded in the public log before the server is asked to run it ([build verification](docs/build-verification.md)).
@@ -111,7 +118,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - End-to-end encrypted channel and direct messages, files, replies, reactions, edits and mentions, built on MLS, with search and unread worked out on the device ([design](docs/security/design.md)).
 - A device identity for every person, safety numbers, a recovery key that can be unlocked by passkey, adding a device through an old one, and the history handed to a new device on approval.
 - Private channels as their own encrypted groups, in the server and the engine; the chat pages do not use them yet. No role reads a private channel by rank once encryption is on.
-- A per-server switch to encryption with sealed server and channel names under a key that is replaced when a member leaves, a freeze of the readable history and a purge of it ([the cut-over](docs/security/legacy-purge.md)).
+- Sealed server and channel names, under a key that only the members' devices hold and that is replaced when a member leaves ([how](docs/security/design.md#the-names-of-a-server-and-its-channels)).
 - Reports of encrypted direct messages with verifiable evidence, content-free Web Push to a closed browser, and legal texts for the encrypted service with a notice-and-action page.
 - A server's owner can restart a broken encrypted group: the old group is closed, a new one takes its place, history on a device stays, and the dialog says what is lost ([the rules](docs/architecture.md#restarting-a-broken-group)).
 - A chat origin without third-party scripts, a signed and reproducible build recorded in a public log, a service worker that pins it, an outside check, a server stop when the files differ, and members' clients comparing builds ([build verification](docs/build-verification.md)).
@@ -122,8 +129,8 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - A security log each person can read and export, with mail about changes to their sign-in.
 - A closed beta switched by `BETA_CLOSED`, with a newsletter sign-up.
 - Voice channels with end-to-end encrypted calls on a self-hosted LiveKit server, with moderation of who speaks.
-- Direct messages between people who share a server, with browser notifications.
-- Text channels, private channels, replies, reactions, formatting, pins, links to a message, search, drafts, unread counts and mentions.
+- Direct messages between people who share a server.
+- Text channels, private channels, replies, reactions, formatting, links to a message, search, drafts, unread counts and mentions.
 - Online, idle and typing indicators.
 - Notification settings per server and channel, kept on the account.
 - Images and files on messages (a deploy needs the uploads volume), profile pictures, server icons, descriptions and channel topics, with storage limits.
@@ -149,7 +156,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - The server deletes encrypted messages once every device has fetched them and they are 30 days old.
 - A person's own messages stand in the same column as everyone else's.
 - The image build needs no database URL.
-- The data export holds every message the person wrote and the data added by the features above.
+- The data export holds the data added by the features above.
 
 ### Fixed
 

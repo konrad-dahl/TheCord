@@ -1,23 +1,23 @@
 name: Outside check
 
-# Looks at what https://chat.thecord.konradsystems.se really serves, from GitHub's machines and not from the server, every few
-# minutes, and compares it with a build the owner signed (the key is the one in this repository's README, never the one the origin
-# publishes) and that Sigstore's public Rekor log holds. A difference, an old signed build served again, a missing or stale
+# Looks at what https://chat.thecord.konradsystems.se really serves, from GitHub's machines and not from the server, and
+# compares it with a build the owner signed (the key is the one in this repository's README, never the one the origin publishes) and that Sigstore's public Rekor log holds. A difference, an old signed build served again, a missing or stale
 # signature, or a build that stays unsigned past the limit in scripts/lib/outside-limits.json fails this run and rings the phone
 # once; the phone is told again when it is over. GitHub, Rekor or the network being down is not a difference: the run ends green
 # with a warning ("could not verify") and rings nothing, and only when twelve in a row could not look does it end red and send one
 # quiet note, so a bad hour at GitHub is not a mail every five minutes. docs/build-verification.md ("The outside check").
 #
-# The phone path is the one in docs/outside-watch.md: a push to a secret topic on ntfy.sh, which does not touch the server. The topic
-# is the repository secret OUTSIDE_NTFY_TOPIC. A watcher that has stopped running cannot say so itself:
-# scripts/outside-check-heartbeat.sh runs on the outside node and does.
+# The phone is reached by a push to a secret topic on ntfy.sh, which does not touch the server. The topic
+# is the repository secret OUTSIDE_NTFY_TOPIC. A watcher that has stopped running cannot say so itself.
+# scripts/outside-check-heartbeat.sh can say it from another machine, but it has no timer anywhere, so nothing rings when
+# this goes quiet.
 #
 # Nothing here writes to the repository or the server. The only state is a small cache entry (which incident is open, when a new
 # unsigned build was first seen).
 on:
   schedule:
     # Every five minutes (GitHub's shortest), offset from the top of the hour where its queue is longest. GitHub runs these when it
-    # can: a run may start several minutes late, and a run may be skipped under load.
+    # can, which here has been 3 to 11 hours apart, so the server also asks for a run twice an hour, at 13 and 43 past (workflow_dispatch).
     - cron: "2-57/5 * * * *"
   workflow_dispatch:
     inputs:

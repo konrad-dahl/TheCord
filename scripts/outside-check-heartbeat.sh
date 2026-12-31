@@ -1,7 +1,7 @@
 #!/bin/sh
 # Rings the phone when the outside check has stopped running. GitHub cannot report its own silence (a scheduled workflow can be
-# skipped, delayed for long, or switched off by GitHub after 60 days without activity in the repository), so this runs somewhere
-# else: on the outside node (docs/outside-watch.md), from cron or a systemd timer, every 10 minutes:
+# skipped, delayed for long, or switched off by GitHub after 60 days without activity in the repository), so this is made to
+# run somewhere else, from cron or a systemd timer, every 10 minutes. Nothing runs it today:
 #   OUTSIDE_NTFY_TOPIC=<the topic> sh outside-check-heartbeat.sh
 # It reads the newest finished run of the workflow from GitHub's public API (no token, one request) and compares its start with the
 # clock. Needs only sh, curl, sed and date. It tells once when the check goes quiet (a marker file) and once when it is back.

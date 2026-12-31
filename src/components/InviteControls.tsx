@@ -33,7 +33,7 @@ type Expiry = (typeof EXPIRIES)[number];
 /**
  * The copy button of an owner or a moderator, what the link allows (until when, how many have used it), and a New link
  * button. New link opens a short form first (how long it works, how many people it admits: a week and no limit when left
- * alone), says the old link stops working, then POSTs /api/servers/[id]/invite/regenerate; the copy button copies the new
+ * alone), says that a link that works now stops working, then POSTs /api/servers/[id]/invite/regenerate; the copy button copies the new
  * link from then on. The link's secret is in its fragment, so the address a person shares never carries it in a path.
  */
 export default function InviteControls({ serverId, inviteCode, expiresAt = null, maxUses = null, uses = 0, onChange, disabled }: InviteControlsProps) {
@@ -57,6 +57,8 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
   const limitNumber = limit.trim() === "" ? null : Number(limit);
   const limitValid = limitNumber === null || (Number.isInteger(limitNumber) && limitNumber >= 1 && limitNumber <= 1000);
 
+  const failed = state.inviteCode ? t.servers.newLinkFailed : t.servers.firstLinkFailed;
+
   const replace = async () => {
     if (!limitValid) return;
     setPending(true);
@@ -70,7 +72,7 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || typeof data.inviteCode !== "string") {
-        setError(typeof data.error === "string" ? err(data.error) : t.servers.newLinkFailed);
+        setError(typeof data.error === "string" ? err(data.error) : failed);
         return;
       }
       // `seen` keeps the last link the page handed down, so a page that does not pass the new one back (the side
@@ -86,7 +88,7 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
       setDone(true);
       onChange?.(next);
     } catch {
-      setError(t.servers.newLinkFailed);
+      setError(failed);
     } finally {
       setPending(false);
     }
@@ -151,11 +153,18 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
             />
             <span>{t.servers.newLinkMaxUsesUnit}</span>
           </div>
-          <p className="invite-confirm-text">{t.servers.newLinkConfirm}</p>
+          {/* The warning is for a link that works now; with none there is nothing to replace */}
+          {state.inviteCode && <p className="invite-confirm-text">{t.servers.newLinkConfirm}</p>}
           <div className="invite-confirm-actions">
-            <button type="button" className="btn btn-danger btn-sm" onClick={() => void replace()} disabled={pending || !limitValid}>
-              {pending ? t.servers.newLinkWorking : t.servers.newLinkYes}
-            </button>
+            {state.inviteCode ? (
+              <button type="button" className="btn btn-danger btn-sm" onClick={() => void replace()} disabled={pending || !limitValid}>
+                {pending ? t.servers.newLinkWorking : t.servers.newLinkYes}
+              </button>
+            ) : (
+              <button type="button" className="btn btn-sm" onClick={() => void replace()} disabled={pending || !limitValid}>
+                {pending ? t.servers.firstLinkWorking : t.servers.firstLinkYes}
+              </button>
+            )}
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirming(false)} disabled={pending}>
               {t.servers.newLinkNo}
             </button>

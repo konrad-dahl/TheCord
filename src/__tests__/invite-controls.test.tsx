@@ -147,4 +147,26 @@ describe("New link", () => {
     });
     expect(container.querySelector(".invite-terms")?.textContent).toBe("No link works right now. Make a new one.");
   });
+
+  it("makes a first link with no word of an old one, and asks again before it replaces it", async () => {
+    act(() => {
+      root.render(
+        <I18nProvider lang="sv">
+          <InviteControls serverId="srv-1" inviteCode={null} />
+        </I18nProvider>,
+      );
+    });
+    await click(button("Ny länk"));
+    expect(container.querySelector(".invite-confirm-text")).toBeNull();
+    expect(button("Byt länk")).toBeUndefined();
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    await click(button("Skapa länk"));
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Länken skapades inte. Försök igen.");
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ inviteCode: "newcode" }) });
+    await click(button("Skapa länk"));
+    expect(container.querySelector(".invite-done code")?.textContent).toBe(`${window.location.origin}/invite#newcode`);
+    await click(button("Ny länk"));
+    expect(container.querySelector(".invite-confirm-text")).not.toBeNull();
+    expect(button("Byt länk")).toBeDefined();
+  });
 });

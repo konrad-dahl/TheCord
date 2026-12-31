@@ -55,6 +55,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- An owner who makes the first invite link is no longer asked to replace one that does not exist, and the Swedish words in the field for the number of people are shown whole.
 - On a phone the chat is as wide as the screen. Before, a conversation of short messages left an empty strip at its right edge.
 - A choice for a server's notifications stays readable under the pointer, and the server's menu no longer keeps an amber fill after a tap on a phone.
 - Somebody new in an encrypted server gets the key to its channel names also when it arrives while the page is reading the group. Before, the page could mark the key as read without taking it, and went on showing stand-in names.

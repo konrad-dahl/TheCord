@@ -42,6 +42,8 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- Somebody new in an encrypted server gets the key to its channel names also when it arrives while the page is reading the group. Before, the page could mark the key as read without taking it, and went on showing stand-in names.
+- A device that was away reads on in a group where somebody added a device and revoked it at once. Before, it stopped until the next change in the group.
 - A device that its person adds and removes again at once no longer stops the other members' devices from reading what is written in the server. One case is left: when the person was let in with that device alone and the message that says so never came, the others read on after the next change to the group.
 - A browser that cannot make calls at all is told to use another one. It was told to check the connection.
 - A tester who is taken off the list while the beta is closed can still download their data and delete it, from the settings address.

@@ -158,7 +158,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
               className="btn btn-secondary btn-sm"
               title={member.role === "OWNER" ? t.serverSettings.linkOwnerTitle : t.serverSettings.linkTitle}
             >
-              <Icon name="lock" /> {member.role === "OWNER" ? t.serverSettings.linkOwner : t.serverSettings.link}
+              <Icon name="sliders" /> {member.role === "OWNER" ? t.serverSettings.linkOwner : t.serverSettings.link}
             </Link>
           )}
         </div>

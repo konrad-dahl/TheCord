@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import CopyInviteButton from "@/components/CopyInviteButton";
+import Icon from "@/components/Icon";
 import LocalTime from "@/components/LocalTime";
 import { useServerName } from "@/components/chat/SealedNames";
 import { useE2ee } from "@/components/e2ee/E2eeProvider";
@@ -186,7 +187,7 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
         disabled={disabled || pending || confirming}
         aria-expanded={confirming}
       >
-        {t.servers.newLink}
+        <Icon name="link" /> {t.servers.newLink}
       </button>
       {confirming && (
         <div className="invite-confirm" role="group" aria-label={t.servers.newLink}>

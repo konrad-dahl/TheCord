@@ -586,10 +586,11 @@ export default function MessageList({
         inert={stale}
       >
       {/* Top indicator */}
-      {!hasMoreMessages && messages.length > 0 && (
+      {/* A direct conversation has the same note above its list, beside the safety number */}
+      {!direct && !hasMoreMessages && messages.length > 0 && (
         <p className="message-list-start">
           <Icon name="lock" size={14} />
-          <span>{direct ? t.direct.sealedNote : t.sealedChannels.note}</span>
+          <span>{t.sealedChannels.note}</span>
         </p>
       )}
       {finding ? (

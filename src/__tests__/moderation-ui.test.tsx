@@ -94,7 +94,7 @@ afterEach(async () => {
 
 describe("a removal in a server on end-to-end encryption", () => {
   const putOut = vi.fn(async () => undefined);
-  const view: GroupView = { viewerId: alice.id, people: [], held: false, members: [], load: async () => [], recognise: async () => undefined, putOut };
+  const view: GroupView = { serverId: "s1", viewerId: alice.id, people: [], held: false, members: [], load: async () => [], recognise: async () => undefined, putOut };
   function Workspace() {
     useShowGroup(view);
     return null;

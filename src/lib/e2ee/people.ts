@@ -101,11 +101,20 @@ export class ServerPeople {
    * the group was told of it already, on the other devices too.
    */
   async refuse(serverId: string, userId: string): Promise<void> {
-    if (!(await this.engine.withdrawPerson(await this.group(serverId), userId))) return;
+    if (!(await this.engine.withdrawPerson(await this.group(serverId), userId, { refused: true }))) return;
     await this.putOut(serverId, userId).catch(ServerPeople.passing);
+  }
+  /**
+   * The server has taken the refusal. Where a press that seemed to fail had brought the person in already, they are taken out. Not before the
+   * server's answer: somebody else may have let them in meanwhile, and then it refuses the refusal.
+   */
+  async refused(serverId: string, userId: string): Promise<void> {
+    const { people } = await this.engine.inside(await this.group(serverId));
+    if (people.some((p) => p.userId === userId)) await this.putOut(serverId, userId).catch(ServerPeople.passing);
   }
   /** This person removed somebody from the server: no approval from before counts any more, here or on the other devices, and their devices are taken out. */
   async putOut(serverId: string, userId: string): Promise<void> {
+    await this.engine.keepRemoval(serverId, userId);
     const groupId = await this.group(serverId);
     await this.engine.putOutPerson(groupId, userId);
     await this.tell(serverId, groupId);

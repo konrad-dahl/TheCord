@@ -15,6 +15,7 @@ import { identityFromSeed, issueCertificate, LOG_KIND, sha256, signLogEntry } fr
 import { Vault } from "@/lib/e2ee/vault";
 import { letPersonIn } from "@/lib/let-in";
 import { resetLimits } from "@/lib/limits";
+import { KeyFollower } from "@/lib/voice/key-follower";
 
 const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
 
@@ -1195,5 +1196,218 @@ describe("a press in one place that counts in another", () => {
     expect((await alice.engine.people.inside(S)).held).toBe(true);
     await expect(say(alice, "a secret")).rejects.toMatchObject({ name: "UnverifiedDeviceError" });
     expect(await opens(evil, "a secret", fake)).toBe(false);
+  });
+});
+
+const fail500 = () => new Response("{}", { status: 500, headers: { "content-type": "application/json" } });
+const pressFails = async (alice: Person) => {
+  const [applicant] = await alice.engine.people.waiting(S, { requests: [D] });
+  await expect(letPersonIn({ people: alice.engine.people, serverId: S, applicant, accept: async () => fail500() })).rejects.toThrow();
+};
+
+describe("a removal or a refusal, by the roads beside the first ones", () => {
+  it("takes back the word of a decision that still lies in the outbox when the person is refused", async () => {
+    const { alice, bob } = await world();
+    await bob.engine.people.approve(S, A, (await alice.engine.ownIdentity()).key);
+    const G = groupId();
+    const dave = await person("dave");
+    says("dave");
+    await pressFails(alice);
+    // The next open tells the group; the server answers 500 to that message
+    gate = async (who, path, method) => (who === "alice" && method === "POST" && path === `/groups/${G}/messages` ? fail500() : undefined);
+    resetLimits();
+    await alice.engine.people.tell(S, G);
+    gate = null;
+    await alice.engine.people.refuse(S, D);
+    expect((await meta(alice)).groups[G].people[D]).toBeUndefined();
+    await alice.engine.channels.receive(S);
+    await bob.engine.channels.receive(S);
+    await dave.engine.requestJoin(G);
+    resetLimits();
+    await alice.engine.channels.receive(S);
+    expect(await opens(dave, "a secret")).toBe(false);
+  });
+
+  it("takes out somebody refused whom a press that seemed to fail had brought in already", async () => {
+    const { alice } = await world();
+    const dave = await person("dave");
+    says("dave");
+    await pressFails(alice);
+    await open(alice, [A, B, C, D]);
+    expect(await holds(alice)).toContain(D);
+    await alice.engine.people.refuse(S, D);
+    // Not before the server has taken it: somebody else may have let him in
+    expect(await holds(alice)).toContain(D);
+    await alice.engine.people.refused(S, D);
+    await say(alice, "a secret");
+    expect(await opens(dave, "a secret")).toBe(false);
+  });
+
+  it("keeps a removal that did not go through in the group that takes the place, also when nobody else is in it yet", async () => {
+    const { alice, bob } = await world();
+    says("dave");
+    const dave = await person("dave");
+    await press(alice, D);
+    await dave.engine.joinWelcomesNow();
+    await bob.engine.channels.receive(S);
+    gate = refusesAlice;
+    await alice.engine.people.putOut(S, D).catch(() => undefined);
+    gate = null;
+    close();
+    resetLimits();
+    await open(alice, [A, B, C, D]);
+    await alice.engine.channels.receive(S);
+    await press(alice, B);
+    await open(bob, [A, B, C, D]);
+    await bob.engine.channels.receive(S);
+    await press(bob, A);
+    await press(bob, D);
+    await alice.engine.channels.receive(S);
+    const r = await say(alice, "a secret").catch((e) => e.name);
+    expect(await opens(dave, "a secret")).toBe(false);
+  });
+
+  it("closes the microphone while the server holds the commit of the removal back", async () => {
+    const { alice } = await world();
+    says("dave");
+    const dave = await person("dave");
+    await press(alice, D);
+    await dave.engine.joinWelcomesNow();
+    await alice.engine.channels.receive(S);
+    const G = groupId();
+    let hear: (s: { type: "removal" }) => void = () => {};
+    const said: unknown[] = [];
+    const call = { rekey: vi.fn(async () => {}), suspend: vi.fn(async () => {}) };
+    const f = new KeyFollower({ enter: async () => ({}) as never, key: (c: string) => alice.engine.voiceKey(G, c, S), subscribe: (l: never) => { hear = l; return () => {}; } } as never, LOUNGE, (h) => said.push(h));
+    const first = await f.start();
+    f.attach(call as never);
+    const page = await tab("alice", alice.browser, () => hear({ type: "removal" }));
+    await page.open();
+    // The server never answers a commit of hers
+    let release = () => {};
+    gate = async (who, path, method) => (who === "alice" && method === "POST" && path.endsWith("/commits") ? new Promise<Response>((r) => { release = () => r(refused()); }) : undefined);
+    // As EncryptedServerWorkspace.putOut does it
+    const out = page.people.putOut(S, D).catch(() => undefined);
+    hear({ type: "removal" });
+    await new Promise((r) => setTimeout(r, 6000));
+    const closed = call.suspend.mock.calls.length > 0 || said.at(-1) != null;
+    f.stop();
+    release();
+    gate = refusesAlice;
+    await out;
+    expect(closed).toBe(true);
+  });
+
+  it("does not remove somebody again whose removal another device carried out, and who was let in again since", async () => {
+    const { alice, bob } = await world();
+    says("dave");
+    const dave = await person("dave");
+    await press(alice, D);
+    await dave.engine.joinWelcomesNow();
+    await bob.engine.channels.receive(S);
+    const old = groupId();
+    gate = refusesAlice;
+    await alice.engine.people.putOut(S, D).catch(() => undefined);
+    gate = null;
+    // Her page closes. Bob's device takes Dave out
+    await bob.engine.removeDevices(old, [dave.deviceId]);
+    expect(await holds(bob)).toEqual([A, B, C]);
+    close();
+    resetLimits();
+    await open(bob, [A, B, C, D]);
+    for (const id of [A, C, D]) await press(bob, id);
+    expect(await holds(bob)).toEqual([A, B, C, D]);
+    // She comes back
+    const again = await tab("alice", alice.browser);
+    await again.open();
+    await again.joinWelcomesNow();
+    const back = { ...alice, engine: again };
+    await open(back, [A, B, C, D]);
+    await again.channels.receive(S);
+    await open(back, [A, B, C, D]);
+    await again.channels.receive(S);
+    await bob.engine.channels.receive(S);
+    expect(await holds(bob)).toEqual([A, B, C, D]);
+  });
+
+  it("holds what a read sends from the outbox to the removal as well, after the page was opened again", async () => {
+    const { alice, bob, dave } = await approvedByBob();
+    const G = groupId();
+    gate = async (who, path, method) => {
+      if (who === "alice" && method === "POST" && path === `/groups/${G}/messages`) throw new TypeError("network");
+    };
+    await say(alice, "a secret").catch(() => undefined);
+    await say(alice, "second secret").catch(() => undefined);
+    gate = refusesAlice;
+    await alice.engine.people.putOut(S, D).catch(() => undefined);
+    await dave.engine.requestJoin(G);
+    const again = await tab("alice", alice.browser);
+    let raced = 0;
+    gate = async (who, path, method) => {
+      if (who === "alice" && method === "POST" && path === `/groups/${G}/messages` && !raced++) {
+        resetLimits();
+        expect((await bob.engine.channels.admit(S)).added).toEqual([dave.deviceId]);
+      }
+      return refusesAlice(who, path, method);
+    };
+    await again.channels.receive(S);
+    expect(raced).toBeGreaterThan(0);
+    await again.channels.receive(S);
+    expect(await opens(dave, "secret")).toBe(false);
+  });
+
+  it("takes an identity accepted without comparing for a stranger in the next group, when that comes afterwards", async () => {
+    const { alice } = await world();
+    const evil = await takeOver("bob");
+    await alice.engine.acceptKeyChange(B, (await alice.engine.contact(B)).identityKey);
+    await alice.engine.channels.receive(S);
+    close();
+    resetLimits();
+    const fake = (await evil.engine.createGroup(S)).groupId;
+    obedient(evil);
+    await evil.engine.addDevices(fake, A);
+    await open(alice);
+    await evil.engine.people.tell(S, fake);
+    await alice.engine.channels.receive(S);
+    await say(alice, "a secret").catch(() => undefined);
+    expect(await opens(evil, "a secret", fake)).toBe(false);
+  });
+
+  it("leaves nobody with an approval when the page closes in the middle of a refusal", async () => {
+    const { alice, bob } = await world();
+    await bob.engine.people.approve(S, A, (await alice.engine.ownIdentity()).key);
+    const G = groupId();
+    const dave = await person("dave");
+    says("dave");
+    await pressFails(alice);
+    await alice.engine.people.tell(S, G);
+    await bob.engine.channels.receive(S);
+    expect((await meta(bob)).groups[G].people[D]).toMatchObject({ how: "approved" });
+    // Nothing after the first step
+    expect(await alice.engine.withdrawPerson(G, D, { refused: true })).toBe(true);
+    const again = await tab("alice", alice.browser);
+    await again.open();
+    await again.channels.receive(S);
+    await bob.engine.channels.receive(S);
+    expect((await meta(bob)).groups[G].people[D]).toBeUndefined();
+    resetLimits();
+    await dave.engine.requestJoin(G);
+    expect((await bob.engine.channels.admit(S)).added).toEqual([]);
+  });
+
+  it("does not send an approval from the outbox after a removal the server refused, for somebody with no device in the group", async () => {
+    const { alice, bob } = await world();
+    await bob.engine.people.approve(S, A, (await alice.engine.ownIdentity()).key);
+    const G = groupId();
+    says("dave");
+    await person("dave");
+    await pressFails(alice);
+    gate = async (who, path, method) => (who === "alice" && method === "POST" && path === `/groups/${G}/messages` ? fail500() : undefined);
+    await alice.engine.people.tell(S, G);
+    gate = refusesAlice;
+    await alice.engine.people.putOut(S, D).catch(() => undefined);
+    await alice.engine.channels.receive(S);
+    await bob.engine.channels.receive(S);
+    expect((await meta(bob)).groups[G].people[D]).toBeUndefined();
   });
 });

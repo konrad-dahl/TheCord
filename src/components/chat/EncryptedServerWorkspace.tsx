@@ -432,16 +432,18 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
   /**
    * After this person removed somebody (the member list): their approval goes with them, on this device and on the others. A call is told
    * here and not by the server, which could keep still: its microphone closes, or goes on under a key the removed person does not have.
+   * It waits for nothing else this page is doing, since a server can hold an answer back for as long as it likes. The device keeps the
+   * removal before it asks for anything, and says so to every page (`onRemoval`).
    */
   const putOut = useCallback(async (userId: string) => {
     if (!client) return;
+    const out = client.people.putOut(serverId, userId).catch((error) => {
+      if (!sawRefusal(error) && (error as Error)?.message !== "closed") console.error("Failed to take a removed member out of the server's group:", error);
+    });
+    tellVoice({ type: "removal" });
+    await out;
+    tellVoice({ type: "changed" });
     await serial(async () => {
-      const out = client.people.putOut(serverId, userId).catch((error) => {
-        if (!sawRefusal(error) && (error as Error)?.message !== "closed") console.error("Failed to take a removed member out of the server's group:", error);
-      });
-      tellVoice({ type: "removal" });
-      await out;
-      tellVoice({ type: "changed" });
       await renewNames();
       await checkInside();
       await checkApplicants();

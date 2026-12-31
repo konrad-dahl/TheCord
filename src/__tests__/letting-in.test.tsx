@@ -48,6 +48,15 @@ function device(options: { state?: string; joined?: boolean; unnamed?: true; hel
         say(`approve ${userId} ${key}`);
       },
       withdraw: async (_: string, userId: string) => say(`withdraw ${userId}`),
+      refuse: async (_: string, userId: string) => {
+        // A device that is in no group has nothing to take back, and says so
+        if (options.state || options.joined === false) throw new Error("not in the group");
+        say(`refuse ${userId}`);
+      },
+      refused: async (_: string, userId: string) => {
+        if (options.state || options.joined === false) throw new Error("not in the group");
+        say(`refused ${userId}`);
+      },
       carryOut: async (_: string, userId: string) => {
         say(`carryOut ${userId}`);
         return { inside: true };
@@ -158,7 +167,8 @@ describe("a press that does not go through", () => {
     expect(text()).toContain(why);
     expect(document.querySelectorAll(".join-request .btn:not(.btn-secondary)")).toHaveLength(0);
     await press(`${t.serverSettings.approvalRefuse} Gus`);
-    expect(log).toEqual(['POST /api/servers/s1/join-requests/u-gus {"decision":"refuse"}']);
+    const post = 'POST /api/servers/s1/join-requests/u-gus {"decision":"refuse"}';
+    expect(log).toEqual("state" in options || "joined" in options ? [post] : ["refuse u-gus", post, "refused u-gus"]);
   });
 
   it.each(["en", "sv"] as const)("is not offered under a readable name where this device has opened a sealed one: it may be another server's (%s)", async (lang) => {
@@ -177,7 +187,7 @@ describe("who is in the group", () => {
   const t = dictionary.en;
   const user = (id: string, name: string) => ({ id, name, avatarId: null });
   const person = (userId: string | null, state: ShownPerson["state"] = "known"): ShownPerson => ({ userId, key: userId && `key-${userId}`, devices: 1, state, short: null });
-  const view = (over: Partial<GroupView> = {}): GroupView => ({ viewerId: "me", people: [person("me"), person("bob")], held: false, members: [user("me", "Me"), user("bob", "Bob")], load: async () => [], recognise: async () => undefined, putOut: async () => undefined, ...over });
+  const view = (over: Partial<GroupView> = {}): GroupView => ({ serverId: "s1", viewerId: "me", people: [person("me"), person("bob")], held: false, members: [user("me", "Me"), user("bob", "Bob")], load: async () => [], recognise: async () => undefined, putOut: async () => undefined, ...over });
 
   it("is said nothing about while the group and the server's list agree", async () => {
     await show(<GroupPeopleNote view={view()} />);

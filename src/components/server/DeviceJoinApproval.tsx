@@ -108,6 +108,8 @@ function Waiting({ serverId, sealed, pending }: { serverId: string; sealed: bool
       await (applicants && !blocked ? taken : taken?.catch(() => undefined));
       const answer = await decide(person, "refuse");
       if (!answer.ok) throw new LetInRefused(String(((await answer.json().catch(() => ({}))) as { error?: string }).error ?? ""));
+      const out = client?.people.refused(serverId, person.userId);
+      await (applicants && !blocked ? out : out?.catch(() => undefined));
       return t.letIn.refused(person.name);
     });
 

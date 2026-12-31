@@ -168,6 +168,8 @@ export class E2eeClient {
     withdraw: (serverId: string, userId: string) => this.callPeople("withdraw", serverId, userId) as Promise<void>,
     /** Refuses somebody who asks to join: whatever was decided for them before is taken back, on the other devices too. */
     refuse: (serverId: string, userId: string) => this.callPeople("refuse", serverId, userId) as Promise<void>,
+    /** The server has taken the refusal: somebody whom an earlier press had brought in already is taken out. */
+    refused: (serverId: string, userId: string) => this.callPeople("refused", serverId, userId) as Promise<void>,
     recognise: (serverId: string, userId: string, key: string) => this.callPeople("recognise", serverId, userId, key) as Promise<void>,
     /** One press for a list of people that was shown with their identities. */
     putOut: (serverId: string, userId: string) => this.callPeople("putOut", serverId, userId) as Promise<void>,

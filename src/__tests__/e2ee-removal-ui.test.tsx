@@ -72,6 +72,7 @@ const device = () =>
       approve: async (_: string, id: string) => void log.push(`approve ${id}`),
       withdraw: async (_: string, id: string) => void log.push(`withdraw ${id}`),
       refuse: async (_: string, id: string) => void log.push(`refuse ${id}`),
+      refused: async (_: string, id: string) => void log.push(`refused ${id}`),
       carryOut: async () => ({ inside: true }),
       // Refused: from here on the device's own answer is that nothing may be sent. Taken: the group is an epoch further
       putOut: async (_: string, id: string) => {
@@ -178,6 +179,34 @@ describe("a call while its person removes somebody in another tab", () => {
   });
 });
 
+describe("a removal while the page waits for the server", () => {
+  it("reaches the device and the call also while the server holds back something else the page has asked for", async () => {
+    let held = false;
+    const client = page.phase.client as unknown as { channels: { receive: () => Promise<unknown> } };
+    const receive = client.channels.receive;
+    (client as unknown as { deliver: unknown }).deliver = async () => false;
+    client.channels.receive = () => (held ? new Promise(() => {}) : receive());
+    await draw();
+    const said: unknown[] = [];
+    const call = { rekey: vi.fn(async () => {}), suspend: vi.fn(async () => {}) };
+    const follower = new KeyFollower(page.sealed.voice, "lounge", (hold) => said.push(hold));
+    await follower.start();
+    follower.attach(call);
+    held = true;
+    // Any event makes the page read; the server never answers that read
+    await act(async () => [...page.listeners].forEach((l) => l({ type: "e2ee.message", groupId: "g1", epoch: 4, seq: 1 } as unknown as DirectSignal)));
+    await settle();
+    vi.useFakeTimers();
+    await act(async () => page.putOut("dave"));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(600_000)));
+    follower.stop();
+    expect(log).toContain("putOut dave");
+    // The key waits behind the same request, so the call has none and closes its microphone for that
+    expect(said).toEqual(["no_key"]);
+    expect(call.suspend).toHaveBeenCalled();
+  });
+});
+
 describe("a removal pressed while the page is opening the group", () => {
   it("reaches the device as soon as the group is open, once", async () => {
     await draw();
@@ -218,6 +247,6 @@ describe("a person refused after a press that failed", () => {
     expect(document.body.textContent).toContain(t.serverSettings.approvalFailed);
     await press(`${t.serverSettings.approvalRefuse} Dave`);
     expect(document.body.textContent).toContain(t.letIn.refused("Dave"));
-    expect(log).toEqual(["approve dave", "server accept", "refuse dave", "server refuse"]);
+    expect(log).toEqual(["approve dave", "server accept", "refuse dave", "server refuse", "refused dave"]);
   });
 });

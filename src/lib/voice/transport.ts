@@ -1,3 +1,4 @@
+import type { CaptureChoice } from "./capture";
 import { createLiveKitTransport } from "./livekit-transport";
 import type { VoiceDevice, VoiceEpochKey } from "./types";
 
@@ -43,6 +44,8 @@ export interface VoiceTransportHandlers {
    * transport has the rule, so it is optional.
    */
   onAudioBlocked?(blocked: boolean): void;
+  /** The name of the microphone that is open, as the browser gives it, each time one is opened; null when it is closed. */
+  onMicrophone?(label: string | null): void;
   /** Sound arrived that no key opens: the group may have moved on. Not for every frame. */
   onKeyNeeded(): void;
 }
@@ -71,6 +74,11 @@ export interface VoiceTransport {
    * key says this device may not send, or there is none.
    */
   setMicrophone(open: boolean): Promise<void>;
+  /**
+   * Which microphone to use and how. An open one is changed at once; a closed one stays closed and is opened with it. Also before
+   * connect. Rejects when the browser does not give the microphone, and then none is open.
+   */
+  setCapture(choice: CaptureChoice): Promise<void>;
   /** Stop playing everyone else's sound (deafened) or play it again. */
   setDeafened(deafened: boolean): void;
   /** Start the sound after onAudioBlocked said it cannot start by itself. It has to be called from the person's tap. */

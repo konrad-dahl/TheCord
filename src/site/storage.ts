@@ -47,6 +47,14 @@ export const storageAllowlist: StorageEntry[] = [
     inProduction: true,
   },
   {
+    key: "sound-settings",
+    where: "localStorage",
+    purpose:
+      "The microphone the person chose for calls (its id in this browser and its name) and the three switches for its sound (src/lib/voice/capture.ts). Written when the person changes one of them in a voice channel, removed when all are back at the start, and sent nowhere. Essential: the person asks for it by choosing.",
+    essential: true,
+    inProduction: true,
+  },
+  {
     key: "invite-link",
     where: "sessionStorage",
     purpose:

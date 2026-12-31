@@ -128,6 +128,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Added
 
+- Sound settings in a voice channel: which microphone to use, and switches for echo cancellation, noise suppression and automatic level. A change takes effect in the middle of a call and opens no muted microphone. The choice is kept in this browser only, and a microphone that is unplugged gives way to the browser's default, which the room says. The privacy policy names the stored key ([architecture](docs/architecture.md#voice)).
 - The full licence texts and copyright notices of the JavaScript packages and the two typefaces, committed to the repository and listed on a licences page that the footer links to.
 - A device checks who made a change to an encrypted group, and what the change really does, before it applies it. A change it refuses leaves the group where it was, and the server's owner is offered a restart ([design](docs/security/design.md)).
 - End-to-end encrypted channel and direct messages, files, replies, reactions, edits and mentions, built on MLS, with search and unread worked out on the device ([design](docs/security/design.md)).

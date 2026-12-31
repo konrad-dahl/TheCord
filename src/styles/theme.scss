@@ -6705,6 +6705,51 @@ a.attachment-file {
   gap: var(--space-sm);
 }
 
+// The microphone and its processing, folded away; on a low screen the fields scroll and the call's buttons stay
+.sound-toggle {
+  min-height: 44px;
+  gap: var(--space-sm);
+  margin-left: calc(-1 * var(--space-sm));
+  padding: 0 var(--space-sm);
+}
+
+.sound-fields:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  max-width: 34rem;
+  max-height: 45dvh;
+  padding: var(--space-xs) var(--space-xs) var(--space-sm);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sound-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  font-size: var(--font-size-sm);
+}
+
+.sound-select {
+  min-height: 44px;
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+}
+
+.sound-switch {
+  justify-content: space-between;
+  gap: var(--space-md);
+  color: var(--color-text-primary);
+
+  small {
+    display: block;
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-normal);
+    color: var(--color-text-secondary);
+  }
+}
+
 // A microphone or the sound that is off reads in the error colour, and its icon is the slashed one
 .voice-toggle.is-off {
   color: var(--color-error);
@@ -6798,6 +6843,10 @@ a.attachment-file {
   // Under 16 px the browser zooms the page when a field takes the focus
   .voice-move {
     min-height: 44px;
+    font-size: 16px;
+  }
+
+  .sound-select {
     font-size: 16px;
   }
 

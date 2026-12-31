@@ -9,6 +9,7 @@ import type { PublicUser } from "@/lib/public-user";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
 import { participantsIn, type VoiceState } from "@/lib/voice/state";
 import type { VoiceConnection, VoiceProblem } from "./useVoice";
+import SoundSettings from "./SoundSettings";
 import { useVoiceNotes } from "./useVoiceNotes";
 import VoiceMember from "./VoiceMember";
 
@@ -256,6 +257,7 @@ export default function VoicePanel({ serverId, channel, channels, voice, members
             {t.voice.reconnecting}
           </p>
         )}
+        <SoundSettings choice={connection.sound} inUse={connection.microphone} onChange={connection.setSound} />
       </div>
     </section>
   );

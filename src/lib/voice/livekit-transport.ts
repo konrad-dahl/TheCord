@@ -1,4 +1,5 @@
-import type { LocalTrack, Participant, ParticipantEvent, Room, Track, TrackEvent } from "livekit-client";
+import type { LocalAudioTrack, LocalTrack, Participant, ParticipantEvent, Room, Track, TrackEvent } from "livekit-client";
+import { constraintsFor, DEFAULT_CAPTURE, isMissing, type CaptureChoice } from "./capture";
 import type { VoiceKeyProvider } from "./key-provider";
 import { createSpeakingMeter, type SpeakingMeter } from "./levels";
 import type { VoiceDrop, VoiceTransport, VoiceTransportFactory } from "./transport";
@@ -76,6 +77,11 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
   let ownTrack: LocalTrack | undefined;
   // Whether the person's microphone is to be open, as the interface said last: an opening that takes its time looks here
   let wanted = false;
+  // Which microphone and what is done to its sound, as the person chose last
+  let capture = DEFAULT_CAPTURE;
+  // An opening that is under way, and whether the last one was refused
+  let opening: Promise<unknown> | null = null;
+  let refused = false;
 
   const releaseKeys = () => {
     meter?.close();
@@ -116,6 +122,76 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
     const track = own.isMicrophoneEnabled ? own.getTrackPublication(MICROPHONE)?.track : undefined;
     if (track) meter.watch(device.userId, track.mediaStreamTrack);
     else meter.unwatch(device.userId);
+    handlers.onMicrophone?.(track?.mediaStreamTrack.label ?? null);
+  };
+
+  /** The person's own track, which is one and the same for the whole call; the microphone behind it changes. */
+  const ownMicrophone = () => room?.localParticipant.getTrackPublication(MICROPHONE)?.track as LocalAudioTrack | undefined;
+
+  /** Has the library ask for this choice from now on, for a first track and when it opens the one there is again. */
+  const aim = (current: Room, choice: CaptureChoice) => {
+    current.options.audioCaptureDefaults = constraintsFor(choice);
+    const track = ownMicrophone();
+    if (track) Object.assign(track.constraints, constraintsFor(choice));
+  };
+
+  /** Asks for the microphone that was chosen, and for the browser's default when it is not there. */
+  const orDefault = async <T>(choice: CaptureChoice, ask: (choice: CaptureChoice) => Promise<T>): Promise<T> => {
+    try {
+      return await ask(choice);
+    } catch (error) {
+      if (!choice.microphone || !isMissing(error)) throw error;
+      return ask({ ...choice, microphone: null });
+    }
+  };
+
+  const openMicrophone = async (current: Room) => {
+    wanted = true;
+    refused = false;
+    const asked = orDefault(capture, async (choice) => {
+      aim(current, choice);
+      // Closed while the first answer was awaited
+      if (wanted) await current.localParticipant.setMicrophoneEnabled(true);
+    });
+    opening = asked;
+    try {
+      await asked;
+    } catch (error) {
+      refused = true;
+      throw error;
+    } finally {
+      if (opening === asked) opening = null;
+    }
+    // While the browser was asking for the microphone, the person may have closed it, or a key have come that forbids it
+    if (!wanted) await current.localParticipant.setMicrophoneEnabled(false);
+    measureOwn();
+  };
+
+  /**
+   * Puts the microphone that was chosen in the place of the open one. The sender stays, and with it what encrypts its frames.
+   * The library's own restart lets a new microphone sound for a moment before it looks whether the track is muted, so it is
+   * opened here, silent, and given to the track only if the microphone is still to be open.
+   */
+  const renewMicrophone = async (current: Room) => {
+    const choice = capture;
+    aim(current, choice);
+    const track = ownMicrophone();
+    // Refused before: this choice may be one the browser gives
+    if (wanted && refused) return openMicrophone(current);
+    const stays = () => wanted && !track?.isMuted && room === current && capture === choice;
+    if (!track || !stays()) return;
+    // The old one first: a browser may give a microphone that is in use only as it is
+    track.mediaStreamTrack.stop();
+    const stream = await orDefault(choice, (one) => navigator.mediaDevices.getUserMedia({ audio: constraintsFor(one) }));
+    const fresh = stream.getAudioTracks()[0];
+    fresh.enabled = false;
+    try {
+      if (stays()) await track.replaceTrack(fresh, false);
+    } finally {
+      // Closed meanwhile, or a newer choice has come: nothing keeps this one open
+      if (!stays() || track.mediaStreamTrack !== fresh) fresh.stop();
+    }
+    measureOwn();
   };
 
   const transport: VoiceTransport = {
@@ -151,10 +227,11 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
         // Sound only: no video layers to fit to the screen and none to pause
         adaptiveStream: false,
         dynacast: false,
-        audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        audioCaptureDefaults: constraintsFor(capture),
         // Muting stops the capture, so the browser's recording mark goes out with it, which is what a muted person expects
         // The sound is sent at one rate through speech and silence, so the size of a packet says nothing: no discontinuous transmission
-        publishDefaults: { stopMicTrackOnMute: true, dtx: false },
+        // One channel: a stereo input with a microphone on one side of it is not to be heard in one ear
+        publishDefaults: { stopMicTrackOnMute: true, dtx: false, forceStereo: false },
         encryption: { keyProvider: keys, worker: cryptor },
       });
       room = next;
@@ -190,7 +267,9 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
         meter?.watch(participant.identity, track.mediaStreamTrack);
       });
       next.on(RoomEvent.TrackUnsubscribed, (track, _publication, participant) => {
-        for (const element of track.detach()) element.remove();
+        track.detach();
+        // The element kept here and not what detach() answers: the library may have let go of it already
+        playing.get(track)?.remove();
         playing.delete(track);
         meter?.unwatch(participant.identity, track.mediaStreamTrack);
       });
@@ -214,6 +293,14 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
       next.on(RoomEvent.ParticipantMetadataChanged, (_before, participant) => seen(participant));
       next.on(RoomEvent.ParticipantDisconnected, (participant) => keys?.removePeer(participant.identity));
       next.on(RoomEvent.Reconnected, () => next.remoteParticipants.forEach(seen));
+      // The library may have gone to another microphone by itself; the one that was chosen is taken again when it is there
+      next.on(RoomEvent.MediaDevicesChanged, async () => {
+        const chosen = capture.microphone?.id;
+        if (!chosen) return;
+        const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+        if (room !== next || !devices.some((one) => one.kind === "audioinput" && one.deviceId === chosen)) return;
+        if (ownMicrophone()?.mediaStreamTrack.getSettings().deviceId !== chosen) await transport.setCapture(capture).catch(() => {});
+      });
       next.on(RoomEvent.EncryptionError, (error) => {
         if (closed) return;
         if (error.name === UNPROTECTED) {
@@ -280,11 +367,20 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
         return;
       }
       if (suspended || !device || !epochKey || !maySend(epochKey, device)) throw new Error("This device may not send in this room now");
-      wanted = true;
-      await current.localParticipant.setMicrophoneEnabled(true);
-      // While the browser was asking for the microphone, the person may have closed it, or a key have come that forbids it
-      if (!wanted) await current.localParticipant.setMicrophoneEnabled(false);
-      measureOwn();
+      await openMicrophone(current);
+    },
+
+    async setCapture(choice) {
+      capture = choice;
+      const current = room;
+      if (!current) return;
+      // One that is being opened was asked for with the choice before
+      await opening?.catch(() => {});
+      if (capture !== choice || room !== current) return;
+      await renewMicrophone(current).catch((error) => {
+        handlers.onMicrophone?.(null);
+        throw error;
+      });
     },
 
     setDeafened(value) {

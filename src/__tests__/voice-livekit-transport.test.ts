@@ -695,7 +695,7 @@ describe("the encryption of a connection", () => {
     it("is measured here, from the open microphone and from each person's sound, and is not the library's word", async () => {
       const { transport, handlers } = await connected();
       const local = room().localParticipant;
-      const own = { mediaStreamTrack: audioTrack("mic"), mute: vi.fn(async () => {}), on: vi.fn() };
+      const own = { constraints: {}, mediaStreamTrack: audioTrack("mic"), mute: vi.fn(async () => {}), on: vi.fn() };
       local.microphone = own;
       const bob = { ...remoteTrack(), mediaStreamTrack: audioTrack("bob") };
       room().emit("trackSubscribed", bob, { isEncrypted: true }, { identity: "bob", metadata: "desk" });

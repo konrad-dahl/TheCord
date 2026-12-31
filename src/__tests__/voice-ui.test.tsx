@@ -54,7 +54,7 @@ const ENCRYPTION = { self: { userId: "me", deviceId: "phone" }, key: expect.obje
 
 /** A media connection that does nothing and remembers what it was asked. */
 function fakeMedia() {
-  const made: ({ handlers: VoiceTransportHandlers } & Record<"connect" | "rekey" | "suspend" | "setMicrophone" | "setDeafened" | "disconnect", ReturnType<typeof vi.fn>>)[] = [];
+  const made: ({ handlers: VoiceTransportHandlers } & Record<"connect" | "rekey" | "suspend" | "setMicrophone" | "setCapture" | "setDeafened" | "disconnect", ReturnType<typeof vi.fn>>)[] = [];
   const factory: VoiceTransportFactory = (handlers) => {
     const transport = {
       handlers,
@@ -62,6 +62,7 @@ function fakeMedia() {
       rekey: vi.fn(async () => {}),
       suspend: vi.fn(async () => {}),
       setMicrophone: vi.fn(async () => {}),
+      setCapture: vi.fn(async () => {}),
       setDeafened: vi.fn(),
       disconnect: vi.fn(async () => {}),
     };
@@ -190,6 +191,84 @@ describe("voice in the browser", () => {
     container.remove();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  describe("the sound settings", () => {
+    const words = dictionary.en.voice.sound;
+    const studio = { id: "studio", label: "Line In (USB)" };
+    let devices: { kind: string; deviceId: string; label: string }[];
+    let bus: EventTarget;
+    const open = () => click(buttonByText(words.title));
+    const picker = () => container.querySelector<HTMLSelectElement>(".sound-select")!;
+    const input = (id: string, label: string) => ({ kind: "audioinput", deviceId: id, label });
+    const pick = (value: string) =>
+      act(async () => {
+        picker().value = value;
+        picker().dispatchEvent(new Event("change", { bubbles: true }));
+      });
+
+    beforeEach(() => {
+      localStorage.clear();
+      devices = [input("default", "Default - Webcam"), input("webcam", "Webcam"), input(studio.id, studio.label)];
+      bus = Object.assign(new EventTarget(), { enumerateDevices: async () => devices });
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: bus });
+    });
+    afterEach(() => {
+      localStorage.clear();
+      delete (navigator as { mediaDevices?: unknown }).mediaDevices;
+    });
+
+    it("hands a choice to the call and keeps it in this browser, and tells the server nothing", async () => {
+      await mount();
+      await join();
+      await open();
+      const before = requests.length;
+      await pick(studio.id);
+      await click(buttonByLabel(words.noiseSuppression.label));
+      const choice = { microphone: studio, echoCancellation: true, noiseSuppression: false, autoGainControl: true };
+      expect(media.last().setCapture).toHaveBeenLastCalledWith(choice);
+      expect(JSON.parse(localStorage.getItem("sound-settings")!)).toEqual(choice);
+      expect(requests).toHaveLength(before);
+
+      // The next call begins with it
+      await click(buttonByText("Leave voice"));
+      await join();
+      expect(media.made).toHaveLength(2);
+      expect(media.last().setCapture.mock.calls).toEqual([[choice]]);
+      // Back at the start there is nothing to keep
+      await pick("");
+      await click(buttonByLabel(words.noiseSuppression.label));
+      expect(localStorage.getItem("sound-settings")).toBeNull();
+    });
+
+    it("says that the names are not known before the browser has given a microphone", async () => {
+      devices = [input("", "")];
+      await mount();
+      await open();
+      expect(picker().disabled).toBe(true);
+      expect(text()).toContain(words.unnamed);
+      // Given one, it is asked again
+      devices = [input("webcam", "Webcam")];
+      await join();
+      await act(async () => media.last().handlers.onMicrophone!("Webcam"));
+      expect(picker().disabled).toBe(false);
+      expect(text()).toContain(words.inUse("Webcam"));
+    });
+
+    it("says that the chosen microphone is unplugged and which one is in use, and follows the list", async () => {
+      localStorage.setItem("sound-settings", JSON.stringify({ microphone: studio }));
+      await mount();
+      await join();
+      await open();
+      await act(async () => media.last().handlers.onMicrophone!("Webcam"));
+      devices = [input("webcam", "Webcam")];
+      await act(async () => void bus.dispatchEvent(new Event("devicechange")));
+      expect(text()).toContain(words.missing(studio.label, "Webcam"));
+      expect(picker().value).toBe(studio.id);
+      devices = [...devices, input(studio.id, studio.label)];
+      await act(async () => void bus.dispatchEvent(new Event("devicechange")));
+      expect(text()).not.toContain("not connected");
+    });
   });
 
   describe("joining", () => {

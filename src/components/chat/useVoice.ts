@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeVoiceParticipant, WireEvent } from "@/lib/realtime/bus";
+import { loadCapture, saveCapture, type CaptureChoice } from "@/lib/voice/capture";
 import { micOpen, type VoiceHeard } from "@/lib/voice/state";
 import { KeyFollower } from "@/lib/voice/key-follower";
 import type { VoiceDrop, VoiceEncryption, VoiceTransport, VoiceTransportFactory } from "@/lib/voice/transport";
@@ -45,6 +46,11 @@ export interface VoiceConnection {
   present: string[];
   /** The browser will not play the others' sound until the person taps (enableAudio is that tap's answer). */
   audioBlocked: boolean;
+  /** The microphone and its processing, as this device has them for every call. */
+  sound: CaptureChoice;
+  /** The name of the microphone that is open now; null when none is. */
+  microphone: string | null;
+  setSound: (choice: CaptureChoice) => void;
   join: (channelId: string) => void;
   leave: () => void;
   /** Start the sound after the browser asked for a tap; call it from the tap. */
@@ -106,6 +112,8 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
   const [releases, setReleases] = useState(0);
   const [lingering, setLingering] = useState(false);
   const [present, setPresent] = useState<string[]>(NOBODY);
+  const [sound, setSoundShown] = useState(loadCapture);
+  const [microphone, setMicrophoneName] = useState<string | null>(null);
 
   const transport = useRef<VoiceTransport | null>(null);
   // Each join (and each leave) starts a new attempt; an answer that arrives for an older one is dropped
@@ -121,6 +129,8 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
   // What keeps the call's key right, and the people this device hears speaking, with the room they are in
   const follower = useRef<KeyFollower | null>(null);
   const heard = useRef(new Map<string, string>());
+  // The newest choice, for a connection that is made after it
+  const capture = useRef(sound);
 
   const stopRetry = useCallback(() => {
     if (retry.current.timer) clearTimeout(retry.current.timer);
@@ -135,6 +145,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
     setHeld(FREE);
     setLingering(false);
     setPresent(NOBODY);
+    setMicrophoneName(null);
     for (const [who, channel] of heard.current) latest.current.dispatch({ type: "voice.heard", channelId: channel, userId: who, speaking: false });
     heard.current.clear();
   }, []);
@@ -282,6 +293,9 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
         onKeyNeeded: () => {
           if (transport.current === next) follower.current?.needed();
         },
+        onMicrophone: (label) => {
+          if (transport.current === next) setMicrophoneName(label);
+        },
         onAudioBlocked: (blocked) => {
           if (transport.current === next) setAudioBlocked(blocked);
         },
@@ -311,6 +325,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
         },
       });
       transport.current = next;
+      void next.setCapture(capture.current);
 
       try {
         const connecting = next.connect(answer.url, answer.token, encryption);
@@ -360,6 +375,19 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
 
   const enableAudio = useCallback(() => {
     void transport.current?.startAudio?.().catch(() => {});
+  }, []);
+
+  const setSound = useCallback((choice: CaptureChoice) => {
+    capture.current = choice;
+    setSoundShown(choice);
+    saveCapture(choice);
+    const current = transport.current;
+    current
+      ?.setCapture(choice)
+      .then(() => setProblem((prev) => (prev?.kind === "microphone" ? null : prev)))
+      .catch(() => {
+        if (transport.current === current && capture.current === choice) setProblem({ kind: "microphone" });
+      });
   }, []);
 
   const setMuted = useCallback(
@@ -464,6 +492,9 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
     lingering,
     present,
     audioBlocked,
+    sound,
+    microphone,
+    setSound,
     join: (target) => void join(target),
     leave,
     enableAudio,

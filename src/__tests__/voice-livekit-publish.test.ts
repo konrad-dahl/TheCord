@@ -11,6 +11,8 @@ const S = vi.hoisted(() => ({
   room: null as any,
   identity: "alice",
   senders: [] as any[],
+  /** How often a sender was given a microphone that already sounds. */
+  handedOverOpen: 0,
   negotiated: [] as { live: boolean; protected: boolean }[],
   /** The server's word that it has taken a track in; a test may hold it back. */
   published: null as null | (() => Promise<void>),
@@ -57,6 +59,7 @@ vi.mock("livekit-client", async (original) => {
 });
 
 import { setLogLevel } from "livekit-client";
+import { DEFAULT_CAPTURE, type CaptureChoice } from "@/lib/voice/capture";
 import { createLiveKitTransport } from "@/lib/voice/livekit-transport";
 
 const token = (claims: object) => ["{}", JSON.stringify(claims), "x"].map((part) => Buffer.from(part).toString("base64url")).join(".");
@@ -77,11 +80,16 @@ class FakeTrack extends EventTarget {
   muted = false;
   readyState = "live";
   label = "mic";
+  constructor(public constraints: MediaTrackConstraints = {}) {
+    super();
+  }
   stop() {
     this.readyState = "ended";
   }
-  getSettings = () => ({ deviceId: "d1", channelCount: 1 });
-  getConstraints = () => ({});
+  getSettings = () => {
+    return { deviceId: (this.constraints.deviceId as { exact?: string } | undefined)?.exact ?? "d1", channelCount: 1 };
+  };
+  getConstraints = () => ({ ...this.constraints });
   applyConstraints = async () => {};
   clone = () => new FakeTrack();
 }
@@ -89,6 +97,9 @@ class FakeTrack extends EventTarget {
 /** The microphones the browser has handed out, and what it waits for before it does (a permission prompt). */
 let microphones: FakeTrack[] = [];
 let prompt: Promise<void> | null = null;
+/** The microphones that are plugged in, and whether the browser refuses to give one. */
+let plugged = ["d1"];
+let refusing = false;
 
 /** A browser that encrypts by script transform (Firefox, Safari), unless `transform` makes that fail. */
 function browser(userAgent: string, transform: unknown = class { constructor(public worker: unknown, public options: unknown) {} }) {
@@ -99,6 +110,7 @@ function browser(userAgent: string, transform: unknown = class { constructor(pub
       S.senders.push(this);
     }
     async replaceTrack(track: FakeTrack | null) {
+      if (track?.enabled) S.handedOverOpen += 1;
       this.track = track;
     }
     getParameters = () => ({ encodings: [{}] });
@@ -152,23 +164,27 @@ function browser(userAgent: string, transform: unknown = class { constructor(pub
       getAudioTracks = () => this.tracks;
       getVideoTracks = () => [];
       addTrack = (track: FakeTrack) => void this.tracks.push(track);
-      removeTrack() {}
+      removeTrack = (track: FakeTrack) => void (this.tracks = this.tracks.filter((one) => one !== track));
     },
   );
   Object.defineProperty(navigator, "mediaDevices", {
     configurable: true,
     value: Object.assign(new EventTarget(), {
-      getUserMedia: async () => {
+      getUserMedia: async ({ audio }: { audio: MediaTrackConstraints }) => {
         await prompt;
-        const track = new FakeTrack();
+        const { exact } = (audio.deviceId ?? {}) as { exact?: string };
+        if (exact && !plugged.includes(exact)) throw Object.assign(new Error("not there"), { name: "OverconstrainedError" });
+        if (refusing) throw new DOMException("busy", "NotReadableError");
+        const track = new FakeTrack(audio);
         microphones.push(track);
         return new (globalThis as any).MediaStream([track]);
       },
-      enumerateDevices: async () => [],
+      enumerateDevices: async () => plugged.map((deviceId) => ({ kind: "audioinput", deviceId, label: deviceId, groupId: deviceId })),
     }),
   });
 }
 
+type Transport = ReturnType<typeof createLiveKitTransport>;
 const turn = () => new Promise((resolve) => setTimeout(resolve, 30));
 const live = () => microphones.filter((m) => m.readyState === "live" && m.enabled).length;
 const plain = () => S.negotiated.filter((sender) => sender.live && !sender.protected);
@@ -189,6 +205,9 @@ beforeEach(() => {
   S.published = null;
   microphones = [];
   prompt = null;
+  plugged = ["d1"];
+  refusing = false;
+  S.handedOverOpen = 0;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -300,5 +319,177 @@ describe("a microphone that was closed", () => {
     expect(microphones).toHaveLength(1);
     expect(live()).toBe(0);
     await transport.disconnect();
+  });
+});
+
+describe("the microphone the person chose", () => {
+  const studio: CaptureChoice = { ...DEFAULT_CAPTURE, microphone: { id: "studio", label: "Studio" }, noiseSuppression: false };
+  const asStudio = { deviceId: { exact: "studio" }, channelCount: { ideal: 1 }, echoCancellation: true, noiseSuppression: false, voiceIsolation: false, autoGainControl: true };
+  const last = () => microphones[microphones.length - 1];
+
+  beforeEach(() => {
+    plugged = ["d1", "studio"];
+  });
+
+  it("is what the call opens with, chosen before the connection or in it", async () => {
+    browser(FIREFOX);
+    const early = createLiveKitTransport({ onHeard: vi.fn(), onPresent: vi.fn(), onKeyNeeded: vi.fn(), onDisconnected: vi.fn() });
+    await early.setCapture(studio);
+    await early.connect("wss://x.test", token({ sub: "alice" }), { self: alice, key: await epochKey(1) });
+    await early.setMicrophone(true);
+    expect(last().constraints).toEqual(asStudio);
+    await early.disconnect();
+
+    const { transport } = await connected();
+    await transport.setCapture(studio);
+    expect(microphones).toHaveLength(1);
+    await transport.setMicrophone(true);
+    expect(last().constraints).toEqual(asStudio);
+    await transport.disconnect();
+  });
+
+  it("takes the place of an open one at once, on the sender whose frames are encrypted, and handed over silent", async () => {
+    browser(FIREFOX);
+    const { transport, handlers } = await connected();
+    await transport.setMicrophone(true);
+    const negotiated = S.negotiated.length;
+    const senders = [...S.senders];
+    await transport.setCapture(studio);
+    expect(microphones).toHaveLength(2);
+    expect(last().constraints).toEqual(asStudio);
+    expect(live()).toBe(1);
+    const sending = S.senders.filter((sender) => sender.track?.readyState === "live");
+    expect(sending).toHaveLength(1);
+    expect(sending[0].track).toBe(last());
+    expect(sending[0].transform).toBeTruthy();
+    expect(S.senders).toEqual(senders);
+    expect(S.negotiated).toHaveLength(negotiated);
+    expect(S.handedOverOpen).toBe(0);
+    expect(handlers.onDisconnected).not.toHaveBeenCalled();
+    await transport.disconnect();
+    expect(live()).toBe(0);
+  });
+
+  it.each([
+    ["muted", (transport: Transport) => transport.setMicrophone(false)],
+    ["held for a key", (transport: Transport) => transport.suspend()],
+  ])("does not open the microphone of somebody who is %s, and is what it opens with after", async (_name, close) => {
+    browser(FIREFOX);
+    const { transport } = await connected();
+    await transport.setMicrophone(true);
+    await close(transport);
+    await transport.setCapture(studio);
+    expect(microphones).toHaveLength(1);
+    expect(live()).toBe(0);
+    await transport.rekey(await epochKey(2));
+    await transport.setMicrophone(true);
+    expect(last().constraints).toEqual(asStudio);
+    expect(live()).toBe(1);
+    await transport.disconnect();
+  });
+
+  it("stays silent and is let go of when the person mutes while the browser is opening it", async () => {
+    browser(FIREFOX);
+    const { transport } = await connected();
+    await transport.setMicrophone(true);
+    let allow = () => {};
+    prompt = new Promise<void>((resolve) => (allow = resolve));
+    const changing = transport.setCapture(studio);
+    await turn();
+    await transport.setMicrophone(false);
+    allow();
+    await changing;
+    expect(microphones).toHaveLength(2);
+    expect(microphones.every((microphone) => microphone.readyState === "ended")).toBe(true);
+    expect(S.handedOverOpen).toBe(0);
+    await transport.disconnect();
+  });
+
+  it("is the last of two quick choices, with nothing of the first left open", async () => {
+    browser(FIREFOX);
+    const { transport } = await connected();
+    await transport.setMicrophone(true);
+    await Promise.all([transport.setCapture(studio), transport.setCapture(DEFAULT_CAPTURE)]);
+    expect(live()).toBe(1);
+    expect(last().constraints).toMatchObject({ deviceId: { ideal: "default" }, noiseSuppression: true });
+    await transport.disconnect();
+  });
+
+  it("says when the browser does not give it, and the next choice opens one that it gives", async () => {
+    browser(FIREFOX);
+    const { transport } = await connected();
+    refusing = true;
+    await expect(transport.setMicrophone(true)).rejects.toThrow("busy");
+    refusing = false;
+    await transport.setCapture(studio);
+    expect(live()).toBe(1);
+
+    refusing = true;
+    await expect(transport.setCapture(DEFAULT_CAPTURE)).rejects.toThrow("busy");
+    expect(live()).toBe(0);
+    refusing = false;
+    await transport.setCapture(studio);
+    expect(live()).toBe(1);
+    await transport.disconnect();
+  });
+
+  it("gives way to the browser's default while it is unplugged, and is taken again when it is back", async () => {
+    browser(FIREFOX);
+    plugged = ["d1"];
+    const { transport } = await connected();
+    await transport.setCapture(studio);
+    await transport.setMicrophone(true);
+    expect(last().getSettings().deviceId).toBe("d1");
+    expect(live()).toBe(1);
+    // The same for a change in the call, and after a mute
+    await transport.setCapture({ ...studio, echoCancellation: false });
+    expect(last().constraints).toMatchObject({ deviceId: { ideal: "default" }, echoCancellation: false });
+    await transport.setMicrophone(false);
+    await transport.setMicrophone(true);
+    expect(last().getSettings().deviceId).toBe("d1");
+    expect(live()).toBe(1);
+    plugged = ["d1", "studio"];
+    navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+    await vi.waitFor(() => expect(last().getSettings().deviceId).toBe("studio"));
+    await turn();
+    expect(live()).toBe(1);
+    await transport.disconnect();
+  });
+});
+
+describe("the sound of one person", () => {
+  it("plays through one element, also when the connection hands the same sound over again and after a rejoin", async () => {
+    browser(FIREFOX);
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockReturnValue();
+    const sources = new WeakMap<object, unknown>();
+    Object.defineProperty(HTMLMediaElement.prototype, "srcObject", {
+      configurable: true,
+      get() {
+        return sources.get(this) ?? null;
+      },
+      set(value) {
+        sources.set(this, value);
+      },
+    });
+    const elements = () => [...document.querySelectorAll<HTMLMediaElement>("[data-voice-sound] audio")];
+    const bob = (sid: string) => ({ sid, identity: "bob", state: 2, name: "", metadata: "phone", attributes: {}, dataTracks: [], permission: { canPublish: true, canPublishSources: [] }, tracks: [{ sid: `TR_${sid}`, type: 0, source: 2, encryption: 1, muted: false, name: "", codecs: [], layers: [], audioFeatures: [] }] });
+    const arrives = (sid: string, track: FakeTrack) =>
+      S.room.onTrackAdded(track, Object.assign(new (globalThis as any).MediaStream([track]), { id: `${sid}|TR_${sid}`, addEventListener() {}, removeEventListener() {} }), { getStats: async () => new Map() });
+
+    for (const call of ["first", "rejoined"]) {
+      const { transport } = await connected();
+      S.room.handleParticipantUpdates([bob("PA_1")]);
+      const voice = new FakeTrack();
+      arrives("PA_1", voice);
+      expect(elements(), call).toHaveLength(1);
+      arrives("PA_1", voice);
+      arrives("PA_1", new FakeTrack());
+      expect(elements(), call).toHaveLength(1);
+      expect((elements()[0].srcObject as any).getAudioTracks(), call).toHaveLength(1);
+      await transport.disconnect();
+      expect(elements(), call).toHaveLength(0);
+    }
+    delete (HTMLMediaElement.prototype as any).srcObject;
   });
 });

@@ -17,9 +17,14 @@ export function useE2ee(): E2eePhase | null {
  * Opens the person's device once for the pages under it and closes it when they go. Only a page that was handed the server's switch
  * as `true` mounts it (a server component passes `e2eeEnabled()`), and the client refuses again on its own if `enabled` is false, so
  * with the switch off no worker is started, no database opened and no request made. `profile` is the user id: two people in one
- * browser never share a device record. `open` is for tests, to open the device some other way than a worker.
+ * browser never share a device record, and when the server names another person on a page that is open, everything under it starts over
+ * with the device of that one: a page never shows one person's group as another's. `open` opens the device some other way than a worker.
  */
-export default function E2eeProvider({ enabled, profile, open, children }: { enabled: boolean; profile: string; open?: () => Promise<E2eeClient>; children: ReactNode }) {
+export default function E2eeProvider(props: { enabled: boolean; profile: string; open?: () => Promise<E2eeClient>; children: ReactNode }) {
+  return <Device key={props.profile} {...props} />;
+}
+
+function Device({ enabled, profile, open, children }: { enabled: boolean; profile: string; open?: () => Promise<E2eeClient>; children: ReactNode }) {
   const [phase, setPhase] = useState<E2eePhase>({ kind: "starting" });
   const openRef = useRef(open);
 

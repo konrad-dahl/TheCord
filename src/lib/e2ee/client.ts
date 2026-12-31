@@ -166,6 +166,8 @@ export class E2eeClient {
     /** Decides for the identity key that was shown, and for no other. */
     approve: (serverId: string, userId: string, key: string) => this.callPeople("approve", serverId, userId, key) as Promise<void>,
     withdraw: (serverId: string, userId: string) => this.callPeople("withdraw", serverId, userId) as Promise<void>,
+    /** Refuses somebody who asks to join: whatever was decided for them before is taken back, on the other devices too. */
+    refuse: (serverId: string, userId: string) => this.callPeople("refuse", serverId, userId) as Promise<void>,
     recognise: (serverId: string, userId: string, key: string) => this.callPeople("recognise", serverId, userId, key) as Promise<void>,
     /** One press for a list of people that was shown with their identities. */
     putOut: (serverId: string, userId: string) => this.callPeople("putOut", serverId, userId) as Promise<void>,
@@ -290,8 +292,8 @@ export class E2eeClient {
   markVerified(userId: string, identityKey: string) {
     return this.call({ method: "markVerified", args: [userId, identityKey] }) as Promise<void>;
   }
-  deferVerification(userId: string) {
-    return this.call({ method: "deferVerification", args: [userId] }) as Promise<void>;
+  deferVerification(userId: string, identityKey: string) {
+    return this.call({ method: "deferVerification", args: [userId, identityKey] }) as Promise<void>;
   }
   acceptKeyChange(userId: string, identityKey: string) {
     return this.call({ method: "acceptKeyChange", args: [userId, identityKey] }) as Promise<void>;

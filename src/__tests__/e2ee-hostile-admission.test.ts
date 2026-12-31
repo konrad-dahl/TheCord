@@ -13,6 +13,7 @@ import type { E2eeEngine } from "@/lib/e2ee/engine";
 import { RefusedChangeError } from "@/lib/e2ee/errors";
 import { identityFromSeed, issueCertificate, LOG_KIND, sha256, signLogEntry } from "@/lib/e2ee/identity";
 import { Vault } from "@/lib/e2ee/vault";
+import { letPersonIn } from "@/lib/let-in";
 import { resetLimits } from "@/lib/limits";
 
 const db = vi.hoisted(() => ({ current: null as unknown as ReturnType<typeof import("./fake-e2ee-db").createFakeE2eeDb> }));
@@ -48,6 +49,8 @@ interface Person {
 type Answer = { status: number; data: unknown };
 /** What the server answers in place of the truth, for everybody. */
 let lies: ((who: Who, path: string, method: string, answer: Answer) => Answer | void) | null = null;
+/** What the server does before it answers, or answers with instead: a request it holds while others go first, or refuses. */
+let gate: ((who: Who, path: string, method: string) => Promise<Response | void>) | null = null;
 /** The devices' clock, moved forward by a test. */
 let clock = 0;
 
@@ -55,7 +58,12 @@ const rows = () => db.current.tables;
 const says = (who: Who, role = "GUEST", serverId = S) => void rows().member.rows.push({ id: `m-${who}-${serverId}`, userId: people[who].id, serverId, role, createdAt: new Date() });
 const roleOf = (who: Who, role: string) => void (rows().member.rows.find((m) => m.userId === people[who].id && m.serverId === S)!.role = role);
 
-const tab = (who: Who, browser: Browser) => openTab(browser, routeFetch(who, (path, method, answer) => lies?.(who, path, method, answer)), { profile: who, now: () => Date.now() + clock });
+const tab = (who: Who, browser: Browser) => {
+  const real = routeFetch(who, (path, method, answer) => lies?.(who, path, method, answer));
+  const held: Fetch = async (input, init) => (await gate?.(who, new URL(input, "http://localhost").pathname.replace(/^\/api\/e2ee/, ""), init?.method ?? "GET")) ?? real(input, init);
+  return openTab(browser, held, { profile: who, now: () => Date.now() + clock });
+};
+const refused = () => new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: { "content-type": "application/json" } });
 async function person(who: Who): Promise<Person> {
   const browser = newBrowser();
   const engine = await tab(who, browser);
@@ -185,6 +193,7 @@ beforeEach(() => {
   db.current = createFakeE2eeDb();
   vi.stubEnv("E2EE_ENABLED", "true");
   lies = null;
+  gate = null;
   clock = 0;
 });
 afterEach(() => {
@@ -838,5 +847,319 @@ describe("an id that every object has something under", () => {
         delete (Object as unknown as Record<string, unknown>)[user];
       }
     }
+  });
+});
+
+/** Dave holds a decision of Bob's that nobody has carried out: the server kept his devices from Bob when he pressed. */
+async function approvedByBob() {
+  const w = await world();
+  says("dave");
+  const dave = await person("dave");
+  lies = (who, path, method) => (who === "bob" && method === "GET" && path === `/users/${D}/devices` ? { status: 200, data: { devices: [] } } : undefined);
+  expect((await press(w.bob, D)).inside).toBe(false);
+  lies = null;
+  await w.alice.engine.channels.receive(S);
+  expect(await holds(w.alice)).toEqual([A, B, C]);
+  return { ...w, dave };
+}
+/** The server takes no commit of Alice's. */
+const refusesAlice = async (who: Who, path: string, method: string) => (who === "alice" && method === "POST" && path.endsWith("/commits") ? refused() : undefined);
+
+describe("a group that moves on under a message", () => {
+  it("does not have it sealed again for an epoch that brought in somebody the owner has removed: it waits", async () => {
+    const { alice, bob, dave } = await approvedByBob();
+    const G = groupId();
+    // The owner removes him. The server refuses her commit and tells nobody
+    gate = refusesAlice;
+    await alice.engine.people.putOut(S, D).catch(() => undefined);
+    expect((await meta(alice)).groups[G].removing).toEqual([D]);
+    await dave.engine.requestJoin(G);
+    let raced = 0;
+    gate = async (who, path, method) => {
+      if (who === "alice" && method === "POST" && path === `/groups/${G}/messages` && !raced++) {
+        // Her message waits at the server while Bob's honest device carries out what Bob had decided
+        resetLimits();
+        expect((await bob.engine.channels.admit(S)).added).toEqual([dave.deviceId]);
+      }
+      return refusesAlice(who, path, method);
+    };
+    const sent = await say(alice, "a secret");
+    expect(raced).toBeGreaterThan(0);
+    expect(sent.queued).toBe(true);
+    expect(await opens(dave, "a secret")).toBe(false);
+    expect((await say(alice, "another")).queued).toBe(true);
+    expect(await opens(dave, "another")).toBe(false);
+    // The removal goes through, and both go out to those who are left
+    gate = null;
+    await alice.engine.channels.receive(S);
+    expect(await opens(bob, "a secret")).toBe(true);
+    expect(await opens(bob, "another")).toBe(true);
+    expect(await opens(dave, "a secret")).toBe(false);
+  });
+
+  it("nor for an epoch that brought back a device of the owner's own that she revoked (a stolen laptop)", async () => {
+    const { alice, bob } = await world();
+    const G = groupId();
+    const laptop = await further(alice);
+    resetLimits();
+    await alice.engine.addDevices(G, A);
+    await laptop.engine.joinWelcomesNow();
+    await alice.engine.people.tell(S, G);
+    await bob.engine.channels.receive(S);
+    // Bob confirms the owner, as the page asks him to
+    await bob.engine.people.approve(S, A, (await alice.engine.ownIdentity()).key);
+    const seen = (await meta(bob)).logs[A].seq as number;
+    // The server throws nothing of the device's away
+    const kept = rows().e2eeKeyPackage.rows.filter((k) => k.deviceId === laptop.deviceId).map((k) => ({ ...k }));
+    await alice.engine.revokeDevice(laptop.deviceId);
+    rows().e2eeKeyPackage.rows.push(...kept);
+    expect((await alice.engine.groups()).find((g) => g.groupId === G)!.devices).not.toContain(laptop.deviceId);
+    await laptop.engine.receive(G).catch(() => undefined);
+    // The server keeps the newest entry of her log from Bob, and goes on calling the device live
+    for (const d of rows().e2eeDevice.rows) if (Object.values(d).includes(laptop.deviceId)) d.revokedAt = null;
+    lies = (who, path, method, answer) => {
+      if (who !== "bob" || method !== "GET" || path !== `/users/${A}/key-log`) return;
+      const data = answer.data as { entries: { seq: number }[] };
+      return { status: 200, data: { ...data, entries: data.entries.filter((e) => e.seq <= seen), hasMore: false } };
+    };
+    let raced = 0;
+    gate = async (who, path, method) => {
+      if (who !== "alice" || method !== "POST" || path !== `/groups/${G}/messages` || raced++) return;
+      resetLimits();
+      await laptop.engine.requestJoin(G);
+      expect((await bob.engine.channels.admit(S)).added).toEqual([laptop.deviceId]);
+    };
+    await say(alice, "a secret").catch(() => undefined);
+    expect(raced).toBeGreaterThan(0);
+    expect(await opens(laptop, "a secret")).toBe(false);
+  });
+
+  it("does not give a call's key as good where the group brought in the removed person meanwhile", async () => {
+    const { alice, bob, dave } = await approvedByBob();
+    const G = groupId();
+    gate = refusesAlice;
+    await alice.engine.people.putOut(S, D).catch(() => undefined);
+    await dave.engine.requestJoin(G);
+    let raced = 0;
+    gate = async (who, path, method) => {
+      if (who !== "alice" || method !== "POST" || !path.endsWith("/commits")) return;
+      if (raced++) return refused();
+      resetLimits();
+      expect((await bob.engine.channels.admit(S)).added).toEqual([dave.deviceId]);
+    };
+    const key = await alice.engine.voiceKey(G, LOUNGE, S);
+    expect(raced).toBeGreaterThan(0);
+    expect(key.blocked).toBe("owed_removal");
+    expect(key.devices).not.toContainEqual({ userId: D, deviceId: dave.deviceId });
+  });
+});
+
+describe("a commit of the owner's that is overtaken", () => {
+  it("has no message sealed for the epoch the removed person has just come into", async () => {
+    const { alice, bob, dave } = await approvedByBob();
+    const G = groupId();
+    gate = refusesAlice;
+    await alice.engine.people.putOut(S, D).catch(() => undefined);
+    await dave.engine.requestJoin(G);
+    let raced = 0;
+    gate = async (who, path, method) => {
+      if (who !== "alice" || method !== "POST" || !path.endsWith("/commits")) return;
+      if (raced++) return refused();
+      resetLimits();
+      expect((await bob.engine.channels.admit(S)).added).toEqual([dave.deviceId]);
+    };
+    expect((await say(alice, "a secret")).queued).toBe(true);
+    expect(await opens(dave, "a secret")).toBe(false);
+  });
+});
+
+describe("a decision that outlives what ended it", () => {
+  it("does not wake when a moderator confirms the owner who made it, and has removed the person since", async () => {
+    const { alice, bob } = await world();
+    says("dave");
+    const dave = await person("dave");
+    const G = groupId();
+    lies = (who, path, method) => (who === "alice" && method === "GET" && path === `/users/${D}/devices` ? { status: 200, data: { devices: [] } } : undefined);
+    expect((await press(alice, D)).inside).toBe(false);
+    lies = null;
+    await bob.engine.channels.receive(S);
+    expect((await meta(bob)).groups[G].people[D]).toMatchObject({ how: "told", said: { [A]: {} } });
+    // Bob is away. Dave comes in, and the owner removes him: her commit is stored and nothing is kept back
+    await open(alice, [A, B, C, D]);
+    expect(await holds(alice)).toContain(D);
+    await open(dave);
+    await alice.engine.people.putOut(S, D);
+    rows().member.rows = rows().member.rows.filter((m) => m.userId !== D);
+    expect(await holds(alice)).toEqual([A, B, C]);
+    // Bob is back, reads all of it, and does what the page asks: he compares the owner's digits and confirms them
+    await open(bob, [A, B, C]);
+    await bob.engine.channels.receive(S);
+    expect(await holds(bob)).toEqual([A, B, C]);
+    const [owner] = await bob.engine.people.waiting(S, { members: [A, B, C], owner: A });
+    expect(owner).toMatchObject({ userId: A, kind: "owner", short: await alice.engine.people.mine() });
+    await bob.engine.people.approve(S, A, owner.key!);
+    expect((await meta(bob)).groups[G].people[D]).toBeUndefined();
+    // The server calls Dave a member again
+    says("dave");
+    await dave.engine.receive(G).catch(() => undefined);
+    await dave.engine.requestJoin(G);
+    expect((await bob.engine.channels.admit(S)).added).toEqual([]);
+    await say(bob, "a secret");
+    expect(await opens(dave, "a secret")).toBe(false);
+  });
+
+  it("does not outlive a refusal after a press that the server failed", async () => {
+    says("alice", "OWNER");
+    const alice = await person("alice");
+    await open(alice, [A]);
+    const dave = await person("dave");
+    // He asks to join: the server gives her his key log for that
+    says("dave");
+    const [applicant] = await alice.engine.people.waiting(S, { requests: [D] });
+    const accept = async () => new Response("{}", { status: 500 });
+    await expect(letPersonIn({ people: alice.engine.people, serverId: S, applicant, accept })).rejects.toThrow();
+    const G = groupId();
+    expect((await meta(alice)).groups[G].people[D]).toMatchObject({ how: "approved" });
+    // The next open tells the group, and she refuses him after that
+    await open(alice, [A]);
+    expect((await meta(alice)).groups[G].untold).toBeUndefined();
+    await alice.engine.people.refuse(S, D);
+    expect((await meta(alice)).groups[G].people[D]).toBeUndefined();
+    // The server calls him a member
+    await open(alice, [A, D]);
+    expect(await holds(alice)).toEqual([A]);
+    await dave.engine.joinWelcomesNow();
+    await say(alice, "a secret");
+    expect(await opens(dave, "a secret")).toBe(false);
+  });
+
+  it("is taken back on the other devices too when the group had been told of it", async () => {
+    const { alice, bob } = await world();
+    await bob.engine.people.approve(S, A, (await alice.engine.ownIdentity()).key);
+    const dave = await person("dave");
+    says("dave");
+    const [applicant] = await alice.engine.people.waiting(S, { requests: [D] });
+    const accept = async () => new Response("{}", { status: 500 });
+    await expect(letPersonIn({ people: alice.engine.people, serverId: S, applicant, accept })).rejects.toThrow();
+    await alice.engine.people.tell(S, groupId());
+    await bob.engine.channels.receive(S);
+    expect((await meta(bob)).groups[groupId()].people[D]).toMatchObject({ how: "approved", by: A });
+    await alice.engine.people.refuse(S, D);
+    await bob.engine.channels.receive(S);
+    expect((await meta(bob)).groups[groupId()].people[D]).toBeUndefined();
+    await dave.engine.requestJoin(groupId());
+    expect((await bob.engine.channels.admit(S)).added).toEqual([]);
+    // Refusing somebody of whom nothing was decided makes no commit
+    const epoch = rows().e2eeCommit.rows.length;
+    await alice.engine.people.refuse(S, D);
+    expect(rows().e2eeCommit.rows).toHaveLength(epoch);
+  });
+});
+
+describe("a removal that does not follow the person", () => {
+  it("goes with them into the group the server starts in the place of the old one", async () => {
+    const { alice, bob, carol } = await world();
+    says("dave");
+    const dave = await person("dave");
+    await press(alice, D);
+    await dave.engine.joinWelcomesNow();
+    await bob.engine.channels.receive(S);
+    const old = groupId();
+    gate = refusesAlice;
+    await alice.engine.people.putOut(S, D).catch(() => undefined);
+    expect((await say(alice, "a secret")).queued).toBe(true);
+    // The server starts the group over. Bob, a moderator who has heard of no removal, lets in who was there, each by their digits
+    gate = null;
+    close();
+    resetLimits();
+    await open(bob, [A, B, C, D]);
+    expect(groupId()).not.toBe(old);
+    for (const id of [A, C, D]) await press(bob, id);
+    await open(alice, [A, B, C, D]);
+    await alice.engine.channels.receive(S);
+    const view = await alice.engine.people.inside(S);
+    expect(view.people.find((x) => x.userId === D)?.state).not.toBe("known");
+    await open(alice, [A, B, C, D]);
+    expect(await opens(dave, "a secret")).toBe(false);
+    // Her device has taken him out there as well, and what waited has gone to the others
+    expect(await holds(alice)).toEqual([A, B, C]);
+    expect(await opens(carol, "a secret")).toBe(true);
+    // A new press of hers ends it: he is not taken out again
+    expect(await press(alice, D)).toEqual({ inside: true });
+    await alice.engine.channels.receive(S);
+    expect(await holds(alice)).toEqual([A, B, C, D]);
+  });
+
+  it("holds a call back while a device they had put in the group and revoked is in it", async () => {
+    const { alice } = await world();
+    says("dave");
+    const dave = await person("dave");
+    await press(alice, D);
+    const G = groupId();
+    await dave.engine.joinWelcomesNow();
+    await alice.engine.channels.receive(S);
+    const ghost = await further(dave);
+    type Inner = {
+      txn<T>(mode: string, fn: (s: { mls: Record<string, (...a: unknown[]) => Uint8Array>; meta: Record<string, never> }) => Promise<T>): Promise<T>;
+      pull(s: unknown, g: string): Promise<void>;
+      commitLoop(s: unknown, g: string, build: () => Promise<unknown>): Promise<number>;
+    };
+    const inner = (p: Person) => p.engine as unknown as Inner;
+    const kp = await inner(ghost).txn("exclusive", async (s) => readFrames(s.mls.key_packages(1, false))[1]);
+    resetLimits();
+    await dave.engine.revokeDevice(ghost.deviceId);
+    // Dave works with the server: a commit of his own puts the revoked device in, and the server says nothing of it
+    roleOf("dave", "MODERATOR");
+    let welcome!: Uint8Array;
+    await inner(dave).txn("exclusive", async (s) => {
+      await inner(dave).pull(s, G);
+      await inner(dave).commitLoop(s, G, async () => {
+        const [commit, w] = readFrames(s.mls.add_members(utf8(G), putFrames([kp])));
+        welcome = w;
+        return { commit, adds: [], removes: [] };
+      });
+    });
+    roleOf("dave", "GUEST");
+    await inner(ghost).txn("exclusive", async (s) => void s.mls.join(welcome));
+    // Of the owner's commits the server takes the one that removes him, and none that would take the other device out
+    gate = refusesAlice;
+    await alice.engine.channels.receive(S);
+    expect((await alice.engine.groups()).find((g) => g.groupId === G)!.devices).toContain(ghost.deviceId);
+    const from = Number(rows().e2eeGroup.rows.find((g) => g.id === G)!.epoch);
+    let taken = 0;
+    gate = async (who, path, method) => (who === "alice" && method === "POST" && path.endsWith("/commits") && taken++ > 0 ? refused() : undefined);
+    await alice.engine.people.putOut(S, D);
+    expect((await meta(alice)).groups[G].removing).toEqual([]);
+    const tree = (await alice.engine.groups()).find((g) => g.groupId === G)!.devices;
+    expect(tree).not.toContain(dave.deviceId);
+    expect(tree).toContain(ghost.deviceId);
+    // The chat waits, and so does the microphone
+    expect((await say(alice, "a secret")).queued).toBe(true);
+    const key = await alice.engine.voiceKey(G, LOUNGE, S);
+    expect(key.blocked).toBe("uncertified_device");
+  });
+});
+
+describe("a press in one place that counts in another", () => {
+  it("does not make a changed identity, accepted for a conversation and not compared, somebody known in a server's group", async () => {
+    const { alice } = await world();
+    const evil = await takeOver("bob");
+    expect((await alice.engine.contact(B)).status).toBe("changed");
+    // The server makes up a group for the server and puts her device in it. She has decided nothing yet: her device holds back
+    close();
+    resetLimits();
+    const fake = (await evil.engine.createGroup(S)).groupId;
+    obedient(evil);
+    await evil.engine.addDevices(fake, A);
+    await open(alice);
+    await evil.engine.people.tell(S, fake);
+    await saysNothing(alice, fake, "uncertified_device");
+    // In their conversation she goes on writing to him under the new identity ("accept", with no numbers compared)
+    await alice.engine.acceptKeyChange(B, (await alice.engine.contact(B)).identityKey);
+    expect((await alice.engine.contact(B)).verified).toBe(false);
+    await alice.engine.channels.receive(S);
+    expect((await alice.engine.people.inside(S)).held).toBe(true);
+    await expect(say(alice, "a secret")).rejects.toMatchObject({ name: "UnverifiedDeviceError" });
+    expect(await opens(evil, "a secret", fake)).toBe(false);
   });
 });

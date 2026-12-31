@@ -1118,16 +1118,18 @@ export class E2eeEngine {
       const keys = await this.personKeys(s, userId);
       if (!pin || !keys || pin.identityKey !== keys.identityKey || keys.identityKey !== identityKey) throw new KeyChangedError(userId);
       pin.verified = true;
+      // Compared, a new identity of theirs is somebody this device has met wherever it had met them before (`acceptKeyChange` leaves that)
+      for (const met of Object.values(s.meta.known ?? {})) if (met[userId]) met[userId] = identityKey;
       await this.save(s);
     });
   }
 
-  /** The person was asked to compare safety numbers and chose to do it later: the page does not ask again for this key. */
-  deferVerification(userId: string): Promise<void> {
+  /** The person was asked to compare safety numbers and chose to do it later: the page does not ask again for this key, the one it showed. */
+  deferVerification(userId: string, identityKey: string): Promise<void> {
     return this.txn("exclusive", async (s) => {
       const pin = s.meta.pins[userId];
       const keys = await this.personKeys(s, userId);
-      if (!pin || !keys || pin.identityKey !== keys.identityKey) throw new KeyChangedError(userId);
+      if (!pin || !keys || pin.identityKey !== keys.identityKey || keys.identityKey !== identityKey) throw new KeyChangedError(userId);
       pin.deferred = true;
       await this.save(s);
     });
@@ -1147,11 +1149,12 @@ export class E2eeEngine {
       s.meta.pins[userId] = { identityKey: keys.identityKey, verified: false, firstSeen: this.deps.now?.() ?? Date.now() };
       // What was checked under the old key is checked again under the new one.
       for (const [id, v] of Object.entries(s.meta.verified)) if (v.userId === userId) delete s.meta.verified[id];
-      // Where they were known they still are, but the new key was not let in anywhere: a device of it waits for a decision
+      // In the groups they are known in they still are, but the new key was not let in anywhere: a device of it waits for a decision. In a
+      // group that takes the place of one of those they are a stranger (`Meta.known`) until the two have compared (`markVerified`): this
+      // press is for a conversation, and nobody is asked here who may read a server
       for (const { people } of Object.values(s.meta.groups)) {
         if (people?.[userId] && people[userId].key !== keys.identityKey) people[userId] = { key: keys.identityKey, how: "told" };
       }
-      for (const met of Object.values(s.meta.known ?? {})) if (met[userId]) met[userId] = keys.identityKey;
       await this.save(s);
     });
   }
@@ -1220,6 +1223,7 @@ export class E2eeEngine {
             ...(held?.dropped && { dropped: held.dropped }),
           };
           if (state) this.remember(s.meta.groups[id], state);
+          this.carryRemovals(s, id);
           await this.save(s);
         } catch (error) {
           s.mls = new this.deps.Mls(before);
@@ -1642,6 +1646,10 @@ export class E2eeEngine {
       }
     }
     await this.sayRemoved(s, groupId);
+    // That can have caught up with a commit that brought in somebody this person removed: they are owed as well
+    const back = this.unremoved(s, groupId).filter((id) => !left.includes(id));
+    left = [...left, ...back];
+    pending.push(...back.filter((id) => !pending.includes(id)));
     // A leaf left by a deleted account or a revoked device, which the server no longer lists, does not hold a send, unless this
     // device never looked at it: the check of every leaf would refuse the message, so it waits for an admin's commit instead
     const looked = this.looked(s, groupId);
@@ -1651,12 +1659,15 @@ export class E2eeEngine {
 
   /**
    * Of leaves the server has no row for and this device never checked, the ones some person's signed key log named once: revoked
-   * since, and not a device the server hides. A log of one entry has let go of nothing and is not read again.
+   * since, and not a device the server hides. A log of one entry has let go of nothing and is not read again. Only the logs of people who
+   * have a device in the group count: somebody who was removed can have left one behind that they had put there and revoked themself.
    */
   private async revokedSince(s: Session, groupId: string, deviceIds: string[]): Promise<Set<string>> {
     const found = new Set<string>();
+    const inside = new Set([this.userId(s), ...this.leaves(s, groupId).filter((l) => s.meta.verified[l.deviceId]?.deviceKey === l.key).map((l) => s.meta.verified[l.deviceId].userId)]);
     const people = new Set([...Object.values(this.group(s, groupId).seen?.devices ?? {}), ...Object.keys(s.meta.logs)]);
     for (const userId of people) {
+      if (!inside.has(userId)) continue;
       if (deviceIds.every((id) => found.has(id))) break;
       try {
         const keys = await this.personKeys(s, userId);
@@ -2047,6 +2058,9 @@ export class E2eeEngine {
       const reads = (s.meta.reads ??= bare());
       const last = reads[serverId] ?? from ?? groupId;
       if (last !== groupId && gm.serverId) {
+        this.carryRemovals(s, groupId);
+        // From here on the removal is this group's to carry out, and is not brought back from the other one when it has been
+        for (const [id, g] of Object.entries(s.meta.groups)) if (id !== groupId && g.serverId === gm.serverId && !g.channelId && !gm.channelId) delete g.removing;
         // What this device made just now holds nobody but itself
         if (gm.welcomed || this.leaves(s, groupId).length > 1) {
           if (this.bound(gm)) gm.named = this.placeOf(gm.serverId, gm.channelId);
@@ -2144,10 +2158,11 @@ export class E2eeEngine {
     // Whose a device was that nobody this one can account for has named is the server's word, or that of a list that can name somebody
     // else's: it may have been the device of anybody who was approved, brought in by another's commit and taken out by a removal since. So
     // every decision not carried out here goes with it, and is asked about again
-    if (removed.some((leaf) => !gm.placed?.[leaf.deviceId] && s.meta.verified[leaf.deviceId]?.userId !== s.meta.userId)) {
-      for (const id of Object.keys(people)) if (people[id].how === "approved") delete people[id];
-    }
     const still = new Set(this.leaves(s, groupId).map((l) => signedOwner(l.deviceId)));
+    if (removed.some((leaf) => !gm.placed?.[leaf.deviceId] && s.meta.verified[leaf.deviceId]?.userId !== s.meta.userId)) {
+      // What somebody only told of had decided goes too, for whoever is not in the group: it would count once that person is let in (`saidBy`)
+      for (const id of Object.keys(people)) if (people[id].how === "approved" || (people[id].how === "told" && !still.has(id))) delete people[id];
+    }
     for (const leaf of removed) {
       const owners = new Set([signedOwner(leaf.deviceId) ?? gm.seen?.devices[leaf.deviceId], gm.placed?.[leaf.deviceId]]);
       delete gm.owners?.[leaf.deviceId];
@@ -2306,7 +2321,8 @@ export class E2eeEngine {
         seats = await this.seated(s, groupId);
         for (const [id, { key, at }] of words) people[id] = decide({ key, by: userId, byKey: identityKey, at }, now(id));
       }
-      gm.removing = gm.removing?.filter((id) => id !== userId);
+      // This person lets them in again: no removal of theirs from before is carried on, in a group that takes this one's place either
+      for (const g of Object.values(s.meta.groups)) if (g.serverId === gm.serverId) g.removing = g.removing?.filter((id) => id !== userId);
       if (gm.untold !== "everyone") gm.untold = [...new Set([...(gm.untold ?? []), userId])];
       await this.save(s);
     });
@@ -2338,15 +2354,32 @@ export class E2eeEngine {
     for (const [id, v] of Object.entries(s.meta.verified)) if (v.userId === userId) delete s.meta.verified[id];
   }
 
-  /** Takes back a decision of this device that the server would not carry out, before anybody is told of it. */
-  withdrawPerson(groupId: string, userId: string): Promise<void> {
+  /**
+   * Takes back a decision of this device that the server would not carry out, before anybody is told of it. Answers whether the group has
+   * been told of one: then the others hold it as well, and only a removal ends it there (`putOutPerson`).
+   */
+  withdrawPerson(groupId: string, userId: string): Promise<boolean> {
     return this.txn("exclusive", async (s) => {
       const gm = this.group(s, groupId);
       const people = await this.peopleOf(s, groupId);
+      const told = people?.[userId]?.how === "approved" && gm.untold !== "everyone" && !gm.untold?.includes(userId);
       if (people?.[userId]?.how === "approved") delete people[userId];
       if (Array.isArray(gm.untold)) gm.untold = gm.untold.filter((id) => id !== userId);
       await this.save(s);
+      return told;
     });
+  }
+
+  /**
+   * Whom this person removed from the server, where that has not gone through in the group before, is somebody they removed in the one
+   * that takes its place too: a word of somebody who has not heard of it makes them no member there.
+   */
+  private carryRemovals(s: Session, groupId: string): void {
+    const gm = this.group(s, groupId);
+    if (!gm.serverId || gm.channelId) return;
+    const before = Object.entries(s.meta.groups).filter(([id, g]) => id !== groupId && g.serverId === gm.serverId && !g.channelId);
+    const going = before.flatMap(([, g]) => g.removing ?? []);
+    if (going.length > 0) gm.removing = [...new Set([...(gm.removing ?? []), ...going])];
   }
 
   /**
@@ -2945,10 +2978,26 @@ export class E2eeEngine {
           await this.save(s);
           break;
         }
-        // The group moved on while this was made: catch up, then seal it again in the new epoch.
+        // The group moved on while this was made: catch up, then seal it again in the new epoch. Whoever that brought in is looked at as
+        // before the first time (`send`), and what may not go to them waits or is refused
         item.ciphertext = undefined;
         await this.pull(s, groupId);
         this.alive(gm);
+        if (!item.people) {
+          const waits = await this.settleRemovals(s, groupId);
+          const bad = waits ? [] : await this.unverifiedMembers(s, groupId);
+          if (!waits) gm.unverified = bad;
+          if (waits || bad.length > 0) {
+            if (waits) item.waiting = true;
+            else if (item.clientId === sending) s.meta.outbox = s.meta.outbox.filter((o) => o !== item);
+            await this.save(s);
+            if (!waits && item.clientId === sending) throw new UnverifiedDeviceError(bad);
+            // Nothing after it goes before it, and nothing of it would go to this group either
+            if (sending) for (const o of s.meta.outbox) if (o.clientId === sending) o.waiting = true;
+            await this.save(s);
+            return undefined;
+          }
+        }
       }
     }
     return sentAt;
@@ -2999,6 +3048,7 @@ export class E2eeEngine {
         throw new UnverifiedDeviceError(bad);
       }
       const at = await this.drain(s, groupId, clientId);
+      if (item.waiting) return { clientId, seq: 0, queued: true };
       const seq = s.meta.sent[clientId];
       delete s.meta.sent[clientId];
       await this.save(s);

@@ -632,7 +632,9 @@ function ConversationPane({
               contact.verified || !asking
                 ? undefined
                 : async () => {
-                    await client.deferVerification(other.id);
+                    await client.deferVerification(other.id, contact.identityKey).catch((error) => {
+                      if (errorName(error) !== "KeyChangedError") throw error;
+                    });
                     setShowSafety(false);
                     setAsking(false);
                   }

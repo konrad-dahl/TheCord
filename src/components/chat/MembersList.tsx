@@ -83,7 +83,7 @@ export default function MembersList({
   const { isDebug, logAction } = useDebug();
   const { lang, t, err } = useI18n();
   const presence = usePresence();
-  const putOut = usePutOut();
+  const putOut = usePutOut(serverId);
   const router = useRouter();
   const [openingUserId, setOpeningUserId] = useState<string | null>(null);
 

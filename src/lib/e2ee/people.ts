@@ -96,6 +96,14 @@ export class ServerPeople {
   async withdraw(serverId: string, userId: string): Promise<void> {
     await this.engine.withdrawPerson(await this.group(serverId), userId);
   }
+  /**
+   * This person refused somebody who asks to join. A decision to let them in from before (a press the server failed after) goes, and where
+   * the group was told of it already, on the other devices too.
+   */
+  async refuse(serverId: string, userId: string): Promise<void> {
+    if (!(await this.engine.withdrawPerson(await this.group(serverId), userId))) return;
+    await this.putOut(serverId, userId).catch(ServerPeople.passing);
+  }
   /** This person removed somebody from the server: no approval from before counts any more, here or on the other devices, and their devices are taken out. */
   async putOut(serverId: string, userId: string): Promise<void> {
     const groupId = await this.group(serverId);

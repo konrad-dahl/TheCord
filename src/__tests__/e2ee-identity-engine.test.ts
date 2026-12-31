@@ -690,7 +690,7 @@ describe("a server that lies to a client", () => {
   it("remembers that the person left the comparison for later, for that key only", async () => {
     const { a } = await pair();
     expect(await a.contact(B)).toMatchObject({ verified: false, deferred: false });
-    await a.deferVerification(B);
+    await a.deferVerification(B, (await a.contact(B)).identityKey);
     expect(await a.contact(B)).toMatchObject({ verified: false, deferred: true });
     // a key accepted after a change is a new key: it is asked about again
     await a.acceptKeyChange(B, (await a.contact(B)).identityKey);

@@ -423,18 +423,29 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     return true;
   }, []);
 
-  /** After this person removed somebody (the member list): their approval goes with them, on this device and on the others. */
+  const voiceListeners = useRef(new Set<(signal: VoiceKeySignal) => void>());
+  const tellVoice = useCallback((signal: VoiceKeySignal) => {
+    for (const listener of [...voiceListeners.current]) listener(signal);
+  }, []);
+
+  /**
+   * After this person removed somebody (the member list): their approval goes with them, on this device and on the others. A call is told
+   * here and not by the server, which could keep still: its microphone closes, or goes on under a key the removed person does not have.
+   */
   const putOut = useCallback(async (userId: string) => {
     if (!client) return;
     await serial(async () => {
-      await client.people.putOut(serverId, userId).catch((error) => {
+      const out = client.people.putOut(serverId, userId).catch((error) => {
         if (!sawRefusal(error) && (error as Error)?.message !== "closed") console.error("Failed to take a removed member out of the server's group:", error);
       });
+      tellVoice({ type: "removal" });
+      await out;
+      tellVoice({ type: "changed" });
       await renewNames();
       await checkInside();
       await checkApplicants();
     });
-  }, [client, serverId, serial, sawRefusal, renewNames, checkInside, checkApplicants]);
+  }, [client, serverId, serial, sawRefusal, tellVoice, renewNames, checkInside, checkApplicants]);
 
   const privateChannels = useCallback(() => people.current.channels.filter((c) => c.isPrivate).map((c) => c.id), []);
 
@@ -557,10 +568,6 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
   // A call joined while the page is still opening the device holds on to `voice` from before there was one, so its functions read it here
   const voiceDevice = useRef(client);
   const voiceEntered = useRef(new Set<() => void>());
-  const voiceListeners = useRef(new Set<(signal: VoiceKeySignal) => void>());
-  const tellVoice = useCallback((signal: VoiceKeySignal) => {
-    for (const listener of [...voiceListeners.current]) listener(signal);
-  }, []);
   useEffect(() => {
     voiceDevice.current = client;
     voiceEntryRef.current = voiceEntry;
@@ -785,6 +792,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     () =>
       client && inside && standing === "ready"
         ? {
+            serverId,
             viewerId,
             ...inside,
             load: async () => (await client.people.inside(serverId, { shorts: true })).people,

@@ -13,7 +13,8 @@ import type { PendingPerson } from "./JoinApproval";
 /**
  * The people waiting to join a server on end-to-end encryption, on the page that runs the encryption. Every join is decided here, so
  * there is no switch. Each person is shown with the short form of the identity their devices answer for, and one press lets exactly
- * that identity in: into the server and into its encrypted group (lib/let-in.ts). Refusing needs no device. `sealed` says that the page has
+ * that identity in: into the server and into its encrypted group (lib/let-in.ts). Refusing takes back what this
+ * device had decided for them, and works without a device as well. `sealed` says that the page has
  * the server's name sealed: where it has a readable one and this device has opened a sealed one, the name at the top may be another
  * server's, and nobody is let in.
  */
@@ -101,6 +102,10 @@ function Waiting({ serverId, sealed, pending }: { serverId: string; sealed: bool
     });
   const refuse = (person: PendingPerson) =>
     act(person, async () => {
+      // A press the server failed after has left a decision on this device, which would let them in later. Where this page has no use of the
+      // device it has made none, and refusing goes on without it
+      const taken = client?.people.refuse(serverId, person.userId);
+      await (applicants && !blocked ? taken : taken?.catch(() => undefined));
       const answer = await decide(person, "refuse");
       if (!answer.ok) throw new LetInRefused(String(((await answer.json().catch(() => ({}))) as { error?: string }).error ?? ""));
       return t.letIn.refused(person.name);
@@ -127,7 +132,7 @@ function Waiting({ serverId, sealed, pending }: { serverId: string; sealed: bool
               const applicant = (!unavailable && applicants?.find((a) => a.userId === person.userId)) || null;
               return (
                 <ApplicantRow key={person.userId} name={person.name} avatarId={person.avatarId} meta={<LocalTime iso={person.requestedAt} />} applicant={applicant} busy={busy} onLetIn={() => void letIn(person, applicant!)}>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => void refuse(person)} disabled={busy} aria-label={`${s.approvalRefuse} ${person.name}`}>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => void refuse(person)} disabled={busy || phase?.kind === "starting"} aria-label={`${s.approvalRefuse} ${person.name}`}>
                     {s.approvalRefuse}
                   </button>
                 </ApplicantRow>

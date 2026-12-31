@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ApplicantRow from "@/components/e2ee/ApplicantRow";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Applicant, ShownPerson } from "@/lib/e2ee/people";
@@ -8,6 +8,7 @@ import type { PublicUser } from "@/lib/public-user";
 
 /** What the workspace knows of a server's encrypted group, for the parts of the page that show it. */
 export interface GroupView {
+  serverId: string;
   viewerId: string;
   /** Who the device's own tree holds. */
   people: ShownPerson[];
@@ -27,12 +28,28 @@ export interface GroupView {
   putOut(userId: string): Promise<void>;
 }
 
-const GroupContext = createContext<{ view: GroupView | null; show(view: GroupView | null): void } | null>(null);
+const GroupContext = createContext<{ view: GroupView | null; show(view: GroupView | null): void; putOut(serverId: string, userId: string): void } | null>(null);
 
 /** Around a server's page: the workspace, which holds the device, says who is in the group, and the member panel shows it. */
 export function GroupPeopleProvider({ children }: { children: ReactNode }) {
-  const [view, show] = useState<GroupView | null>(null);
-  const value = useMemo(() => ({ view, show }), [view]);
+  const [view, setView] = useState<GroupView | null>(null);
+  // Removals pressed while the page had no group open (it was opening, or going over to another): the device hears of them when it has
+  const kept = useRef<{ serverId: string; userId: string }[]>([]);
+  const show = useCallback((next: GroupView | null) => {
+    setView(next);
+    if (!next) return;
+    const now = kept.current.filter((k) => k.serverId === next.serverId);
+    kept.current = kept.current.filter((k) => k.serverId !== next.serverId);
+    for (const { userId } of now) void next.putOut(userId);
+  }, []);
+  const putOut = useCallback(
+    (serverId: string, userId: string) => {
+      if (view?.serverId === serverId) void view.putOut(userId);
+      else kept.current.push({ serverId, userId });
+    },
+    [view],
+  );
+  const value = useMemo(() => ({ view, show, putOut }), [view, show, putOut]);
   return <GroupContext.Provider value={value}>{children}</GroupContext.Provider>;
 }
 
@@ -45,10 +62,10 @@ export function useShowGroup(view: GroupView | null): void {
   }, [show, view]);
 }
 
-/** What the member list tells the device when this person has removed somebody (nothing where the page has no device in the group). */
-export function usePutOut(): (userId: string) => void {
-  const view = useContext(GroupContext)?.view ?? null;
-  return (userId) => void view?.putOut(userId);
+/** What the member list tells the device when this person has removed somebody: at once, or as soon as the page has the group open. */
+export function usePutOut(serverId: string): (userId: string) => void {
+  const putOut = useContext(GroupContext)?.putOut;
+  return (userId) => putOut?.(serverId, userId);
 }
 
 /** The people in the group who are not what the page would lead one to believe: off the server's list, or let in by nobody this device knows of. */

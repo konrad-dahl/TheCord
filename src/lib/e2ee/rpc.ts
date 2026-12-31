@@ -99,7 +99,7 @@ export const BUILDS_METHODS = ["publish", "warnings"] as const;
 export type BuildsMethod = (typeof BUILDS_METHODS)[number];
 
 /** The methods about the people of a server's group the page may call (`people.<name>`, answered by `engine.people`). */
-export const PEOPLE_METHODS = ["mine", "inside", "waiting", "approve", "withdraw", "recognise", "carryOut", "putOut"] as const;
+export const PEOPLE_METHODS = ["mine", "inside", "waiting", "approve", "withdraw", "refuse", "recognise", "carryOut", "putOut"] as const;
 export type PeopleMethod = (typeof PEOPLE_METHODS)[number];
 
 export interface StartOptions {

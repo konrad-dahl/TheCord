@@ -1,5 +1,5 @@
 import type { E2eeApi } from "./api";
-import { fromB64u, text, toB64u, utf8 } from "./bytes";
+import { bare, fromB64u, parseKept, text, toB64u, utf8 } from "./bytes";
 import { decodeBody, encodeBody, openEnvelope, parseBody, ProtocolError, sealEnvelope } from "./dm-protocol";
 import { tokenize } from "./dm-search";
 import type { E2eeEngine } from "./engine";
@@ -106,7 +106,7 @@ interface NameRecord {
 }
 const record = (serverId: string) => `names:${serverId}`;
 const encode = (value: unknown) => utf8(JSON.stringify(value));
-const decode = (bytes: Uint8Array | null): NameRecord => (bytes ? (JSON.parse(text(bytes)) as NameRecord) : { v: 1, keys: {}, latest: 0, seen: {} });
+const decode = (bytes: Uint8Array | null): NameRecord => (bytes ? (parseKept(bytes) as NameRecord) : { v: 1, keys: bare(), latest: 0, seen: bare() });
 const keysOf = (r: NameRecord): Record<number, Uint8Array> => Object.fromEntries(Object.entries(r.keys).map(([v, k]) => [Number(v), fromB64u(k)]));
 
 /** Opens a sealed name with any key this device holds for its version. */

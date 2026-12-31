@@ -1,4 +1,4 @@
-import { text, utf8 } from "./bytes";
+import { bare, parseKept, utf8 } from "./bytes";
 import { decodeBody, encodeBody, sealEnvelope, type Body } from "./dm-protocol";
 import type { E2eeEngine } from "./engine";
 
@@ -56,7 +56,7 @@ interface BuildRecord {
   peers: Record<string, Peer>;
 }
 const record = (serverId: string) => `builds:${serverId}`;
-const decode = (bytes: Uint8Array | null): BuildRecord => (bytes ? (JSON.parse(text(bytes)) as BuildRecord) : { v: 1, peers: {} });
+const decode = (bytes: Uint8Array | null): BuildRecord => (bytes ? (parseKept(bytes) as BuildRecord) : { v: 1, peers: bare() });
 
 export class ServerBuilds {
   constructor(private engine: E2eeEngine) {}

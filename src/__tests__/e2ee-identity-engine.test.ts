@@ -671,7 +671,7 @@ describe("a server that lies to a client", () => {
     await expect(a.addDevices(groupId, B)).rejects.toMatchObject({ name: "KeyChangedError" });
     expect(db.current.tables.e2eeCommit.rows).toHaveLength(0);
     // the person accepts the new key (after comparing numbers somewhere else): the contact is back to "unchanged", unverified
-    await a.acceptKeyChange(B);
+    await a.acceptKeyChange(B, warned.identityKey);
     expect(await a.contact(B)).toMatchObject({ status: "unchanged", verified: false, safetyNumber: warned.safetyNumber });
   });
 
@@ -680,7 +680,10 @@ describe("a server that lies to a client", () => {
     const c = await a.contact(B);
     expect(await a.scanMatches(B, c.qr)).toBe(true);
     expect(await a.scanMatches(B, c.qr + "x")).toBe(false);
-    await a.markVerified(B);
+    // the numbers of another key say nothing about this one
+    await expect(a.markVerified(B, "another key")).rejects.toMatchObject({ name: "KeyChangedError" });
+    expect((await a.contact(B)).verified).toBe(false);
+    await a.markVerified(B, c.identityKey);
     expect((await a.contact(B)).verified).toBe(true);
   });
 
@@ -690,7 +693,7 @@ describe("a server that lies to a client", () => {
     await a.deferVerification(B);
     expect(await a.contact(B)).toMatchObject({ verified: false, deferred: true });
     // a key accepted after a change is a new key: it is asked about again
-    await a.acceptKeyChange(B);
+    await a.acceptKeyChange(B, (await a.contact(B)).identityKey);
     expect(await a.contact(B)).toMatchObject({ deferred: false });
   });
 

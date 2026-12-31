@@ -352,7 +352,7 @@ describe("the identity that was approved", () => {
     }
     expect((await alice.engine.people.waiting(S, { members: [D] }))[0]).toMatchObject({ changed: true });
     // Taking the new key for a contact's, as the direct messages offer, lets nobody in here
-    await alice.engine.acceptKeyChange(D);
+    await alice.engine.acceptKeyChange(D, (await alice.engine.contact(D)).identityKey);
     await expect(alice.engine.addDevices(groupId(), D)).rejects.toMatchObject({ name: "NotApprovedError" });
   });
 
@@ -1795,7 +1795,7 @@ describe("the owner, on the device of a moderator who came after them", () => {
     await fresh.engine.beginSetup();
     Object.assign(fresh, await fresh.engine.completeSetup({ acknowledged: true }));
     await bob.engine.forgetKeys();
-    await bob.engine.acceptKeyChange(A);
+    await bob.engine.acceptKeyChange(A, (await bob.engine.contact(A)).identityKey);
     await refuses();
     await expect(bob.engine.people.approve(S, A, owner.key!)).rejects.toMatchObject({ name: "KeyChangedError" });
     await bob.engine.applyRemovals(groupId());
@@ -1830,7 +1830,7 @@ describe("the owner, on the device of a moderator who came after them", () => {
     await open(fresh);
     expect(await press(carol, A)).toEqual({ inside: true });
     expect((await open(fresh)).joined).toBe(true);
-    await bob.engine.acceptKeyChange(A);
+    await bob.engine.acceptKeyChange(A, (await bob.engine.contact(A)).identityKey);
     await bob.engine.channels.receive(S);
     const [owner] = await asks(bob);
     expect(owner.key).toBe((await fresh.engine.ownIdentity()).key);

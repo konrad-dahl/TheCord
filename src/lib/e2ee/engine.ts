@@ -1,6 +1,6 @@
 import { decide, mayEnter, saidBy, stillStands, type KnownPeople } from "./admission";
 import { ApiError, isGroupClosed, isGroupFull, type CommitBody, type E2eeApi, type GroupState, type StoredCommit } from "./api";
-import { equalBytes, fromB64u, putFrames, readFrames, text, toB64u, utf8 } from "./bytes";
+import { bare, equalBytes, fromB64u, parseKept, putFrames, readFrames, text, toB64u, utf8 } from "./bytes";
 import { readChange, refusalOf, type Leaf, type Listing } from "./changes";
 import { decodeRequest, encodeRequest, EnrolmentError, madeWith, newCode, newEphemeral, normalizeCode, openAnswer, REQUEST_NONCE_BYTES, requireFresh, sealAnswer } from "./enrol";
 import {
@@ -235,6 +235,11 @@ interface Meta {
   enrolment?: EnrolmentMeta;
   /** The identity key first seen for each person (trust on first use), and what a changed key was accepted as. */
   pins: Record<string, Pin>;
+  /**
+   * The identity key an owner or a moderator was first shown for somebody who asks to be let in, until a press decides. Such a person has
+   * no pin yet, and a server that starts their log over while the digits are being compared would otherwise change them unremarked.
+   */
+  asked?: Record<string, string>;
   /** The key log of each person as this device last checked it, so a log that shows a different history is caught. */
   logs: Record<string, PersonKeys>;
   /** Devices whose certificate and place in their person's signed list have been checked: id to the owner and the device key. */
@@ -319,6 +324,8 @@ export interface GroupSummary {
 
 export interface ContactStatus {
   userId: string;
+  /** The identity key the safety number here is of: what a press of the person's is about (`acceptKeyChange`, `markVerified`). */
+  identityKey: string;
   /** "new": first seen now and pinned; "unchanged": the key is the one first seen; "changed": it is not, and nothing is sent to them until the change is accepted. */
   status: "new" | "unchanged" | "changed";
   /** The person compared safety numbers (or scanned the code) for the key pinned. */
@@ -357,7 +364,7 @@ export interface OwnDevice {
   current: boolean;
 }
 
-const emptyMeta = (): Meta => ({ v: 1, deviceId: "", pins: {}, logs: {}, verified: {}, registered: false, groups: {}, inbox: [], outbox: [], late: [], sent: {} });
+const emptyMeta = (): Meta => ({ v: 1, deviceId: "", pins: bare(), logs: bare(), verified: bare(), registered: false, groups: bare(), inbox: [], outbox: [], late: [], sent: bare() });
 
 /** A state written before identities existed has none of the newer fields. */
 const normalize = (m: Meta): Meta => ({ ...emptyMeta(), ...m });
@@ -422,7 +429,7 @@ export class E2eeEngine {
     if (this.cache && this.cache.version === sealed.version) return this.cache;
     this.drop();
     const [metaBytes, state] = readFrames(await vault.open(profile, sealed));
-    const session = new Session(new Mls(state), normalize(JSON.parse(text(metaBytes)) as Meta), sealed.version);
+    const session = new Session(new Mls(state), normalize(parseKept(metaBytes) as Meta), sealed.version);
     this.cache = session;
     return session;
   }
@@ -1089,6 +1096,7 @@ export class E2eeEngine {
       const them = { userId, identityKey: theirKey };
       return {
         userId,
+        identityKey: keys.identityKey,
         status,
         verified: pin.verified && status !== "changed",
         deferred: pin.deferred === true && status !== "changed",
@@ -1100,12 +1108,15 @@ export class E2eeEngine {
     });
   }
 
-  /** The person compared safety numbers (or a scanned code matched, `scanMatches`): the pinned key is marked as verified. */
-  markVerified(userId: string): Promise<void> {
+  /**
+   * The person compared safety numbers (or a scanned code matched, `scanMatches`): the pinned key is marked as verified. `identityKey` is
+   * the one whose number they compared (`ContactStatus.identityKey`); when it is not the one pinned and named now, nothing is marked.
+   */
+  markVerified(userId: string, identityKey: string): Promise<void> {
     return this.txn("exclusive", async (s) => {
       const pin = s.meta.pins[userId];
       const keys = await this.personKeys(s, userId);
-      if (!pin || !keys || pin.identityKey !== keys.identityKey) throw new KeyChangedError(userId);
+      if (!pin || !keys || pin.identityKey !== keys.identityKey || keys.identityKey !== identityKey) throw new KeyChangedError(userId);
       pin.verified = true;
       await this.save(s);
     });
@@ -1122,11 +1133,17 @@ export class E2eeEngine {
     });
   }
 
-  /** The person accepts the key a contact now has: it is pinned in place of the old one, unverified until safety numbers are compared again. */
-  acceptKeyChange(userId: string): Promise<void> {
+  /**
+   * The person accepts the key a contact now has: it is pinned in place of the old one, unverified until safety numbers are compared again.
+   * `identityKey` is the one they were shown (`ContactStatus.identityKey`): a log that names yet another by now throws `KeyChangedError`,
+   * and nothing is accepted.
+   */
+  acceptKeyChange(userId: string, identityKey: string): Promise<void> {
     return this.txn("exclusive", async (s) => {
       const keys = await this.personKeys(s, userId);
       if (!keys) throw new SetupRequiredError("That person has no identity yet");
+      if (keys.identityKey !== identityKey) throw new KeyChangedError(userId);
+      delete s.meta.asked?.[userId];
       s.meta.pins[userId] = { identityKey: keys.identityKey, verified: false, firstSeen: this.deps.now?.() ?? Date.now() };
       // What was checked under the old key is checked again under the new one.
       for (const [id, v] of Object.entries(s.meta.verified)) if (v.userId === userId) delete s.meta.verified[id];
@@ -1247,7 +1264,7 @@ export class E2eeEngine {
       let chosen: { groupId: string; replaces?: string } | undefined;
       if (slot) {
         chosen = { groupId: s.meta.creating?.[slot] ?? this.uuid(), replaces };
-        s.meta.creating = { ...s.meta.creating, [slot]: chosen.groupId };
+        (s.meta.creating ??= bare())[slot] = chosen.groupId;
         await this.save(s);
       }
       let made;
@@ -1266,7 +1283,7 @@ export class E2eeEngine {
       s.mls.create_group(utf8(made.groupId));
       if (serverId) this.knowsNow(s, serverId);
       // Which server it is for is what was asked, not what is answered: a group of no server takes in people on other rules
-      s.meta.groups[made.groupId] = { serverId: serverId ?? null, channelId: channelId ?? null, cursor: 0, joinedEpoch: 0, removed: false, ...(serverId ? { people: {} } : { own: true }) };
+      s.meta.groups[made.groupId] = { serverId: serverId ?? null, channelId: channelId ?? null, cursor: 0, joinedEpoch: 0, removed: false, ...(serverId ? { people: bare() } : { own: true }) };
       if (slot) delete s.meta.creating?.[slot];
       await this.save(s);
       // Tells the server the group is stored; if this is lost, the next catch-up says it again
@@ -1328,7 +1345,7 @@ export class E2eeEngine {
     }
     const without = (from: Leaf[], other: Leaf[]) => from.filter((l) => !other.some((o) => o.deviceId === l.deviceId && o.key === l.key));
     const removed = without(before, after);
-    const placed = (gm.placed ??= {});
+    const placed = (gm.placed ??= bare());
     for (const { deviceId } of without(after, before)) {
       if (own) looked.add(deviceId);
       else looked.delete(deviceId);
@@ -1902,7 +1919,7 @@ export class E2eeEngine {
 
   /** From here on the device knows the server; answers the people it has met there. */
   private knowsNow(s: Session, serverId: string): Record<string, string> {
-    return ((s.meta.known ??= {})[serverId] ??= {});
+    return ((s.meta.known ??= bare())[serverId] ??= bare());
   }
 
   /** The person made the server on this device just now: nobody else can be in it, whatever group the server gives for it. */
@@ -1919,7 +1936,7 @@ export class E2eeEngine {
    * not do that, since the server can have another group made under the id of an old one, and what was signed in the old one would count.
    */
   private mark(s: Session, groupId: string): string {
-    const marks = (this.group(s, groupId).marks ??= {});
+    const marks = (this.group(s, groupId).marks ??= bare());
     const epoch = String(s.mls.epoch(utf8(groupId)));
     marks[epoch] ??= toB64u(s.mls.export_secret(utf8(groupId), MARK_LABEL, utf8(epoch), 16));
     const kept = Object.keys(marks).sort((a, b) => Number(b) - Number(a));
@@ -1942,7 +1959,7 @@ export class E2eeEngine {
    */
   private async place(s: Session, groupId: string, userId: string, key: string, devices: readonly string[]): Promise<void> {
     const gm = this.group(s, groupId);
-    const placed = (gm.placed ??= {});
+    const placed = (gm.placed ??= bare());
     for (const leaf of this.leaves(s, groupId)) {
       if (!devices.includes(leaf.deviceId) || leaf.deviceId === s.meta.deviceId || placed[leaf.deviceId]) continue;
       placed[leaf.deviceId] = userId;
@@ -1999,7 +2016,7 @@ export class E2eeEngine {
       }));
     }
     const before = new Set(this.leaves(s, groupId).filter((l) => checked.has(l.deviceId)).map((l) => s.meta.verified[l.deviceId]?.userId));
-    const people: KnownPeople = {};
+    const people: KnownPeople = bare();
     for (const [userId, key] of seats) {
       if (userId === s.meta.userId || (fresh && met[userId] !== key)) continue;
       people[userId] = { key, how: before.has(userId) ? "in" : "told" };
@@ -2007,7 +2024,7 @@ export class E2eeEngine {
     }
     gm.people = people;
     // Who was let in before this was kept has the devices this device had checked for them; in a group it came into, nobody vouches yet
-    gm.placed = Object.fromEntries(this.leaves(s, groupId).flatMap(({ deviceId, key }) => {
+    gm.placed = bare(this.leaves(s, groupId).flatMap(({ deviceId, key }) => {
       const v = s.meta.verified[deviceId];
       return v?.deviceKey === key && people[v.userId]?.how === "in" ? [[deviceId, v.userId] as const] : [];
     }));
@@ -2027,7 +2044,7 @@ export class E2eeEngine {
   moveTo(serverId: string, groupId: string, from?: string): Promise<void> {
     return this.txn("exclusive", async (s) => {
       const gm = this.group(s, groupId);
-      const reads = (s.meta.reads ??= {});
+      const reads = (s.meta.reads ??= bare());
       const last = reads[serverId] ?? from ?? groupId;
       if (last !== groupId && gm.serverId) {
         // What this device made just now holds nobody but itself
@@ -2118,12 +2135,18 @@ export class E2eeEngine {
         this.meet(s, gm, userId, people[userId].key);
         // The identity somebody was let in with is the one to know them by from here on
         s.meta.pins[userId] ??= { identityKey: people[userId].key, verified: false, firstSeen: this.clock() };
-        (gm.owners ??= {})[leaf.deviceId] = userId;
+        (gm.owners ??= bare())[leaf.deviceId] = userId;
         break;
       }
     }
     if (removed.length === 0) return;
     const signedOwner = (id: string) => s.meta.verified[id]?.userId ?? gm.owners?.[id];
+    // Whose a device was that nobody this one can account for has named is the server's word, or that of a list that can name somebody
+    // else's: it may have been the device of anybody who was approved, brought in by another's commit and taken out by a removal since. So
+    // every decision not carried out here goes with it, and is asked about again
+    if (removed.some((leaf) => !gm.placed?.[leaf.deviceId] && s.meta.verified[leaf.deviceId]?.userId !== s.meta.userId)) {
+      for (const id of Object.keys(people)) if (people[id].how === "approved") delete people[id];
+    }
     const still = new Set(this.leaves(s, groupId).map((l) => signedOwner(l.deviceId)));
     for (const leaf of removed) {
       const owners = new Set([signedOwner(leaf.deviceId) ?? gm.seen?.devices[leaf.deviceId], gm.placed?.[leaf.deviceId]]);
@@ -2201,7 +2224,7 @@ export class E2eeEngine {
       if (!conversation || gm.serverId || gm.named || gm.own || gm.joinedEpoch === 0 || gm.direct || gm.spoke?.[by] || by === s.meta.userId) return;
       try {
         const keys = await this.personKeys(s, by);
-        if (keys && (await signed(keys.identityKey))) (gm.spoke ??= {})[by] = keys.identityKey;
+        if (keys && (await signed(keys.identityKey))) (gm.spoke ??= bare())[by] = keys.identityKey;
       } catch (error) {
         // Their next message shows it as well
         if (!(error instanceof IdentityError || error instanceof ApiError)) throw error;
@@ -2250,7 +2273,7 @@ export class E2eeEngine {
       else if (!people[person.user] || people[person.user].how === "told") {
         // Who said it is kept: it counts for more once this person has let them in here
         const known = people[person.user]?.key === person.key ? people[person.user] : { key: person.key, how: "told" as const };
-        people[person.user] = { ...known, said: { ...known.said, [by]: { key, at, devices: person.devices ?? [] } } };
+        people[person.user] = { ...known, said: bare([...Object.entries(known.said ?? {}), [by, { key, at, devices: person.devices ?? [] }]]) };
       }
       if (seat === person.key && people[person.user].key === seat) this.meet(s, gm, person.user, seat);
     }
@@ -2309,6 +2332,7 @@ export class E2eeEngine {
     const keys = await this.personKeys(s, userId);
     if (!keys) throw new SetupRequiredError("That person has no identity yet");
     if (keys.identityKey !== identityKey) throw new KeyChangedError(userId);
+    delete s.meta.asked?.[userId];
     if (s.meta.pins[userId]?.identityKey === identityKey) return;
     s.meta.pins[userId] = { identityKey, verified: false, firstSeen: this.deps.now?.() ?? Date.now() };
     for (const [id, v] of Object.entries(s.meta.verified)) if (v.userId === userId) delete s.meta.verified[id];
@@ -2370,7 +2394,7 @@ export class E2eeEngine {
           return null;
         }
         const roster = new Set((await this.deps.api.group(groupId)).devices.map((d) => d.deviceId));
-        mine = going.length > 0 ? [] : Object.entries(people).filter(([, k]) => k.how === "approved" && k.by === me);
+        mine = Object.entries(people).filter(([, k]) => k.how === "approved" && k.by === me);
         const [commit] = readFrames(going.length > 0 ? s.mls.remove_members(utf8(groupId), putFrames(going.map(utf8))) : s.mls.commit(utf8(groupId)));
         return { commit, adds: [], removes: going.filter((id) => roster.has(id)) };
       });
@@ -2518,8 +2542,9 @@ export class E2eeEngine {
         throw error;
       }
       if (!keys) return null;
-      const pin = s.meta.pins[userId];
-      const changed = !!pin && pin.identityKey !== keys.identityKey;
+      // Whoever was never pinned is held against what this person was shown before: they may be comparing those digits right now
+      const shown = ((s.meta.asked ??= bare())[userId] ??= keys.identityKey);
+      const changed = shown !== keys.identityKey || (s.meta.pins[userId]?.identityKey ?? shown) !== keys.identityKey;
       const may = !changed && (await this.entering(s, groupId, userId).then(() => true, (error) => {
         if (error instanceof NotApprovedError || error instanceof KeyChangedError) return false;
         throw error;
@@ -2556,7 +2581,7 @@ export class E2eeEngine {
   }
 
   private remember(gm: GroupMeta, state: GroupState) {
-    gm.seen = { admins: state.admins ?? [], devices: Object.fromEntries(state.devices.map((d) => [d.deviceId, d.userId])) };
+    gm.seen = { admins: state.admins ?? [], devices: bare(state.devices.map((d) => [d.deviceId, d.userId] as const)) };
   }
 
   /**
@@ -2593,7 +2618,7 @@ export class E2eeEngine {
         });
         if (why) throw new RefusedChangeError(groupId, why);
         // Whose the devices are that it adds and takes out, for `noteChange`; the owners and moderators seen before still count
-        gm.seen = { admins: seen?.admins ?? [], devices: { ...seen?.devices, ...Object.fromEntries(rows) } };
+        gm.seen = { admins: seen?.admins ?? [], devices: bare([...Object.entries(seen?.devices ?? {}), ...rows]) };
       }
       await this.applyCommit(s, groupId, false, () => void s.mls.merge_staged());
       return kind;

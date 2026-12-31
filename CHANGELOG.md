@@ -12,6 +12,11 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - After a restart of the encryption nobody comes along by themselves. Whoever sets up the new group is shown the people their device knows from the old one, with their identities, and lets in each of them, after comparing the digits as with anybody new.
 - What a device knows of a server stays, whatever the server says: that the group is gone, or a member list that leaves people out, no longer makes somebody the server put there pass for a member. The same holds for an owner who is still alone in their server, and for a server made in this browser. Nobody new is let into a group that holds somebody the device does not know.
 - Adding a device: the code on the new device's screen is random, is never sent, and is needed to answer as well as to ask. Before, a server could answer in the place of the person's own device and hand the new one an identity of its making. Both devices have to have taken this version.
+- Accepting a contact's new security key, and marking one as compared, count for the key whose number was on the screen. A server that changed the key once more in between had the unseen one accepted.
+- The digits of somebody who asks to join are remembered from the first look. If they change before you decide, the page says so.
+- An approval that an owner or a moderator gave on one device no longer outlives the person's removal when that device never learnt whose device had come and gone.
+- An id from the server that is also the name of something every JavaScript object has, such as `__proto__`, finds nothing in what a device keeps and changes nothing in the page.
+- The threat model says that a server listed under a new address is a new one to every device, the one it was made on included.
 - An approval is checked again at every try to carry it out. Somebody who was removed in the same moment, or just before by a removal the server showed late, could be added at the second try.
 - A device that a person has only put on their own list, and that is somebody else's, no longer keeps that person in a server's group after they were removed.
 - Signed approvals count only in the very group they were made in, and not in one that was made later under its id.

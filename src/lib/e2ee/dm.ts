@@ -1,5 +1,5 @@
 import type { E2eeApi } from "./api";
-import { fromB64u, text, toB64u, utf8 } from "./bytes";
+import { bare, fromB64u, parseKept, text, toB64u, utf8 } from "./bytes";
 import {
   cleanName,
   cleanText,
@@ -95,15 +95,15 @@ interface HistoryState {
   /** The blobs this device stored for a request, until the new device says it has them. */
   sent: Record<string, string[]>;
 }
-const history = (index: IndexRecord): HistoryState => (index.history ??= { requests: {}, sent: {} });
-const emptyIndex = (): IndexRecord => ({ v: 1, markers: {}, selfGroupId: null, conversations: {} });
+const history = (index: IndexRecord): HistoryState => (index.history ??= { requests: bare(), sent: bare() });
+const emptyIndex = (): IndexRecord => ({ v: 1, markers: bare(), selfGroupId: null, conversations: bare() });
 /** Extra to a conversation's state: the numbers of this device's own messages that its cursor has not passed. */
 type Local = ConversationState & { own?: number[] };
 
 const INDEX = "dm:index";
 const record = (conversationId: string) => `dm:c:${conversationId}`;
 const encode = (value: unknown) => utf8(JSON.stringify(value));
-const decode = <T>(bytes: Uint8Array | null): T | null => (bytes ? (JSON.parse(text(bytes)) as T) : null);
+const decode = <T>(bytes: Uint8Array | null): T | null => (bytes ? (parseKept(bytes) as T) : null);
 
 export interface MessageView {
   id: string;
@@ -818,7 +818,7 @@ export class DirectMessages {
     const moved = await this.updateIndex((index) => {
       if (seq <= (index.markers[key] ?? 0)) return false;
       index.markers[key] = seq;
-      (index.unsent ??= {})[key] = seq;
+      (index.unsent ??= bare())[key] = seq;
       return true;
     });
     if (moved) {

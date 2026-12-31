@@ -1,5 +1,5 @@
 import { ApiError, type E2eeApi, type Restarted } from "./api";
-import { fromB64u, text, toB64u, utf8 } from "./bytes";
+import { bare, fromB64u, parseKept, text, toB64u, utf8 } from "./bytes";
 import type { DirectMessages, FileTransport } from "./dm";
 import {
   cleanName,
@@ -263,7 +263,7 @@ export class ChannelMessages {
 
   private record = (serverId: string) => `ch:s:${serverId}`;
   private encode = (value: unknown) => utf8(JSON.stringify(value));
-  private decode = <T>(bytes: Uint8Array | null): T | null => (bytes ? (JSON.parse(text(bytes)) as T) : null);
+  private decode = <T>(bytes: Uint8Array | null): T | null => (bytes ? (parseKept(bytes) as T) : null);
 
   private async local(serverId: string): Promise<ServerState> {
     const state = this.decode<ServerState>(await this.engine.localRead(this.record(serverId)));
@@ -380,7 +380,7 @@ export class ChannelMessages {
     const { previous, followed } = await this.engine.localUpdate<{ previous?: string; followed?: boolean }>(this.record(serverId), (current) => {
       const kept = this.decode<ServerState>(current);
       if (!kept) {
-        const fresh: ServerState = { v: 1, serverId, groupId: groupId!, admins, applied: from, lastSeq: from, messages: {}, deleted: [], index: { words: {} } };
+        const fresh: ServerState = { v: 1, serverId, groupId: groupId!, admins, applied: from, lastSeq: from, messages: bare(), deleted: [], index: { words: {} } };
         return { data: this.encode(fresh), result: {} };
       }
       if (kept.groupId === groupId) return { data: null, result: { previous: kept.previous } };
@@ -843,7 +843,7 @@ export class ChannelMessages {
     const me = await this.engine.whoami();
     const conv = await this.local(serverId);
     const markers = await this.dm.markers();
-    const channels: ServerUnread["channels"] = {};
+    const channels: ServerUnread["channels"] = bare();
     for (const m of Object.values(conv.messages)) {
       if (!within(m, options.readable) || m.from === me.userId || m.seq <= (markers[m.ch] ?? 0)) continue;
       const entry = (channels[m.ch] ??= { count: 0, mentions: 0, replies: 0 });

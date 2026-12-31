@@ -59,6 +59,19 @@ const decoder = new TextDecoder();
 export const utf8 = (text: string) => encoder.encode(text);
 export const text = (bytes: Uint8Array) => decoder.decode(bytes);
 
+/**
+ * A map with nothing in it, not even what every object inherits. What a device keeps is looked up by ids the server gives: in an ordinary
+ * object "__proto__" or "constructor" would find something there, and writing to that would change every object of the page.
+ */
+export const bare = <T>(entries?: Iterable<readonly [string, T]>): Record<string, T> => {
+  const map = Object.create(null) as Record<string, T>;
+  for (const [key, value] of entries ?? []) map[key] = value;
+  return map;
+};
+/** What a device kept, read back: every object in it is a `bare` map. */
+export const parseKept = (bytes: Uint8Array): unknown =>
+  JSON.parse(text(bytes), (_, value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? bare(Object.entries(value)) : value));
+
 export const concat = (...parts: Uint8Array[]): Uint8Array => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;

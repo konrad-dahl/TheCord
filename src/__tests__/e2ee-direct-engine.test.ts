@@ -344,7 +344,7 @@ describe("a contact whose key changed", () => {
     const fresh = await bobStartsOver();
     await expect(a.dm.send(CONVERSATION, { text: "blocked" })).rejects.toMatchObject({ name: "KeyChangedError" });
 
-    await a.acceptKeyChange(B);
+    await a.acceptKeyChange(B, (await a.contact(B)).identityKey);
     await a.dm.open(CONVERSATION, B);
     await a.dm.send(CONVERSATION, { text: "after accepting" });
     await fresh.dm.open(CONVERSATION, A);

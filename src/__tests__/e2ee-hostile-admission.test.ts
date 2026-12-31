@@ -713,3 +713,130 @@ describe("a stolen device its person removed, where the server does not take the
     await expect(say(carol, "and on")).resolves.toMatchObject({ queued: false });
   });
 });
+
+/** The server starts a person's key log over (a reset) with an identity it holds, on a device it runs in their name. */
+async function takeOver(who: Who): Promise<Person> {
+  const browser = newBrowser();
+  const engine = await tab(who, browser);
+  expect((await engine.open()).state).toBe("enrol");
+  await engine.beginSetup();
+  const { deviceId } = await engine.completeSetup({ acknowledged: true });
+  return { who, id: people[who].id, browser, engine, deviceId, recoveryKey: null };
+}
+
+describe("a press for what was on the screen", () => {
+  it("is not led to other digits while the person compares: they are shown as changed, after a reload too", async () => {
+    says("alice", "OWNER");
+    const alice = await person("alice");
+    await open(alice, [A]);
+    const bob = await person("bob");
+    says("bob");
+    const look = async (engine = alice.engine) => (await engine.people.waiting(S, { requests: [B] }))[0];
+    const first = await look();
+    expect(first).toMatchObject({ short: await bob.engine.people.mine(), changed: false });
+    expect(await look()).toMatchObject({ changed: false });
+    const evil = await takeOver("bob");
+    const second = await look();
+    expect(second.short).not.toBe(first.short);
+    expect(second.changed).toBe(true);
+    // The warning is not gone at the next look, in this tab or another
+    expect(await look()).toMatchObject({ changed: true });
+    expect(await look(await tab("alice", alice.browser))).toMatchObject({ changed: true });
+    // What was compared lets nobody in any more
+    await expect(alice.engine.people.approve(S, B, first.key!)).rejects.toMatchObject({ name: "KeyChangedError" });
+    // Not even where something else on the page has taken the new identity for good in between
+    await alice.engine.contact(B);
+    expect(await look()).toMatchObject({ changed: true });
+    await say(alice, "a secret");
+    expect(await opens(evil, "a secret")).toBe(false);
+    // Bob did start over himself, and says so: the press for the digits he reads out now is one like any other
+    expect(await press(alice, B)).toEqual({ inside: true });
+    expect(await opens(evil, "a secret")).toBe(false);
+    expect((await alice.engine.people.waiting(S, { requests: [B] })).map((a) => a.changed)).toEqual([false]);
+  });
+
+  it("accepts no other key for a contact than the one whose number was compared", async () => {
+    says("alice", "OWNER");
+    says("bob");
+    const alice = await person("alice");
+    await person("bob");
+    const conv = await conversation(alice, B);
+    await takeOver("bob");
+    const shown = await alice.engine.contact(B);
+    expect(shown.status).toBe("changed");
+    const evil = await takeOver("bob");
+    await expect(alice.engine.acceptKeyChange(B, shown.identityKey)).rejects.toMatchObject({ name: "KeyChangedError" });
+    await expect(alice.engine.markVerified(B, shown.identityKey)).rejects.toMatchObject({ name: "KeyChangedError" });
+    const after = await alice.engine.contact(B);
+    expect(after).toMatchObject({ status: "changed", verified: false });
+    expect(after.safetyNumber).not.toBe(shown.safetyNumber);
+    await expect(alice.engine.dm.send("conv1", { text: "a secret" })).rejects.toMatchObject({ name: "KeyChangedError" });
+    expect(await opens(evil, "a secret", conv)).toBe(false);
+  });
+});
+
+describe("somebody who was let in on a press and removed", () => {
+  it("is not brought back by it on a device that never learnt whose device came and went", async () => {
+    const { alice, bob } = await world();
+    says("dave");
+    const dave = await person("dave");
+    const G = groupId();
+    // Bob presses, and the server gives his device none of Dave's
+    lies = (who, path, method) => (who === "bob" && method === "GET" && path === `/users/${D}/devices` ? { status: 200, data: { devices: [] } } : undefined);
+    expect((await press(bob, D)).inside).toBe(false);
+    expect((await meta(bob)).groups[G].people[D]).toMatchObject({ how: "approved" });
+    lies = null;
+    await open(alice, [A, B, C, D]);
+    expect(await holds(alice)).toContain(D);
+    await open(dave);
+    await alice.engine.people.putOut(S, D);
+    rows().member.rows = rows().member.rows.filter((m) => m.userId !== D);
+    await open(bob, [A, B, C]);
+    await bob.engine.channels.receive(S);
+    expect((await meta(bob)).groups[G].people[D]).toBeUndefined();
+    says("dave");
+    await dave.engine.receive(G).catch(() => undefined);
+    await dave.engine.requestJoin(G);
+    expect((await bob.engine.channels.admit(S)).added).toEqual([]);
+    await say(bob, "a secret");
+    expect(await opens(dave, "a secret")).toBe(false);
+    // A new press is all it takes
+    expect((await press(bob, D)).inside).toBe(true);
+  });
+});
+
+describe("an id that every object has something under", () => {
+  it.each(["__proto__", "constructor"])("%s for a server makes nobody known in any other, and changes nothing on the page", async (id) => {
+    const T = "7e57ed00-0000-4000-8000-000000000001";
+    const clean = Object.getOwnPropertyNames(Object.prototype).sort();
+    const cleanObject = Object.getOwnPropertyNames(Object).sort();
+    try {
+      const mallory = await mallorys();
+      says("alice", "OWNER");
+      const alice = await person("alice");
+      says("dave", "OWNER", T);
+      says("alice", "GUEST", T);
+      const bait = (await mallory.engine.createGroup(T)).groupId;
+      obedient(mallory);
+      await mallory.engine.addDevices(bait, A);
+      lies = (who, path, method, answer) => (who === "alice" && method === "GET" && path === `/groups/${bait}` ? { status: 200, data: { ...(answer.data as object), serverId: id } } : undefined);
+      await alice.engine.open();
+      await alice.engine.inside(bait);
+      expect(Object.getOwnPropertyNames(Object.prototype).sort()).toEqual(clean);
+      expect(Object.getOwnPropertyNames(Object).sort()).toEqual(cleanObject);
+      await open(alice, [A]);
+      await say(alice, "first note");
+      const fake = await madeUp(mallory, [alice]);
+      await open(alice, [A, D]);
+      await mallory.engine.people.tell(S, fake);
+      await alice.engine.channels.receive(S);
+      await heldBack(alice, fake);
+      expect(await opens(mallory, "a secret", fake)).toBe(false);
+    } finally {
+      for (const user of [A, B, C, D]) {
+        delete (Object.prototype as Record<string, unknown>)[user];
+        delete (Object as unknown as Record<string, unknown>)[user];
+      }
+    }
+  });
+});

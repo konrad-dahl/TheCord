@@ -600,9 +600,16 @@ function ConversationPane({
             name={otherName}
             contact={contact}
             onAccept={async (verified) => {
-              await client.acceptKeyChange(other.id);
-              // The numbers were compared against the new key: it is marked as verified at once
-              if (verified) await client.markVerified(other.id);
+              try {
+                await client.acceptKeyChange(other.id, contact.identityKey);
+                // The numbers were compared against the new key: it is marked as verified at once
+                if (verified) await client.markVerified(other.id, contact.identityKey);
+              } catch (error) {
+                if (errorName(error) !== "KeyChangedError") throw error;
+                // Not the key whose number is on the screen any more: the number of the one there is now is shown, and nothing was accepted
+                setContact(await client.contact(other.id));
+                return "moved";
+              }
               // The new key, if it was not compared, is put in front of the person again once the conversation opens
               asked.current = false;
               setAsking(false);
@@ -616,7 +623,9 @@ function ConversationPane({
             contact={contact}
             first={asking && !contact.verified}
             onVerified={async () => {
-              await client.markVerified(other.id);
+              await client.markVerified(other.id, contact.identityKey).catch((error) => {
+                if (errorName(error) !== "KeyChangedError") throw error;
+              });
               setContact(await client.contact(other.id));
             }}
             onLater={

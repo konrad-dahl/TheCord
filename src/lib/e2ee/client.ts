@@ -286,14 +286,15 @@ export class E2eeClient {
   contact(userId: string) {
     return this.call({ method: "contact", args: [userId] }) as Promise<ContactStatus>;
   }
-  markVerified(userId: string) {
-    return this.call({ method: "markVerified", args: [userId] }) as Promise<void>;
+  /** `identityKey` is the one that was on the screen (`ContactStatus.identityKey`), here and in `acceptKeyChange`: the engine refuses any other. */
+  markVerified(userId: string, identityKey: string) {
+    return this.call({ method: "markVerified", args: [userId, identityKey] }) as Promise<void>;
   }
   deferVerification(userId: string) {
     return this.call({ method: "deferVerification", args: [userId] }) as Promise<void>;
   }
-  acceptKeyChange(userId: string) {
-    return this.call({ method: "acceptKeyChange", args: [userId] }) as Promise<void>;
+  acceptKeyChange(userId: string, identityKey: string) {
+    return this.call({ method: "acceptKeyChange", args: [userId, identityKey] }) as Promise<void>;
   }
   scanMatches(userId: string, scanned: string) {
     return this.call({ method: "scanMatches", args: [userId, scanned] }) as Promise<boolean>;

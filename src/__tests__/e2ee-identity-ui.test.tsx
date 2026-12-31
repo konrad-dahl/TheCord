@@ -291,6 +291,7 @@ describe("the list of the person's devices", () => {
 
 const contact = (over: Partial<ContactStatus> = {}): ContactStatus => ({
   userId: "u-bertil",
+  identityKey: "key-now",
   status: "unchanged",
   verified: false,
   deferred: false,
@@ -330,6 +331,18 @@ describe("a contact", () => {
   it("shows nothing for a key that has not changed", () => {
     show(<ContactKeyWarning name="Bertil" contact={contact()} onAccept={async () => {}} />);
     expect(container.textContent).toBe("");
+  });
+
+  it("says that the key moved again while the person compared, since the number on the page is another now", async () => {
+    const changed = contact({ status: "changed", previousSafetyNumber: "11111 11111" });
+    show(<ContactKeyWarning name="Bertil" contact={changed} onAccept={async () => {}} />);
+    await click(button("The numbers match"));
+    await flush();
+    expect(container.textContent).not.toContain(dictionary.en.e2ee.contactChangedAgain);
+    show(<ContactKeyWarning name="Bertil" contact={changed} onAccept={async () => "moved"} />);
+    await click(button("The numbers match"));
+    await flush();
+    expect(container.textContent).toContain(dictionary.en.e2ee.contactChangedAgain);
   });
 
   it("warns when the key has changed, with the old and the new safety number, in both languages, and accepts only when told to", async () => {

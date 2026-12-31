@@ -1090,7 +1090,7 @@ describe("a restart of the group", () => {
     expect(await reads(dave)).toEqual([]);
   });
 
-  it("is followed by one press for the list that was shown: a person whose identity is another by then stays out, and the others come in", async () => {
+  it("is followed by a press for each of those that were shown: a person whose identity is another by then stays out, and the others come in", async () => {
     const { alice, bob, carol } = await world();
     close();
     await open(alice, [A, B, C]);
@@ -1100,12 +1100,17 @@ describe("a restart of the group", () => {
     await fresh.open();
     await fresh.beginSetup();
     await fresh.completeSetup({ acknowledged: true });
-    await expect(alice.engine.people.letInShown(S, [...shown].reverse())).rejects.toMatchObject({ name: "KeyChangedError" });
+    const lets = async (p: { userId: string; key: string | null }) => {
+      await alice.engine.people.approve(S, p.userId, p.key!);
+      return alice.engine.people.carryOut(S, p.userId);
+    };
+    await expect(lets(shown[1])).rejects.toMatchObject({ name: "KeyChangedError" });
+    expect(await lets(shown[0])).toEqual({ inside: true });
     expect(await holds(alice)).toEqual([A, B]);
     expect((await open(bob)).joined).toBe(true);
     const left = await alice.engine.people.waiting(S, { members: [A, B, C] });
     expect(left).toMatchObject([{ userId: C, changed: true, short: await fresh.people.mine() }]);
-    expect(await alice.engine.people.letInShown(S, left.map(({ userId, key }) => ({ userId, key: key! })))).toEqual({ inside: [C] });
+    expect(await lets(left[0])).toEqual({ inside: true });
     void carol;
   });
 

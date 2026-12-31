@@ -401,17 +401,6 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     }
   }, [client, serverId, serial, checkInside, checkApplicants]);
 
-  /** After a restart: one press for the people on the list, with the identities it shows. */
-  const letInShown = useCallback(async (shown: Applicant[]) => {
-    if (!client) return;
-    try {
-      await serial(() => client.people.letInShown(serverId, shown.flatMap(({ userId, key }) => (key ? [{ userId, key }] : []))));
-    } finally {
-      await serial(checkInside);
-      await serial(checkApplicants);
-    }
-  }, [client, serverId, serial, checkInside, checkApplicants]);
-
   /** The owner's identity is the one the moderator compared: this device acts on what the owner approves, and on what is in force now. */
   const confirmOwner = useCallback(async (applicant: Applicant) => {
     if (!client) return;

@@ -41,6 +41,7 @@ function device(options: { state?: string; joined?: boolean; unnamed?: true; hel
     channels: { open: async () => ({ groupId: "g", joined: options.joined ?? true, made: false, skipped: [], ...(options.unnamed && { unnamed: true }) }) },
     names: { wasSealed: async () => options.wasSealed ?? true },
     people: {
+      inside: async () => ({ people: [], held: options.held ?? false, removing: 0, dropping: false }),
       waiting: async () => listed,
       approve: async (_: string, userId: string, key: string) => {
         await options.approve?.();
@@ -151,6 +152,7 @@ describe("a press that does not go through", () => {
     ["has no identity of its own", { state: "setup" }, t.letIn.needsIdentity],
     ["is not in the group", { joined: false }, t.letIn.notInGroup],
     ["has nobody's signed word yet on which server the group is of", { unnamed: true as const }, t.letIn.unnamed],
+    ["finds somebody it does not know in the group", { held: true }, t.letIn.held],
   ])("is not offered on a device that %s, where a person can still be refused", async (_, options, why) => {
     await settings(device(options));
     expect(text()).toContain(why);
@@ -245,8 +247,23 @@ describe("who is in the group", () => {
     await act(async () => void (await new Promise((r) => setTimeout(r, 5))));
     expect([...block.querySelectorAll("li")].map((li) => li.querySelector(".group-person-name")?.textContent)).toEqual([t.members.you, t.groupPeople.notListed, t.groupPeople.nobody]);
     expect(block.textContent).toContain(t.groupPeople.missing("Bob"));
+    expect(block.querySelector("[data-compare-first]")?.textContent).toBe(t.groupPeople.recogniseLead);
     await press(t.groupPeople.recogniseLabel(t.groupPeople.notListed, FAY));
     expect(recognised).toEqual(["mallory key-mallory"]);
+  });
+
+  it.each(["en", "sv"] as const)("says to compare the digits wherever an identity can be taken as known, a guest's page included (%s)", async (lang) => {
+    const s = dictionary[lang].groupPeople;
+    for (const word of lang === "en" ? ["20 digits", "Press only if they are the same", "comes from the server"] : ["20 siffror", "Tryck bara om de är desamma", "kommer från servern"]) expect(s.recogniseLead).toContain(word);
+    // The button says what the person has done, and not that they know a name
+    expect(s.recognise).toMatch(lang === "en" ? /compared the digits/ : /jämfört siffrorna/);
+    expect(s.held).toMatch(lang === "en" ? /compared their digits/ : /jämfört siffrorna/);
+  });
+
+  it.each(["en", "sv"] as const)("is said to stop the messages while a device this person removed is in it still (%s)", async (lang) => {
+    await show(<GroupPeopleNote view={view({ dropping: true })} />, lang);
+    expect(document.querySelector("[data-group-differs] strong")?.textContent).toBe(dictionary[lang].groupPeople.heldTitle);
+    expect([...document.querySelectorAll("[data-group-differs] li")].map((li) => li.textContent)).toEqual([dictionary[lang].groupPeople.dropping]);
   });
 
   it("gives an owner the press for a member nobody has let in, over the messages", async () => {
@@ -267,33 +284,29 @@ describe.each(["en", "sv"] as const)("the owner's page after a restart (%s)", (l
   const met = (userId: string, short: string): Applicant => ({ userId, key: `key-${userId}`, short, changed: false, kind: "member", before: true });
   const [bob, cay] = [met("bob", EVE), met("cay", FAY)];
   const dan: Applicant = { userId: "dan", key: "key-dan", short: "99999 88888 77777 66666", changed: false, kind: "member" };
-  const all = () => document.querySelector<HTMLButtonElement>("[data-let-in-shown]");
 
-  it("shows the people the device met before with their identities, and lets in exactly those with one press", async () => {
-    const [one, shown] = [vi.fn(async () => undefined), vi.fn(async () => undefined)];
-    await show(<PeopleToLetIn applicants={[dan, bob, cay]} nameOf={nameOf} onLetIn={one} onLetInShown={shown} />, lang);
+  it("shows the people the device met before with their identities, says to compare each, and lets in one at a time", async () => {
+    const one = vi.fn(async () => undefined);
+    await show(<PeopleToLetIn applicants={[dan, bob, cay]} nameOf={nameOf} onLetIn={one} />, lang);
     expect(document.querySelector<HTMLDetailsElement>("[data-people-to-let-in]")!.open).toBe(true);
     expect(text()).toContain(t.letIn.beforeLead);
-    // Dan was not in it: he stands by himself, under the words on how to compare, and after the press for the others
+    // How to compare is said over everybody, those from before included
+    expect([...document.querySelectorAll("[data-people-to-let-in] > p")].map((p) => p.textContent)).toEqual([t.letIn.compare, t.letIn.beforeLead]);
+    expect(t.letIn.beforeLead).toMatch(lang === "en" ? /compare the digits with each of them too/ : /Jämför därför siffrorna med var och en av dem också/);
     expect([...document.querySelectorAll("[data-applicant]")].map((n) => n.getAttribute("data-applicant"))).toEqual(["bob", "cay", "dan"]);
-    expect(all()!.textContent).toBe(t.letIn.letInShown(2));
-    expect(all()!.compareDocumentPosition(document.querySelector('[data-applicant="dan"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // As many presses as there are people: none of them takes several along
+    expect(document.querySelectorAll("[data-people-to-let-in] button")).toHaveLength(3);
     expect(document.querySelector('[data-applicant="bob"]')!.textContent).toContain(t.letIn.kinds.before);
     expect(document.querySelector('[data-applicant="bob"] .identity-line code')!.textContent).toBe(EVE);
-    await act(async () => all()!.click());
-    expect(shown).toHaveBeenCalledExactlyOnceWith([bob, cay]);
-    expect(one).not.toHaveBeenCalled();
     await press(t.letIn.letInLabel("Cay", FAY));
     expect(one).toHaveBeenCalledExactlyOnceWith(cay);
   });
 
-  it("has no press for a list of one, nor for people it did not meet, and says when it did not work", async () => {
-    await show(<PeopleToLetIn applicants={[dan, bob]} nameOf={nameOf} onLetIn={async () => undefined} onLetInShown={async () => undefined} />, lang);
-    expect(all()).toBeNull();
-    await show(<PeopleToLetIn applicants={[bob, cay]} nameOf={nameOf} onLetIn={async () => undefined} onLetInShown={async () => Promise.reject(new Error("offline"))} />, lang);
-    await act(async () => all()!.click());
+  it("says when it did not work, and can be pressed again", async () => {
+    await show(<PeopleToLetIn applicants={[bob]} nameOf={nameOf} onLetIn={async () => Promise.reject(new Error("offline"))} />, lang);
+    await press(t.letIn.letInLabel("Bob", EVE));
     expect(document.querySelector("[data-people-to-let-in] [role=alert]")!.textContent).toBe(t.serverSettings.approvalFailed);
-    expect(all()!.disabled).toBe(false);
+    expect(document.querySelector<HTMLButtonElement>("[data-people-to-let-in] button")!.disabled).toBe(false);
   });
 
   it("is a moderator's block on the owner: their digits, how to compare them, and a press that confirms that identity", async () => {

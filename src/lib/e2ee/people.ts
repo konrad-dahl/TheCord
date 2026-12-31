@@ -125,40 +125,6 @@ export class ServerPeople {
     return { inside: (await this.engine.inside(groupId)).people.some((p) => p.userId === userId) };
   }
 
-  /**
-   * One press for a list that was on the screen, after a restart: exactly these people with exactly these identities. The group is told
-   * once and not for each. When the server takes no more for now, the rest stays approved and is added as their devices ask. Somebody whose
-   * identity is another by now is not let in; the others are, and then it is thrown (`KeyChangedError`).
-   */
-  async letInShown(serverId: string, shown: { userId: string; key: string }[]): Promise<{ inside: string[] }> {
-    const groupId = await this.group(serverId);
-    const approved: string[] = [];
-    let changed: KeyChangedError | null = null;
-    for (const { userId, key } of shown) {
-      try {
-        await this.engine.approvePerson(groupId, userId, key);
-        approved.push(userId);
-      } catch (error) {
-        if (!(error instanceof KeyChangedError)) throw error;
-        changed ??= error;
-      }
-    }
-    await this.tell(serverId, groupId);
-    for (const userId of approved) {
-      try {
-        await this.engine.addDevices(groupId, userId);
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 429) break;
-        if (!ServerPeople.later(error)) throw error;
-      }
-    }
-    await this.tell(serverId, groupId);
-    if (await this.engine.names.hasKey(serverId)) await this.engine.names.publishKey(groupId, serverId).catch(ServerPeople.passing);
-    if (changed) throw changed;
-    const people = new Set((await this.engine.inside(groupId)).people.map((p) => p.userId));
-    return { inside: approved.filter((id) => people.has(id)) };
-  }
-
   /** What keeps a person's devices from being added for now, and not from being added later. */
   private static later(error: unknown): boolean {
     return error instanceof NotApprovedError || error instanceof SetupRequiredError || error instanceof DeviceNotCertifiedError || error instanceof KeyChangedError || error instanceof IdentityError || error instanceof ApiError;

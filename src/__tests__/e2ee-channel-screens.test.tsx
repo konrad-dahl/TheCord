@@ -769,7 +769,8 @@ describe("a server whose owner restarts its group", () => {
     await aliceDevice.channels.open(S, { members: [A.id, B.id] });
     const [shown] = await aliceDevice.people.waiting(S, { members: [A.id, B.id] });
     expect(shown).toMatchObject({ userId: B.id, before: true });
-    await aliceDevice.people.letInShown(S, [{ userId: B.id, key: shown.key! }]);
+    await aliceDevice.people.approve(S, B.id, shown.key!);
+    await aliceDevice.people.carryOut(S, B.id);
     await settle(() => !!composer() && /before the restart/.test(feed()), "Bob, added again, with his history");
     await aliceDevice.channels.send(S, GENERAL, { text: "after the restart" });
     await settle(() => /after the restart/.test(feed()), "a message of the new group");
@@ -907,16 +908,19 @@ describe("letting people in, over the messages", () => {
     await idle();
   });
 
-  it("lets in the list an owner is shown after a restart with one press", async () => {
+  it("lets in the people an owner is shown after a restart one at a time, each with their digits", async () => {
     const alice = await withCarol("GUEST");
     await openApproved(alice, S, [A.id, B.id, C.id]);
     expect(seats()).toEqual([A.id, B.id, C.id].sort());
     db.current.tables.e2eeGroup.rows.find((g) => g.serverId === S)!.closedAt = new Date();
     await mount("alice");
-    await settle(() => !!document.querySelector("[data-let-in-shown]"), "the press for the list");
+    await settle(() => document.querySelectorAll("[data-people-to-let-in] .btn").length === 2, "a press for each");
     expect(seats()).toEqual([A.id]);
-    expect(document.querySelector("[data-let-in-shown]")!.textContent).toBe(dictionary.en.letIn.letInShown(2));
-    await click(document.querySelector("[data-let-in-shown]"));
+    expect(document.querySelector("[data-people-to-let-in]")!.textContent).toContain(dictionary.en.letIn.compare);
+    await click(document.querySelector(`[data-people-to-let-in] [data-applicant="${B.id}"] .btn`));
+    await settle(() => document.querySelectorAll("[data-people-to-let-in] .btn").length === 1, "Bob let in, and Carol left");
+    expect(seats()).toEqual([A.id, B.id].sort());
+    await click(document.querySelector(`[data-people-to-let-in] [data-applicant="${C.id}"] .btn`));
     await settle(() => !document.querySelector("[data-people-to-let-in]"), "nobody left to let in");
     expect(seats()).toEqual([A.id, B.id, C.id].sort());
     await idle();

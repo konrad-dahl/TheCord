@@ -88,10 +88,11 @@ export function GroupPeopleNote({ view, owner = false }: { view: Pick<GroupView,
 
 /**
  * For an owner or a moderator, over the messages: the members nobody has let into the group, each with the one press that does. After a
- * restart that is everybody: those this device met in the group before stand first, with one press for exactly that list. Somebody
- * in the group whom the server leaves off its list is not offered here: there is no name to approve, and `GroupPeopleNote` says it.
+ * restart that is everybody: those this device met in the group before stand first. Nobody is let in along with others: each has digits to
+ * compare, whether the device knows them or not. Somebody in the group whom the server leaves off its list is not offered here: there is
+ * no name to approve, and `GroupPeopleNote` says it.
  */
-export function PeopleToLetIn({ applicants, nameOf, onLetIn, onLetInShown }: { applicants: Applicant[]; nameOf: (userId: string) => PublicUser; onLetIn: (applicant: Applicant) => Promise<void>; onLetInShown?: (shown: Applicant[]) => Promise<void> }) {
+export function PeopleToLetIn({ applicants, nameOf, onLetIn }: { applicants: Applicant[]; nameOf: (userId: string) => PublicUser; onLetIn: (applicant: Applicant) => Promise<void> }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -119,23 +120,14 @@ export function PeopleToLetIn({ applicants, nameOf, onLetIn, onLetInShown }: { a
   return (
     <details className="build-warning" data-people-to-let-in open={before.length > 0 || undefined}>
       <summary>{t.letIn.waiting(applicants.length)}</summary>
+      <p>{t.letIn.compare}</p>
       {before.length > 0 && (
         <>
           <p>{t.letIn.beforeLead}</p>
           {list(before)}
-          {before.length > 1 && onLetInShown && (
-            <button type="button" className="btn btn-sm" onClick={() => void run(() => onLetInShown(before))} disabled={busy} data-let-in-shown>
-              {t.letIn.letInShown(before.length)}
-            </button>
-          )}
         </>
       )}
-      {others.length > 0 && (
-        <>
-          <p>{t.letIn.compare}</p>
-          {list(others)}
-        </>
-      )}
+      {others.length > 0 && list(others)}
       {error && (
         <p className="inline-error" role="alert">
           {t.serverSettings.approvalFailed}
@@ -211,6 +203,8 @@ export default function GroupPeople() {
   const people = shown?.of === view ? shown.people : view.people;
   const inside = new Set(view.people.map((p) => p.userId));
   const missing = view.members.filter((m) => m.id !== view.viewerId && !inside.has(m.id)).map((m) => m.name);
+  // Only where it changes something: messages that are held back, or an identity this device does not take
+  const askable = (p: ShownPerson) => p.userId !== view.viewerId && !!p.userId && !!p.key && !!p.short && (p.state === "changed" || (view.held && p.state === "unapproved"));
   const recognise = async (p: ShownPerson) => {
     setError(false);
     try {
@@ -223,21 +217,20 @@ export default function GroupPeople() {
     <details className="group-people" data-group-people onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>{s.title(view.people.filter((p) => p.userId).length)}</summary>
       <p>{s.lead}</p>
+      {people.some(askable) && <p data-compare-first>{s.recogniseLead}</p>}
       <ul>
         {people.map((p) => {
           const own = p.userId === view.viewerId;
           const member = view.members.find((m) => m.id === p.userId);
           const name = own ? t.members.you : p.userId === null ? s.nobody : (member?.name ?? s.notListed);
           const said = own ? null : p.state !== "known" ? s.states[p.state] : member ? null : s.notListedWhy;
-          // Only where it changes something: messages that are held back, or an identity this device does not take
-          const askable = !own && !!p.userId && !!p.key && !!p.short && (p.state === "changed" || (view.held && p.state === "unapproved"));
           return (
             <li key={`${p.userId}/${p.key}`} data-group-person={p.userId ?? ""}>
               <span className="group-person-name">{name}</span>
               {p.short && <code>{p.short}</code>}
               {p.devices > 1 && <span className="blocked-meta">{s.devices(p.devices)}</span>}
               {said && <span className="group-person-odd">{said}</span>}
-              {askable && (
+              {askable(p) && (
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => void recognise(p)} aria-label={s.recogniseLabel(name, p.short!)}>
                   {s.recognise}
                 </button>

@@ -30,6 +30,8 @@ interface InviteControlsProps {
   preview?: string;
   /** The server's sealed name (a server on end-to-end encryption): its links carry a card with the name, under a key in the link. */
   nameSealed?: string | null;
+  /** The server is on end-to-end encryption: with no `nameSealed` its name is about to be sealed, on the owner's device. */
+  encrypted?: boolean;
   /** Called with the new link once the server has replaced it, so a list that holds the link can keep it. */
   onChange?: (state: InviteState) => void;
   disabled?: boolean;
@@ -47,9 +49,10 @@ type Expiry = (typeof EXPIRIES)[number];
  * On a server whose name is sealed the link is `#<token>.<key>`: the key opens the card the guest reads the name from. The key is kept
  * nowhere: this device works it out from the card (`client.names.inviteKey`). A link that has no card yet (the one a server is made
  * with is older than its sealed name) gets one here. A device that cannot open the name shares the link without a key, and the guest
- * reads a placeholder.
+ * reads a placeholder. A card is never replaced, so a link made before the server was renamed, or before this device had the name key
+ * of the time, is copied without a key too, and a line under it says that a new link shows the name.
  */
-export default function InviteControls({ serverId, inviteCode, expiresAt = null, maxUses = null, uses = 0, preview, nameSealed = null, onChange, disabled }: InviteControlsProps) {
+export default function InviteControls({ serverId, inviteCode, expiresAt = null, maxUses = null, uses = 0, preview, nameSealed = null, encrypted = false, onChange, disabled }: InviteControlsProps) {
   const { lang, t, err } = useI18n();
   const [state, setState] = useState<InviteState>({ inviteCode, inviteExpiresAt: expiresAt, inviteMaxUses: maxUses, inviteUses: uses, invitePreview: preview });
   const [confirming, setConfirming] = useState(false);
@@ -71,39 +74,41 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
   const names = nameSealed && phase?.kind === "open" ? phase.client.names : null;
   // Changes once the name key has reached a device that was open before it
   const { locked } = useServerName("", true);
-  // The key of the link by its token: null when this device cannot tell it, and nothing while it is being worked out
-  const [linkKey, setLinkKey] = useState<{ code: string; key: string | null } | null>(null);
+  // What this device made of the link, by its token, and nothing while it is at work. `named` with no key: a new link would show the name, this one does not
+  const [linkKey, setLinkKey] = useState<{ code: string; key: string | null; named: boolean } | null>(null);
   const { inviteCode: code, invitePreview: card } = state;
   useEffect(() => {
     if (!names || !nameSealed || !code) return;
     let live = true;
     void (async () => {
-      if (card) return names.inviteKey(serverId, card);
+      if (card) return names.inviteKey(serverId, card, nameSealed);
       const made = await names.inviteCard(serverId, nameSealed);
-      if (!made) return null;
+      if (!made) return { key: null, named: false };
       const res = await fetch(`/api/servers/${serverId}/invite/card`, {
         method: "PUT",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ inviteCode: code, preview: made.preview }),
       });
-      if (!res.ok) return null;
       // Another device may have been first: the card that is kept is the one that counts
-      const kept = (await res.json()).invitePreview;
-      return kept === made.preview ? made.key : typeof kept === "string" ? names.inviteKey(serverId, kept) : null;
+      const kept = res.ok ? (await res.json()).invitePreview : null;
+      if (kept === made.preview) return { key: made.key, named: true };
+      return typeof kept === "string" ? names.inviteKey(serverId, kept, nameSealed) : { key: null, named: true };
     })()
       .catch(() => null)
-      .then((key) => {
-        // A key once found for this link stays: a later try that fails takes nothing away
-        if (live) setLinkKey((held) => (key === null && held?.code === code && held.key ? held : { code, key }));
+      .then((found) => {
+        // A try that broke off takes nothing away from what an earlier one found
+        if (live) setLinkKey((held) => (found ? { code, ...found } : held?.code === code ? held : { code, key: null, named: false }));
       });
     return () => {
       live = false;
     };
   }, [names, nameSealed, serverId, code, card, locked]);
 
-  const key = linkKey?.code === code ? linkKey?.key : null;
-  const secret = code && key ? `${code}.${key}` : code;
+  const found = linkKey?.code === code ? linkKey : null;
+  const secret = code && found?.key ? `${code}.${found.key}` : code;
+  // A link that will not show the guest the server's name says so where it is copied
+  const nameless = encrypted && !nameSealed ? t.servers.inviteBeforeName : nameSealed && found?.named && !found.key ? t.servers.inviteNoName : null;
   // The link is not handed out half made: the button waits for the device, and only for as long as it is at work
   const making = !!nameSealed && !!code && (phase?.kind === "starting" || (!!names && linkKey?.code !== code));
 
@@ -138,7 +143,7 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
         inviteUses: typeof data.inviteUses === "number" ? data.inviteUses : 0,
         ...(typeof data.invitePreview === "string" && { invitePreview: data.invitePreview }),
       };
-      if (made) setLinkKey({ code: data.inviteCode, key: made.key });
+      if (made) setLinkKey({ code: data.inviteCode, key: made.key, named: true });
       setState(next);
       setConfirming(false);
       setDone(true);
@@ -165,6 +170,7 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
             )}
             {t.servers.inviteUsed(state.inviteUses, state.inviteMaxUses)}
           </p>
+          {nameless && <p className="invite-terms">{nameless}</p>}
         </>
       ) : (
         <p className="invite-terms">{t.servers.inviteNone}</p>

@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
+import { restoreInviteLink } from "@/lib/invite-return";
 import { inviteCodeFrom } from "@/site/invite";
 import { pathTo } from "@/site/routes";
 
@@ -14,7 +15,7 @@ type Card =
   | { state: "invalid" }
   | { state: "banned"; serverName: string; reason: string }
   | { state: "pending"; serverName: string; encrypted?: boolean }
-  | { state: "ok"; serverId: string; serverName: string; memberCount: number; needsApproval: boolean; sealed?: boolean };
+  | { state: "ok"; serverId: string; serverName: string; memberCount: number; needsApproval: boolean };
 
 /**
  * The shape of the fragment of a sealed link, `<token>.<key>` (the same as `parseInviteFragment` in src/lib/e2ee/invite.ts, which is
@@ -57,6 +58,9 @@ export default function InviteRedeem() {
   const [joining, setJoining] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  // Somebody who signed in on the way here comes back without the fragment, which waited in this tab
+  useLayoutEffect(restoreInviteLink, []);
+
   useEffect(() => {
     if (secret === null || secret === "") return;
     let current = true;
@@ -75,14 +79,18 @@ export default function InviteRedeem() {
         else if (data.state === "member" && typeof data.serverId === "string") {
           router.replace(pathTo(lang, "server", { id: data.serverId }));
           return;
-        } else if (data.state === "ok" && typeof data.encryptedPreview === "string") {
+        } else if ((data.state === "ok" || data.state === "pending") && typeof data.encryptedPreview === "string") {
           // A sealed card: the name is in it, under the key of the link; without the key, or if it does not open, there is no name to show
           const opened = await (async () => {
             const { openInviteCard, parseInviteFragment } = await import("@/lib/e2ee/invite");
             const link = parseInviteFragment(secret);
             return link ? openInviteCard(link.key, data.encryptedPreview) : null;
           })().catch(() => null);
-          value = { state: "ok", serverId: data.serverId, serverName: opened?.name ?? "", memberCount: 0, needsApproval: data.needsApproval === true, sealed: true };
+          const serverName = opened?.name ?? "";
+          value =
+            data.state === "pending"
+              ? { state: "pending", serverName, encrypted: data.encrypted === true }
+              : { state: "ok", serverId: data.serverId, serverName, memberCount: 0, needsApproval: data.needsApproval === true };
         } else if (data.state === "ok" || data.state === "pending" || data.state === "banned") value = data as Card;
         else value = { state: "invalid" };
       } catch {
@@ -224,7 +232,8 @@ export default function InviteRedeem() {
         </span>
         <p className="state-text">{t.invite.cardLead}</p>
         <h1 className="state-title">{nameOf(shown.serverName)}</h1>
-        {!shown.sealed && <p className="state-text">{t.servers.members(shown.memberCount)}</p>}
+        {/* Every server has its owner, so none means that the server did not say: it does not for a sealed name */}
+        {shown.memberCount > 0 && <p className="state-text">{t.servers.members(shown.memberCount)}</p>}
         <p className="state-text">{shown.needsApproval ? t.invite.needsApprovalText : t.invite.cardText}</p>
         <p className="state-text">{t.invite.operator}</p>
         <button type="button" className="btn" onClick={() => void join()} disabled={joining}>

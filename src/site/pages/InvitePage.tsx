@@ -12,7 +12,7 @@ import type { Lang } from "@/i18n/dictionary";
 /**
  * The page behind an invite link, /invite#<secret>. The secret is in the fragment, so the server never sees it: this page knows
  * only who is asking, and the card that reads the secret and says what it leads to is a client component (InviteRedeem). A
- * visitor who is not signed in is offered the sign-in, which brings them back to the same address, fragment and all.
+ * visitor who is not signed in is offered the sign-in, which brings them back to this page; the fragment waits in their tab (src/lib/invite-return.ts).
  * Loading it joins nobody: a person is added only by the button on the card, a POST to /api/servers/join.
  */
 export default async function InvitePage({ lang }: { lang: Lang }) {

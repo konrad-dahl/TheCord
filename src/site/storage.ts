@@ -47,6 +47,14 @@ export const storageAllowlist: StorageEntry[] = [
     inProduction: true,
   },
   {
+    key: "invite-link",
+    where: "sessionStorage",
+    purpose:
+      "Keeps the secret of an invite link, and the key of its card, while the person signs in from the invite page (src/lib/invite-return.ts), so Clerk is given an address without them. Written on the press on Sign in, removed when the invite page is open again, and gone with the tab otherwise. Essential: the person asked to come back to the invite, and it never leaves the browser.",
+    essential: true,
+    inProduction: true,
+  },
+  {
     key: "thecord_2fa",
     where: "cookie",
     purpose:

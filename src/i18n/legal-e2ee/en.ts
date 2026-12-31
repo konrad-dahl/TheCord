@@ -215,7 +215,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
         ...sectionOf(base.privacy, "Changes").blocks,
         "29 December 2026: we corrected this policy to match what the app does. If you lose every device, your message history is gone, even if you have your recovery key. The data export does not contain your encrypted messages, and no button saves them to a file yet. The app cannot yet send us a signed copy of an encrypted message. We also added facts that were missing about notifications to a closed browser, cookies, files, old direct messages, mail to us and requests from authorities.",
         "30 December 2026: calls are now end-to-end encrypted, and this policy says so. It also says what the server still sees of a call, and that every member of a server has the keys to the calls held there.",
-        "31 December 2026: the messages and files that were stored readably before encryption are deleted, and the app can no longer store any. This policy now says when the last backup of them runs out, and the data export and the reports no longer mention them.",
+        "31 December 2026: the messages and files that were stored readably before encryption are deleted, and the app can no longer store any. This policy now says when the last backup of them runs out, and the data export and the reports no longer mention them. When you sign in from an invite link, the link waits in your own tab, and Clerk no longer gets it.",
       ],
     },
   },

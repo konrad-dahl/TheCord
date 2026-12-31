@@ -150,7 +150,7 @@ export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageO
           </Link>
           <ServerNotificationButton />
           {invite && (
-            <InviteControls serverId={serverId} inviteCode={invite.code} expiresAt={invite.expiresAt} maxUses={invite.maxUses} uses={invite.uses} preview={invite.preview} nameSealed={serverNameSealed} />
+            <InviteControls serverId={serverId} inviteCode={invite.code} expiresAt={invite.expiresAt} maxUses={invite.maxUses} uses={invite.uses} preview={invite.preview} nameSealed={serverNameSealed} encrypted={data.encrypted} />
           )}
           {/* The owner hands the server over in its settings before leaving it */}
           {member.role !== "OWNER" && <LeaveServerButton serverId={serverId} serverName={serverNameSealed ? "" : server.name} nameSealed={!!serverNameSealed} memberId={member.id} />}

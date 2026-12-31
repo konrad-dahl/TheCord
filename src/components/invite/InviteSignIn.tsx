@@ -8,6 +8,7 @@ import BetaBanner from "@/components/beta/BetaBanner";
 import WaitlistForm from "@/components/beta/WaitlistForm";
 import { useClerkMounted } from "@/contexts/ClerkMountedContext";
 import { isDemoAuth } from "@/lib/auth-mode";
+import { keepInviteLink } from "@/lib/invite-return";
 import { useI18n } from "@/i18n/I18nProvider";
 import { pathTo } from "@/site/routes";
 
@@ -15,19 +16,19 @@ const subscribe = () => () => {};
 
 /**
  * What a visitor who is not signed in reads at an invite link. The secret is in the fragment of the address, which the server
- * never sees, so the sign-in cannot be sent from the server with a return address (as every other page does): the button
- * takes the whole address, fragment included, from the browser, and Clerk brings the person back to it.
+ * never sees, and Clerk is not given it either: the button keeps the fragment in this tab (src/lib/invite-return.ts) and Clerk
+ * brings the person back to the page's address without it, where InviteRedeem puts it back.
  */
 export default function InviteSignIn({ closed = false }: { closed?: boolean }) {
   const { lang, t } = useI18n();
-  const here = useSyncExternalStore(subscribe, () => window.location.href, () => undefined);
+  const here = useSyncExternalStore(subscribe, () => window.location.origin + window.location.pathname + window.location.search, () => undefined);
   // The invite page is one of the pages that mount Clerk for a visitor (src/site/clerk-scope.ts). A client-side move into it from
   // a page with no Clerk keeps that page's frame; the link then loads this address afresh, which has the provider.
   const clerk = useClerkMounted();
   const signIn = (className: string, label: string) =>
     clerk ? (
       <SignInButton mode="modal" forceRedirectUrl={here}>
-        <button type="button" className={className} disabled={here === undefined}>
+        <button type="button" className={className} disabled={here === undefined} onClickCapture={keepInviteLink}>
           {label}
         </button>
       </SignInButton>

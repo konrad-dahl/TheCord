@@ -180,7 +180,7 @@ describe("a server whose name is sealed", () => {
     await preview();
     await join();
     expect(answers).toMatchObject([
-      { state: "ok", serverName: "" },
+      { state: "ok", serverName: "", memberCount: 0 },
       { outcome: "pending", serverName: "" },
       { state: "pending", serverName: "" },
       { outcome: "pending", serverName: "" },
@@ -206,6 +206,10 @@ describe("a server whose name is sealed", () => {
     as("eve");
     const seen = await (await PREVIEW(new NextRequest(url, json("POST", { token })))).json();
     expect(await openInviteCard(key, seen.encryptedPreview)).toEqual({ v: 1, name: "The Reading Room" });
+    // somebody who waits and opens the link again is given the card too
+    await JOIN(new NextRequest(url, json("POST", { token })));
+    const again = await (await PREVIEW(new NextRequest(url, json("POST", { token })))).json();
+    expect(again).toMatchObject({ state: "pending", serverName: "", encryptedPreview: toB64u(card) });
   });
 
   it("takes no card for a link that is replaced, expired or another server's, for a readable name, or with the encryption off", async () => {

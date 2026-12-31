@@ -17,7 +17,7 @@ export type LegalDoc = {
 const privacyEn: LegalDoc = {
   title: "Privacy policy",
   description: "What TheCord stores about you, why, for how long, and how to export or delete it.",
-  applies: "Applies from 2026-12-29",
+  applies: "Applies from 2026-12-31",
   sections: [
     {
       title: "In short",
@@ -227,7 +227,7 @@ const privacyEn: LegalDoc = {
           "`thecord_2fa` is the proof that this sign-in has shown your second step. It is set only after you have entered a code or used a passkey, it is signed, the browser's scripts cannot read it, it is tied to this one sign-in session, and it runs out twelve hours after you last used TheCord.",
           "On the chat's own address, chat.thecord.konradsystems.se, and only when you open the chat, TheCord sets two cookies. `thecord_enter` (TheCord) is a random number that lasts ten minutes and makes sure the sign-in that is handed to the chat address is handed to this browser and no other; it is removed when it has been used. `thecord_chat` (TheCord) is your sign-in on the chat address, which loads nothing from Clerk and cannot read Clerk's cookies: it is signed, scripts cannot read it, it names you and the Clerk session you signed in with, it stops working as soon as that session ends, and it runs out after seven days at the latest. When it is given, the chat address also sets its own copy of the proof cookie described above, made from the proof of your second step that you showed on the main address (the same person, the same session and the time you showed it), so that you are asked for the step once and not again on the chat address. A browser keeps the two addresses' cookies apart, so the one on the main address never reaches the chat address.",
         ],
-        "**What we store in your browser ourselves, besides cookies:** `debug-mode`, which is saved when you switch Show blocked actions on or off in a server, and `drafts`, the text you have started to write in a channel or a conversation (at most 50), so that it is still in the box when you come back or reload. It is kept for each account apart, stays in your browser, is sent nowhere, and is removed when you send the message, empty the box or sign out. Your notification settings, which channels and servers you have muted, are saved on your account.",
+        "**What we store in your browser ourselves, besides cookies:** `debug-mode`, which is saved when you switch Show blocked actions on or off in a server, and `drafts`, the text you have started to write in a channel or a conversation (at most 50), so that it is still in the box when you come back or reload. It is kept for each account apart, stays in your browser, is sent nowhere, and is removed when you send the message, empty the box or sign out. When you sign in from an invite link, `invite-link` keeps the link in that tab until you are back, so that it is not given to the sign-in service, and is then removed. Your notification settings, which channels and servers you have muted, are saved on your account.",
         "The chat runs on its own address, chat.thecord.konradsystems.se, and keeps its state in your browser's IndexedDB on that address (`thecord-e2ee`): your device's keys and the conversations it can read, sealed with AES-256-GCM under a key that the browser holds and cannot be asked to hand out. The chat page loads no script from anyone else. A service worker on that address keeps the build you have been given in two caches of the browser: `thecord-build-pin` holds the signed list of the hash of every file of the build, its signature and the key that checks it, plus a newer signed list while it waits for you to accept it, and `thecord-build-files` holds the files of the build that passed the check, so that a changed file is noticed before it runs. All of it stays in your browser and is sent nowhere; it goes when you remove the device in Settings, clear the site's data or delete the browser's profile.",
       ],
     },
@@ -566,7 +566,7 @@ const noticeEn: LegalDoc = {
 const privacySv: LegalDoc = {
   title: "Integritetspolicy",
   description: "Vad TheCord sparar om dig, varför, hur länge och hur du exporterar eller raderar det.",
-  applies: "Gäller från 2026-12-29",
+  applies: "Gäller från 2026-12-31",
   sections: [
     {
       title: "I korthet",
@@ -776,7 +776,7 @@ const privacySv: LegalDoc = {
           "`thecord_2fa` är beviset för att den här inloggningen har visat ditt andra steg. Den sätts först när du har skrivit en kod eller använt en passkey, den är signerad, webbläsarens skript kan inte läsa den, den hör till just den här inloggningssessionen och går ut tolv timmar efter att du senast använde TheCord.",
           "På chattens egen adress, chat.thecord.konradsystems.se, och bara när du öppnar chatten, sätter TheCord två cookies. `thecord_enter` (TheCord) är ett slumpmässigt tal som gäller i tio minuter och ser till att inloggningen som lämnas över till chattadressen lämnas till den här webbläsaren och ingen annan; den tas bort när den har använts. `thecord_chat` (TheCord) är din inloggning på chattadressen, som inte laddar något från Clerk och inte kan läsa Clerks cookies: den är signerad, skript kan inte läsa den, den anger dig och den Clerk-session du loggade in med, den slutar gälla så fort sessionen tar slut och den går ut efter sju dagar som mest. När den ges sätter chattadressen också sin egen kopia av bevis-cookien ovan, gjord av beviset för ditt andra steg som du visade på huvudadressen (samma person, samma session och tidpunkten då du visade det), så att du bara tillfrågas om steget en gång och inte igen på chattadressen. Webbläsaren håller de två adressernas cookies isär, så den på huvudadressen når aldrig chattadressen.",
         ],
-        "**Det vi själva sparar i din webbläsare, förutom cookies:** `debug-mode`, som sparas när du slår på eller av Visa blockerade åtgärder i en server, och `drafts`, texten du har börjat skriva i en kanal eller en konversation (högst 50), så att den ligger kvar i rutan när du kommer tillbaka eller laddar om. Den sparas för varje konto för sig, stannar i din webbläsare, skickas ingenstans och tas bort när du skickar meddelandet, tömmer rutan eller loggar ut. Dina aviseringsinställningar, vilka kanaler och servrar du har tystat, sparas på ditt konto.",
+        "**Det vi själva sparar i din webbläsare, förutom cookies:** `debug-mode`, som sparas när du slår på eller av Visa blockerade åtgärder i en server, och `drafts`, texten du har börjat skriva i en kanal eller en konversation (högst 50), så att den ligger kvar i rutan när du kommer tillbaka eller laddar om. Den sparas för varje konto för sig, stannar i din webbläsare, skickas ingenstans och tas bort när du skickar meddelandet, tömmer rutan eller loggar ut. När du loggar in från en inbjudningslänk sparas länken i `invite-link` i den fliken tills du är tillbaka, så att inloggningstjänsten inte får den, och tas sedan bort. Dina aviseringsinställningar, vilka kanaler och servrar du har tystat, sparas på ditt konto.",
         "Chatten körs på en egen adress, chat.thecord.konradsystems.se, och sparar sitt tillstånd i webbläsarens IndexedDB på den adressen (`thecord-e2ee`): din enhets nycklar och de konversationer den kan läsa, förseglade med AES-256-GCM under en nyckel som webbläsaren håller och inte kan be att lämna ut. Chattsidan laddar inget skript från någon annan. En service worker på den adressen håller kvar den version du har fått, i två cacheminnen i webbläsaren: `thecord-build-pin` har den signerade listan med hashvärdet för varje fil i versionen, dess signatur och nyckeln som kontrollerar den, samt en nyare signerad lista medan den väntar på att du ska godkänna den, och `thecord-build-files` har de filer i versionen som klarade kontrollen, så att en ändrad fil upptäcks innan den körs. Allt det stannar i din webbläsare och skickas ingenstans; det försvinner när du tar bort enheten under Inställningar, rensar webbplatsens data eller raderar webbläsarens profil.",
       ],
     },
@@ -1282,6 +1282,8 @@ const en = {
     newLinkMaxUsesPlaceholder: "No limit",
     newLinkMaxUsesUnit: "people",
     inviteNone: "No link works right now. Make a new one.",
+    inviteNoName: "This link does not show the server's name. Make a new one if your guests should see it.",
+    inviteBeforeName: "The server's name is not encrypted yet. That happens by itself when the owner opens the server. Copy the link after that, or your guests see \"Encrypted server\" instead of the name.",
     inviteUntil: (when: string) => `Works until ${when}`,
     inviteUsed: (uses: number, max: number | null) => (max === null ? `${uses} used` : `${uses} of ${max} used`),
     open: "Open",
@@ -2473,6 +2475,8 @@ const sv: Dict = {
     newLinkMaxUsesPlaceholder: "Ingen gräns",
     newLinkMaxUsesUnit: "personer",
     inviteNone: "Ingen länk fungerar just nu. Gör en ny.",
+    inviteNoName: "Den här länken visar inte serverns namn. Gör en ny om dina gäster ska se det.",
+    inviteBeforeName: "Serverns namn är inte krypterat än. Det sker av sig självt när ägaren öppnar servern. Kopiera länken efter det, annars ser dina gäster ”Krypterad server” i stället för namnet.",
     inviteUntil: (when) => `Gäller till ${when}`,
     inviteUsed: (uses, max) => (max === null ? `${uses} ${uses === 1 ? "användning" : "användningar"}` : `${uses} av ${max} använda`),
     open: "Öppna",

@@ -9,6 +9,7 @@ import InviteRedeem from "@/components/invite/InviteRedeem";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary } from "@/i18n/dictionary";
 import { toB64u } from "@/lib/e2ee/bytes";
+import { keepInviteLink } from "@/lib/invite-return";
 import { inviteFragment, newInviteKey, sealInviteCard } from "@/lib/e2ee/invite";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -89,5 +90,41 @@ describe("the invite card of a server on end-to-end encryption", () => {
     await show();
     await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toBe(dictionary.en.sealedChannels.serverNameLocked));
     expect(container.textContent).not.toContain(NAME);
+  });
+
+  it("opens the card for somebody who waits for an answer and comes back to the link", async () => {
+    const key = newInviteKey();
+    window.location.hash = `#${inviteFragment({ token: TOKEN, key })}`;
+    fetchMock.mockResolvedValueOnce(reply({ state: "pending", serverName: "", encrypted: true, encryptedPreview: await sealed(key) }));
+    await show();
+    await vi.waitFor(() => expect(container.textContent).toContain(dictionary.en.invite.pendingText(NAME)));
+    expect(container.textContent).toContain(dictionary.en.invite.pendingIdentity);
+  });
+
+  it("survives the sign-in without the sign-in seeing it: the fragment waits in the tab and is put back once", async () => {
+    const key = newInviteKey();
+    const fragment = inviteFragment({ token: TOKEN, key });
+    window.location.hash = `#${fragment}`;
+    keepInviteLink();
+    expect(window.location.href).not.toContain(TOKEN);
+    expect(window.location.hash).toBe("");
+
+    // what Clerk leaves in the address on the way back is no invite, and does not stand in its place
+    window.location.hash = "#/sso-callback";
+    fetchMock.mockResolvedValueOnce(okCard(await sealed(key)));
+    await show();
+    await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toBe(NAME));
+    expect(window.location.hash).toBe(`#${fragment}`);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("lets a link in the address win over one that was kept, and forgets the kept one", async () => {
+    window.location.hash = "#keptLinkFromEarlier1234";
+    keepInviteLink();
+    window.location.hash = `#${TOKEN}`;
+    fetchMock.mockResolvedValue(reply({ state: "invalid" }));
+    await show();
+    expect(window.location.hash).toBe(`#${TOKEN}`);
+    expect(sessionStorage.length).toBe(0);
   });
 });

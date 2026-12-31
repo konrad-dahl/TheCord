@@ -342,12 +342,18 @@ export class ServerNames {
     return { preview: toB64u(card), key: toB64u(key) };
   }
 
-  /** The key of a link that has a card, base64url, or null when this device holds no name key the card was made with. */
-  async inviteKey(serverId: string, preview: string): Promise<string | null> {
+  /**
+   * The key of a link that has a card, base64url. `named` says whether this device can open the server's name, and so make a card. With
+   * `named` and no key the card is of no use here: it holds another name (the server was renamed since), or it was made with a name
+   * key this device was never sent (the key was replaced before the device came). A new link has a card every device can open.
+   */
+  async inviteKey(serverId: string, preview: string, nameSealed: string): Promise<{ key: string | null; named: boolean }> {
+    const name = await this.serverName(serverId, nameSealed);
+    if (name === null) return { key: null, named: false };
     const r = await this.read(serverId);
     const held = [...Object.values(r.keys).reverse(), ...Object.values(r.other ?? {}).flat()].map(fromB64u);
-    const key = await linkKeyOf(held, serverId, preview);
-    return key && toB64u(key);
+    const key = await linkKeyOf(held, serverId, preview, name);
+    return { key: key && toB64u(key), named: true };
   }
 
   // ---- the key between members ----

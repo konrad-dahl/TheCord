@@ -216,7 +216,7 @@ export const privacy: LegalDoc = derive(base.privacy, {
         ...sectionOf(base.privacy, "Ändringar").blocks,
         "29 december 2026: vi har rättat policyn så att den stämmer med vad appen gör. Förlorar du alla enheter är din meddelandehistorik borta, även om du har kvar återställningsnyckeln. Dataexporten innehåller inte dina krypterade meddelanden, och det finns ännu ingen knapp som sparar dem till en fil. Appen kan ännu inte skicka oss en signerad kopia av ett krypterat meddelande. Vi har också lagt till uppgifter som saknades om aviseringar till en stängd webbläsare, cookies, filer, gamla direktmeddelanden, mejl till oss och begäranden från myndigheter.",
         "30 december 2026: samtal är nu end-to-end-krypterade, och det står i policyn. Där står också vad servern fortfarande ser av ett samtal, och att alla medlemmar i en server har nycklarna till samtalen där.",
-        "31 december 2026: meddelandena och filerna som sparades läsbart före krypteringen är raderade, och appen kan inte längre spara några sådana. Policyn säger nu när den sista säkerhetskopian av dem går ut, och dataexporten och rapporterna nämner dem inte längre.",
+        "31 december 2026: meddelandena och filerna som sparades läsbart före krypteringen är raderade, och appen kan inte längre spara några sådana. Policyn säger nu när den sista säkerhetskopian av dem går ut, och dataexporten och rapporterna nämner dem inte längre. När du loggar in från en inbjudningslänk väntar länken i din egen flik, och Clerk får den inte längre.",
       ],
     },
   },

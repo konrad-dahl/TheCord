@@ -241,6 +241,7 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                             uses={server.inviteUses ?? 0}
                             preview={server.invitePreview}
                             nameSealed={server.nameSealed}
+                            encrypted={server.encrypted}
                             disabled={busy}
                             onChange={(view) =>
                               setServers((prev) =>

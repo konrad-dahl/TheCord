@@ -257,27 +257,44 @@ describe("the card of an invite link", () => {
     await expect(openName({ 1: fromB64u(made.key) }, "server", SERVER, fromB64u(payload.server))).rejects.toThrow(NameError);
     expect((await aliceNames.inviteCard(SERVER, payload.server))!.key).not.toBe(made.key);
 
-    expect(await aliceNames.inviteKey(SERVER, made.preview)).toBe(made.key);
+    expect(await aliceNames.inviteKey(SERVER, made.preview, payload.server)).toEqual({ key: made.key, named: true });
     const bob = await namesOf("bob");
     // before the name key has reached a device it can neither make a card nor find a key
     expect(await bob.inviteCard(SERVER, payload.server)).toBeNull();
-    expect(await bob.inviteKey(SERVER, made.preview)).toBeNull();
+    expect(await bob.inviteKey(SERVER, made.preview, payload.server)).toEqual({ key: null, named: false });
     await admit("bob", groupId, aliceNames);
     await bob.receiveKeys(groupId, SERVER);
-    expect(await bob.inviteKey(SERVER, made.preview)).toBe(made.key);
+    expect(await bob.inviteKey(SERVER, made.preview, payload.server)).toEqual({ key: made.key, named: true });
+
+    // a device let in after the key was replaced never had the old one: it is told that the link is of no use to it, not handed a guess
+    await aliceNames.rotateKey(SERVER);
+    const renewed = await aliceNames.seal(SERVER, "server", SERVER, "Konrad's secret club");
+    await admit("carol", groupId, aliceNames);
+    const carol = await namesOf("carol");
+    await carol.receiveKeys(groupId, SERVER);
+    expect(await carol.inviteKey(SERVER, made.preview, renewed)).toEqual({ key: null, named: true });
   });
 
   it("is found again after the name key was replaced, and a card the server changed or took from elsewhere gives no key", async () => {
     const { aliceNames, payload } = await owned();
     const made = (await aliceNames.inviteCard(SERVER, payload.server))!;
     await aliceNames.rotateKey(SERVER);
-    expect(await aliceNames.inviteKey(SERVER, made.preview)).toBe(made.key);
+    expect(await aliceNames.inviteKey(SERVER, made.preview, payload.server)).toEqual({ key: made.key, named: true });
+    const useless = { key: null, named: true };
     for (const at of [3, 20]) {
       const changed = fromB64u(made.preview).slice();
       changed[at] ^= 1;
-      expect(await aliceNames.inviteKey(SERVER, toB64u(changed))).toBeNull();
+      expect(await aliceNames.inviteKey(SERVER, toB64u(changed), payload.server)).toEqual(useless);
     }
-    expect(await aliceNames.inviteKey(SERVER, toB64u(new Uint8Array(40)))).toBeNull();
-    expect(await aliceNames.inviteKey(SERVER, "AAAA")).toBeNull();
+    expect(await aliceNames.inviteKey(SERVER, toB64u(new Uint8Array(40)), payload.server)).toEqual(useless);
+    expect(await aliceNames.inviteKey(SERVER, "AAAA", payload.server)).toEqual(useless);
+  });
+
+  it("is not handed out when it names the server something else: a former member's card under an old key, or a name from before a rename", async () => {
+    const { aliceNames } = await owned();
+    const forged = (await aliceNames.inviteCard(SERVER, await aliceNames.seal(SERVER, "server", SERVER, "Free money")))!;
+    await aliceNames.rotateKey(SERVER);
+    const now = await aliceNames.seal(SERVER, "server", SERVER, "Konrad's secret club");
+    expect(await aliceNames.inviteKey(SERVER, forged.preview, now)).toEqual({ key: null, named: true });
   });
 });

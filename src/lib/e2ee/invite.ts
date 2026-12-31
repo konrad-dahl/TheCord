@@ -92,13 +92,15 @@ export async function sealLinkCard(nameKey: Uint8Array, serverId: string, name: 
   return { key, card: await sealInviteCard(key, { name }, nonce) };
 }
 
-/** The key of a link from its card (base64url), or null when none of these name keys made it: a card the server swapped opens under none. */
-export async function linkKeyOf(nameKeys: Uint8Array[], serverId: string, encryptedPreview: string): Promise<Uint8Array | null> {
+/**
+ * The key of a link from its card (base64url), or null when none of these name keys made a card with this name. The name is compared
+ * because a former member holds an old name key: with the server's help they could put a card of their own in the link's place.
+ */
+export async function linkKeyOf(nameKeys: Uint8Array[], serverId: string, encryptedPreview: string, name: string): Promise<Uint8Array | null> {
   for (const nameKey of nameKeys) {
     try {
       const key = await linkKey(nameKey, serverId, fromB64u(encryptedPreview).slice(0, NONCE_BYTES));
-      await openInviteCard(key, encryptedPreview);
-      return key;
+      return (await openInviteCard(key, encryptedPreview)).name === name ? key : null;
     } catch {
       // Sealed under another key
     }

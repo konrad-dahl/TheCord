@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import InviteControls from "@/components/InviteControls";
 import { I18nProvider } from "@/i18n/I18nProvider";
+import { dictionary } from "@/i18n/dictionary";
 import { bodyOf } from "./compiled-css";
 import type { E2eePhase } from "@/components/e2ee/E2eeProvider";
 
@@ -201,10 +202,10 @@ describe("the link of a server whose name is sealed", () => {
   });
 
   it("is copied with the key this device worked out from its card, and writes nothing to the server", async () => {
-    names.inviteKey.mockResolvedValue(KEY);
+    names.inviteKey.mockResolvedValue({ key: KEY, named: true });
     await showSealed({ preview: "card" });
     expect(await copied()).toBe(`${window.location.origin}/en/invite#oldcode.${KEY}`);
-    expect(names.inviteKey).toHaveBeenCalledWith("srv-1", "card");
+    expect(names.inviteKey).toHaveBeenCalledWith("srv-1", "card", "sealed-name");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -220,10 +221,10 @@ describe("the link of a server whose name is sealed", () => {
 
   it("takes the key of the card another device put there first", async () => {
     names.inviteCard.mockResolvedValue({ preview: "made", key: "m".repeat(43) });
-    names.inviteKey.mockResolvedValue(KEY);
+    names.inviteKey.mockResolvedValue({ key: KEY, named: true });
     fetchMock.mockResolvedValue(reply({ inviteCode: "oldcode", invitePreview: "theirs" }));
     await showSealed();
-    expect(names.inviteKey).toHaveBeenCalledWith("srv-1", "theirs");
+    expect(names.inviteKey).toHaveBeenCalledWith("srv-1", "theirs", "sealed-name");
     expect(await copied()).toContain(`#oldcode.${KEY}`);
   });
 
@@ -240,8 +241,23 @@ describe("the link of a server whose name is sealed", () => {
     expect(await copied()).toMatch(/#oldcode$/);
   });
 
+  it("says under the link when it does not show the name, and what to do about it", async () => {
+    names.inviteKey.mockResolvedValue({ key: null, named: true });
+    await showSealed({ preview: "card" });
+    expect(container.textContent).toContain(dictionary.en.servers.inviteNoName);
+    expect(await copied()).toMatch(/#oldcode$/);
+    // the device cannot open the name itself, so a new link would be no better
+    names.inviteKey.mockResolvedValue({ key: null, named: false });
+    await showSealed({ preview: "another", inviteCode: "code2" });
+    expect(container.textContent).not.toContain(dictionary.en.servers.inviteNoName);
+    // a server that is not sealed yet
+    device.phase = null;
+    await act(async () => root.render(<I18nProvider lang="en"><InviteControls serverId="srv-1" inviteCode="code3" encrypted /></I18nProvider>));
+    expect(container.textContent).toContain(dictionary.en.servers.inviteBeforeName);
+  });
+
   it("makes a new link with a card, and shows and copies it whole", async () => {
-    names.inviteKey.mockResolvedValue(KEY);
+    names.inviteKey.mockResolvedValue({ key: KEY, named: true });
     names.inviteCard.mockResolvedValue({ preview: "made", key: KEY });
     await showSealed({ preview: "card" });
     fetchMock.mockResolvedValue(reply({ inviteCode: "newcode", inviteUses: 0, invitePreview: "made" }));

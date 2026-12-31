@@ -84,7 +84,7 @@ export type InvitePreview =
   | { state: "invalid" }
   | { state: "member"; serverId: string }
   | { state: "banned"; serverName: string; reason: string }
-  | { state: "pending"; serverName: string; encrypted?: true }
+  | { state: "pending"; serverName: string; encrypted?: true; encryptedPreview?: string }
   | { state: "ok"; serverId: string; serverName: string; memberCount: number; needsApproval: boolean; encryptedPreview?: string };
 
 export type InviteOutcome =
@@ -122,15 +122,17 @@ export async function previewInvite(userId: string, token: string): Promise<Invi
   const ban = await getBan(userId, server.id);
   if (ban) return { state: "banned", serverName: name, reason: ban.reason };
   const waiting = await prisma.joinRequest.findUnique({ where: { serverId_userId: { serverId: server.id, userId } }, select: { id: true } });
-  if (waiting) return { state: "pending", serverName: name, ...byIdentity() };
+  const card = sealed ? { encryptedPreview: Buffer.from(invite.preview!).toString("base64url") } : {};
+  if (waiting) return { state: "pending", serverName: name, ...byIdentity(), ...card };
   return {
     state: "ok",
     serverId: server.id,
     serverName: name,
-    memberCount: sealed ? 0 : server._count.members,
+    // 0 is "not said": the size of a server with a sealed name is not told to somebody who has only the link
+    memberCount: sealed || server.nameSealed ? 0 : server._count.members,
     // With the encryption on every link needs an owner's or a moderator's approval: a leaked link yields a request and nothing more
     needsApproval: server.requireApproval || e2eeEnabled(),
-    ...(sealed ? { encryptedPreview: Buffer.from(invite.preview!).toString("base64url") } : {}),
+    ...card,
   };
 }
 

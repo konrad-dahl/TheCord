@@ -4126,7 +4126,10 @@ input[type="search"].search-input {
     box-shadow: 0 0 0 2px var(--color-bg-secondary);
   }
 
+  // It fills its panel whatever is in it: without the flex it is as wide as its longest message
   .has-panels .chat-main-area {
+    flex: 1;
+    min-width: 0;
     height: 100%;
     min-height: 0;
     border-right: 1px solid var(--color-border);

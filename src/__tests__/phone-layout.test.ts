@@ -44,6 +44,12 @@ describe("the phone's stylesheet", () => {
     expect(targets).toMatch(/\.btn-icon\s*\{\s*min-width: 44px;/);
   });
 
+  it("lets the chat fill its panel, whatever the messages in it are", () => {
+    const chat = rule("  .has-panels .chat-main-area {");
+    expect(chat).toMatch(/flex: 1;/);
+    expect(chat).toMatch(/min-width: 0;/);
+  });
+
   it("sizes the page to the visual viewport while the keyboard is up", () => {
     const page = rule("  .layout-body:has(.has-panels) {");
     expect(page).toContain("var(--vv-height, 100dvh)");

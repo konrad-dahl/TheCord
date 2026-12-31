@@ -55,6 +55,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- On a phone the chat is as wide as the screen. Before, a conversation of short messages left an empty strip at its right edge.
 - A choice for a server's notifications stays readable under the pointer, and the server's menu no longer keeps an amber fill after a tap on a phone.
 - Somebody new in an encrypted server gets the key to its channel names also when it arrives while the page is reading the group. Before, the page could mark the key as read without taking it, and went on showing stand-in names.
 - A device that was away reads on in a group where somebody added a device and revoked it at once. Before, it stopped until the next change in the group.

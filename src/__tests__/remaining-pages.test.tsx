@@ -40,6 +40,18 @@ describe("the start page", () => {
     expect(where).not.toContain("](");
   });
 
+  it.each(langs)("says that messages and files are end-to-end encrypted while the service is, with a link to what that covers, in %s", (lang) => {
+    const page = (encrypted: boolean) =>
+      renderToStaticMarkup(
+        <I18nProvider lang={lang}>
+          <Landing lang={lang} signedIn={false} refused={false} encrypted={encrypted} />
+        </I18nProvider>,
+      );
+    const hero = (html: string) => html.slice(0, html.indexOf('class="roles-card"'));
+    expect(hero(page(true))).toMatch(/<a href="\/(en\/privacy|integritet)">end-to-end[ -](encrypted|krypterade)<\/a>/);
+    expect(hero(page(false))).not.toMatch(/end-to-end/);
+  });
+
   it("holds the table of roles in a card", () => {
     const html = renderToStaticMarkup(
       <I18nProvider lang="en">

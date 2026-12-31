@@ -1173,6 +1173,7 @@ const en = {
   landing: {
     title: "Chat servers for closed groups",
     lead: "Create a server, share its invite link and talk. Owners, moderators and guests each get the permissions their role carries.",
+    encrypted: "Messages and files are [end-to-end encrypted](privacy): your device locks them before they leave it, and our server cannot open them.",
     continue: "Open your servers",
     openDemo: "Open the demo",
     google: "Continue with Google",
@@ -2435,6 +2436,7 @@ const sv: Dict = {
   landing: {
     title: "Chattservrar för slutna grupper",
     lead: "Skapa en server, dela dess inbjudningslänk och prata. Ägare, moderatorer och gäster får var och en de behörigheter som deras roll ger.",
+    encrypted: "Meddelanden och filer är [end-to-end-krypterade](privacy): din enhet låser dem innan de lämnar den, och vår server kan inte öppna dem.",
     continue: "Öppna dina servrar",
     openDemo: "Öppna demon",
     google: "Fortsätt med Google",

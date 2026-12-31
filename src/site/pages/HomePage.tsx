@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSessionState, isRefusedSignIn } from "@/lib/auth";
+import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { isBetaClosed, betaExempt } from "@/lib/beta";
 import Landing from "@/site/pages/Landing";
 import type { Lang } from "@/i18n/dictionary";
@@ -17,5 +18,5 @@ export default async function HomePage({ lang }: { lang: Lang }) {
 
   // While the beta is closed a stranger Clerk signed in is not "refused" for lack of an account: the page says why
   const refused = betaClosed ? false : await isRefusedSignIn(null);
-  return <Landing lang={lang} signedIn={false} refused={refused} closed={isBetaClosed() && !betaExempt()} turnedAway={betaClosed} hasData={Boolean(turnedAway)} />;
+  return <Landing lang={lang} signedIn={false} refused={refused} closed={isBetaClosed() && !betaExempt()} turnedAway={betaClosed} hasData={Boolean(turnedAway)} encrypted={e2eeEnabled()} />;
 }

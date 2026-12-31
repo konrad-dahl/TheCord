@@ -19,7 +19,8 @@ const roles = ["OWNER", "MODERATOR", "GUEST"] as const;
  * `refused` is a Clerk session the app could not connect to an account; the page then says so and offers a sign-out.
  * `closed` is the closed beta (BETA_CLOSED, src/lib/beta.ts): a visitor then gets the banner and the newsletter sign-up with a
  * small tester sign-in link and no other way into Clerk, and `turnedAway` is a signed-in person who is not a tester, who gets the
- * plain screen with a sign-out button in place of the page; `hasData` says that this person has an account.
+ * plain screen with a sign-out button in place of the page; `hasData` says that this person has an account. `encrypted` is the
+ * service's switch (E2EE_ENABLED): the line about the encryption is shown only while it is on.
  */
 export default function Landing({
   lang,
@@ -28,6 +29,7 @@ export default function Landing({
   closed = false,
   turnedAway = false,
   hasData = false,
+  encrypted = false,
 }: {
   lang: Lang;
   signedIn: boolean;
@@ -35,6 +37,7 @@ export default function Landing({
   closed?: boolean;
   turnedAway?: boolean;
   hasData?: boolean;
+  encrypted?: boolean;
 }) {
   const { t } = getT(lang);
   const { steps, abilities } = t.landing;
@@ -51,6 +54,11 @@ export default function Landing({
           <p className="landing-lead">
             {t.landing.lead}
           </p>
+          {encrypted && (
+            <p className="landing-lead">
+              <RichText lang={lang} text={t.landing.encrypted} />
+            </p>
+          )}
           <div className="landing-cta">
             {signedIn ? (
               <Link href={pathTo(lang, "servers")} className="btn">

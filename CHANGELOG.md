@@ -90,6 +90,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Changed
 
+- The start page and the About page say that messages and files are end-to-end encrypted, and link to what that covers.
 - Who is speaking is worked out on each device in the call and told to nobody, so people who are not in a call no longer see who speaks in it.
 - There are no calls in private channels, and no calls where the encryption is off.
 - The texts no longer promise what the encrypted service does not have: private channels, a report button on an encrypted message, or published test vectors for the hybrid key agreement.

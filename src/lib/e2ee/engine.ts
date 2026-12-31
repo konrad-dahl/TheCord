@@ -1,5 +1,5 @@
 import { decide, mayEnter, saidBy, stillStands, type KnownPeople } from "./admission";
-import { ApiError, isGroupClosed, isGroupFull, type CommitBody, type E2eeApi, type GroupState, type StoredCommit } from "./api";
+import { ApiError, isGroupClosed, isGroupFull, isStorageRefusal, type CommitBody, type E2eeApi, type GroupState, type StoredCommit } from "./api";
 import { bare, equalBytes, fromB64u, parseKept, putFrames, readFrames, text, toB64u, utf8 } from "./bytes";
 import { readChange, refusalOf, type Leaf, type Listing } from "./changes";
 import { decodeRequest, encodeRequest, EnrolmentError, madeWith, newCode, newEphemeral, normalizeCode, openAnswer, REQUEST_NONCE_BYTES, requireFresh, sealAnswer } from "./enrol";
@@ -1206,7 +1206,12 @@ export class E2eeEngine {
     if (!have.lastResort) take(s.mls.key_packages(1, true), true);
     // The private halves are in the state; they are written before anyone can be handed the public ones.
     await this.save(s);
-    await api.uploadKeyPackages(s.meta.deviceId, pairs);
+    try {
+      await api.uploadKeyPackages(s.meta.deviceId, pairs);
+    } catch (error) {
+      // A refill the server has no room for is made at a later open: the last resort package it holds is enough to be added with
+      if (!(have.lastResort && isStorageRefusal(error))) throw error;
+    }
   }
 
   /** Joins the groups this device has welcomes for. */
@@ -1812,6 +1817,8 @@ export class E2eeEngine {
         try {
           added.push(...(await this.addDevicesLocked(s, groupId, userId, ids)).added);
         } catch (error) {
+          // No room for a commit that adds: whoever is left goes on asking, and is admitted the next time
+          if (isStorageRefusal(error)) break;
           const passOver =
             error instanceof NotApprovedError ||
             error instanceof KeyChangedError ||
@@ -2977,7 +2984,8 @@ export class E2eeEngine {
       try {
         mine = (await this.deps.api.postCommit(groupId, pending)).ok;
       } catch (error) {
-        if (!isGroupClosed(error)) throw error;
+        // Refused for want of room it is not stored either, and holding on to it would stop every read of the group
+        if (!isGroupClosed(error) && !isStorageRefusal(error)) throw error;
         mine = false;
       }
     }
@@ -3131,7 +3139,8 @@ export class E2eeEngine {
 
   /**
    * Sends the messages waiting in the outbox of the group. A message the server's rules refuse is taken out, or it would stand in
-   * front of everything after it; one the caller was told is waiting stays and goes on waiting. The refusal is thrown only for
+   * front of everything after it; one the caller was told is waiting stays and goes on waiting. With no room at the server nothing more is
+   * tried, and only `sending` is taken out. The refusal is thrown only for
    * `sending`, the message the caller is in the middle of. Answers when the server stored that one.
    */
   private async drain(s: Session, groupId: string, sending?: string): Promise<number | undefined> {
@@ -3165,6 +3174,14 @@ export class E2eeEngine {
         try {
           result = await api.postMessage(groupId, { deviceId: s.meta.deviceId, epoch: item.epoch as number, clientId: item.clientId, ciphertext: item.ciphertext, ...(item.notify?.length ? { notify: item.notify } : {}) });
         } catch (error) {
+          if (isStorageRefusal(error)) {
+            // What comes after would be refused as well. What waits goes on waiting; the message the caller is in the middle of is dropped,
+            // since they are told that it did not go and send it again themselves
+            if (!sending) return sentAt;
+            s.meta.outbox = s.meta.outbox.filter((o) => o.clientId !== sending);
+            await this.save(s);
+            throw new PostRefusedError((error as ApiError).body.error ?? "The message could not be saved");
+          }
           // A closed group takes nothing, ever: what was not told to wait is the caller's failure, what waits is moved on (channels.ts)
           const refused = isGroupClosed(error) ? (error as ApiError) : postRefusal(error);
           if (!refused) throw error;

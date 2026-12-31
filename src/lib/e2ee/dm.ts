@@ -1,4 +1,4 @@
-import type { E2eeApi } from "./api";
+import { isStorageRefusal, type E2eeApi } from "./api";
 import { bare, fromB64u, parseKept, toB64u, utf8 } from "./bytes";
 import {
   cleanName,
@@ -19,7 +19,7 @@ import { decodeBundle, mergeConversation, openPieces, sealBundle, HistoryError, 
 import { SearchIndex } from "./dm-search";
 import { apply, newConversation, ordered, unread, type ConversationState, type StoredMessage } from "./dm-timeline";
 import type { Delivered, E2eeEngine } from "./engine";
-import { KeyChangedError } from "./errors";
+import { KeyChangedError, PostRefusedError } from "./errors";
 import { decryptFile, encryptFile } from "./files";
 
 /**
@@ -101,6 +101,10 @@ const emptyIndex = (): IndexRecord => ({ v: 1, markers: bare(), selfGroupId: nul
 type Local = ConversationState & { own?: number[] };
 
 const INDEX = "dm:index";
+/** The server would not take a message that the device sends by itself: nothing the person did has failed. */
+const notPosted = (error: unknown): void => {
+  if (!(error instanceof PostRefusedError)) throw error;
+};
 const record = (conversationId: string) => `dm:c:${conversationId}`;
 const encode = (value: unknown) => utf8(JSON.stringify(value));
 const decode = <T>(bytes: Uint8Array | null): T | null => (bytes ? (parseKept(bytes) as T) : null);
@@ -253,8 +257,15 @@ export class DirectMessages {
     }
     if (joined) {
       // Adds the devices that are missing; with none missing this is a few reads and no commit
-      if (standing === "yes") await this.engine.addDevices(groupId, otherUserId);
-      if (made || me.userId) await this.engine.addDevices(groupId, me.userId);
+      try {
+        if (standing === "yes") await this.engine.addDevices(groupId, otherUserId);
+        if (made || me.userId) await this.engine.addDevices(groupId, me.userId);
+      } catch (error) {
+        // No room for more devices: they are added at a later open, and what is here can be read. Not with none of the other person's in
+        // it, or a message could go to nobody
+        const both = isStorageRefusal(error) && (await this.api.group(groupId)).devices.some((d) => d.userId === otherUserId);
+        if (!both) throw error;
+      }
       // A device its person revoked (a lost phone, a start over with a new key) is still a leaf of the group's tree, and would read
       // what is sent until a commit takes it out; no message goes to the group while it is there
       await this.engine.applyRemovals(groupId);
@@ -281,18 +292,24 @@ export class DirectMessages {
     const inGroups = new Set((await this.engine.groups()).filter((g) => !g.removed).map((g) => g.groupId));
     const index = await this.index();
     const added: string[] = [];
-    const self = await this.ensureSelfGroup(me);
-    if (self && inGroups.has(self)) {
-      const result = await this.engine.addDevices(self, me.userId);
-      added.push(...result.added);
-      if (result.added.length > 0) await this.publishMarkers(self);
-    }
-    for (const [conversationId, c] of Object.entries(index.conversations)) {
-      if (!inGroups.has(c.groupId)) continue;
-      // Where nothing shows yet that the group is this conversation, the other person's own devices add their further ones
-      if ((await this.engine.conversationWith(c.groupId, c.otherUserId, true)) === "yes") added.push(...(await this.engine.addDevices(c.groupId, c.otherUserId)).added);
-      added.push(...(await this.engine.addDevices(c.groupId, me.userId)).added);
-      void conversationId;
+    try {
+      const self = await this.ensureSelfGroup(me);
+      if (self && inGroups.has(self)) {
+        const result = await this.engine.addDevices(self, me.userId);
+        added.push(...result.added);
+        // Without the markers the new device counts more as unread than it should, until the next one is sent
+        if (result.added.length > 0) await this.publishMarkers(self).catch(notPosted);
+      }
+      for (const [conversationId, c] of Object.entries(index.conversations)) {
+        if (!inGroups.has(c.groupId)) continue;
+        // Where nothing shows yet that the group is this conversation, the other person's own devices add their further ones
+        if ((await this.engine.conversationWith(c.groupId, c.otherUserId, true)) === "yes") added.push(...(await this.engine.addDevices(c.groupId, c.otherUserId)).added);
+        added.push(...(await this.engine.addDevices(c.groupId, me.userId)).added);
+        void conversationId;
+      }
+    } catch (error) {
+      // The server has no room for more devices now: the rest are added the next time this runs
+      if (!isStorageRefusal(error)) throw error;
     }
     return { added };
   }

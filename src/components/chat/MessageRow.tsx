@@ -14,6 +14,7 @@ import ReactionChips from "./ReactionChips";
 import MessageAttachments from "./MessageAttachments";
 import { outranks } from "@/lib/moderation";
 import { messageAuthor } from "@/lib/message-author";
+import { isStorageWords } from "@/lib/storage-words";
 import { useBlocks } from "@/components/safety/BlocksProvider";
 import BlockPrompt from "@/components/safety/BlockPrompt";
 
@@ -482,6 +483,13 @@ function MessageRowView({
                   />
                 </div>
               )
+            )}
+            {message.status === "FAILED" && isStorageWords(message.error) && (
+              // Trying again at once is of no use, so this reason is in sight and not only behind the button
+              <p className="message-waiting">
+                <Icon name="x" size={14} />
+                <span>{err(message.error!)}</span>
+              </p>
             )}
             {message.status === "WAITING" && (
               <p className="message-waiting" role="status">

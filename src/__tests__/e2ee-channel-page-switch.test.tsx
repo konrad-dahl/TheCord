@@ -30,6 +30,7 @@ vi.mock("@/lib/prisma", () => ({
     server: { findUnique: async () => ({ id: "s1", name: row.name, nameSealed: row.nameSealed, description: null, iconId: null, isRestricted: false, members: [{ id: "m1", userId: user.id, role: "OWNER", createdAt: new Date(), user }], invites: [] }) },
     member: { findMany: async () => [{ id: "m1", userId: user.id, serverId: "s1", role: "OWNER", createdAt: new Date(), reads: [], notifications: [], server: { name: row.name, nameSealed: row.nameSealed, iconId: null, channels: [] } }] },
     timeout: { findMany: async () => [] },
+    joinRequest: { groupBy: async () => [] },
   },
 }));
 

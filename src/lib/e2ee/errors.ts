@@ -48,8 +48,8 @@ export class RefusedChangeError extends Error {
 }
 
 /**
- * The server's rules refuse what this person sends to the group: a guest of a read-only server, or a time-out. The message is
- * the server's own word for it, which the page translates.
+ * The server's rules refuse what this person sends to the group: a guest of a read-only server, or a time-out; or it has no
+ * room for it (`isStorageRefusal`). The message is the server's own word for it, which the page translates.
  */
 export class PostRefusedError extends Error {
   readonly status = 403;

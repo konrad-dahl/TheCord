@@ -22,6 +22,7 @@ import { Panel, PanelTrack } from "@/components/chat/Panels";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
 import { ServerIcon, ServerNameText } from "@/components/chat/SealedNames";
 import ServerMenu from "@/components/chat/ServerMenu";
+import WaitingLink from "@/components/server/WaitingLink";
 import ServerRail from "@/components/chat/ServerRail";
 import EncryptedDirectWorkspace from "@/components/direct/EncryptedDirectWorkspace";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
@@ -118,7 +119,7 @@ export function ReportsScreen({ data, serverId, openDevice }: { data: ReportsOk;
 export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageOk; serverId: string; openDevice: OpenDevice }) {
   const { lang, t } = useI18n();
   const serversPath = pathTo(lang, "servers");
-  const { server, member, channels, rail: railServers, moderates, openReports, invite, timeouts } = data;
+  const { server, member, channels, rail: railServers, moderates, openReports, waiting, invite, timeouts } = data;
   const serverNameSealed = server.nameSealed;
   const channelId = data.channelId;
 
@@ -170,6 +171,7 @@ export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageO
           )}
         </div>
       </ServerMenu>
+      <WaitingLink serverId={serverId} waiting={waiting} />
     </div>
   );
 
@@ -184,6 +186,7 @@ export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageO
     initialMembers: data.members.map((m) => m.user),
     initialRoles: Object.fromEntries(data.members.map((m) => [m.userId, m.role])),
     initialUnread: data.unread,
+    initialWaiting: Object.fromEntries(railServers.flatMap((s) => (s.waiting === undefined ? [] : [[s.id, s.waiting]]))),
     initialNotifications: data.notifications,
     initialTimeout: data.ownTimeout,
     initialMessageId: data.linkedMessageId,
@@ -226,6 +229,7 @@ export function MessagesScreen({ data, openDevice }: { data: MessagesPageOk; ope
     viewer: data.viewer,
     initialConversations: data.conversations,
     initialNow: data.now,
+    waitingToJoin: data.waitingToJoin,
     active,
     rail: <ServerRail servers={data.rail} activeId={null} messagesActive />,
   };

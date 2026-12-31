@@ -4,6 +4,7 @@ import { useState, useRef, useCallback, useMemo, type Dispatch, type SetStateAct
 import { MemberRole } from "@prisma/client";
 import MessageList from "./MessageList";
 import { draftScope as draftScopeOf } from "@/lib/drafts";
+import { useKeepRefused } from "./useKeepRefused";
 import MessageInput from "./MessageInput";
 import DebugConsole from "./DebugConsole";
 import { useI18n } from "@/i18n/I18nProvider";
@@ -145,12 +146,13 @@ export default function ChatContainer({
   direct,
 }: ChatContainerProps) {
   const names = useMemo(() => new Map(members.map((m) => [m.id, m.name])), [members]);
+  const { t, err } = useI18n();
+  useKeepRefused({ scope: draftScopeOf(currentMember.user.id, channelId, !!direct), channelId, messages, setMessages, names, gone: t.chat.deletedUser });
   const [lastReadMessageId, setLastReadMessageId] = useState<string | null>(null);
   // The message the composer is answering. It is cleared when the message is sent, or by Escape.
   const [picked, setReplyingTo] = useState<ReplyQuote | null>(null);
   // A conversation's list holds all of it: a message that is not there any more was deleted, and cannot be answered
   const replyingTo = direct && picked && !messages.some((m) => m.id === picked.id) ? null : picked;
-  const { t, err } = useI18n();
   // A person who is timed out reads and cannot post: the composer is replaced by the note, and replying and reacting go
   const timeoutNote = !direct && timedOut
     ? t.moderation.timedOutNotice(

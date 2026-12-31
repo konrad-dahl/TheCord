@@ -9,6 +9,7 @@ import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { declaredLength, readBytesUpTo } from "@/lib/e2ee-server/body";
 import { uuidSchema } from "@/lib/e2ee-server/schemas";
 import { BLOB_MAX_BYTES, BLOB_QUOTA_BYTES, BLOB_QUOTA_COUNT } from "@/lib/e2ee-server/limits";
+import { storageRoom } from "@/lib/e2ee-server/storage";
 import { groupFor, limited, liveDevice, notFound, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
 
 interface RouteContext {
@@ -20,7 +21,8 @@ interface RouteContext {
  * Stores one encrypted blob of at most BLOB_MAX_BYTES, for a person with a device in the group; the device must be the caller's
  * and in the group. The body is raw bytes, so a 960 KiB piece fits the 1 MB the proxy takes (the origin guard still asks for an
  * Origin and refuses a cross-site request). A larger body is refused 413 before it is read, and one that does not say its size
- * is cut at the limit. A person keeps at most BLOB_QUOTA_BYTES in BLOB_QUOTA_COUNT blobs. Answers 201 { id, size }.
+ * is cut at the limit. A person keeps at most BLOB_QUOTA_BYTES in BLOB_QUOTA_COUNT blobs, and none
+ * is taken while the database or the disk is nearly full (507 `storage_full`, storage.ts). Answers 201 { id, size }.
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -44,6 +46,8 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     }
     const declared = declaredLength(req.headers);
     if (declared !== null && declared > BLOB_MAX_BYTES) return refuse(`A blob is at most ${BLOB_MAX_BYTES} bytes`, 413);
+    const noRoom = await storageRoom();
+    if (noRoom) return noRoom;
 
     const bytes = await readBytesUpTo(req, BLOB_MAX_BYTES);
     if (bytes === null) return refuse(`A blob is at most ${BLOB_MAX_BYTES} bytes`, 413);

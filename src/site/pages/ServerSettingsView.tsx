@@ -3,6 +3,8 @@ import Icon from "@/components/Icon";
 import LocalTime from "@/components/LocalTime";
 import UnbanButton from "@/components/server/UnbanButton";
 import DeviceJoinApproval from "@/components/server/DeviceJoinApproval";
+import ScrollToHash from "@/components/ScrollToHash";
+import { APPROVAL_SECTION } from "@/site/anchors";
 import JoinApproval from "@/components/server/JoinApproval";
 import ServerIdentityForm from "@/components/settings/ServerIdentityForm";
 import ServerTransferForm from "@/components/settings/ServerTransferForm";
@@ -127,10 +129,11 @@ export default function ServerSettingsView({ lang, data, openDevice }: { lang: L
         </section>
       )}
 
-      <section className="settings-section" aria-labelledby="approval-heading">
-        <h2 id="approval-heading" className="settings-heading">
+      <section className="settings-section" aria-labelledby={APPROVAL_SECTION}>
+        <h2 id={APPROVAL_SECTION} className="settings-heading">
           {s.approvalTitle}
         </h2>
+        <ScrollToHash id={APPROVAL_SECTION} />
         {openDevice ? (
           <DeviceJoinApproval serverId={serverId} sealed={sealed} pending={data.pending} profile={data.viewerId} openDevice={openDevice} />
         ) : (

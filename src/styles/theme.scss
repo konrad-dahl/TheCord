@@ -10736,3 +10736,80 @@ input.sf-backup-input {
     min-height: 44px;
   }
 }
+
+// ----------------------------------------------------------------------------
+// The people who wait to be let into a server: a line under its name in the list and on its page, and a number on its tile in the rail
+// ----------------------------------------------------------------------------
+
+.waiting-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: var(--space-xs);
+  max-width: 100%;
+  min-height: 32px;
+  margin-top: var(--space-xs);
+  padding: 2px var(--space-sm);
+  font-size: var(--font-size-sm);
+  line-height: 1.35;
+  color: var(--color-accent-hover);
+  text-decoration: none;
+  border: 1px solid rgba(230, 159, 12, 0.4);
+  border-radius: var(--radius-md);
+
+  svg {
+    flex-shrink: 0;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      color: var(--color-text-primary);
+      border-color: var(--color-accent);
+    }
+  }
+}
+
+// Under the server's name, in line with the search box and the channels
+.server-info-header .waiting-link {
+  align-self: stretch;
+  max-width: none;
+  margin: 0 var(--space-sm) var(--space-sm);
+
+  span {
+    flex: 1;
+  }
+}
+
+// The way into the server, once somebody who waited has been let in
+.chat-state > .btn {
+  margin-top: var(--space-sm);
+}
+
+// The header stays on top of the page: the part the line leads to stops below it
+#approval-heading {
+  scroll-margin-top: 6rem;
+}
+
+.rail-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  box-shadow: 0 0 0 2px var(--color-bg-primary);
+}
+
+@media (max-width: 768px) {
+  .waiting-link {
+    min-height: 44px;
+  }
+
+  // The header has two rows there
+  #approval-heading {
+    scroll-margin-top: calc(9rem + env(safe-area-inset-top, 0px));
+  }
+
+  // The whole width of the card, under the name and the picture
+  .server-row-text > .waiting-link {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}

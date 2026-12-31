@@ -4,22 +4,36 @@
 // visible only to those allowed to see it (the owner and the moderators of its server, the site's owner for a report outside
 // any server), and never to the reported person, whatever their role.
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemberRole } from "@prisma/client";
 
 const { db, session } = await vi.hoisted(async () => {
   const { createFakeSafetyTables, matchRow } = await import("./fake-safety-db");
+  const { createRateCounters, withRateCounters } = await import("./fake-rate-counters");
   const safety = createFakeSafetyTables();
   type Row = Record<string, unknown>;
   const users: { id: string; name: string; email: string; clerkId: string; orphanedAt?: Date | null }[] = [];
   const members: { id: string; userId: string; serverId: string; role: string }[] = [];
   const conversations: { id: string; userOneId: string; userTwoId: string }[] = [];
   const user = (id: unknown) => users.find((u) => u.id === id) ?? null;
+  const counters = createRateCounters();
+  const ownerOf = (serverId: unknown) => members.find((m) => m.serverId === serverId && m.role === "OWNER")?.userId ?? null;
 
-  const prisma = {
+  const prisma = withRateCounters({
     ...safety.models,
+    server: { findUnique: async ({ where }: { where: { id: string } }) => ({ ownerId: ownerOf(where.id) }) },
+    user: {
+      findMany: async ({ where }: { where: { clerkId: { in: string[] } } }) => users.filter((u) => where.clerkId.in.includes(u.clerkId) && !u.orphanedAt),
+    },
+    /** The one raw query of the queue: the ids of the reports about the owner of their server. */
+    $queryRaw: async (_strings: TemplateStringsArray, viewerId: unknown, handled: unknown) =>
+      safety.reports.filter((r) => r.serverId && r.targetUserId && r.targetUserId === ownerOf(r.serverId) && r.targetUserId !== viewerId && (r.handledAt !== null) === handled).map((r) => ({ id: r.id })),
     report: {
       ...safety.models.report,
+      findUnique: async (args: { where: { id: string } }) => {
+        const row = await safety.models.report.findUnique(args);
+        return row && { ...row, server: row.serverId ? { ownerId: ownerOf(row.serverId) } : null };
+      },
       // The queue selects the people along with the row
       findMany: async (args: { where?: Row; take?: number }) =>
         (await safety.models.report.findMany(args)).map((r) => ({
@@ -36,9 +50,9 @@ const { db, session } = await vi.hoisted(async () => {
     conversation: {
       findFirst: async ({ where }: { where: Row }) => conversations.find((c) => matchRow(where, c)) ?? null,
     },
-  };
+  }, counters);
   return {
-    db: { prisma, users, members, conversations, reports: safety.reports, blocks: safety.blocks },
+    db: { prisma, users, members, conversations, reports: safety.reports, blocks: safety.blocks, counters },
     session: { userId: null as string | null },
   };
 });
@@ -57,6 +71,8 @@ import { PATCH as HANDLE } from "@/app/api/reports/[id]/route";
 import { loadQueue, markHandled, openReportCount } from "@/lib/reports";
 import { mayReadReport, REPORT_NOTE_MAX, REPORTS_PER_DAY } from "@/lib/moderation";
 import { isSiteOwner } from "@/lib/site-owner";
+import { setMailClient, type MailMessage } from "@/lib/mail";
+import { REPORT_MAIL_RATE, resetReportMail, settleReportMail } from "@/lib/report-mail";
 
 const url = "http://localhost/api/reports";
 const json = (body: unknown) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -275,6 +291,97 @@ describe("who reads a report and who closes it", () => {
   });
 });
 
+describe("a report about the owner of a server", () => {
+  const sent: MailMessage[] = [];
+  beforeEach(() => {
+    sent.length = 0;
+    db.counters.rows.length = 0;
+    setMailClient({ send: async (message) => void sent.push(message) });
+  });
+  afterEach(() => {
+    setMailClient();
+    resetReportMail();
+    vi.useRealTimers();
+  });
+  const aboutOwner = async (from = "gus") => (await file(from, reportOf("olga", { note: "she will not stop" }))).body.report.id as string;
+  const siteIds = async (query = "") => ((await read("sam", query)).body.reports as { id: string }[]).map((r) => r.id);
+
+  it("is read and closed by the site's owner, who sees what the report holds and still nothing of the server", async () => {
+    const id = await aboutOwner();
+    const ordinary = (await file("gus", reportOf("bad"))).body.report.id as string;
+    const { status, body } = await read("sam");
+    expect(status).toBe(200);
+    expect(body.reports.map((r: { id: string }) => r.id)).toEqual([id]);
+    expect(body.reports[0]).toMatchObject({ kind: "user", note: "she will not stop", reporter: "Gus", target: { id: "olga" }, ownerOfServerId: "s1" });
+    // Not the server's queue, and not a report about anybody else in it
+    expect((await read("sam", "?serverId=s1")).status).toBe(404);
+    expect((await handle("sam", ordinary)).status).toBe(404);
+
+    expect((await handle("sam", id)).status).toBe(200);
+    expect(await siteIds()).toEqual([]);
+    expect(await siteIds("?show=handled")).toEqual([id]);
+  });
+
+  it("is never seen by the owner it is about, and is a moderator's to read as before", async () => {
+    const id = await aboutOwner();
+    expect((await read("olga", "?serverId=s1")).body.reports).toEqual([]);
+    expect((await read("olga")).status).toBe(404);
+    expect((await handle("olga", id)).status).toBe(404);
+    expect((await read("mo", "?serverId=s1")).body.reports.map((r: { id: string }) => r.id)).toEqual([id]);
+    for (const other of ["gus", "gina", "zed"]) expect((await handle(other, id)).status).toBe(404);
+  });
+
+  it("is not shown to the site's owner, nor told to them, when they own that server themselves", async () => {
+    db.members.find((m) => m.serverId === "s1" && m.role === "OWNER")!.userId = "sam";
+    const id = (await file("gus", reportOf("sam"))).body.report.id as string;
+    await settleReportMail();
+    expect(await siteIds()).toEqual([]);
+    expect((await handle("sam", id)).status).toBe(404);
+    expect(sent).toEqual([]);
+  });
+
+  it("is told to the site's owner in a mail that holds nothing of it", async () => {
+    await aboutOwner();
+    await settleReportMail();
+    expect(sent.map((m) => m.to)).toEqual(["sam@example.test"]);
+    const whole = JSON.stringify(sent[0]);
+    expect(whole).toContain("/en/reports");
+    expect(whole).toContain("/rapporter");
+    for (const word of ["Olga", "Gus", "s1", "HARASSMENT", "she will not stop", "olga"]) expect(whole).not.toContain(word);
+    expect(whole).not.toMatch(/href|https?:/);
+  });
+
+  it("sends a mail for a report outside servers too, and none for a report the server's own people read", async () => {
+    await file("gus", reportOf("bad"));
+    await settleReportMail();
+    expect(sent).toHaveLength(0);
+    await file("gus", reportOutside("bad"));
+    await settleReportMail();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("sends one an hour, and then tells of what came meanwhile only if it still waits", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    await aboutOwner("gus");
+    await settleReportMail();
+    const second = await aboutOwner("gina");
+    await aboutOwner("bad");
+    await settleReportMail();
+    expect(sent).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(REPORT_MAIL_RATE.windowMs + 2000);
+    await settleReportMail();
+    expect(sent).toHaveLength(2);
+
+    await file("mo", reportOf("olga"));
+    await settleReportMail();
+    for (const row of db.reports) row.handledAt = new Date();
+    await vi.advanceTimersByTimeAsync(REPORT_MAIL_RATE.windowMs + 2000);
+    await settleReportMail();
+    expect(sent).toHaveLength(2);
+    expect(second).toBeTruthy();
+  });
+});
+
 describe("reading a queue through GET /api/reports", () => {
   async function fileThree() {
     const inServer = (await file("gus", reportOf("bad"))).body.report.id as string;
@@ -391,6 +498,11 @@ describe("the rule itself", () => {
     expect(mayReadReport(scope("s1", "x"), reader(null))).toBe(false);
     // Running the site gives no reading of a server's reports
     expect(mayReadReport(scope("s1", "x"), reader(null, { isSiteOwner: true }))).toBe(false);
+    // Unless it is about the server's owner, whom nobody there may be left to read it
+    expect(mayReadReport({ ...scope("s1", "x"), ownerId: "x" }, reader(null, { isSiteOwner: true }))).toBe(true);
+    expect(mayReadReport({ ...scope("s1", "x"), ownerId: "y" }, reader(null, { isSiteOwner: true }))).toBe(false);
+    expect(mayReadReport({ ...scope("s1", null), ownerId: null }, reader(null, { isSiteOwner: true }))).toBe(false);
+    expect(mayReadReport({ ...scope("s1", "x"), ownerId: "x" }, reader(null))).toBe(false);
   });
 
   it("reads a report outside a server only as the site's owner, whatever the role elsewhere", () => {

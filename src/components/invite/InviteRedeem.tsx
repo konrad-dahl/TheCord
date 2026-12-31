@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "reac
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Icon from "@/components/Icon";
+import { useDirect } from "@/components/direct/DirectProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import { restoreInviteLink } from "@/lib/invite-return";
 import { inviteCodeFrom } from "@/site/invite";
@@ -14,7 +15,8 @@ type Card =
   | { state: "error" }
   | { state: "invalid" }
   | { state: "banned"; serverName: string; reason: string }
-  | { state: "pending"; serverName: string; encrypted?: boolean }
+  /** `identity`: the encryption is on and this person has theirs set up, so only an owner's or a moderator's yes is left. */
+  | { state: "pending"; serverName: string; encrypted?: boolean; identity?: boolean }
   | { state: "ok"; serverId: string; serverName: string; memberCount: number; needsApproval: boolean };
 
 /**
@@ -55,6 +57,8 @@ export default function InviteRedeem() {
   // What the server is sent is the token; the key of a sealed card stays here
   const token = (secret ? SEALED_LINK.exec(secret)?.[1] : null) ?? secret;
   const [card, setCard] = useState<{ secret: string | null; value: Card }>({ secret: null, value: { state: "loading" } });
+  // Counts up when the invite should be read again
+  const [look, setLook] = useState(0);
   const [joining, setJoining] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -89,19 +93,41 @@ export default function InviteRedeem() {
           const serverName = opened?.name ?? "";
           value =
             data.state === "pending"
-              ? { state: "pending", serverName, encrypted: data.encrypted === true }
+              ? { state: "pending", serverName, encrypted: data.encrypted === true, identity: data.identity === true }
               : { state: "ok", serverId: data.serverId, serverName, memberCount: 0, needsApproval: data.needsApproval === true };
         } else if (data.state === "ok" || data.state === "pending" || data.state === "banned") value = data as Card;
         else value = { state: "invalid" };
       } catch {
         value = { state: "error" };
       }
-      if (current) setCard({ secret, value });
+      // A second look that fails changes nothing on the screen
+      if (current && !(look > 0 && value.state === "error")) setCard({ secret, value });
     })();
     return () => {
       current = false;
     };
-  }, [secret, lang, router]);
+  }, [secret, lang, router, look]);
+
+  // Whoever waits comes back here from setting up the encryption, and is let in while the page is open: it looks again then
+  const waits = card.secret === secret && card.value.state === "pending";
+  const { subscribe } = useDirect();
+  useEffect(() => {
+    if (!waits) return;
+    const again = () => setLook((n) => n + 1);
+    const back = () => {
+      if (document.visibilityState === "visible") again();
+    };
+    const stop = subscribe((signal) => {
+      if (signal.type === "e2ee.join.approved") again();
+    });
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("pageshow", back);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", back);
+      window.removeEventListener("pageshow", back);
+    };
+  }, [waits, subscribe]);
 
   const join = async () => {
     if (!secret) return;
@@ -124,7 +150,7 @@ export default function InviteRedeem() {
       } else if (data.outcome === "pending") {
         // A sealed server answers no name: the one the card was opened with is the name
         const known = card.secret === secret && card.value.state === "ok" ? card.value.serverName : "";
-        setCard({ secret, value: { state: "pending", serverName: String(data.serverName || known), encrypted: data.encrypted === true } });
+        setCard({ secret, value: { state: "pending", serverName: String(data.serverName || known), encrypted: data.encrypted === true, identity: data.identity === true } });
       } else if (data.outcome === "banned") {
         setCard({ secret, value: { state: "banned", serverName: String(data.serverName ?? ""), reason: String(data.reason ?? "") } });
       } else {
@@ -205,20 +231,26 @@ export default function InviteRedeem() {
       <div className="state-page">
         <div className="state-card" role="status">
           <span className="state-icon">
-            <Icon name="users" size={24} />
+            <Icon name={shown.identity ? "check" : "users"} size={24} />
           </span>
           <h1 className="state-title">{t.invite.pendingTitle}</h1>
-          <p className="state-text">{t.invite.pendingText(nameOf(shown.serverName))}</p>
-          {/* They are let in by their identity (lib/e2ee/admission.ts), which a person in no server may not have set up */}
-          {shown.encrypted ? (
+          {/* They are let in by their identity (lib/e2ee/admission.ts), which a person in no server may not have set up. The setup is what
+              the messages page opens with while there is none */}
+          {shown.encrypted && !shown.identity ? (
             <>
-              <p className="state-text">{t.invite.pendingIdentity}</p>
-              <Link href={pathTo(lang, "messages")} className="btn">
-                {t.invite.pendingOpen}
+              <p className="state-text">{t.invite.pendingSetUp(nameOf(shown.serverName))}</p>
+              <Link href={pathTo(lang, "messages")} prefetch={false} className="btn">
+                {t.invite.pendingSetUpButton}
               </Link>
             </>
           ) : (
-            home
+            <>
+              <p className="state-text">{shown.encrypted ? t.invite.pendingReady(nameOf(shown.serverName)) : t.invite.pendingText(nameOf(shown.serverName))}</p>
+              {/* Nothing is left to press here, so the way out is the quiet button */}
+              <Link href={pathTo(lang, "servers")} className="btn btn-secondary">
+                {t.common.yourServers}
+              </Link>
+            </>
           )}
         </div>
       </div>

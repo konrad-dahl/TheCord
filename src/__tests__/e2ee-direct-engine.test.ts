@@ -18,6 +18,9 @@ import type { FileTransport } from "@/lib/e2ee/dm";
 import { encodeBody, sealEnvelope, signedBytes } from "@/lib/e2ee/dm-protocol";
 import { FileIntegrityError } from "@/lib/e2ee/files";
 import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
+import { MAX_DATABASE_BYTES } from "@/lib/e2ee-server/limits";
+import { resetStorageRoom } from "@/lib/e2ee-server/storage";
+import { STORAGE_FULL } from "@/lib/storage-words";
 
 // Real wasm crypto in every test: on a busy machine one takes well over the default 5 s, so the limit is sized to the work.
 vi.setConfig({ testTimeout: 120_000 });
@@ -120,6 +123,46 @@ describe("the time of a message", () => {
     expect(sent.at).toBe(stored.getTime());
     const received = await b.dm.receive(CONVERSATION);
     expect(received.messages.map((m) => m.at)).toEqual([stored.getTime()]);
+  });
+});
+
+describe("a database with no room left", () => {
+  const databaseIs = (size: number) => {
+    db.current.size.bytes = size;
+    resetStorageRoom();
+  };
+  afterEach(() => databaseIs(0));
+
+  it("lets a conversation be opened and read while a further device waits for room, and says the server's words for a message", async () => {
+    const { a, b, recoveryKey } = await pair();
+    await b.dm.send(CONVERSATION, { text: "from before" });
+    const second = await device(newBrowser(), "alice", "alice-2");
+    await second.open();
+    await second.restoreWithRecoveryKey(recoveryKey);
+    databaseIs(MAX_DATABASE_BYTES);
+    expect((await a.dm.syncDevices()).added).toEqual([]);
+    expect(await a.dm.open(CONVERSATION, B)).toMatchObject({ joined: true });
+    expect((await a.dm.receive(CONVERSATION)).messages.map((m) => m.text)).toEqual(["from before"]);
+    await expect(a.dm.send(CONVERSATION, { text: "no room" })).rejects.toMatchObject({ name: "PostRefusedError", message: STORAGE_FULL });
+    expect((await a.dm.messages(CONVERSATION)).map((m) => m.text)).toEqual(["from before"]);
+
+    databaseIs(0);
+    expect((await a.dm.syncDevices()).added.length).toBeGreaterThan(0);
+    await a.dm.send(CONVERSATION, { text: "again" });
+    expect((await b.dm.receive(CONVERSATION)).messages.map((m) => m.text)).toEqual(["from before", "again"]);
+  });
+
+  it("does not open a new conversation the other person could not be added to", async () => {
+    const a = await device(aliceBrowser, "alice");
+    const b = await device(bobBrowser, "bob");
+    await provision(a);
+    await provision(b);
+    databaseIs(MAX_DATABASE_BYTES);
+    await expect(a.dm.open(CONVERSATION, B)).rejects.toMatchObject({ status: 507 });
+    await expect(a.dm.open(CONVERSATION, B)).rejects.toMatchObject({ status: 507 });
+    databaseIs(0);
+    expect(await a.dm.open(CONVERSATION, B)).toMatchObject({ joined: true });
+    expect(await b.dm.open(CONVERSATION, A)).toMatchObject({ joined: true });
   });
 });
 

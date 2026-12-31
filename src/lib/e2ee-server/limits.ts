@@ -60,6 +60,23 @@ export const COMMIT_PAGE_BYTES = 1024 * 1024;
  */
 export const CIPHERTEXT_FLOOR_DAYS = 30;
 
+/**
+ * The bytes one person may store in a day in commits, welcomes, messages and key packages together, 256 MiB. A welcome is stored once for
+ * each device it adds, so the dearest thing anybody does in earnest is to let people in: filling a group to its 250 devices, one device
+ * to a commit, stored 85 MB when measured, and would store about 125 MB with every welcome at its largest (docs/engineering.md, "Storage
+ * limits"). This leaves room to do that twice in one day.
+ */
+export const STORED_BYTES_PER_DAY = 256 * 1024 * 1024;
+/**
+ * The same for commits that add nobody (a removal, a renewal of keys), counted by themselves: taking somebody out has to work for a person
+ * who has used up the rest. A removal measured 302 KB in the largest group, so this is more than 200 of them.
+ */
+export const REMOVAL_BYTES_PER_DAY = 64 * 1024 * 1024;
+/** The size of the whole database at which commits that add devices, messages and blobs are refused, 5 GiB. The disk is shared with other sites. */
+export const MAX_DATABASE_BYTES = 5 * 1024 * 1024 * 1024;
+/** How long the size of the database is remembered before it is asked for again. */
+export const DATABASE_SIZE_TTL_MS = 60_000;
+
 /** One blob, 960 KiB: under the 1 MB the proxy takes of a body, so it travels as the raw body of one request. */
 export const BLOB_MAX_BYTES = 960 * 1024;
 /** What one person may keep in blobs in all, and in how many pieces. */
@@ -74,6 +91,8 @@ export const MAX_PENDING_JOINS_PER_GROUP = 100;
 
 /** One key log entry, 4 KiB. */
 export const KEY_LOG_ENTRY_MAX_BYTES = 4 * 1024;
+/** Entries one person adds to their key log in a day, counted in the database. The log is kept for good; a change of devices is one entry. */
+export const KEY_LOG_DAY_RATE: RateRule = { max: 50, windowMs: 24 * 60 * 60_000 };
 /** Entries in one page of a key log. */
 export const KEY_LOG_PAGE_MAX = 200;
 

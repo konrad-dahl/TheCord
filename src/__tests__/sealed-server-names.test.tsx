@@ -17,7 +17,7 @@ import type { E2eeClient } from "@/lib/e2ee/client";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined, push: () => undefined }), usePathname: () => "/servers" }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
-vi.mock("@/components/direct/DirectProvider", () => ({ useDirect: () => ({ enabled: true }) }));
+vi.mock("@/components/direct/DirectProvider", () => ({ useDirect: () => ({ enabled: true, subscribe: () => () => undefined }) }));
 vi.mock("@/components/chat/Panels", () => ({ usePanels: () => ({ show: () => undefined, panel: "chat" }) }));
 vi.mock("@/components/InviteControls", () => ({ default: () => null }));
 vi.mock("@/components/JoinInvite", () => ({ default: () => null }));

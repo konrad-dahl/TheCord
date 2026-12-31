@@ -35,6 +35,7 @@ The text of messages, file contents and file names, the type of a message, repli
 | **Security log**: sign-ins from a new browser, second-step changes and ended sessions, with a short line and the time | `SecurityEvent` | Holds 12 months |
 | **Acceptance of the terms**: which version and when | `User` | None |
 | **Limit counters**: how many times a person, or a caller of the newsletter form (under a keyed hash of the address), has done a limited thing in a time window | `RateCounter` and `CallerRateCounter` | One row per kind and window |
+| **How much a person has stored**: the bytes of commits, welcomes, messages and key packages in each of the last 24 hours, commits that add nobody counted apart, and how many entries their key log got in a day. It tells in which hours a person sent something, and not to which group | `RateCounter` | One row per hour of the day, written over the next day |
 | **Newsletter sign-up**: the address, the language, the time and the version of the consent text | `WaitlistSignup` | Not tied to an account |
 | **Push**: a browser's push address, its two keys and the language, if notifications to a closed browser are on | `PushSubscription` | The signal sent holds no sender and no text; the browser maker's push service sees that it was sent |
 | **Channel topics and server descriptions** | Stored readable | Not encrypted |

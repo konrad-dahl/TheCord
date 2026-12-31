@@ -1,16 +1,17 @@
 import type { MemberRole, Prisma, ReportReason } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { PUBLIC_USER_SELECT, toPublicUser, type PublicUser } from "@/lib/public-user";
-import { mayReadReport, REPORTS_PER_DAY, type ReportReader } from "@/lib/moderation";
+import { isAboutOwner, mayReadReport, REPORTS_PER_DAY, type ReportReader } from "@/lib/moderation";
 import { isSiteOwner } from "@/lib/site-owner";
+import { announceReport } from "@/lib/report-mail";
 import type { CreateReportInput } from "@/lib/validations/report";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { evidenceExpiry, evidenceText, verifyEvidence } from "@/lib/e2ee-server/report-evidence";
 
 /**
  * Reports: filing one, reading the queue and closing a report. The rule for who reads a report is mayReadReport in
- * moderation.ts and every function here asks it, so the reported person never reads one and a report of a direct message
- * reaches the site's owner and nobody else.
+ * moderation.ts and every function here asks it, so the reported person never reads one, a report of a direct message
+ * reaches the site's owner and nobody else, and one about a server's owner reaches the site's owner too.
  */
 
 /** A report that could not be filed, with the status and the sentence the route answers. */
@@ -118,6 +119,9 @@ export async function fileReport(reporterId: string, input: CreateReportInput, n
     },
     select: { id: true },
   });
+  // A report the site's owner reads is told to them by mail, with nothing of the report in it
+  const ownerId = row.serverId ? ((await prisma.server.findUnique({ where: { id: row.serverId }, select: { ownerId: true } }))?.ownerId ?? null) : null;
+  if (row.serverId === null || isAboutOwner({ ...row, ownerId })) announceReport(row.targetUserId);
   return { ok: true, created: true, id: report.id };
 }
 
@@ -137,6 +141,8 @@ export interface ReportRow {
   text: string | null;
   /** What was reported: a message or a person. */
   kind: "message" | "user";
+  /** In the site's own queue, a report about the owner of a server: the id of that server, which is all the report says of it. */
+  ownerOfServerId?: string;
   /** A report of a message whose evidence has been deleted (90 days): the report is kept, the text is not. */
   evidenceExpired?: true;
 }
@@ -160,7 +166,7 @@ const REPORT_SELECT = {
 
 type ReportRecord = Prisma.ReportGetPayload<{ select: typeof REPORT_SELECT }>;
 
-function toReportRow(report: ReportRecord): ReportRow {
+function toReportRow(report: ReportRecord, inSiteQueue: boolean): ReportRow {
   // A report of a message reads its text from the evidence, which goes after 90 days; the commitment stays
   const isMessage = report.e2eeMessageId !== null || (report.commitment !== null && report.commitment !== undefined);
   const live = report.evidence && report.evidenceExpiresAt && report.evidenceExpiresAt.getTime() > Date.now();
@@ -176,6 +182,7 @@ function toReportRow(report: ReportRecord): ReportRow {
     target: report.targetUser ? toPublicUser(report.targetUser) : null,
     text,
     kind: isMessage ? "message" : "user",
+    ...(inSiteQueue && report.serverId ? { ownerOfServerId: report.serverId } : {}),
     ...(isMessage && text === null ? { evidenceExpired: true as const } : {}),
   };
 }
@@ -183,16 +190,30 @@ function toReportRow(report: ReportRecord): ReportRow {
 /** The most reports a page of the queue holds. */
 export const QUEUE_PAGE = 100;
 
+/** The reports of servers whose reported person is the server's owner, the longest waiting first, or the last handled first. */
+async function idsAboutOwners(viewerId: string, handled: boolean): Promise<string[]> {
+  // Two columns of two tables are compared, which a Prisma filter cannot do
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT r."id" FROM "Report" r JOIN "Server" s ON s."id" = r."serverId"
+    WHERE r."targetUserId" = s."ownerId" AND r."targetUserId" <> ${viewerId} AND (r."handledAt" IS NOT NULL) = ${handled}
+    ORDER BY r."handledAt" DESC, r."createdAt" ASC
+    LIMIT ${QUEUE_PAGE}`;
+  return rows.map((row) => row.id);
+}
+
 /**
- * The queue a person reads: a server's reports (`serverId`) or the site's own (`null`). Open ones oldest first, so the
+ * The queue a person reads: a server's reports (`serverId`) or the site's own (`null`), which also holds the reports of servers that
+ * are about the server's owner. Open ones oldest first, so the
  * longest waiting is on top; handled ones newest first. The reports about the reader are left out, whatever their role,
  * and the caller has already checked the reader's right to this queue (asking mayReadReport again for each row would say
  * the same, and the database does the leaving out).
  */
 export async function loadQueue(scope: { serverId: string | null }, viewerId: string, handled: boolean): Promise<ReportRow[]> {
+  const site = scope.serverId === null;
+  const aboutOwners = site ? await idsAboutOwners(viewerId, handled) : [];
   const rows = await prisma.report.findMany({
     where: {
-      serverId: scope.serverId,
+      ...(aboutOwners.length > 0 ? { AND: { OR: [{ serverId: null }, { id: { in: aboutOwners } }] } } : { serverId: scope.serverId }),
       handledAt: handled ? { not: null } : null,
       OR: [{ targetUserId: null }, { targetUserId: { not: viewerId } }],
     },
@@ -200,7 +221,7 @@ export async function loadQueue(scope: { serverId: string | null }, viewerId: st
     orderBy: handled ? [{ handledAt: "desc" }, { id: "desc" }] : [{ createdAt: "asc" }, { id: "asc" }],
     take: QUEUE_PAGE,
   });
-  return rows.map(toReportRow);
+  return rows.map((row) => toReportRow(row, site));
 }
 
 /** How many open reports wait in a queue, the reports about the reader left out; the header link shows it. */
@@ -223,7 +244,8 @@ async function readerFor(userId: string, serverId: string | null, siteOwner: boo
 /**
  * The queue as an API reader gets it: a server's (`serverId`) or the site's own (null). Null when this person may not read
  * that queue (the route answers 404, the same as for a server that does not exist), so no report is loaded for anyone the
- * rule refuses. The queue of a server is its owner's and moderators'; the site's own is the site's owner's; and a report
+ * rule refuses. The queue of a server is its owner's and moderators', and never the site's owner's, who reads the reports about a
+ * server's owner in the site's own queue; the site's own is the site's owner's; and a report
  * about the reader is never in the answer, in any role.
  */
 export async function readQueue(viewer: { id: string; clerkId: string; orphanedAt?: Date | null }, scope: { serverId: string | null }, handled: boolean): Promise<ReportRow[] | null> {
@@ -238,10 +260,10 @@ export async function readQueue(viewer: { id: string; clerkId: string; orphanedA
  * report that is still open.
  */
 export async function markHandled(reportId: string, userId: string, siteOwner: boolean, now: Date = new Date()) {
-  const report = await prisma.report.findUnique({ where: { id: reportId }, select: { id: true, serverId: true, targetUserId: true, handledAt: true } });
+  const report = await prisma.report.findUnique({ where: { id: reportId }, select: { id: true, serverId: true, targetUserId: true, handledAt: true, server: { select: { ownerId: true } } } });
   if (!report) return null;
   const reader = await readerFor(userId, report.serverId, siteOwner);
-  if (!mayReadReport(report, reader)) return null;
+  if (!mayReadReport({ serverId: report.serverId, targetUserId: report.targetUserId, ownerId: report.server?.ownerId ?? null }, reader)) return null;
   if (report.handledAt) return { id: report.id, handledAt: report.handledAt.toISOString() };
   await prisma.report.updateMany({ where: { id: report.id, handledAt: null }, data: { handledAt: now, handledById: userId } });
   const stored = await prisma.report.findUnique({ where: { id: report.id }, select: { id: true, handledAt: true } });

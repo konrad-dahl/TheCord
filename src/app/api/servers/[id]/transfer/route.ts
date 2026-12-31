@@ -12,6 +12,8 @@ import { MemberGoneError, writeAudit } from "@/lib/moderation-db";
 import { publish } from "@/lib/realtime/bus";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { guardMutation } from "@/lib/same-origin";
+import { MODERATION_RATE } from "@/lib/limits";
+import { storedRateRefusal } from "@/lib/stored-limits";
 
 /** Thrown inside the transfer when the caller stopped being the owner since the check, so nothing is written. */
 class NotOwnerAnymoreError extends Error {}
@@ -36,6 +38,8 @@ export const POST = guardMutation(withStorableParams(async function POST(
     if (!user) {
       return NextResponse.json({ error: "Unauthorized: No valid session" }, { status: 401 });
     }
+    const tooMany = await storedRateRefusal("moderation", user.id, MODERATION_RATE);
+    if (tooMany) return tooMany;
 
     // Destructive: a proof of the second factor younger than ten minutes, and never an impersonated session
     const stale = await requireFreshProof(user, request.headers);

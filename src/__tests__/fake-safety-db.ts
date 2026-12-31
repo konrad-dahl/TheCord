@@ -8,7 +8,7 @@ type Row = Record<string, unknown>;
 export function matchRow(where: unknown, row: Row): boolean {
   if (!where || typeof where !== "object") return true;
   return Object.entries(where as Row).every(([key, condition]) => {
-    if (key === "AND") return (condition as unknown[]).every((c) => matchRow(c, row));
+    if (key === "AND") return [condition].flat().every((c) => matchRow(c, row));
     if (key === "OR") return (condition as unknown[]).some((c) => matchRow(c, row));
     const value = row[key];
     if (condition === null) return value === null || value === undefined;

@@ -9,6 +9,7 @@ import { publishToUsers } from "@/lib/realtime/direct";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { uploadKeyPackagesSchema } from "@/lib/e2ee-server/schemas";
 import { KEY_PACKAGE_MAX_LIFETIME_MS, MAX_UNCLAIMED_KEY_PACKAGES, REGISTER_RATE } from "@/lib/e2ee-server/limits";
+import { chargeStorage } from "@/lib/e2ee-server/storage";
 import { invalid, isUniqueViolation, limited, liveDevice, notFound, Refused, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
 
 interface RouteContext {
@@ -45,7 +46,8 @@ export const GET = withStorableParams(async function GET(_req: NextRequest, cont
  * POST /api/e2ee/devices/[deviceId]/key-packages { keyPackages: [{ ref, keyPackage, lastResort?, expiresAt }] }
  * Publishes key packages of the caller's device. A package with `lastResort` replaces the device's earlier last resort one
  * (at most one in an upload). Each must expire in the future and within KEY_PACKAGE_MAX_LIFETIME_MS, and a device holds at most
- * MAX_UNCLAIMED_KEY_PACKAGES unclaimed. A `ref` that is already stored answers 409 and nothing is stored.
+ * MAX_UNCLAIMED_KEY_PACKAGES unclaimed. A claimed one stays stored for as long as the device lives, so what is published counts against the
+ * person's day with everything else they store (429 `storage_budget`, storage.ts). A `ref` that is already stored answers 409 and nothing is stored.
  * A device that had none, a new one above all, can be added to groups from now on: the person's devices are told (`e2ee.device.ready`).
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
@@ -86,6 +88,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
         for (const p of packages) {
           await tx.e2eeKeyPackage.create({ data: { deviceId, ref: p.ref, keyPackage: p.keyPackage, lastResort: p.lastResort === true, expiresAt: new Date(p.expiresAt) } });
         }
+        await chargeStorage(tx, user.id, packages.reduce((sum, p) => sum + p.keyPackage.length, 0));
       });
     } catch (error) {
       if (error instanceof Refused) return error.response;

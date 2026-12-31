@@ -94,7 +94,7 @@ const adviceFor = (kinds: readonly SecurityAlertKind[]): Words => {
 };
 
 /** The origin the links point at: MAIN_ORIGIN when set, else the site's address. */
-function mainOrigin(env: Record<string, string | undefined>): string {
+export function mainOrigin(env: Record<string, string | undefined>): string {
   try {
     const url = new URL(env.MAIN_ORIGIN?.trim() ?? "");
     if (/^https?:$/.test(url.protocol)) return url.origin;

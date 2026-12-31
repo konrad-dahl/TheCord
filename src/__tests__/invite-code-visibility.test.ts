@@ -23,6 +23,7 @@ vi.mock("@/lib/prisma", () => ({
     $transaction: vi.fn(async (work: (tx: unknown) => Promise<unknown>) => work(prisma)),
     userBlock: { findMany: vi.fn(async () => []) },
     report: { count: vi.fn(async () => 0) },
+    joinRequest: { groupBy: vi.fn(async () => []), count: vi.fn(async () => 0) },
   },
 }));
 vi.mock("@/lib/auth", () => {

@@ -11,6 +11,8 @@ import { readOptionalBody } from "@/lib/read-body";
 import { publish } from "@/lib/realtime/bus";
 import { guardMutation } from "@/lib/same-origin";
 import { dropVoice } from "@/lib/voice-db";
+import { MODERATION_RATE } from "@/lib/limits";
+import { storedRateRefusal } from "@/lib/stored-limits";
 
 type Context = { params: Promise<{ id: string; memberId: string }> };
 
@@ -32,6 +34,8 @@ export const PUT = guardMutation(withStorableParams(async function PUT(request: 
     if (!user) {
       return NextResponse.json({ error: "Unauthorized: No valid session" }, { status: 401 });
     }
+    const tooMany = await storedRateRefusal("moderation", user.id, MODERATION_RATE);
+    if (tooMany) return tooMany;
 
     const action = await resolveMemberAction(user.id, memberId, serverId);
     if (!action) {
@@ -86,6 +90,8 @@ export const DELETE = guardMutation(withStorableParams(async function DELETE(req
     if (!user) {
       return NextResponse.json({ error: "Unauthorized: No valid session" }, { status: 401 });
     }
+    const tooMany = await storedRateRefusal("moderation", user.id, MODERATION_RATE);
+    if (tooMany) return tooMany;
 
     const action = await resolveMemberAction(user.id, memberId, serverId);
     if (!action) {

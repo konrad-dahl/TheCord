@@ -19,10 +19,11 @@ export const MAX_BYTES_PER_USER = 250 * 1024 * 1024;
  */
 export const MAX_BYTES_PER_SERVER = 5 * 1024 * 1024 * 1024;
 /**
- * Uploads are refused (507) while the disk under the uploads folder has less than this many bytes free, so a full disk
- * never takes the database's or the app's own writes with it. Everything but uploading goes on working.
+ * Uploads, messages, blobs and commits that add devices are refused (507) while the disk under the uploads folder has less than this many
+ * bytes free, 5 GiB. The database and other sites are on the same disk, and a full disk would take them all with it. Reading, and taking
+ * somebody out of a group, go on working (src/lib/e2ee-server/storage.ts).
  */
-export const MIN_FREE_DISK_BYTES = 2 * 1024 * 1024 * 1024;
+export const MIN_FREE_DISK_BYTES = 5 * 1024 * 1024 * 1024;
 /** Files on one message. */
 export const MAX_FILES_PER_MESSAGE = 5;
 /** Files a person may have uploaded and not yet sent, across the app. Keeps a stuck client from filling the disk. */

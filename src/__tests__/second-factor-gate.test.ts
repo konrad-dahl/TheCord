@@ -24,6 +24,7 @@ const session = vi.hoisted(() => ({
   headers: new Headers(),
 }));
 
+vi.mock("@/lib/stored-limits", async () => (await import("./no-stored-limits")).noStoredLimits());
 vi.mock("next/headers", () => ({
   headers: async () => session.headers,
   cookies: async () => ({ set: (_name: string, value: string) => void session.written.push(value) }),

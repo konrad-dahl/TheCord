@@ -97,8 +97,8 @@ describe("the invite card of a server on end-to-end encryption", () => {
     window.location.hash = `#${inviteFragment({ token: TOKEN, key })}`;
     fetchMock.mockResolvedValueOnce(reply({ state: "pending", serverName: "", encrypted: true, encryptedPreview: await sealed(key) }));
     await show();
-    await vi.waitFor(() => expect(container.textContent).toContain(dictionary.en.invite.pendingText(NAME)));
-    expect(container.textContent).toContain(dictionary.en.invite.pendingIdentity);
+    await vi.waitFor(() => expect(container.textContent).toContain(dictionary.en.invite.pendingSetUp(NAME)));
+    expect(container.textContent).toContain(dictionary.en.invite.pendingSetUpButton);
   });
 
   it("survives the sign-in without the sign-in seeing it: the fragment waits in the tab and is put back once", async () => {

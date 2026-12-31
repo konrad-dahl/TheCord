@@ -5,11 +5,12 @@ import { getAcceptedUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { readJson } from "@/lib/read-body";
 import { guardMutation } from "@/lib/same-origin";
+import { storedRateRefusal } from "@/lib/stored-limits";
 import { publishToUsers } from "@/lib/realtime/direct";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { encodeBytes } from "@/lib/e2ee-server/bytes";
 import { keyLogSchema } from "@/lib/e2ee-server/schemas";
-import { KEY_LOG_START, WRITE_RATE } from "@/lib/e2ee-server/limits";
+import { KEY_LOG_DAY_RATE, KEY_LOG_START, WRITE_RATE } from "@/lib/e2ee-server/limits";
 import { invalid, isUniqueViolation, limited, num, serverError, unauthorized } from "@/lib/e2ee-server/access";
 
 
@@ -32,7 +33,7 @@ async function announceKeys(userId: string): Promise<void> {
  * Appends an entry to the caller's own key log. `prevHash` is the hash of the last entry the sender saw (32 zero bytes for the
  * first), and it must be the head: otherwise 409 with the head, so two devices appending at once do not both succeed (the
  * database also holds (userId, prevHash) unique). The server stores `entry` as bytes and chains it: hash = SHA-256(prevHash || entry).
- * Answers 201 { seq, hash }.
+ * The log is kept for good, so a person adds at most KEY_LOG_DAY_RATE entries a day (429). Answers 201 { seq, hash }.
  */
 export const POST = guardMutation(async function POST(req: NextRequest) {
   try {
@@ -55,6 +56,8 @@ export const POST = guardMutation(async function POST(req: NextRequest) {
     };
     const head = await prisma.e2eeKeyLogEntry.findFirst({ where: { userId: user.id }, orderBy: { seq: "desc" } });
     if (!parsed.data.prevHash.equals(head?.hash ?? KEY_LOG_START)) return stale();
+    const tooMany = await storedRateRefusal("e2ee-key-log", user.id, KEY_LOG_DAY_RATE);
+    if (tooMany) return tooMany;
 
     const hash = createHash("sha256").update(parsed.data.prevHash).update(parsed.data.entry).digest();
     try {

@@ -11,6 +11,7 @@ import DeviceHistory from "@/components/e2ee/DeviceHistory";
 import DeviceList from "@/components/e2ee/DeviceList";
 import ContactKeyWarning from "@/components/e2ee/ContactKeyWarning";
 import { useE2ee } from "@/components/e2ee/E2eeProvider";
+import JoinWait from "@/components/e2ee/JoinWait";
 import IdentitySetup from "@/components/e2ee/IdentitySetup";
 import SafetyNumber from "@/components/e2ee/SafetyNumber";
 import type { IdentityEvent, Subscribe } from "@/components/e2ee/types";
@@ -112,6 +113,7 @@ export default function EncryptedDirectWorkspace({
   initialConversations,
   initialNow,
   active,
+  waitingToJoin = 0,
   rail,
   saysOpen = false,
 }: {
@@ -119,6 +121,8 @@ export default function EncryptedDirectWorkspace({
   initialConversations: ConversationSummary[];
   initialNow: string;
   active: ActiveConversation | null;
+  /** How many servers this person has asked to join and waits for: with the encryption set up, that is what the page says. */
+  waitingToJoin?: number;
   rail?: ReactNode;
   /** The server's answer calls these conversations unencrypted, on a page that is only ever drawn for encrypted ones: nothing is written, and the person is told. */
   saysOpen?: boolean;
@@ -147,10 +151,12 @@ export default function EncryptedDirectWorkspace({
 
   // On a phone the list's own page starts on the list. A device that must be set up asks in the chat's place, so the row goes there
   const asksPerson = client !== null && client.state !== "ready" && !ready;
+  // Nor does somebody who waits to be let into a server and has no conversation: the list has nothing to say to them, and the note has
+  const readsNote = ready && !active && waitingToJoin > 0 && initialConversations.length === 0;
   const showPanel = panels.show;
   useEffect(() => {
-    if (asksPerson) showPanel("chat");
-  }, [asksPerson, showPanel]);
+    if (asksPerson || readsNote) showPanel("chat");
+  }, [asksPerson, readsNote, showPanel]);
 
   // Counts up each time this device read the group of the person's own devices: the history block looks again then (no timer)
   const [historyRead, setHistoryRead] = useState(0);
@@ -260,7 +266,8 @@ export default function EncryptedDirectWorkspace({
       </div>
     );
   } else if (!active) {
-    body = pick;
+    // Whoever was sent here from an invite to set up their encryption reads that it is done, and what is left
+    body = waitingToJoin > 0 ? <JoinWait client={client} subscribe={direct.subscribe} /> : pick;
   } else {
     body = (
       <ConversationPane

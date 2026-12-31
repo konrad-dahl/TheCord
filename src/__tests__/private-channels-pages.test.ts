@@ -49,6 +49,8 @@ const { db, session } = await vi.hoisted(async () => {
       members: db.members.filter((m) => m.serverId === server.id).map((m) => ({ ...m, user: userOf(m.userId) })),
     };
   });
+  // Nobody waits to be let in
+  models.joinRequest = { groupBy: vi.fn(async () => []), count: vi.fn(async () => 0) };
   return { db, session: { userId: null as string | null } };
 });
 

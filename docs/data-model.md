@@ -450,7 +450,7 @@ Keys and rules:
 
 ## Report
 
-A report of a message or of a person. serverId is the server whose owner and moderators read it; null means it concerns a direct message or a person outside any server, and then only the site's owner reads it (SITE_OWNER_CLERK_IDS). The reported person never reads a report: the queue leaves out every report about its reader (src/lib/reports.ts). A report of a message holds its author as targetUserId and the message as its sender signed it (`evidence`), for 90 days. A report of a person holds targetUserId alone. handledAt is the time an owner or moderator closed it. The reporter and the reported person are set to null when their account is deleted; the row goes with the server.
+A report of a message or of a person. serverId is the server whose owner and moderators read it; null means it concerns a direct message or a person outside any server, and then only the site's owner reads it (SITE_OWNER_CLERK_IDS). A report about the owner of its server is read by the site's owner as well. The reported person never reads a report: the queue leaves out every report about its reader (src/lib/reports.ts). A report of a message holds its author as targetUserId and the message as its sender signed it (`evidence`), for 90 days. A report of a person holds targetUserId alone. handledAt is the time an owner or moderator closed it. The reporter and the reported person are set to null when their account is deleted; the row goes with the server.
 
 | Column | Type | Notes |
 | --- | --- | --- |

@@ -38,6 +38,7 @@ const RETRY_MAX_MS = 30_000;
 // the pages that mount the device's client listen for them here, and with the switch off none ever arrives.
 const EVENT_TYPES = [
   "notifications.changed",
+  "join.waiting",
   "e2ee.message",
   "e2ee.keys.changed",
   "e2ee.enrolment.requested",

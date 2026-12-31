@@ -14,6 +14,7 @@ import { closedAnswer, staleAnswer } from "@/lib/e2ee-server/stale";
 import { commitSchema } from "@/lib/e2ee-server/schemas";
 import { commitPage } from "@/lib/e2ee-server/commit-page";
 import { COMMIT_PAGE_MAX, COMMIT_RATE, MAX_GROUP_DEVICES, MAX_WELCOMES_PER_DEVICE } from "@/lib/e2ee-server/limits";
+import { chargeStorage, storageRoom } from "@/lib/e2ee-server/storage";
 import { groupFor, invalid, limited, liveDevice, notFound, num, queryInt, Refused, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
 
 interface RouteContext {
@@ -82,6 +83,8 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * stream (`e2ee.join.admitted`, the server's id only) once the commit is stored.
  *
  * `welcome` is one message for every device in `adds`, and is sent only when `adds` is not empty; it is stored once per device.
+ * What is stored counts against the sender's day (429 `storage_budget`), and a commit that adds devices is refused while the database or
+ * the disk is nearly full (507 `storage_full`). One that adds nobody is never refused for room and has a count of its own (storage.ts).
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -147,6 +150,10 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
       if (!owed && !ownWithNoAdmin) return refuse("Only the owner or a moderator of the server commits this change", 403);
     }
 
+    // Asked before the epoch is taken. Taking somebody out has to work with a full disk too, so a commit that adds nobody is not asked
+    const noRoom = incoming.length > 0 ? await storageRoom() : null;
+    if (noRoom) return noRoom;
+
     try {
       await prisma.$transaction(async (tx) => {
         // The compare-and-swap: the epoch moves only if it is still the one the sender saw. The row is locked from here on.
@@ -190,6 +197,8 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
           }
           await tx.e2eePendingJoin.deleteMany({ where: { groupId, deviceId: { in: addIds } } });
         }
+        // Last, and in here: over the budget all of the above is undone, the new epoch with it
+        await chargeStorage(tx, user.id, commit.length + (welcome?.length ?? 0) * incoming.length, incoming.length > 0 ? "stored" : "removal");
       });
     } catch (error) {
       if (error instanceof Refused) return error.response;

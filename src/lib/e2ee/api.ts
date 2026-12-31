@@ -20,6 +20,9 @@ export const isGroupClosed = (error: unknown): boolean => error instanceof ApiEr
 /** The group has no seat for what a commit adds: it is at its size, or what is left is kept for people with no device in it. */
 export const isGroupFull = (error: unknown): boolean => error instanceof ApiError && error.status === 409 && error.body.code === "group_full";
 
+/** The server has no room for it: this person's day is used up, or the database or the disk is nearly full. Trying again at once is of no use. */
+export const isStorageRefusal = (error: unknown): boolean => error instanceof ApiError && (error.body.code === "storage_budget" || error.body.code === "storage_full");
+
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface KeyPackageUpload {

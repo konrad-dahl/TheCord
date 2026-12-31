@@ -30,6 +30,11 @@ export const AVATAR_RATE: RateRule = { max: 10, windowMs: 60 * 60_000 };
 export const EXPORT_RATE: RateRule = { max: 5, windowMs: 60 * 60_000 };
 /** Presses of an invite's join button, a code that is wrong or a server already joined included. */
 export const JOIN_RATE: RateRule = { max: 10, windowMs: 10 * 60_000 };
+/**
+ * What an owner or a moderator does that leaves a line in the server's log for good: a new invite, a time-out and its end, a role, a ban lifted,
+ * the ownership handed over, the encryption restarted. All together. Removing and banning somebody are never held back.
+ */
+export const MODERATION_RATE: RateRule = { max: 120, windowMs: 60 * 60_000 };
 
 /** Open live streams of one person to one server; one more closes the person's oldest one to that server. */
 export const MAX_STREAMS_PER_SERVER = 5;

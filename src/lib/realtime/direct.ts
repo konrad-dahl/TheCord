@@ -13,6 +13,11 @@ export type DirectEvent =
   /** The person changed their notification settings for a server (on this device or another): their open pages ask again. */
   | { type: "notifications.changed"; serverId: string }
   /**
+   * How many people wait to be let into a server, told to its owner and its moderators when somebody asks or is answered, and for each of
+   * their servers when a stream opens (src/lib/join-waiting.ts). The number and the server's id, and nobody's name.
+   */
+  | { type: "join.waiting"; serverId: string; waiting: number }
+  /**
    * A new device of this person asked an existing one to certify it (end-to-end encryption, E2EE_ENABLED): their other devices
    * show the request. It carries the request's id and nothing else; the bytes are fetched from GET /api/e2ee/enrolments.
    */

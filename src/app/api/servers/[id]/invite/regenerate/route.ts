@@ -10,6 +10,8 @@ import { readJson } from "@/lib/read-body";
 import { newInviteSchema } from "@/lib/validations/invite";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { DEFAULT_INVITE_EXPIRY, INVITE_EXPIRIES, newInviteToken, toInviteView } from "@/lib/invites";
+import { MODERATION_RATE } from "@/lib/limits";
+import { storedRateRefusal } from "@/lib/stored-limits";
 
 /**
  * POST /api/servers/[id]/invite/regenerate  (body, all optional: `{ expiresIn, maxUses }`)
@@ -32,6 +34,8 @@ export const POST = guardMutation(withStorableParams(async function POST(request
     if (!user) {
       return NextResponse.json({ error: "Unauthorized: No valid session" }, { status: 401 });
     }
+    const tooMany = await storedRateRefusal("moderation", user.id, MODERATION_RATE);
+    if (tooMany) return tooMany;
 
     // Destructive: a proof of the second factor younger than ten minutes, and never an impersonated session
     const stale = await requireFreshProof(user, request.headers);

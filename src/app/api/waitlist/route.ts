@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
-import { WAITLIST_BUCKET, WAITLIST_CONSENT_VERSION, WAITLIST_RATE, callerKey } from "@/lib/beta";
+import { isBetaClosed, WAITLIST_BUCKET, WAITLIST_CONSENT_VERSION, WAITLIST_RATE, callerKey } from "@/lib/beta";
 import { prisma } from "@/lib/prisma";
 import { readJson } from "@/lib/read-body";
 import { guardMutation } from "@/lib/same-origin";
@@ -15,10 +15,12 @@ import { waitlistSchema } from "@/lib/validations/waitlist";
  * time and the version of the consent line. A repeat of an address answers the same 200 `{ ok: true }` and changes nothing, so
  * the answer says nothing about who has signed up. Each caller may sign up WAITLIST_RATE.max times an hour, counted in the
  * database (CallerRateCounter) under a hash of the caller's address (429 past that). A request whose hidden `website` field holds anything is
- * answered the same 200 and stored nowhere. A bad address or a missing consent is 400.
+ * answered the same 200 and stored nowhere. A bad address or a missing consent is 400. While the beta is open there is nothing to hear
+ * about, so no address is taken: 410 `beta_open`. The ones given before stay until their message has been sent (the privacy policy).
  */
 export const POST = guardMutation(async function POST(req: NextRequest) {
   try {
+    if (!isBetaClosed()) return NextResponse.json({ error: "beta_open" }, { status: 410 });
     const slow = await callerRateRefusal(WAITLIST_BUCKET, callerKey(await headers()), WAITLIST_RATE);
     if (slow) return slow;
 

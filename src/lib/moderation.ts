@@ -63,6 +63,8 @@ export const REPORTS_PER_DAY = 20;
 export interface ReportScope {
   /** The server whose owner and moderators read it; null for a report that only the site's owner reads. */
   serverId: string | null;
+  /** The account that owns that server; null or left out for a report with no server. */
+  ownerId?: string | null;
   /** The reported person; null once their account is gone. */
   targetUserId: string | null;
 }
@@ -74,14 +76,19 @@ export interface ReportReader {
   isSiteOwner: boolean;
 }
 
+/** Whether the reported person owns the server the report is of. */
+export function isAboutOwner(report: ReportScope): boolean {
+  return report.serverId !== null && report.targetUserId !== null && report.targetUserId === report.ownerId;
+}
+
 /**
  * Who reads a report, and who may mark it handled (the same people). The reported person never does, in any role: an
  * owner or a moderator who is reported does not see it. A report of a server is read by that server's owner and
- * moderators and by nobody else; a report with no server (a direct message, or a person met outside a server) only by the
- * site's owner. The rank ladder is not asked: reading a queue and closing a report act on no one.
+ * moderators; one about the server's owner, which may leave nobody there to read it, by the site's owner as well. A report with
+ * no server (a direct message, or a person met outside a server) is read only by the site's owner. The rank ladder is not asked: reading a queue and closing a report act on no one.
  */
 export function mayReadReport(report: ReportScope, reader: ReportReader): boolean {
   if (report.targetUserId !== null && report.targetUserId === reader.userId) return false;
-  if (report.serverId !== null) return reader.role !== null && roleCanModerate(reader.role);
+  if (report.serverId !== null) return (reader.role !== null && roleCanModerate(reader.role)) || (reader.isSiteOwner && isAboutOwner(report));
   return reader.isSiteOwner;
 }

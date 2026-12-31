@@ -1,5 +1,5 @@
 // @vitest-environment node
-// The way into the chat origin with the closed beta on (BETA_CLOSED=true, which production runs) and CHAT_ORIGIN set. The real
+// The way into the chat origin with the closed beta on (BETA_CLOSED=true) and with TheCord open to everyone, and CHAT_ORIGIN set. The real
 // auth.ts, the real routes and the real second-factor gate run; only Clerk, next/headers, next/navigation and the tables are faked.
 // A browser is walked from request to request with a cookie jar, and every hop is counted, so a loop is a failure of the count.
 import { NextRequest } from "next/server";
@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const world = vi.hoisted(() => ({
   signedIn: false,
+  factor: true,
   headers: new Headers(),
   rows: new Map<string, { id: string; clerkId: string; email: string; orphanedAt: Date | null }>(),
 }));
@@ -37,7 +38,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: { user: { findUnique: async ({ where }: { where: { clerkId: string } }) => world.rows.get(where.clerkId) ?? null } },
 }));
 vi.mock("@/lib/session-sync", () => ({ syncSession: async (user: unknown) => user }));
-vi.mock("@/lib/second-factor/store", () => ({ hasFactor: async () => true, factorStatus: async () => ({ totp: true, passkeys: 0 }) }));
+vi.mock("@/lib/second-factor/store", () => ({ hasFactor: async () => world.factor, factorStatus: async () => ({ totp: world.factor, passkeys: 0 }) }));
 vi.mock("next/headers", () => ({ headers: async () => world.headers, cookies: async () => ({ set: () => undefined }) }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -58,6 +59,7 @@ beforeEach(() => {
   vi.stubEnv("BETA_CLOSED", "true");
   vi.stubEnv("TESTER_EMAILS", "tester@example.se");
   world.signedIn = false;
+  world.factor = true;
   world.rows.clear();
   world.rows.set("user_1", { id: "u1", clerkId: "user_1", email: "tester@example.se", orphanedAt: null });
 });
@@ -105,7 +107,8 @@ async function browser() {
   const cookies = (host: string) => (jar.get(host) ?? jar.set(host, new Map()).get(host)!);
   const now = Date.now();
   // What the main origin holds for a person who has shown their second step
-  if (world.signedIn) cookies(new URL(MAIN).host).set("thecord_2fa", signProof({ userId: "u1", sessionId: "sess_1", verifiedAt: now, renewedAt: now }));
+  const showFactor = () => cookies(new URL(MAIN).host).set("thecord_2fa", signProof({ userId: "u1", sessionId: "sess_1", verifiedAt: now, renewedAt: now }));
+  if (world.signedIn && world.factor) showFactor();
 
   type Answer = { status: number; to?: string };
   const redirectOf = (error: unknown): Answer => {
@@ -151,6 +154,8 @@ async function browser() {
         await HomePage({ lang: "sv" });
         return { status: 200 };
       }
+      // the second-factor screen, which the settings address shows to a session that has not shown one (SecondFactorBarrier)
+      if (url.pathname === "/settings" && !cookies(host).has("thecord_2fa")) return { status: 200 };
       // a page of the chat client: the unauthenticated branch every one of them has
       const user = await getAuthenticatedUser(world.headers);
       if (!user) await redirectToSignIn(url.pathname);
@@ -161,19 +166,20 @@ async function browser() {
   }
 
   /** Follows redirects from an address and lists every address visited. */
-  async function visit(start: string): Promise<{ path: string[]; last: Answer; jar: typeof jar }> {
+  async function visit(start: string): Promise<{ path: string[]; last: Answer; jar: typeof jar; at?: URL }> {
     const path: string[] = [];
     let url = new URL(start);
     for (let hop = 0; hop < MAX_HOPS; hop++) {
       path.push(`${url.origin}${url.pathname}`);
+      if (url.host === "clerk.example") return { path, last: { status: 200, to: url.searchParams.get("return")! }, jar };
       const answer = await serve(url);
-      if (!answer.to) return { path, last: answer, jar };
+      if (!answer.to) return { path, last: answer, jar, at: url };
       url = new URL(answer.to, url);
     }
     throw new Error(`more than ${MAX_HOPS} hops: ${path.join(" -> ")}`);
   }
 
-  return { visit, cookies };
+  return { visit, cookies, showFactor };
 }
 
 describe("a browser walked through the whole way in, with the closed beta on", () => {
@@ -228,5 +234,60 @@ describe("a browser walked through the whole way in, with the closed beta on", (
     expect(path).toEqual([`${CHAT}/servers`, `${CHAT}/chat-start`, `${MAIN}/chat-enter`, `${MAIN}/`]);
     expect(last.status).toBe(200);
     expect(cookies(new URL(CHAT).host).has("thecord_chat")).toBe(false);
+  });
+});
+
+describe("the same with TheCord open to everyone", () => {
+  beforeEach(() => {
+    vi.stubEnv("BETA_CLOSED", "false");
+    world.rows.set("user_1", { id: "u1", clerkId: "user_1", email: "somebody.new@example.se", orphanedAt: null });
+  });
+
+  it("sends a signed-out visitor who opens a chat link to the sign-in, which leads back to that link", async () => {
+    const { visit, cookies, showFactor } = await browser();
+    const { path, last } = await visit(`${CHAT}/servers/s1/c1`);
+    expect(path).toEqual([`${CHAT}/servers/s1/c1`, `${CHAT}/chat-start`, `${MAIN}/chat-enter`, "https://clerk.example/sign-in"]);
+    expect(cookies(new URL(CHAT).host).has("thecord_chat")).toBe(false);
+
+    // They sign in at Clerk and show their second step
+    world.signedIn = true;
+    showFactor();
+    const after = await visit(last.to!);
+    expect(after.path).toEqual([`${MAIN}/chat-enter`, `${CHAT}/chat-session`, `${CHAT}/servers/s1/c1`]);
+    expect(after.last.status).toBe(200);
+    expect(cookies(new URL(CHAT).host).get("thecord_chat")).toBeTruthy();
+  });
+
+  it("walks a brand-new person, who has no second step yet, through setting one up and on to the page they came for", async () => {
+    world.factor = false;
+    const { visit, cookies, showFactor } = await browser();
+    const signIn = (await visit(`${CHAT}/meddelanden`)).last.to!;
+    world.signedIn = true;
+    // No address is on a list, and the person is let in as far as the second step, which has to be set up first
+    const gate = await visit(signIn);
+    expect(gate.path).toEqual([`${MAIN}/chat-enter`, `${MAIN}/settings`]);
+    expect(gate.last.status).toBe(200);
+    expect(cookies(new URL(CHAT).host).has("thecord_chat")).toBe(false);
+
+    // The screen leads back by the address it was given (SecondFactorGate)
+    const { enterReturn } = await import("@/lib/chat-origin");
+    const back = enterReturn(gate.at!.search);
+    expect(back).toMatch(/^\/chat-enter\?/);
+    world.factor = true;
+    showFactor();
+    const after = await visit(`${MAIN}${back}`);
+    expect(after.path).toEqual([`${MAIN}/chat-enter`, `${CHAT}/chat-session`, `${CHAT}/meddelanden`]);
+    expect(after.last.status).toBe(200);
+  });
+
+  it("gives them an hour for it, since an authenticator app may have to be installed first", async () => {
+    const { ENTER_TTL_MS } = await import("@/lib/chat-session");
+    expect(ENTER_TTL_MS).toBe(60 * 60_000);
+  });
+
+  it("starts nobody who is signed out on the closed page", async () => {
+    const { redirectToSignIn } = await import("@/lib/auth");
+    world.headers = mainHeaders();
+    await expect(redirectToSignIn("/en/settings")).rejects.toMatchObject({ to: expect.stringContaining("clerk.example") });
   });
 });

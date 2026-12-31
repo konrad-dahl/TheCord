@@ -17,6 +17,7 @@ import { qualifying } from "@/lib/e2ee-server/removal";
 import { closedAnswer, staleAnswer } from "@/lib/e2ee-server/stale";
 import { timeoutRefusal } from "@/lib/moderation-db";
 import { canPost } from "@/lib/rbac";
+import { chargeStorage, storageRoom } from "@/lib/e2ee-server/storage";
 import { groupFor, invalid, isUniqueViolation, limited, liveDevice, notFound, num, queryInt, Refused, refuse, serverError, unauthorized } from "@/lib/e2ee-server/access";
 
 interface RouteContext {
@@ -66,6 +67,8 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * A group of a server is under the rules for posting there: a guest of a read-only server gets 403, and so does a person who
  * is timed out (`error: "timed_out"` with `until` and `reason`). The server cannot tell what a ciphertext is, so this holds for
  * everything sent to the group: an edit, a delete, a reaction and the messages a client sends by itself (its build, a name key).
+ * What is stored counts against the sender's day (429 `storage_budget`), and nothing is taken while the database or the disk is nearly full
+ * (507 `storage_full`): see storage.ts.
  * `notify` (optional) names the people to alert with a push to a closed browser; it is not stored (see push.ts).
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
@@ -106,6 +109,8 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
       const timedOut = await timeoutRefusal(user.id, group.serverId);
       if (timedOut) return timedOut;
     }
+    const noRoom = await storageRoom();
+    if (noRoom) return noRoom;
 
     try {
       const stored = await prisma.$transaction(async (tx) => {
@@ -116,7 +121,10 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
           throw new Refused(now?.closedAt ? closedAnswer() : await staleAnswer(groupId, epoch, now?.epoch ?? epoch));
         }
         const group = await tx.e2eeGroup.findUnique({ where: { id: groupId } });
-        return tx.e2eeMessage.create({ data: { groupId, seq: group!.nextSeq, epoch: BigInt(epoch), clientId, ciphertext } });
+        const message = await tx.e2eeMessage.create({ data: { groupId, seq: group!.nextSeq, epoch: BigInt(epoch), clientId, ciphertext } });
+        // Last, and in here: over the budget the message and its number are undone
+        await chargeStorage(tx, user.id, ciphertext.length);
+        return message;
       });
       // Told to every person with a device in the group, with the ciphertext, so a device that is up to date asks for nothing
       // (not to a person the group still holds a device of but who no longer qualifies: the server has cut them off, see removal.ts)

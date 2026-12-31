@@ -13,6 +13,12 @@ import { dictionary } from "@/i18n/dictionary";
 const router = { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
+const listeners = new Set<(signal: unknown) => void>();
+const tell = (signal: unknown) => void [...listeners].forEach((listener) => listener(signal));
+const direct = vi.hoisted(() => ({ value: null as unknown }));
+vi.mock("@/components/direct/DirectProvider", () => ({ useDirect: () => direct.value }));
+direct.value = { enabled: true, reconnecting: false, subscribe: (listener: (signal: unknown) => void) => (listeners.add(listener), () => listeners.delete(listener)) };
+
 const SECRET = "Yc5JfA8uQeAbCdEfGhIjKlMn";
 let container: HTMLDivElement;
 let root: Root;
@@ -122,6 +128,32 @@ describe("the states", () => {
     fetchMock.mockResolvedValue(reply({ state: "pending", serverName: "Crew" }));
     await show();
     expect(container.querySelector("h1")?.textContent).toBe(dictionary.en.invite.pendingTitle);
+  });
+
+  it.each(["en", "sv"] as const)("leads a person with no encryption yet to its setup with one button, and says what is left once it is done (%s)", async (lang) => {
+    const t = dictionary[lang].invite;
+    fetchMock.mockResolvedValue(reply({ state: "pending", serverName: "Crew", encrypted: true, identity: false }));
+    await show(lang);
+    const buttons = [...container.querySelectorAll<HTMLAnchorElement>("a.btn")];
+    expect(buttons.map((b) => [b.textContent, b.getAttribute("href")])).toEqual([[t.pendingSetUpButton, lang === "en" ? "/en/messages" : "/meddelanden"]]);
+    expect(container.textContent).toContain(t.pendingSetUp("Crew"));
+
+    // They come back to the page from setting it up
+    fetchMock.mockResolvedValue(reply({ state: "pending", serverName: "Crew", encrypted: true, identity: true }));
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(container.textContent).toContain(t.pendingReady("Crew"));
+    expect(container.textContent).not.toContain(t.pendingSetUpButton);
+  });
+
+  it("opens the server by itself when they have been let in, and keeps the card when a second look fails", async () => {
+    fetchMock.mockResolvedValue(reply({ state: "pending", serverName: "Crew", encrypted: true, identity: true }));
+    await show();
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+    await act(async () => void window.dispatchEvent(new Event("pageshow")));
+    expect(container.querySelector("h1")?.textContent).toBe(dictionary.en.invite.pendingTitle);
+    fetchMock.mockResolvedValue(reply({ state: "member", serverId: "s1" }));
+    await act(async () => tell({ type: "e2ee.join.approved", serverId: "s1" }));
+    expect(router.replace).toHaveBeenCalledWith("/en/servers/s1");
   });
 
   it("tells a banned person the reason", async () => {

@@ -4,7 +4,7 @@ import { TOO_MANY_TIMES, tooManyRequests, type RateRule } from "@/lib/limits";
 
 /**
  * The limits whose counts are in the database (RateCounter), for what a person could keep doing for hours: opening
- * conversations, setting a profile picture, exporting the data, joining servers. A restart of the container does not
+ * conversations, setting a profile picture, exporting the data, joining servers, moderating. A restart of the container does not
  * reset them. The numbers are in src/lib/limits.ts, with the others.
  *
  * It is a fixed window per person and kind of action: the first call opens a window of `windowMs`, the calls in it are
@@ -13,7 +13,7 @@ import { TOO_MANY_TIMES, tooManyRequests, type RateRule } from "@/lib/limits";
  * all the same; that does not stretch the window, which ends when it was going to.
  */
 
-/** Rows whose window ended longer ago than this are removed; the longest rule is an hour. */
+/** Rows whose window ended longer ago than this are removed; the longest rule is a day. */
 const KEEP_AFTER_END_MS = 24 * 60 * 60_000;
 /** The clean-up runs at most this often in a process. */
 const SWEEP_EVERY_MS = 10 * 60_000;
@@ -45,6 +45,10 @@ export async function takeStoredRate(
     await prisma.rateCounter
       .deleteMany({ where: { windowStart: { lt: BigInt(now - KEEP_AFTER_END_MS) } } })
       .catch((error: unknown) => console.error("Rate counter clean-up:", error));
+    // Those of callers go here too: with the beta open nobody signs up for the newsletter, and nothing else would take away the last ones
+    await prisma.callerRateCounter
+      .deleteMany({ where: { windowStart: { lt: BigInt(now - KEEP_AFTER_END_MS) } } })
+      .catch((error: unknown) => console.error("Caller rate counter clean-up:", error));
   }
 
   const row = rows[0];

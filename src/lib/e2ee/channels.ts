@@ -1,4 +1,4 @@
-import { ApiError, type E2eeApi, type Restarted } from "./api";
+import { ApiError, isStorageRefusal, type E2eeApi, type Restarted } from "./api";
 import { bare, fromB64u, parseKept, toB64u, utf8 } from "./bytes";
 import type { DirectMessages, FileTransport } from "./dm";
 import {
@@ -457,7 +457,7 @@ export class ChannelMessages {
         await this.engine.addDevices(groupId, userId);
       } catch (error) {
         // The server takes no more for now: whoever is left is added when their device asks, or at the next open
-        if (error instanceof ApiError && error.status === 429) break;
+        if (isStorageRefusal(error) || (error instanceof ApiError && error.status === 429)) break;
         if (!ChannelMessages.benign(error)) throw error;
         // Somebody in the group whose further devices are not this one's to add is not left out
         if (userId !== myUserId && !have.has(userId)) skipped.push(userId);

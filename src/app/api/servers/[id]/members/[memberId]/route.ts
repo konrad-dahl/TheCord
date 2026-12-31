@@ -21,6 +21,8 @@ import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { roleCanModerate } from "@/lib/moderation";
 import { guardMutation } from "@/lib/same-origin";
 import { dropVoice } from "@/lib/voice-db";
+import { MODERATION_RATE } from "@/lib/limits";
+import { storedRateRefusal } from "@/lib/stored-limits";
 
 /**
  * PATCH /api/servers/[id]/members/[memberId]
@@ -45,6 +47,8 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(
         { status: 401 }
       );
     }
+    const tooMany = await storedRateRefusal("moderation", user.id, MODERATION_RATE);
+    if (tooMany) return tooMany;
 
     // Destructive: a proof of the second factor younger than ten minutes, and never an impersonated session
     const stale = await requireFreshProof(user, request.headers);

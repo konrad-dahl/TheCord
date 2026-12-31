@@ -18,6 +18,7 @@ export function createFakeInvites() {
     requests: [] as Row[],
     bans: [] as Row[],
     audit: [] as Row[],
+    devices: [] as Row[],
   };
   let seq = 0;
   const id = (prefix: string) => `${prefix}-${++seq}`;
@@ -27,6 +28,7 @@ export function createFakeInvites() {
     !where ||
     Object.entries(where).every(([key, want]) => {
       if (want && typeof want === "object" && !(want instanceof Date)) {
+        if ("in" in want) return want.in.includes(row[key]);
         if ("gt" in want) return row[key] > want.gt;
         if ("lt" in want) return row[key] < want.lt;
         if ("not" in want) return row[key] !== want.not;
@@ -59,6 +61,7 @@ export function createFakeInvites() {
         if (!member) return null;
         return include?.user ? { ...member, user: state.users.find((u) => u.id === member.userId) } : { ...member };
       }),
+      findMany: vi.fn(async ({ where }: { where: Row }) => state.members.filter((m) => matches(m, where)).map((m) => ({ ...m }))),
       deleteMany: vi.fn(async ({ where }: { where: Row }) => {
         const keep = state.members.filter((m) => !matches(m, where));
         const count = state.members.length - keep.length;
@@ -113,6 +116,13 @@ export function createFakeInvites() {
           .sort((a, b) => a.createdAt - b.createdAt)
           .map((r) => ({ ...r, user: state.users.find((u) => u.id === r.userId) })),
       ),
+      count: vi.fn(async ({ where }: { where: Row }) => state.requests.filter((r) => matches(r, where)).length),
+      groupBy: vi.fn(async ({ where }: { where: { serverId: { in: string[] }; status: string } }) =>
+        where.serverId.in.flatMap((serverId) => {
+          const n = state.requests.filter((r) => r.serverId === serverId && r.status === where.status).length;
+          return n > 0 ? [{ serverId, _count: { _all: n } }] : [];
+        }),
+      ),
       create: vi.fn(async ({ data }: { data: Row }) => {
         if (state.requests.some((r) => r.userId === data.userId && r.serverId === data.serverId)) throw conflict();
         const row = { id: id("request"), status: "PENDING", decidedById: null, decidedAt: null, createdAt: new Date(), ...data };
@@ -130,6 +140,10 @@ export function createFakeInvites() {
         state.requests.splice(0, state.requests.length, ...keep);
         return { count };
       }),
+    },
+    // A person's devices: whoever has one has set their encryption up
+    e2eeDevice: {
+      findFirst: vi.fn(async ({ where }: { where: Row }) => state.devices.find((d) => matches(d, where)) ?? null),
     },
     auditEntry: {
       create: vi.fn(async ({ data }: { data: Row }) => void state.audit.push({ id: id("audit"), ...data })),

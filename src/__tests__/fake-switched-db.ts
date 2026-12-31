@@ -156,7 +156,8 @@ export function createFakeSwitchedDb() {
     report: { count: none },
     timeout: { findUnique: async () => null },
     voiceParticipant: { findMany: async () => [] },
-    $queryRaw: async () => [],
+    // The limits' statements are the store's own; any other (a row lock) answers nothing
+    $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => (/RateCounter|pg_database_size/.test(strings.join("?")) ? base.prisma.$queryRaw(strings, ...values) : []),
   };
   // One transaction at a time. Nothing here rolls back: no test of the whole path makes a transaction fail
   let queue: Promise<unknown> = Promise.resolve();

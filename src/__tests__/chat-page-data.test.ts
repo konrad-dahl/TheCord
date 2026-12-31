@@ -35,7 +35,7 @@ vi.mock("@/lib/prisma", () => ({
     member: { findMany: vi.fn(async () => []) },
     timeout: { findMany: vi.fn(async () => []) },
     user: { findUnique: vi.fn() },
-    joinRequest: { findMany: vi.fn(async () => []) },
+    joinRequest: { findMany: vi.fn(async () => []), groupBy: vi.fn(async () => []), count: vi.fn(async () => 0) },
     ban: { findMany: vi.fn(async () => []) },
     auditEntry: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
   },
@@ -272,11 +272,13 @@ describe("GET /api/chat/servers", () => {
       description: null,
       iconId: null,
       memberCount: 2,
+      waiting: 0,
       role: "OWNER",
       encrypted: false,
     });
-    // a guest's row has no invite fields at all
+    // a guest's row has no invite fields at all, and does not say who waits to be let in
     expect(body.servers[0]).not.toHaveProperty("inviteCode");
+    expect(body.servers[0]).not.toHaveProperty("waiting");
   });
 
   it("is an empty list for a person with no servers", async () => {
@@ -322,6 +324,7 @@ describe("GET /api/chat/servers/[id] and its channel", () => {
   it("a channel's address is the page's data, in the shape the workspace takes", async () => {
     open();
     vi.mocked(canGenerateInvite).mockResolvedValue(true);
+    vi.mocked(prisma.joinRequest.groupBy).mockResolvedValueOnce([{ serverId: "s1", _count: { _all: 2 } }] as never);
     const response = await CHANNEL(get("/api/chat/servers/s1/channels/c1"), ctx({ id: "s1", channelId: "c1" }));
     expect(response.status).toBe(200);
     const body = await response.json();
@@ -336,6 +339,7 @@ describe("GET /api/chat/servers/[id] and its channel", () => {
       otherMentions: 0,
       moderates: true,
       openReports: 0,
+      waiting: 2,
       timeouts: {},
       ownTimeout: null,
       blockedIds: [],
@@ -412,7 +416,7 @@ describe("GET /api/chat/servers/[id] and its channel", () => {
     vi.mocked(getServerMember).mockResolvedValue({ id: "m-me", role: MemberRole.MEMBER } as never);
     vi.mocked(getActiveTimeout).mockResolvedValue({ until: new Date("2027-01-01T00:00:00Z"), reason: "calm down" } as never);
     const body = await (await CHANNEL(get("/api/chat/servers/s1/channels/c1"), ctx({ id: "s1", channelId: "c1" }))).json();
-    expect(body).toMatchObject({ invite: null, moderates: false, openReports: 0, timeouts: {}, ownTimeout: { until: "2027-01-01T00:00:00.000Z", reason: "calm down" } });
+    expect(body).toMatchObject({ invite: null, moderates: false, openReports: 0, waiting: null, timeouts: {}, ownTimeout: { until: "2027-01-01T00:00:00.000Z", reason: "calm down" } });
     expect(prisma.timeout.findMany).not.toHaveBeenCalled();
   });
 
@@ -433,8 +437,8 @@ describe("GET /api/chat/servers/[id] and its channel", () => {
     expect(body.server.name).toBe("");
     expect(body.channels[0].nameSealed).toBe(Buffer.from(other).toString("base64url"));
     expect(body.rail).toEqual([
-      { id: "s1", name: "", nameSealed: Buffer.from(sealed).toString("base64url"), iconId: null },
-      { id: "s2", name: "Server s2", iconId: null },
+      { id: "s1", name: "", nameSealed: Buffer.from(sealed).toString("base64url"), iconId: null, waiting: 0 },
+      { id: "s2", name: "Server s2", iconId: null, waiting: 0 },
     ]);
     expect(body.otherMentions).toBe(0);
     expect(JSON.stringify(body)).not.toContain("row-id-of-server");
@@ -586,15 +590,18 @@ describe("GET /api/chat/conversations and one conversation", () => {
   it("the list's own address has the conversations and no conversation open", async () => {
     vi.mocked(listConversations).mockResolvedValue([summary] as never);
     vi.mocked(prisma.member.findMany).mockResolvedValue([membership("s1")] as never);
+    vi.mocked(prisma.joinRequest.count).mockResolvedValue(1);
     const body = await (await CONVERSATIONS(get("/api/chat/conversations"))).json();
+    expect(prisma.joinRequest.count).toHaveBeenCalledWith({ where: { userId: "u-me" } });
     expect(body).toMatchObject({
+      waitingToJoin: 1,
       kind: "ok",
       encrypted: false,
       viewer: { id: "u-me", name: "Me", avatarId: null },
       conversations: [summary],
       active: null,
       blockedIds: [],
-      rail: [{ id: "s1", name: "Server s1", iconId: null }],
+      rail: [{ id: "s1", name: "Server s1", iconId: null, waiting: 0 }],
     });
     expect(typeof body.now).toBe("string");
   });
@@ -604,7 +611,7 @@ describe("GET /api/chat/conversations and one conversation", () => {
     vi.mocked(listConversations).mockResolvedValue([] as never);
     vi.mocked(prisma.member.findMany).mockResolvedValue([membership("s1", { server: { ...membership("s1").server, name: "row-id-of-server", nameSealed: sealed } })] as never);
     const body = await (await CONVERSATIONS(get("/api/chat/conversations"))).json();
-    expect(body.rail).toEqual([{ id: "s1", name: "", nameSealed: Buffer.from(sealed).toString("base64url"), iconId: null }]);
+    expect(body.rail).toEqual([{ id: "s1", name: "", nameSealed: Buffer.from(sealed).toString("base64url"), iconId: null, waiting: 0 }]);
     expect(JSON.stringify(body)).not.toContain("row-id-of-server");
   });
 

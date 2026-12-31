@@ -50,6 +50,8 @@ export interface RailEntry {
   /** The sealed name (base64url) a device that holds the key opens; `name` is empty then. */
   nameSealed?: string;
   iconId: string | null;
+  /** How many people wait to be let in; only for a server where the person may let them in. */
+  waiting?: number;
 }
 
 export interface ServerPageOk {
@@ -86,6 +88,8 @@ export interface ServerPageOk {
   invite: { code: string | null; expiresAt: string | null; maxUses: number | null; uses: number; preview?: string } | null;
   moderates: boolean;
   openReports: number;
+  /** How many people wait to be let in, for an owner or a moderator; null for anyone else. */
+  waiting: number | null;
   /** Who is timed out and until when, for an owner or a moderator. */
   timeouts: Record<string, string>;
   /** The time-out the person is under, or null. */
@@ -119,6 +123,8 @@ export interface ServerSummary {
   description?: string | null;
   iconId?: string | null;
   memberCount: number;
+  /** How many people wait to be let in; only for a server where the person may let them in. */
+  waiting?: number;
   role: string;
   /** The encryption is on, so there may be messages: the server cannot see them. */
   encrypted: boolean;
@@ -138,6 +144,8 @@ export interface MessagesPageOk {
   encrypted: boolean;
   viewer: PublicUser;
   conversations: ConversationSummary[];
+  /** How many servers this person has asked to join and is not in yet. A refused request counts, as it reads as waiting everywhere. */
+  waitingToJoin: number;
   /** The conversation the address names, or null on the list's own address. */
   active: { id: string; other: PublicUser | null; canSend: boolean } | null;
   blockedIds: string[];

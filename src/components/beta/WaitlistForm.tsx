@@ -31,6 +31,8 @@ export default function WaitlistForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, lang, consent: true, website: trap }),
       });
+      // TheCord opened while this page was up: the page itself shows the way in now
+      if (response.status === 410) return window.location.reload();
       setStatus(response.ok ? "done" : response.status === 400 ? "invalid" : "failed");
     } catch {
       setStatus("failed");

@@ -3,6 +3,7 @@ import type { User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { roleCanShareInvite } from "@/lib/rbac";
 import { inviteSummary, liveInvitesInclude } from "@/lib/invites";
+import { waitingCounts } from "@/lib/join-waiting";
 import { displayName } from "@/lib/display-name";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import type { ServerSummary, ServersPage } from "./types";
@@ -27,6 +28,7 @@ export async function loadServersPage(user: User): Promise<ServersPage> {
     },
   });
 
+  const waiting = await waitingCounts(memberships);
   const servers: ServerSummary[] = memberships.map((m) => ({
     id: m.server.id,
     name: shownName(m.server),
@@ -36,6 +38,7 @@ export async function loadServersPage(user: User): Promise<ServersPage> {
     description: m.server.description,
     iconId: m.server.iconId,
     memberCount: m.server._count.members,
+    ...(m.server.id in waiting && { waiting: waiting[m.server.id] }),
     role: m.role,
     encrypted: e2eeEnabled(),
   }));

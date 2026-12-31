@@ -9,7 +9,7 @@ import { guardMutation } from "@/lib/same-origin";
 /**
  * GET /api/reports?serverId=<id>&show=handled
  * A queue of reports: a server's (`serverId`) or, with none, the site's own, which holds the reports of direct messages and of
- * people met outside a server. Open reports first by default, oldest first; `show=handled` lists the handled ones, newest first.
+ * people met outside a server and the reports about the owner of a server. Open reports first by default, oldest first; `show=handled` lists the handled ones, newest first.
  * A server's queue is read by its owner and its moderators, the site's own by the site's owner (SITE_OWNER_CLERK_IDS), and nobody
  * else: anyone else gets 404, the same answer as for a server that does not exist, and no report is loaded for them. A report
  * about the reader is left out whatever their role, so the reported person never reads one. Each report is the reporter's
@@ -41,7 +41,8 @@ export async function GET(req: NextRequest) {
  * POST /api/reports
  * Report a person, `{ kind: "user", userId, serverId?, reason, note? }`, or a message of an encrypted direct conversation,
  * `{ kind: "e2eeMessage", conversationId, evidence, reason, note? }`, with a reason from the short list and an optional line.
- * A person reported from a server's member list lands in that server's queue, read by its owner and moderators; a person met in a
+ * A person reported from a server's member list lands in that server's queue, read by its owner and moderators, and one who owns the
+ * server in the site's owner's as well; a person met in a
  * conversation (no `serverId`) and a message go to the site's owner only. 201 with `{ report: { id } }` (200 when the same report is
  * still open). The answer holds nothing about the queue, and the reported person is told nothing and reads nothing. A target the
  * reporter cannot see answers 404, their own message or themselves 400.

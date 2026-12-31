@@ -15,7 +15,8 @@ export const CHAT_SESSION_COOKIE = "thecord_chat";
 export const CHAT_ENTER_COOKIE = "thecord_enter";
 
 export const TICKET_TTL_MS = 60 * 1000;
-export const ENTER_TTL_MS = 10 * 60 * 1000;
+/** An hour: somebody new signs in, installs an authenticator app and sets it up between the start of the way in and its end. */
+export const ENTER_TTL_MS = 60 * 60 * 1000;
 /** How long the chat cookie works at most. Clerk's own session ending ends it sooner (see `sessionLive`). */
 export const CHAT_SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 /** An answer of Clerk that the session is active is used for this long before Clerk is asked again. */

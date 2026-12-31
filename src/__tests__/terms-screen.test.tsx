@@ -31,6 +31,7 @@ vi.mock("@/lib/prisma", () => ({
     invite: { updateMany: vi.fn() },
     user: { findUnique: vi.fn() },
     ban: { findUnique: vi.fn(async () => null) },
+    joinRequest: { groupBy: vi.fn(async () => []) },
   },
 }));
 

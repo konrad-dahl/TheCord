@@ -3,6 +3,7 @@ import { MemberRole, Prisma, type Invite, type JoinRequestStatus } from "@prisma
 import { prisma } from "./prisma";
 import { getBan } from "./moderation-db";
 import { e2eeEnabled } from "./e2ee-server/flag";
+import { announceWaiting } from "./join-waiting";
 import { shownName } from "./sealed-names";
 
 /**
@@ -84,21 +85,27 @@ export type InvitePreview =
   | { state: "invalid" }
   | { state: "member"; serverId: string }
   | { state: "banned"; serverName: string; reason: string }
-  | { state: "pending"; serverName: string; encrypted?: true; encryptedPreview?: string }
+  | { state: "pending"; serverName: string; encrypted?: true; identity?: boolean; encryptedPreview?: string }
   | { state: "ok"; serverId: string; serverName: string; memberCount: number; needsApproval: boolean; encryptedPreview?: string };
 
 export type InviteOutcome =
   | { outcome: "invalid" }
   | { outcome: "member"; serverId: string }
   | { outcome: "joined"; serverId: string }
-  | { outcome: "pending"; serverName: string; encrypted?: true }
+  | { outcome: "pending"; serverName: string; encrypted?: true; identity?: boolean }
   | { outcome: "banned"; serverName: string; reason: string };
 
 /** Which tokens the invite page and the join field take: what nanoid writes, at the lengths the first kind and this kind have. */
 export const TOKEN_PATTERN = /^[A-Za-z0-9_-]{6,64}$/;
 
-/** Says, with "pending", that the person is let in by their identity (lib/e2ee/admission.ts), which they have to have set up. */
-const byIdentity = (): { encrypted?: true } => (e2eeEnabled() ? { encrypted: true } : {});
+/**
+ * Says, with "pending", that the person is let in by their identity (lib/e2ee/admission.ts), and whether they have set one up (`identity`):
+ * without it there is nothing to approve, and the page leads there.
+ */
+async function byIdentity(userId: string): Promise<{ encrypted?: true; identity?: boolean }> {
+  if (!e2eeEnabled()) return {};
+  return { encrypted: true, identity: (await prisma.e2eeDevice.findFirst({ where: { userId, revokedAt: null }, select: { id: true } })) !== null };
+}
 
 async function findInvite(token: string) {
   if (!TOKEN_PATTERN.test(token)) return null;
@@ -123,7 +130,7 @@ export async function previewInvite(userId: string, token: string): Promise<Invi
   if (ban) return { state: "banned", serverName: name, reason: ban.reason };
   const waiting = await prisma.joinRequest.findUnique({ where: { serverId_userId: { serverId: server.id, userId } }, select: { id: true } });
   const card = sealed ? { encryptedPreview: Buffer.from(invite.preview!).toString("base64url") } : {};
-  if (waiting) return { state: "pending", serverName: name, ...byIdentity(), ...card };
+  if (waiting) return { state: "pending", serverName: name, ...(await byIdentity(userId)), ...card };
   return {
     state: "ok",
     serverId: server.id,
@@ -156,10 +163,10 @@ export async function redeemInvite(userId: string, token: string): Promise<Invit
   const ban = await getBan(userId, server.id);
   if (ban) return { outcome: "banned", serverName: name, reason: ban.reason };
   const waiting = await prisma.joinRequest.findUnique({ where: { serverId_userId: { serverId: server.id, userId } }, select: { id: true } });
-  if (waiting) return { outcome: "pending", serverName: name, ...byIdentity() };
+  if (waiting) return { outcome: "pending", serverName: name, ...(await byIdentity(userId)) };
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    const outcome = await prisma.$transaction(async (tx): Promise<InviteOutcome> => {
       const now = new Date();
       const counted = await tx.invite.updateMany({
         where: {
@@ -170,20 +177,24 @@ export async function redeemInvite(userId: string, token: string): Promise<Invit
         },
         data: { uses: { increment: 1 } },
       });
-      if (counted.count === 0) return { outcome: "invalid" as const };
+      if (counted.count === 0) return { outcome: "invalid" };
       if (server.requireApproval || e2eeEnabled()) {
         await tx.joinRequest.create({ data: { serverId: server.id, userId } });
-        return { outcome: "pending" as const, serverName: name, ...byIdentity() };
+        return { outcome: "pending", serverName: name };
       }
       await tx.member.create({ data: { userId, serverId: server.id, role: MemberRole.GUEST } });
-      return { outcome: "joined" as const, serverId: server.id };
+      return { outcome: "joined", serverId: server.id };
     });
+    if (outcome.outcome !== "pending") return outcome;
+    // The person can only wait: whoever can let them in is told
+    await announceWaiting(server.id);
+    return { ...outcome, ...(await byIdentity(userId)) };
   } catch (error) {
     // Two presses that overlap (two tabs, a replayed request) both pass the checks above; the unique index on the
     // membership or on the request lets one win. The transaction of the other is rolled back, its use with it.
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const joined = await prisma.member.findFirst({ where: { userId, serverId: server.id }, select: { id: true } });
-      return joined ? { outcome: "member", serverId: server.id } : { outcome: "pending", serverName: name, ...byIdentity() };
+      return joined ? { outcome: "member", serverId: server.id } : { outcome: "pending", serverName: name, ...(await byIdentity(userId)) };
     }
     throw error;
   }
@@ -221,7 +232,9 @@ export async function decideJoinRequest(
       where: { id: request.id, status: "PENDING" },
       data: { status: "REFUSED", decidedById, decidedAt: new Date() },
     });
-    return changed.count === 0 ? null : { status: "refused" };
+    if (changed.count === 0) return null;
+    await announceWaiting(serverId);
+    return { status: "refused" };
   }
   if (await getBan(userId, serverId)) return { status: "banned" };
   try {
@@ -231,11 +244,14 @@ export async function decideJoinRequest(
       await tx.member.create({ data: { userId, serverId, role: MemberRole.GUEST } });
       return true;
     });
-    return accepted ? { status: "accepted" } : null;
+    if (!accepted) return null;
+    await announceWaiting(serverId);
+    return { status: "accepted" };
   } catch (error) {
     // The person is a member already: the request is removed all the same, and the answer is the same
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       await prisma.joinRequest.deleteMany({ where: { id: request.id } });
+      await announceWaiting(serverId);
       return { status: "accepted" };
     }
     throw error;

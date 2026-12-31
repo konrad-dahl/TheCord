@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, isServerMember } from "@/lib/auth";
 import { canCreateChannel, canEditServer, canPost, canRenameChannel, getServerMember, isServerOwner } from "@/lib/rbac";
 
+vi.mock("@/lib/stored-limits", async () => (await import("./no-stored-limits")).noStoredLimits());
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -20,6 +21,7 @@ vi.mock("@/lib/prisma", () => ({
     ban: { findUnique: vi.fn(async () => null) },
     userBlock: { findMany: vi.fn(async () => []) },
     report: { count: vi.fn(async () => 0) },
+    joinRequest: { groupBy: vi.fn(async () => []), count: vi.fn(async () => 0) },
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
   },

@@ -8,6 +8,7 @@ import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import { ServerIcon, ServerNameText } from "@/components/chat/SealedNames";
 import ServerRail from "@/components/chat/ServerRail";
 import ServerMenu from "@/components/chat/ServerMenu";
+import WaitingLink from "@/components/server/WaitingLink";
 import { Panel, PanelTrack } from "@/components/chat/Panels";
 import GroupPeople, { GroupPeopleProvider } from "@/components/chat/GroupPeople";
 import MembersList from "@/components/chat/MembersList";
@@ -105,7 +106,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
   }
   if (data.kind !== "ok") notFound();
 
-  const { server, member, channels, rail: railServers, moderates, openReports, invite, timeouts } = data;
+  const { server, member, channels, rail: railServers, moderates, openReports, waiting, invite, timeouts } = data;
   const serverNameSealed = data.server.nameSealed;
   // With the encryption switch off there are no messages: the workspace is drawn with nothing to feed the chat, and says so
   const encrypted = e2eeEnabled();
@@ -162,6 +163,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
           )}
         </div>
       </ServerMenu>
+      <WaitingLink serverId={serverId} waiting={waiting} />
     </div>
   );
 
@@ -177,6 +179,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
     initialMembers: data.members.map((m) => m.user),
     initialRoles: Object.fromEntries(data.members.map((m) => [m.userId, m.role])),
     initialUnread: data.unread,
+    initialWaiting: Object.fromEntries(railServers.flatMap((s) => (s.waiting === undefined ? [] : [[s.id, s.waiting]]))),
     initialNotifications: data.notifications,
     initialTimeout: data.ownTimeout,
     initialMessageId: data.linkedMessageId,

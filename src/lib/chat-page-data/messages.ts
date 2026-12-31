@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { findConversationFor, listConversations, mayMessage, otherParticipantId } from "@/lib/direct";
 import { blockedIdsOf } from "@/lib/blocks";
+import { waitingCounts } from "@/lib/join-waiting";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { toRailEntry } from "./out";
 import type { MessagesPage, MessagesPageOk, RailEntry } from "./types";
@@ -26,20 +27,23 @@ export async function loadMessagesPage(user: User, conversationId?: string | nul
     active = { id: conversation.id, other: other ? toPublicUser(other) : null, canSend };
   }
 
-  const [conversations, blockedIds] = await Promise.all([listConversations(user.id), blockedIdsOf(user.id)]);
+  const [conversations, blockedIds, waitingToJoin] = await Promise.all([listConversations(user.id), blockedIdsOf(user.id), prisma.joinRequest.count({ where: { userId: user.id } })]);
 
   // The person's servers for the phone's rail. The messages do not depend on it.
   const rail: RailEntry[] = await prisma.member
     .findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "asc" }, // the order the person joined in, as on a server's page
-      select: { serverId: true, server: { select: { name: true, nameSealed: true, iconId: true } } },
+      select: { serverId: true, role: true, server: { select: { name: true, nameSealed: true, iconId: true } } },
     })
-    .then((memberships) => memberships.map(toRailEntry))
+    .then(async (memberships) => {
+      const waiting = await waitingCounts(memberships);
+      return memberships.map((m) => toRailEntry(m, waiting));
+    })
     .catch((error) => {
       console.error("The servers of the rail:", error);
       return [];
     });
 
-  return { kind: "ok", encrypted: e2eeEnabled(), viewer: toPublicUser(user), conversations, active, blockedIds, rail, now: new Date().toISOString() };
+  return { kind: "ok", encrypted: e2eeEnabled(), viewer: toPublicUser(user), conversations, waitingToJoin, active, blockedIds, rail, now: new Date().toISOString() };
 }

@@ -12,6 +12,8 @@ import { publishToUsers } from "@/lib/realtime/direct";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { uuidSchema } from "@/lib/e2ee-server/schemas";
 import { qualifying, restartGroup } from "@/lib/e2ee-server/removal";
+import { MODERATION_RATE } from "@/lib/limits";
+import { storedRateRefusal } from "@/lib/stored-limits";
 
 const restartSchema = z.strictObject({
   acknowledged: z.literal(true, { error: "Confirm that you understood what a restart loses" }),
@@ -35,6 +37,8 @@ export const POST = guardMutation(withStorableParams(async function POST(request
     const { user, refusal } = await getAcceptedUser(request.headers);
     if (refusal) return refusal;
     if (!user) return NextResponse.json({ error: "Unauthorized: No valid session" }, { status: 401 });
+    const tooMany = await storedRateRefusal("moderation", user.id, MODERATION_RATE);
+    if (tooMany) return tooMany;
     const off = e2eeOff();
     if (off) return off;
     const stale = await requireFreshProof(user, request.headers);

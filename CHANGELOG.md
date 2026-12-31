@@ -8,6 +8,8 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Security
 
+- One person can store at most 256 MB of encrypted messages and group changes in a day, and nothing new is taken while the database is at 5 GB or the disk has less than 5 GB free. The floor for uploaded files is raised from 2 GB to the same. Removing somebody from a group works all the same. A message that is refused for this says why in the list, and its text is kept.
+- A report about the owner of a server also reaches the person who runs TheCord, who gets a mail that one waits, with no names in it. Before, a report about a server's only owner was read by nobody.
 - The privacy policy says that the names of a server and its channels are encrypted by the owner's device, and that until then the server can read them. Before, it said that they never were. It also says when a file that was uploaded and never sent is removed.
 - Signing in from an invite no longer hands the invite link to the sign-in service. The part after the `#` waits in your own tab and is put back when you return.
 - The server can no longer store a readable message or file. The routes, the screens and the server-side search that did are gone from the code, and with them the switch and the deletion an owner made by hand for a server with older messages. Those messages were deleted by 25 December 2026, and the last backup that holds any runs out on 8 January 2027 ([the record](docs/security/legacy-purge.md)).
@@ -57,6 +59,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- Somebody who opens the chat from a link and sets up their second step on the way has an hour for it. After ten minutes the last step was refused.
 - A direct message that a block refused is dropped by the device that wrote it, as the screen said. Before, it waited there: the conversation could not be read any more, and the message went out if the block was taken away.
 - A direct conversation can be read again after the two people stopped sharing a server. The page said it could be, and showed nothing but grey lines.
 - Whoever opens an invite to a server sees the server's name again. The name is encrypted, and the link had not been carrying the key to it, so the page showed a row of letters and digits: the server's internal id. The key is now in the link, after the `#`, which a browser never sends. The first link of a new server gets it by itself, and a link without one says "Encrypted server"; where you copy it the page tells you when that is so. The name is there too when you open the link again while you wait to be let in.
@@ -104,6 +107,9 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Changed
 
+- TheCord is open to everyone. The README, the start page and the privacy policy say so, and the sign-up for the opening message takes no new addresses. The start page says that you accept the terms after you have signed in, which is how it works.
+- Owners and moderators see how many people wait to be let into a server, on the server list and on the server's page, and get to them with one press. The number follows by itself.
+- Whoever was invited reads that an owner or a moderator lets them in, sets up their encryption with one press meanwhile, and is told when only the yes is left. The page then opens the server by itself. The texts that promised to let anybody with the link straight in are corrected.
 - There is one set of legal texts, written out in full in `src/i18n/legal`, and the pages always show it, also in search results and link previews, whose descriptions still came from the texts of the unencrypted service. The older texts are gone, and with them the second version number of the terms: the version a person accepts is 2026-12-29, as before on an encrypted installation, so nobody is asked again there.
 - A link to TheCord shows a picture of the chat and says that it is end-to-end encrypted, in the language of the page, wherever the link is shared.
 - The start page and the About page say that messages and files are end-to-end encrypted, and link to what that covers.

@@ -28,6 +28,7 @@ import VoicePanel from "./VoicePanel";
 import VoiceDock from "./VoiceDock";
 import Link from "next/link";
 import { compareMessages, withoutMembership } from "@/lib/realtime/merge";
+import { useWaiting } from "@/components/server/useWaiting";
 import { pathTo } from "@/site/routes";
 
 export interface ServerWorkspaceProps {
@@ -51,6 +52,8 @@ export interface ServerWorkspaceProps {
   initialRoles?: Record<string, MemberRole>;
   /** What is unread in each channel when the page was made. */
   initialUnread: UnreadMap;
+  /** How many people wait to be let into each server where this person may let them in; the way to the drawer carries a dot while somebody does. */
+  initialWaiting?: Readonly<Record<string, number>>;
   /** The person's own notification settings for this server when the page was made; the menus change them. */
   initialNotifications?: ServerSettings;
   /** The time-out the person is under when the page was made (when it ends and why), or null. The stream and the post routes keep it current. */
@@ -110,6 +113,9 @@ const STALE_HOLD_MS = 700;
 /** How many channels are kept for the next visit. */
 const SNAPSHOT_CHANNELS = 6;
 
+/** For a person who may let nobody in. */
+const NOBODY_WAITS: Readonly<Record<string, number>> = {};
+
 /** The notification settings of a person who never chose any: every channel follows all messages. */
 const NO_SETTINGS: ServerSettings = { server: null, channels: {} };
 
@@ -139,6 +145,7 @@ export default function ServerWorkspace({
   initialMembers,
   initialRoles = {},
   initialUnread,
+  initialWaiting = NOBODY_WAITS,
   initialNotifications = NO_SETTINGS,
   initialTimeout = null,
   initialMessageId = null,
@@ -148,6 +155,8 @@ export default function ServerWorkspace({
   const router = useRouter();
   const { lang, t } = useI18n();
   const panels = usePanels();
+  // The count itself is in the drawer, on the server it is about
+  const somebodyWaits = Object.values(useWaiting(initialWaiting)).some((n) => n > 0);
 
   // A tap on a channel shows it at once: the page for its address is made by the server and takes a moment, and the channel's
   // messages are fetched in the meantime. `pending` is that channel until the address catches up (or the page for another address
@@ -843,14 +852,14 @@ export default function ServerWorkspace({
           )}
           {/* The bar over the messages: on a phone it holds the way to the drawer and to the members */}
           <div className={`chat-channel-bar${active ? "" : " is-bare"}`}>
-            <button type="button" className="btn btn-ghost btn-icon chat-bar-button chat-bar-menu" aria-label={t.panels.openChannels} onClick={() => panels.show("drawer")}>
+            <button type="button" className="btn btn-ghost btn-icon chat-bar-button chat-bar-menu" aria-label={somebodyWaits ? t.panels.openChannelsWaiting : t.panels.openChannels} onClick={() => panels.show("drawer")}>
               <Icon name="menu" size={22} />
               {mentionsElsewhere > 0 ? (
                 <span className="mention-badge chat-bar-badge" aria-hidden="true">
                   {mentionsElsewhere > 99 ? "99+" : mentionsElsewhere}
                 </span>
               ) : (
-                unreadElsewhere && <span className="unread-dot chat-bar-dot" aria-hidden="true" />
+                (unreadElsewhere || somebodyWaits) && <span className="unread-dot chat-bar-dot" aria-hidden="true" />
               )}
             </button>
             {active && (

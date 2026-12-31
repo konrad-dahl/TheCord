@@ -1,6 +1,6 @@
 # TheCord
 
-**Private group chat that you can check for yourself.** What you write and the files you send are locked on your device before they leave it, and our server cannot open them. TheCord is in closed testing, and [what is not finished yet](#what-we-tell-you-up-front) is written out below.
+**Private group chat that you can check for yourself.** What you write and the files you send are locked on your device before they leave it, and our server cannot open them. TheCord is open to everyone, and [what is not finished yet](#what-we-tell-you-up-front) is written out below.
 
 [Visit TheCord](https://thecord.konradsystems.se/en) · [How the chat's code is checked](https://thecord.konradsystems.se/en/code-check) · [Security design](docs/security/README.md) · [Privacy policy](https://thecord.konradsystems.se/en/privacy)
 
@@ -89,7 +89,7 @@ The chat shows its fingerprint under "Signed build": `sha384-M9fklluSFmYzUybVGMf
 [![Deploy](https://github.com/konrad-dahl/TheCord/actions/workflows/deploy.yml/badge.svg)](https://github.com/konrad-dahl/TheCord/actions/workflows/deploy.yml)
 [![License: PolyForm Shield 1.0.0](https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-e0a106.svg)](LICENSE)
 
-TheCord is in closed testing. Leave your address on [the site](https://thecord.konradsystems.se/en) and you get one message when it opens.
+TheCord is open to everyone. Sign in on [the site](https://thecord.konradsystems.se/en) with a Google account, then start a server or join one with an invite.
 
 Questions, or a group you would like to bring: [contact@konradsystems.se](mailto:contact@konradsystems.se). Found a security problem? [SECURITY.md](SECURITY.md) says how to report it privately. Want to contribute? Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 

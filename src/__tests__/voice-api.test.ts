@@ -14,6 +14,7 @@ const { db, session } = await vi.hoisted(async () => {
   return { db: createFakeVoiceDb(), session: { userId: null as string | null } };
 });
 
+vi.mock("@/lib/stored-limits", async () => (await import("./no-stored-limits")).noStoredLimits());
 vi.mock("@/lib/prisma", () => ({ prisma: db.prisma }));
 vi.mock("@/lib/auth", () => ({
   getAcceptedUser: async () => ({ user: db.users.find((u) => u.id === session.userId) ?? null, refusal: null }),

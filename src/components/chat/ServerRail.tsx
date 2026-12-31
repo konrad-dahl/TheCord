@@ -7,6 +7,7 @@ import Avatar from "@/components/Avatar";
 import { usePanels } from "@/components/chat/Panels";
 import { useServerName, useSealedServerNames } from "@/components/chat/SealedNames";
 import { useI18n } from "@/i18n/I18nProvider";
+import { useWaiting } from "@/components/server/useWaiting";
 import { requestDrawerOnArrival } from "@/lib/panels";
 import { pathTo } from "@/site/routes";
 
@@ -18,6 +19,8 @@ export interface RailServer {
   nameSealed?: string | null;
   /** The server's icon, or null/absent for the first letter of its name. */
   iconId?: string | null;
+  /** How many people wait to be let in, where this person may let them in. */
+  waiting?: number;
 }
 
 /**
@@ -43,6 +46,7 @@ export default function ServerRail({
   const { show } = usePanels();
   const openName = useServerName("", true);
   const nameOf = useSealedServerNames(servers);
+  const waiting = useWaiting(Object.fromEntries(servers.flatMap((s) => (s.waiting === undefined ? [] : [[s.id, s.waiting]]))));
 
   // A plain tap on a tile: another page opens on its drawer; the page that is open just shows its drawer. A tap with a
   // modifier key opens a new tab, which starts on its own.
@@ -99,6 +103,14 @@ export default function ServerRail({
               >
                 <Avatar className="rail-icon" name={shown.locked ? "" : server.name} locked={shown.locked} pictureId={server.iconId ?? null} />
                 <span className="sr-only">{server.name}</span>
+                {waiting[server.id] > 0 && (
+                  <>
+                    <span className="mention-badge rail-badge" aria-hidden="true">
+                      {waiting[server.id] > 99 ? "99+" : waiting[server.id]}
+                    </span>
+                    <span className="sr-only">, {t.servers.waiting(waiting[server.id])}</span>
+                  </>
+                )}
               </Link>
             </li>
           );

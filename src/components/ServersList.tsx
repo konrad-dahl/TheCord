@@ -10,6 +10,8 @@ import Avatar from "@/components/Avatar";
 import JoinInvite from "@/components/JoinInvite";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useSealedServerNames } from "@/components/chat/SealedNames";
+import { WaitingCount } from "@/components/server/WaitingLink";
+import { useWaiting } from "@/components/server/useWaiting";
 import { pathTo } from "@/site/routes";
 import { ENCRYPTED_ONLY } from "@/lib/encrypted-only";
 import { noteMadeHere } from "@/lib/made-here";
@@ -32,6 +34,7 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
   const [servers, setServers] = useState<ServerSummary[]>(initialServers);
   // A server on end-to-end encryption has no plain name: the name its device opens, or the placeholder and a lock until it does
   const nameOf = useSealedServerNames(servers);
+  const waiting = useWaiting(Object.fromEntries(servers.flatMap((s) => (s.waiting === undefined ? [] : [[s.id, s.waiting]]))));
   const [dialog, setDialog] = useState<"create" | "join" | null>(null);
   const [createName, setCreateName] = useState("");
   const [createRestricted, setCreateRestricted] = useState(false);
@@ -207,6 +210,7 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                       )}
                     </p>
                     <p className="server-row-last server-row-last-empty">{ENCRYPTED_ONLY || server.encrypted ? t.servers.encryptedMessages : t.servers.noMessages}</p>
+                    <WaitingCount serverId={server.id} waiting={waiting[server.id] ?? 0} />
                   </div>
                   <Link href={pathTo(lang, "server", { id: server.id })} className="btn btn-sm server-row-open">
                     {t.servers.open}

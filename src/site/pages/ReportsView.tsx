@@ -43,13 +43,22 @@ export default function ReportsView({ lang, data }: { lang: Lang; data: ReportsO
     <li key={report.id} className="report-item">
       <p className="report-head">
         <span className="report-reason">{s.reasons[report.reason] ?? report.reason}</span>
-        <span className="report-kind">{report.kind === "message" ? s.reportedMessage : s.reportedPersonKind}</span>
+        <span className="report-kind">{report.kind === "message" ? s.reportedMessage : report.ownerOfServerId ? s.reportedOwnerKind : s.reportedPersonKind}</span>
       </p>
       <dl className="audit-fields">
         <div>
           <dt>{s.reportedPerson}</dt>
           <dd>{nameOf(report.target?.name ?? null)}</dd>
         </div>
+        {report.ownerOfServerId && (
+          // The site's owner is not in the server and may not see its name: the id is what the report holds
+          <div>
+            <dt>{s.reportedServerId}</dt>
+            <dd>
+              <code>{report.ownerOfServerId}</code>
+            </dd>
+          </div>
+        )}
         <div>
           <dt>{s.reportedBy}</dt>
           <dd>{nameOf(report.reporter)}</dd>

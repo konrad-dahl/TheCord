@@ -6,6 +6,7 @@ import { roleCanModerate } from "@/lib/moderation";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { sealedOnWire } from "@/lib/sealed-names";
 import { blockedIdsOf } from "@/lib/blocks";
+import { waitingCounts } from "@/lib/join-waiting";
 import { openReportCount } from "@/lib/reports";
 import { liveInvitesInclude, pickLiveInvite } from "@/lib/invites";
 import { PUBLIC_USER_SELECT, toPublicMember, toPublicUser } from "@/lib/public-user";
@@ -83,7 +84,7 @@ export async function loadServerPage(user: User, params: ServerPageParams): Prom
   const memberships = await prisma.member.findMany({
     where: { userId: user.id },
     orderBy: { createdAt: "asc" }, // the rail keeps the order the person joined in, so its tiles stay where they are
-    select: { serverId: true, notifications: settingsSelect, server: { select: { name: true, nameSealed: true, iconId: true } } },
+    select: { serverId: true, role: true, notifications: settingsSelect, server: { select: { name: true, nameSealed: true, iconId: true } } },
   });
   // What is unread is counted on the person's device from the messages it has opened (the server holds ciphertext it cannot count), so
   // the page starts with nothing unread and the workspace fills it in once the device is ready
@@ -96,8 +97,11 @@ export async function loadServerPage(user: User, params: ServerPageParams): Prom
   const readable = new Set(channels.map((c) => c.id));
   const notifications = toServerSettings((ownMembership?.notifications ?? []).filter((row) => row.channelId === null || readable.has(row.channelId)));
 
+  // How many people wait to be let in, where this person may let them in
+  const waiting = await waitingCounts(memberships);
+
   // The person's servers for the phone's rail
-  const rail: RailEntry[] = memberships.map(toRailEntry);
+  const rail: RailEntry[] = memberships.map((m) => toRailEntry(m, waiting));
 
   // Only an owner or a moderator sees the invite link, the moderation log and who is timed out
   const showInvite = await canGenerateInvite(user.id, serverId);
@@ -142,6 +146,7 @@ export async function loadServerPage(user: User, params: ServerPageParams): Prom
       : null,
     moderates,
     openReports,
+    waiting: moderates ? (waiting[serverId] ?? 0) : null,
     timeouts,
     ownTimeout: ownTimeout ? toTimeoutWire(ownTimeout) : null,
     blockedIds,

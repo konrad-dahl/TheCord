@@ -61,9 +61,21 @@ function post(body: unknown, headers: Record<string, string> = {}): Promise<Resp
 const good = { email: "Anna.Lind@Example.SE", lang: "sv", consent: true };
 
 beforeEach(() => {
+  vi.stubEnv("BETA_CLOSED", "true");
   rows.length = 0;
   counters.callerRows.length = 0;
   vi.clearAllMocks();
+});
+
+describe("while the beta is open", () => {
+  it.each(["", "false"])("takes no address and counts nobody (BETA_CLOSED=%j)", async (value) => {
+    vi.stubEnv("BETA_CLOSED", value);
+    const response = await post(good);
+    expect(response.status).toBe(410);
+    expect(await response.json()).toEqual({ error: "beta_open" });
+    expect(rows).toHaveLength(0);
+    expect(counters.callerRows).toHaveLength(0);
+  });
 });
 
 describe("a sign-up", () => {

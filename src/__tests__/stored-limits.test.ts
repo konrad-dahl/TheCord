@@ -54,6 +54,12 @@ describe("takeStoredRate", () => {
     await takeStoredRate("export", "alice", rule, T0 + 25 * 60 * 60_000);
     expect(counters.rows.map((r) => r.userId)).toEqual(["alice"]);
   });
+
+  it("removes a caller's old rows as well, when nobody signs up for the newsletter any more", async () => {
+    counters.callerRows.push({ userId: "caller:old", bucket: "waitlist", windowStart: T0, count: 1 });
+    await takeStoredRate("export", "alice", rule, T0 + 50 * 60 * 60_000);
+    expect(counters.callerRows).toEqual([]);
+  });
 });
 
 describe("a restart of the container", () => {

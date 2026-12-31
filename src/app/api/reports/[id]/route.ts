@@ -13,7 +13,7 @@ interface RouteContext {
 /**
  * PATCH /api/reports/[id]
  * Mark a report handled. Only the people who read it may: the owner and the moderators of its server, or for a report with
- * no server the site's owner, and never the reported person. Anyone else gets 404, the answer for a report that does not
+ * no server, or about the owner of its server, the site's owner, and never the reported person. Anyone else gets 404, the answer for a report that does not
  * exist. Marking it again changes nothing (the first time and person stay).
  */
 export const PATCH = guardMutation(withStorableParams(async function PATCH(_req: NextRequest, context: RouteContext) {

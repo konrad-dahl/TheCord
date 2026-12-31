@@ -8,6 +8,8 @@ import { cleanReason, outranks } from "@/lib/moderation";
 import { getBan, writeAudit } from "@/lib/moderation-db";
 import { readOptionalBody } from "@/lib/read-body";
 import { guardMutation } from "@/lib/same-origin";
+import { MODERATION_RATE } from "@/lib/limits";
+import { storedRateRefusal } from "@/lib/stored-limits";
 
 /**
  * DELETE /api/servers/[id]/bans/[userId]
@@ -29,6 +31,8 @@ export const DELETE = guardMutation(withStorableParams(async function DELETE(
     if (!user) {
       return NextResponse.json({ error: "Unauthorized: No valid session" }, { status: 401 });
     }
+    const tooMany = await storedRateRefusal("moderation", user.id, MODERATION_RATE);
+    if (tooMany) return tooMany;
 
     const actor = await getServerMember(user.id, serverId);
     const ban = actor ? await getBan(targetUserId, serverId) : null;

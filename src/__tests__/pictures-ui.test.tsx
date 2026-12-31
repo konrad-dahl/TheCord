@@ -24,7 +24,7 @@ import type { RealtimeChannel } from "@/lib/realtime/bus";
 
 const refresh = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh }) }));
-vi.mock("@/components/direct/DirectProvider", () => ({ useDirect: () => ({ enabled: true, unreadTotal: 0 }) }));
+vi.mock("@/components/direct/DirectProvider", () => ({ useDirect: () => ({ enabled: true, subscribe: () => () => undefined }) }));
 
 const alice = { id: "u-alice", name: "Alice", avatarId: "11111111-1111-4111-8111-111111111111" };
 const bob = { id: "u-bob", name: "Bob", avatarId: null };

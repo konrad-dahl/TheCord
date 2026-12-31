@@ -107,7 +107,7 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | GET | `/api/me/stream` | The caller's own stream, Server-Sent Events. |
 | GET | `/api/pictures/[id]` | The file of a profile picture or a server icon. |
 | POST | `/api/presence` | The browser says that one of the caller's tabs came to the front or went to the back, as the visibilitychange event fires. |
-| GET | `/api/reports` | A queue of reports: a server's (`serverId`) or, with none, the site's own, which holds the reports of direct messages and of people met outside a server. |
+| GET | `/api/reports` | A queue of reports: a server's (`serverId`) or, with none, the site's own, which holds the reports of direct messages and of people met outside a server and the reports about the owner of a server. |
 | POST | `/api/reports` | Report a person, `{ kind: "user", userId, serverId?, reason, note? }`, or a message of an encrypted direct conversation, `{ kind: "e2eeMessage", conversationId, evidence, reason, note? }`, with a reason from the short list and an optional line. |
 | PATCH | `/api/reports/[id]` | Mark a report handled. |
 | POST | `/api/servers` | Creates a new server with the authenticated user as owner, and its first channel, general. |

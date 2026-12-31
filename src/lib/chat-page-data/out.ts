@@ -20,6 +20,6 @@ export async function bannedOutcome(userId: string, serverId: string): Promise<B
 }
 
 /** One of the person's servers as the phone's rail shows it. A sealed name goes as `nameSealed`, with an empty `name`. */
-export function toRailEntry(m: { serverId: string; server: { name: string; nameSealed: Uint8Array | null; iconId: string | null } }): RailEntry {
-  return { id: m.serverId, name: shownName(m.server), ...(m.server.nameSealed && { nameSealed: sealedOnWire(m.server.nameSealed)! }), iconId: m.server.iconId };
+export function toRailEntry(m: { serverId: string; server: { name: string; nameSealed: Uint8Array | null; iconId: string | null } }, waiting: Readonly<Record<string, number>>): RailEntry {
+  return { id: m.serverId, name: shownName(m.server), ...(m.server.nameSealed && { nameSealed: sealedOnWire(m.server.nameSealed)! }), iconId: m.server.iconId, ...(m.serverId in waiting && { waiting: waiting[m.serverId] }) };
 }

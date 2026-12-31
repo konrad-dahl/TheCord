@@ -64,6 +64,7 @@ export default async function MessagesPage({ lang, params }: { lang: Lang; param
     viewer: data.viewer,
     initialConversations: data.conversations,
     initialNow: data.now,
+    waitingToJoin: data.waitingToJoin,
     active,
     rail: <ServerRail servers={data.rail} activeId={null} messagesActive />,
   };

@@ -10,8 +10,8 @@ What a person can do, and the rules they meet. How each works is in [architectur
 
 - **Sign-in** is Google through Clerk, followed by TheCord's own second step: an authenticator app (a QR code or a typed key, ten single-use backup codes, five wrong codes lock it for fifteen minutes) or a passkey. A person with none sets one up first. Downloading your data, deleting your data or the shared sign-in, handing over or deleting a server, replacing an invite, changing a role, banning, adding an authenticator app, and adding or removing a passkey ask again when the last proof is older than ten minutes, and refuse a session opened on someone's behalf. No text message is sent. The code is six boxes over one real field (paste and a phone's one-time-code suggestion work), and a backup code swaps them for a plain field.
 - **Terms.** Every account accepts the terms once and confirms it is at least 13, and again when the terms get a new version ([the gate](architecture.md#security-layers)). The screen has the two ticks, a sign-out, the data export and the two deletions, and accepting shows the page the person came for.
-- **Invites** are links that expire, can be limited to a number of people and can require an owner's or a moderator's approval ([how](architecture.md#invites)). The link opens a card with the server's name and a Join button (and the member count, where the name is not encrypted), and an invite can be pasted on the servers page instead.
-- **Closed beta.** While it is closed only listed testers get in, and everyone else can leave an address for one message when TheCord opens ([how](architecture.md#closed-beta)).
+- **Invites** are links that expire, can be limited to a number of people and can require an owner's or a moderator's approval, which with the encryption on every one does ([how](architecture.md#invites)). They see how many wait on the server list and on the server's page, and whoever waits is led to setting up their encryption meanwhile. The link opens a card with the server's name and a Join button (and the member count, where the name is not encrypted), and an invite can be pasted on the servers page instead.
+- **Closed beta.** `BETA_CLOSED` closes TheCord to new people. While it is on only listed testers get in, and everyone else can leave an address for one message when TheCord opens ([how](architecture.md#closed-beta)).
 
 **Servers and channels.**
 
@@ -39,7 +39,7 @@ What a person can do, and the rules they meet. How each works is in [architectur
 
 - **Member management.** The owner promotes and demotes; owners and moderators remove, time out (a minute up to a week) and ban on one ladder, each with its entry in the moderation log, which they read in the server's settings beside the ban list.
 - **Leaving and handing over.** A guest or a moderator leaves from the server's header. The owner hands the server to another member first. An account that owns a server with other members is not deleted until each is handed over or deleted.
-- **Blocking and reports.** Block a person from a message, their row or a conversation; take it back there or in Settings. Report a person with one of six reasons and a line of up to 300 characters; a single message has no report button. A server's owner and moderators handle its reports on a page of their own.
+- **Blocking and reports.** Block a person from a message, their row or a conversation; take it back there or in Settings. Report a person with one of six reasons and a line of up to 300 characters; a single message has no report button. A server's owner and moderators handle its reports on a page of their own, and a report about the owner also reaches the person who runs the site.
 - **Try the rules yourself.** The "Show blocked actions" switch shows the buttons your role lacks, and the server refuses them.
 
 **Around it.**
@@ -106,7 +106,7 @@ The settings the app reads from its environment, and when each one is needed. Th
 | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | voice | The key pair of the media server. The app signs the tokens people join a room with, its own calls to the server and checks the server's webhook with the secret. |
 | `LIVEKIT_API_URL` | voice, optional | Where the app calls the media server's API when that is not the public address (`http://livekit:7880` on the same Docker network). Defaults to `LIVEKIT_URL` with `ws` turned into `http`. |
 | `UPLOADS_DIR` | production | The folder the uploaded files are written to: `/data/uploads` in the container, a volume on the host. Without it (development, the tests) a folder under the system's temporary directory is used, and a production process says in its log that the files will be lost on a restart. A reverse proxy in front has to let a 25 MB request body through. |
-| `SITE_OWNER_CLERK_IDS` | reports of direct messages | One Clerk user id (`user_…`), or several separated by commas, of the people who run the site and read the [reports no server's moderators can](architecture.md#roles-and-permissions-rbac). Without it nobody does. |
+| `SITE_OWNER_CLERK_IDS` | reports of direct messages and of the owners of servers | One Clerk user id (`user_…`), or several separated by commas, of the people who run the site and read the [reports no server's moderators can](architecture.md#roles-and-permissions-rbac). Without it nobody does. |
 | `AUTH_DEMO_IN_PRODUCTION` | demo in production | Of no use any more: a production build holds no demo login (the cookie resolver, the `/demo` routes and the switcher are cut out of it), so a production process has no demo users whatever it is told. The kit still refuses `AUTH_MODE=demo` in production without it. |
 
 ### Changing the application key
@@ -146,6 +146,7 @@ One person cannot flood the app. Every number is a named constant in `src/lib/li
 | Profile pictures set | 10 per hour per person, in the database | `AVATAR_RATE` |
 | Exports of the person's data | 5 per hour per person, in the database | `EXPORT_RATE` |
 | Presses of an invite's join button (a wrong token counts) | 10 per 10 minutes per person, in the database | `JOIN_RATE` |
+| What an owner or a moderator does that stays in the log: a new invite, a time-out and its end, a role, a ban lifted, a transfer, a restart of the encryption, all together | 120 an hour per person, in the database | `MODERATION_RATE` |
 | Previews of an invite | 30 per minute per person, in memory | `PREVIEW_RATE` |
 
 The encrypted groups have their own numbers, in `src/lib/e2ee-server/limits.ts`. These are the ones that stop a person wearing a group out, beside [who may commit](architecture.md#private-channels-as-groups):
@@ -154,6 +155,7 @@ The encrypted groups have their own numbers, in `src/lib/e2ee-server/limits.ts`.
 | --- | --- | --- |
 | Live devices of one person (more from before are kept) | 5 | `MAX_LIVE_DEVICES` |
 | Devices one person registers | 5 per 24 hours, in memory | `DEVICE_REGISTRATION_RATE` |
+| Entries one person adds to their key log | 50 per 24 hours, in the database | `KEY_LOG_DAY_RATE` |
 | Devices in one group | 250; a second or later device of a person only while a seat stays for everyone who has none | `MAX_GROUP_DEVICES` |
 
 A person who types and reacts at a normal pace reaches none of them. A stream the server closes for a newer one is sent one last event, `stream.superseded`, first. The tab that held it keeps the messages it shows, makes no new stream and fetches nothing on a timer, so six tabs open to one server do not take streams from each other in turn. It connects again, and fetches the page, when the tab is shown (`visibilitychange`) or the person acts in it (opens a channel or jumps to a message); that then closes the oldest of the others once, and they wait the same way. The two caps are checked under a lock on the row they count against (the person's, the server's), so two creates at once cannot both pass.
@@ -167,9 +169,19 @@ Every number is a named constant in `src/lib/attachments.ts`. The totals are sum
 | `MAX_FILE_BYTES` | 25 MB | One file. |
 | `MAX_BYTES_PER_USER` | 250 MB | All the files one person has uploaded, sent or waiting, in channels and conversations together. At the budget the upload is answered 413 with `{ "error": "..." }`. |
 | `MAX_BYTES_PER_SERVER` | 5 GB | All the files in the channels of one server, whoever uploaded them. At the budget the upload is answered 413 with `{ "error": "..." }`. A file in a conversation belongs to no server and counts only against its uploader. |
-| `MIN_FREE_DISK_BYTES` | 2 GB | The free space the disk under `UPLOADS_DIR` must keep. Below it every upload is answered 507 with `{ "error": "..." }` before a byte of the body is read; messages, reading and everything else go on working. If the disk cannot be asked, the upload goes on and the log says so. |
+| `MIN_FREE_DISK_BYTES` | 5 GB | The free space the disk under `UPLOADS_DIR` must keep. Below it every upload is answered 507 with `{ "error": "..." }` before a byte of the body is read, and so are encrypted messages, blobs and commits that add devices. Reading, removals and everything else go on working. If the disk cannot be asked, the write goes on and the log says so. |
 
-Why these numbers. The service is designed for 100 members in a server. A server's 5 GB is 50 MB a member on average: about fifteen phone photographs each, or two files of the largest size, which is generous for a chat and still leaves the whole server at a size one volume can hold. A person's 250 MB is ten files of the largest size; it is five times the server's per-member average, so a person who shares a lot is not stopped while the server still has room, and it is far enough below the server's budget that no one person fills a server (it would take 20 people at their limit). The person's budget also covers direct messages, which no server budget sees. The floor of 2 GB is eighty files of the largest size, and keeps the host's disk from being filled to the last byte by uploads, which would take the database and the logs with it. The numbers are for one container on one volume; a separate volume for the files would take its own floor, and is not part of this.
+Why these numbers. The service is designed for 100 members in a server. A server's 5 GB is 50 MB a member on average: about fifteen phone photographs each, or two files of the largest size, which is generous for a chat and still leaves the whole server at a size one volume can hold. A person's 250 MB is ten files of the largest size; it is five times the server's per-member average, so a person who shares a lot is not stopped while the server still has room, and it is far enough below the server's budget that no one person fills a server (it would take 20 people at their limit). The person's budget also covers direct messages, which no server budget sees. The floor of 5 GB is two hundred files of the largest size, and keeps the host's disk, which the database, the logs and other sites share, from being filled to the last byte. The numbers are for one container on one volume; a separate volume for the files would take its own floor, and is not part of this.
+
+The encrypted store has limits of its own, in `src/lib/e2ee-server/limits.ts` ([what happens at each](architecture.md#when-there-is-no-room)):
+
+| Constant | Value | What it limits |
+| -------- | ----- | -------------- |
+| `STORED_BYTES_PER_DAY` | 256 MB | What one person stores in commits, welcomes, messages and key packages over the last 24 hours, by the hour. |
+| `REMOVAL_BYTES_PER_DAY` | 64 MB | The same for commits that add nobody, counted apart. |
+| `MAX_DATABASE_BYTES` | 5 GB | The size of the whole database (`pg_database_size`, asked at most once a minute) at which messages, blobs and commits that add devices are refused. |
+
+Why these. A welcome carries the whole tree of the group and is stored once for each device it adds, so letting people in is the dearest thing anybody does in earnest. Filling a group to its 250 devices, one device to a commit, stored 85 MB when it was measured (39 MB of commits, 46 MB of welcomes), and 55 MB with ten devices to a commit. A welcome grows to 667 KB when every member's keys have been renewed, which would make the first about 125 MB. So an owner can fill the largest server, restart it and fill it again in one day. A removal measured 302 KB in that group, so 64 MB is more than two hundred of them. The size of a PostgreSQL database does not shrink when rows are deleted: a deleted row's room is used again, but a database that has reached the ceiling stays there until it is vacuumed in full (`VACUUM FULL`) or the ceiling is raised.
 
 ## Project structure
 

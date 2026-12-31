@@ -21,7 +21,7 @@ vi.mock("@/lib/direct", () => ({
   otherParticipantId: () => null,
 }));
 vi.mock("@/lib/blocks", () => ({ blockedIdsOf: async () => [] }));
-vi.mock("@/lib/prisma", () => ({ prisma: { member: { findMany: async () => [] }, user: { findUnique: async () => null } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { member: { findMany: async () => [] }, user: { findUnique: async () => null }, joinRequest: { count: async () => 0 } } }));
 
 /** Every element type in a tree of elements, depth first. */
 function types(node: ReactNode, found: unknown[] = []): unknown[] {

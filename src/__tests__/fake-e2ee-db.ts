@@ -36,6 +36,7 @@ function matches(row: Row, where: Row | undefined): boolean {
         if (op === "gte") return order(have, value) >= 0;
         if (op === "lt") return order(have, value) < 0;
         if (op === "lte") return order(have, value) <= 0;
+        if (op === "startsWith") return String(have).startsWith(value as string);
         if (op === "not") return !same(have, value);
         if (op === "equals") return same(have, value);
         throw new Error(`the fake database does not know the filter ${op}`);
@@ -205,6 +206,9 @@ export function createFakeE2eeDb() {
     pushSubscription: table({ unique: [["id"], ["endpoint"]], defaults: () => ({ id: randomUUID(), language: "en", createdAt: now() }) }),
     notificationSetting: table({ unique: [["id"], ["memberId", "channelId"]], defaults: () => ({ id: randomUUID() }) }),
     e2eeSelfGroup: table({ unique: [["userId"], ["groupId"]], defaults: () => ({ createdAt: now() }) }),
+    // The stored limits, which the raw statements below write
+    rateCounter: table({ unique: [["userId", "bucket"]], defaults: () => ({}) }),
+    callerRateCounter: table({ unique: [["callerKey", "bucket"]], defaults: () => ({}) }),
     // The moderation log, which the owner's restart of a group writes to
     auditEntry: table({ unique: [["id"]], defaults: () => ({ id: randomUUID(), createdAt: now() }) }),
   };
@@ -225,8 +229,27 @@ export function createFakeE2eeDb() {
 
   // Transactions run one after another, which is what the row lock the compare-and-swap takes comes to in the real database
   let queue: Promise<unknown> = Promise.resolve();
+  /** What `SELECT pg_database_size` answers; a test sets it. */
+  const size = { bytes: 0 };
   const prisma = {
     ...tables,
+    /** The three raw statements of the limits: the size of the database, a call counted in a window, and bytes counted in an hour. */
+    async $queryRaw(strings: TemplateStringsArray, ...values: unknown[]): Promise<Row[]> {
+      const sql = strings.join("?");
+      if (sql.includes("pg_database_size")) return [{ size: BigInt(size.bytes) }];
+      // The queue's look for reports about the owner of a server: none here (reports-api.test.ts has those)
+      if (sql.includes('FROM "Report"')) return [];
+      if (!sql.includes('INSERT INTO "RateCounter"')) throw new Error("the fake database does not know this statement");
+      const [userId, bucket, opened, last] = values as [string, string, bigint, bigint | number];
+      const row = tables.rateCounter.rows.find((r) => r.userId === userId && r.bucket === bucket);
+      const hourly = sql.includes("EXCLUDED");
+      const add = hourly ? Number(last) : 1;
+      if (!row) tables.rateCounter.rows.push({ userId, bucket, windowStart: opened, count: add });
+      else if (hourly ? row.windowStart === opened : row.windowStart > last) row.count += add;
+      else Object.assign(row, { windowStart: opened, count: add });
+      const now = tables.rateCounter.rows.find((r) => r.userId === userId && r.bucket === bucket)!;
+      return [{ windowStart: now.windowStart, count: now.count }];
+    },
     /** The same object is the transaction client; a throw puts every table back as it was. */
     $transaction<T>(fn: (tx: typeof prisma) => Promise<T>): Promise<T> {
       const run = queue.then(() => inTransaction(fn));
@@ -252,7 +275,7 @@ export function createFakeE2eeDb() {
   function dump(): string {
     const lines: string[] = [];
     for (const [name, t] of Object.entries(tables)) {
-      if (name === "member" || name === "passkey" || name === "conversation" || name === "channel" || name === "channelMember" || name === "notificationSetting" || name === "server" || name === "timeout" || name === "joinRequest") continue; // the existing table of server memberships, which is not part of this store
+      if (name === "member" || name === "passkey" || name === "conversation" || name === "channel" || name === "channelMember" || name === "notificationSetting" || name === "server" || name === "timeout" || name === "joinRequest" || name === "rateCounter" || name === "callerRateCounter") continue; // the existing table of server memberships, which is not part of this store
       for (const row of t.rows) {
         lines.push(Object.values(row).map((v) => (Buffer.isBuffer(v) ? v.toString("hex") : v instanceof Date ? v.toISOString() : String(v))).join("\t"));
       }
@@ -260,5 +283,5 @@ export function createFakeE2eeDb() {
     return lines.join("\n");
   }
 
-  return { prisma, tables, dump };
+  return { prisma, tables, dump, size };
 }

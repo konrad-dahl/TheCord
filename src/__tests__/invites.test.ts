@@ -30,6 +30,8 @@ import { POST as DECIDE } from "@/app/api/servers/[id]/join-requests/[userId]/ro
 import { PUT as APPROVAL } from "@/app/api/servers/[id]/join-approval/route";
 import { GET as GET_SERVER } from "@/app/api/servers/[id]/route";
 import { DELETE as KICK } from "@/app/api/servers/[id]/members/[memberId]/route";
+import { waitingCounts, waitingEvents } from "@/lib/join-waiting";
+import { subscribeUser } from "@/lib/realtime/direct";
 import { inviteSummary, inviteUsable, pickLiveInvite, DEFAULT_INVITE_EXPIRY, INVITE_EXPIRIES } from "@/lib/invites";
 
 const T0 = new Date("2026-12-15T12:00:00Z");
@@ -76,6 +78,14 @@ async function approval(userId: string, required: unknown) {
   as(userId);
   const res = await APPROVAL(new NextRequest(url, json("PUT", { required })), ctx({ id: "s1" }));
   return { status: res.status, body: await res.json() };
+}
+/** What each person's own stream is told while `work` runs. */
+async function told(userIds: string[], work: () => Promise<unknown>): Promise<Record<string, unknown[]>> {
+  const heard: Record<string, unknown[]> = Object.fromEntries(userIds.map((id) => [id, []]));
+  const stops = userIds.map((id) => subscribeUser(id, (event) => heard[id].push(event)));
+  await work();
+  for (const stop of stops) stop();
+  return heard;
 }
 const isMember = (userId: string, serverId = "s1") => db.state.members.some((m) => m.userId === userId && m.serverId === serverId);
 const uses = (token = TOKEN) => db.state.invites.find((i) => i.token === token)!.uses;
@@ -295,6 +305,53 @@ describe("what the card says before the button is pressed", () => {
   it("repeats nothing of the secret in any answer", async () => {
     const answers = [await preview(TOKEN, "eve"), await join(TOKEN, "eve"), await preview(TOKEN, "eve"), await replace("alice")];
     for (const answer of answers.slice(0, 3)) expect(JSON.stringify(answer.body)).not.toContain(TOKEN);
+  });
+});
+
+describe("telling those who can let people in that somebody waits", () => {
+  const everyone = ["alice", "carla", "bob", "eve", "fay"];
+  beforeEach(() => vi.stubEnv("E2EE_ENABLED", "true"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("tells the owner and the moderators the number, at each request and each decision, and nobody else", async () => {
+    let heard = await told(everyone, () => join(TOKEN, "eve"));
+    const event = (n: number) => ({ type: "join.waiting", serverId: "s1", waiting: n });
+    expect(heard).toEqual({ alice: [event(1)], carla: [event(1)], bob: [], eve: [], fay: [] });
+    heard = await told(everyone, () => join(TOKEN, "fay"));
+    expect(heard.alice).toEqual([event(2)]);
+    // Asking again adds nobody and tells nobody
+    expect((await told(everyone, () => join(TOKEN, "fay"))).alice).toEqual([]);
+
+    heard = await told(everyone, () => decide("carla", "eve", "refuse"));
+    expect([heard.alice, heard.carla, heard.eve]).toEqual([[event(1)], [event(1)], []]);
+    heard = await told(["alice"], () => decide("alice", "fay", "accept"));
+    expect(heard.alice).toEqual([event(0)]);
+  });
+
+  it("counts only for the servers where a person may let people in, and says the numbers of now to a stream that opens", async () => {
+    await join(TOKEN, "eve");
+    db.join("alice", "s2", "GUEST");
+    expect(await waitingCounts([{ serverId: "s1", role: "OWNER" }, { serverId: "s2", role: "GUEST" }])).toEqual({ s1: 1 });
+    expect(await waitingEvents("alice")).toEqual([{ type: "join.waiting", serverId: "s1", waiting: 1 }]);
+    expect(await waitingEvents("bob")).toEqual([]);
+    await decide("alice", "eve", "refuse");
+    expect(await waitingEvents("carla")).toEqual([{ type: "join.waiting", serverId: "s1", waiting: 0 }]);
+  });
+
+  it("answers the person who waits whether their encryption is set up, which a revoked device does not count for", async () => {
+    expect((await join(TOKEN, "eve")).body).toMatchObject({ outcome: "pending", encrypted: true, identity: false });
+    db.state.devices.push({ id: "d1", userId: "eve", revokedAt: new Date() });
+    expect((await preview(TOKEN)).body).toMatchObject({ state: "pending", identity: false });
+    db.state.devices.push({ id: "d2", userId: "eve", revokedAt: null });
+    expect((await preview(TOKEN)).body).toMatchObject({ state: "pending", encrypted: true, identity: true });
+  });
+
+  it("puts the person in the list all the same when nobody can be told", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(db.prisma.joinRequest.count).mockRejectedValueOnce(new Error("busy"));
+    expect((await join(TOKEN, "eve")).body.outcome).toBe("pending");
+    expect(db.state.requests).toHaveLength(1);
+    said.mockRestore();
   });
 });
 

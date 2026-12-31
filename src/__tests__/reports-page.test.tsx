@@ -21,6 +21,8 @@ vi.mock("@/lib/auth", () => ({ getAuthenticatedUser: vi.fn(), redirectToSignIn: 
 vi.mock("@/lib/rbac", () => ({ getServerMember: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    // No report about the owner of a server (reports-api.test.ts has those)
+    $queryRaw: vi.fn(async () => []),
     server: { findUnique: vi.fn(async () => ({ name: "Crew" })) },
     // A person who is out is asked for a ban to read why; none here, so the page says "no access" as it always did
     ban: { findUnique: vi.fn(async () => null) },

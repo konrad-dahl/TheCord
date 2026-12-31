@@ -15,6 +15,8 @@ export interface GroupView {
   held: boolean;
   /** How many people this person removed have a device in the group still: nothing is sent, and no call has this person's sound. */
   removing?: number;
+  /** A device of this person's own that they removed is in the group still: the same holds. */
+  dropping?: boolean;
   /** The server's list of members, as it was last read. */
   members: PublicUser[];
   /** The same people with the short form of each identity. */
@@ -55,20 +57,21 @@ export function oddOnes(view: Pick<GroupView, "people" | "members" | "viewerId">
 }
 
 /** Over the messages while the group and the server's list differ, or while nothing can be sent because of who is in the group. */
-export function GroupPeopleNote({ view, owner = false }: { view: Pick<GroupView, "people" | "held" | "removing" | "members" | "viewerId">; owner?: boolean }) {
+export function GroupPeopleNote({ view, owner = false }: { view: Pick<GroupView, "people" | "held" | "removing" | "dropping" | "members" | "viewerId">; owner?: boolean }) {
   const { t } = useI18n();
   const s = t.groupPeople;
   const odd = oddOnes(view);
   const removing = view.removing ?? 0;
-  if (odd.length === 0 && !view.held && !removing) return null;
+  if (odd.length === 0 && !view.held && !removing && !view.dropping) return null;
   const nameOf = (p: ShownPerson) => view.members.find((m) => m.id === p.userId)?.name;
   const unlisted = odd.filter((p) => !nameOf(p)).length;
   const names = (changed: boolean) => odd.filter((p) => nameOf(p) && (p.state === "changed") === changed).map(nameOf).join(", ");
   return (
     <div className="build-warning build-warning-grave" role="alert" data-group-differs>
-      <strong>{view.held || removing ? s.heldTitle : s.differsTitle}</strong>
+      <strong>{view.held || removing || view.dropping ? s.heldTitle : s.differsTitle}</strong>
       <ul>
         {removing > 0 && <li>{s.removing(removing)}</li>}
+        {view.dropping && <li>{s.dropping}</li>}
         {view.held && <li>{s.held}</li>}
         {unlisted > 0 && (
           <li>

@@ -50,11 +50,11 @@ export class ServerPeople {
   }
 
   /** Who is in the group, from this device's own tree. With `shorts`, each with the short form of their identity (slow the first time). */
-  async inside(serverId: string, options: { shorts?: boolean } = {}): Promise<{ people: ShownPerson[]; held: boolean; removing: number }> {
-    const { people, held, removing } = await this.engine.inside(await this.group(serverId));
+  async inside(serverId: string, options: { shorts?: boolean } = {}): Promise<{ people: ShownPerson[]; held: boolean; removing: number; dropping: boolean }> {
+    const { people, held, removing, dropping } = await this.engine.inside(await this.group(serverId));
     const shown: ShownPerson[] = [];
     for (const p of people) shown.push({ ...p, short: options.shorts && p.userId && p.key ? await this.engine.shortOf(p.userId, p.key) : null });
-    return { people: shown, held, removing };
+    return { people: shown, held, removing, dropping };
   }
 
   /**

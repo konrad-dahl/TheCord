@@ -519,6 +519,7 @@ function ConversationPane({
         } catch (error) {
           // The other person's key changed while the conversation was open: look again, which puts the warning in place of the composer
           if (errorName(error) === "KeyChangedError") setReopen((n) => n + 1);
+          if (errorName(error) === "UnverifiedDeviceError") throw new Error(t.direct.sealedHeld);
           throw error;
         } finally {
           sending.current--;
@@ -536,7 +537,7 @@ function ConversationPane({
       },
       remove: (messageId) => client.dm.remove(conversationId, messageId),
     }),
-    [client, conversationId, people, load, t.chat.deletedUser, stopped],
+    [client, conversationId, people, load, t.chat.deletedUser, t.direct.sealedHeld, stopped],
   );
 
   const canSend = !stopped && active.canSend && other !== null && !blockedByViewer && status === "ready";

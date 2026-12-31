@@ -142,6 +142,11 @@ interface GroupMeta {
   /** People this person removed, whose removal has not gone through in the group: nothing is sent in front of their devices. */
   removing?: string[];
   /**
+   * Devices of this person's own that they removed, in a group where this device may make that commit: nothing is sent in front of one
+   * that is in the tree still. An id stays here, since the server could have an old list bring the device back.
+   */
+  dropped?: string[];
+  /**
    * Whose a device in the tree is, by more than its person's own list and the server's word: this device added it for them, or somebody
    * it can account for named it in an `admit` message. A list can name somebody else's device, so only one that stands here keeps its
    * person let in (`stands`).
@@ -993,7 +998,8 @@ export class E2eeEngine {
    * Takes one of the person's other devices out of their signed list, revokes it at the server and takes its key out of the groups
    * this device is in, so what is sent there from now on is not for it. `pending` counts the groups where that last step failed:
    * they keep the key until another device commits the removal: in a server's group an owner's or a moderator's, which the server
-   * tells.
+   * tells. Where the commit is this device's own to make, it sends nothing until it has gone through (`GroupMeta.dropped`). A guest's
+   * device cannot make it in a server's group: it goes on there, as the other members' do, and `pending` counts that group.
    */
   async revokeDevice(deviceId: string): Promise<{ pending: number }> {
     await this.txn("exclusive", async (s) => {
@@ -1001,6 +1007,8 @@ export class E2eeEngine {
       const identity = await this.identity(s);
       await this.ownKeys(s);
       await this.publishList(s, identity, (current) => current.filter((d) => d.deviceId !== deviceId));
+      for (const [groupId, gm] of Object.entries(s.meta.groups)) if (!gm.removed && this.commits(s, groupId)) gm.dropped = [...new Set([...(gm.dropped ?? []), deviceId])];
+      await this.save(s);
       try {
         await this.deps.api.revokeDevice(deviceId);
       } catch (error) {
@@ -1015,6 +1023,12 @@ export class E2eeEngine {
       await this.removeDevices(group.groupId, [deviceId]).catch(() => (pending += 1));
     }
     return { pending };
+  }
+
+  /** Whether this device makes commits of its own in the group, as it last knew: anywhere but in a server's as a guest. */
+  private commits(s: Session, groupId: string): boolean {
+    const gm = this.group(s, groupId);
+    return !gm.serverId || (gm.joinedEpoch === 0 && !gm.welcomed) || !!gm.seen?.admins.includes(this.userId(s));
   }
 
   // ---- recovery: a new key, a passkey ----
@@ -1186,6 +1200,7 @@ export class E2eeEngine {
             vetted: [],
             ...(held?.own && { own: true }),
             ...(held?.removing && { removing: held.removing }),
+            ...(held?.dropped && { dropped: held.dropped }),
           };
           if (state) this.remember(s.meta.groups[id], state);
           await this.save(s);
@@ -1466,16 +1481,20 @@ export class E2eeEngine {
       const gm = this.group(s, groupId);
       await this.pull(s, groupId);
       this.alive(gm);
-      const epoch = await this.commitLoop(s, groupId, async () => {
-        const inGroup = new Set(readFrames(s.mls.members(utf8(groupId))).map(text));
-        const going = deviceIds.filter((id) => inGroup.has(id));
-        if (going.length === 0) return null;
-        // A revoked device has no row at the server any more: it leaves the tree by the commit and is in no list to leave
-        const roster = new Set((await this.deps.api.group(groupId)).devices.map((d) => d.deviceId));
-        const [commit] = readFrames(s.mls.remove_members(utf8(groupId), putFrames(going.map(utf8))));
-        return { commit, adds: [], removes: going.filter((id) => roster.has(id)) };
-      });
-      return { epoch };
+      return { epoch: await this.takeOut(s, groupId, () => deviceIds) };
+    });
+  }
+
+  /** The commit that takes devices out; `which` is asked at every try. Answers the group's epoch. */
+  private takeOut(s: Session, groupId: string, which: () => string[]): Promise<number> {
+    return this.commitLoop(s, groupId, async () => {
+      const inGroup = new Set(readFrames(s.mls.members(utf8(groupId))).map(text));
+      const going = which().filter((id) => inGroup.has(id));
+      if (going.length === 0) return null;
+      // A revoked device has no row at the server any more: it leaves the tree by the commit and is in no list to leave
+      const roster = new Set((await this.deps.api.group(groupId)).devices.map((d) => d.deviceId));
+      const [commit] = readFrames(s.mls.remove_members(utf8(groupId), putFrames(going.map(utf8))));
+      return { commit, adds: [], removes: going.filter((id) => roster.has(id)) };
     });
   }
 
@@ -1587,7 +1606,14 @@ export class E2eeEngine {
    */
   private async settleOwed(s: Session, groupId: string): Promise<{ listed: string[]; gone: string[] }> {
     const gm = this.group(s, groupId);
-    if (!gm.serverId) return { listed: [], gone: [] };
+    if (!gm.serverId) {
+      // A conversation, or the group of the person's own devices: only what this person removed themself. What is written there is refused
+      // while it has not gone through (`strangers`)
+      if (this.unremoved(s, groupId).length > 0) await this.takeOut(s, groupId, () => this.unremoved(s, groupId)).catch((error) => {
+        if (!(error instanceof ApiError)) throw error;
+      });
+      return { listed: this.unremoved(s, groupId), gone: [] };
+    }
     const { owed, pending } = await this.owedRemovals(s, groupId);
     let left = owed;
     if (owed.length > 0) {
@@ -2114,11 +2140,12 @@ export class E2eeEngine {
     }
   }
 
-  /** The devices in the group of people this person removed (`putOutPerson`): their removal has not gone through. */
+  /** The devices in the group of people this person removed (`putOutPerson`), and those of their own they removed: that has not gone through. */
   private unremoved(s: Session, groupId: string): string[] {
     const gm = this.group(s, groupId);
-    if (!gm.removing?.length) return [];
-    return this.leaves(s, groupId).map((l) => l.deviceId).filter((id) => gm.removing!.includes((s.meta.verified[id]?.userId ?? gm.owners?.[id] ?? gm.seen?.devices[id]) ?? ""));
+    if (!gm.removing?.length && !gm.dropped?.length) return [];
+    const owner = (id: string) => s.meta.verified[id]?.userId ?? gm.owners?.[id] ?? gm.seen?.devices[id];
+    return this.leaves(s, groupId).map((l) => l.deviceId).filter((id) => gm.dropped?.includes(id) || gm.removing?.includes(owner(id) ?? ""));
   }
 
   /** After a commit: whose removal by this person has gone through, with a commit that took them out or one that changes nobody. */
@@ -2438,12 +2465,12 @@ export class E2eeEngine {
   /**
    * Who is in a server's group, from this device's own tree: this person first. `held` says that nothing is sent to the group for now,
    * because it took the place of one this device knew and holds somebody it does not know. `removing` counts the people this person
-   * removed whose devices are in it still, which holds everything back as well.
+   * removed whose devices are in it still, which holds everything back as well, and so does a device of their own they removed (`dropping`).
    */
-  inside(groupId: string): Promise<{ people: PersonInside[]; held: boolean; removing: number }> {
+  inside(groupId: string): Promise<{ people: PersonInside[]; held: boolean; removing: number; dropping: boolean }> {
     return this.txn("exclusive", async (s) => {
       const gm = this.group(s, groupId);
-      if (gm.removed) return { people: [], held: false, removing: 0 };
+      if (gm.removed) return { people: [], held: false, removing: 0, dropping: false };
       const known = (await this.peopleOf(s, groupId)) ?? {};
       const bad = new Set(await this.checkLeaves(s, groupId, { departed: true }));
       const strange = gm.fresh ? await this.unverifiedMembers(s, groupId) : [];
@@ -2468,8 +2495,9 @@ export class E2eeEngine {
         const id = row.userId === me ? me : at;
         rows.set(id, { ...(rows.get(id) ?? row), devices: (rows.get(id)?.devices ?? 0) + 1 });
       }
-      const unremoved = new Set(this.unremoved(s, groupId).map((id) => s.meta.verified[id]?.userId ?? gm.owners?.[id] ?? gm.seen?.devices[id]));
-      return { people: [...rows.values()], held: strange.length > 0, removing: unremoved.size };
+      const left = this.unremoved(s, groupId);
+      const unremoved = new Set(left.filter((id) => !gm.dropped?.includes(id)).map((id) => s.meta.verified[id]?.userId ?? gm.owners?.[id] ?? gm.seen?.devices[id]));
+      return { people: [...rows.values()], held: strange.length > 0, removing: unremoved.size, dropping: left.some((id) => gm.dropped?.includes(id)) };
     });
   }
 
@@ -2524,7 +2552,7 @@ export class E2eeEngine {
   private async strangers(s: Session, groupId: string, people: string[]): Promise<string[]> {
     const bad = await this.unverifiedMembers(s, groupId);
     const theirs = (id: string) => id === s.meta.deviceId || people.includes(s.meta.verified[id]?.userId ?? "");
-    return [...new Set([...bad, ...readFrames(s.mls.members(utf8(groupId))).map(text).filter((id) => !theirs(id))])];
+    return [...new Set([...bad, ...this.unremoved(s, groupId), ...readFrames(s.mls.members(utf8(groupId))).map(text).filter((id) => !theirs(id))])];
   }
 
   private remember(gm: GroupMeta, state: GroupState) {

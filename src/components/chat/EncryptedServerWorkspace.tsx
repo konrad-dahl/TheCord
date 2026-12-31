@@ -151,7 +151,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
   // The device would not apply a change to the group (lib/e2ee/changes.ts)
   const [refused, setRefused] = useState(false);
   // Who the group holds, from the device's own tree, and the members an owner or a moderator has still to decide about
-  const [inside, setInside] = useState<{ people: ShownPerson[]; held: boolean; members: PublicUser[] } | null>(null);
+  const [inside, setInside] = useState<{ people: ShownPerson[]; held: boolean; removing: number; dropping: boolean; members: PublicUser[] } | null>(null);
   const [applicants, setApplicants] = useState<Applicant[]>([]);
   // The build this client runs, as the service worker pinned it, and the members whose reported build does not match it
   const pin = useBuildPin();

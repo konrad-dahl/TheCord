@@ -27,7 +27,7 @@ export default async function ServersPage({ lang }: { lang: Lang }) {
 
   if (!hasAcceptedTerms(user)) return <TermsGate lang={lang} acceptedVersion={user.termsVersion} />;
 
-  const data = await loadServersPage(user, lang);
+  const data = await loadServersPage(user);
 
   return (
     <div className="page">

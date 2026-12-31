@@ -13,9 +13,8 @@ import { storedRateRefusal } from "@/lib/stored-limits";
 
 /**
  * GET /api/conversations
- * The caller's conversations that hold a message, the one with the newest message first, and the total of unread
- * messages. Each row has the other person in the public shape (an id and a name), the start of the last message and the
- * caller's unread count.
+ * The caller's conversations, each with the other person in the public shape and the encrypted group its messages are in. The last
+ * message and what is unread are the person's device's to say, so `last` is null and `unread` 0 in the answer.
  */
 export async function GET() {
   try {
@@ -27,11 +26,7 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const conversations = await listConversations(user.id);
-    return NextResponse.json({
-      conversations,
-      unreadTotal: conversations.reduce((sum, conversation) => sum + conversation.unread, 0),
-    });
+    return NextResponse.json({ conversations: await listConversations(user.id) });
   } catch (error) {
     console.error("GET /api/conversations error:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });

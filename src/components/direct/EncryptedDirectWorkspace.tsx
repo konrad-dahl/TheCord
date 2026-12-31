@@ -24,9 +24,15 @@ import type { PublicUser } from "@/lib/public-user";
 import { sortConversations } from "@/lib/realtime/direct-client";
 import ConversationList from "./ConversationList";
 import { useDirect, type DirectSignal } from "./DirectProvider";
-import type { ActiveConversation } from "./DirectWorkspace";
-import LegacyMessages from "./LegacyMessages";
 
+/** The conversation on show. `canSend` is whether the two still share a server and neither has blocked the other when the page was made. */
+export interface ActiveConversation {
+  id: string;
+  other: PublicUser | null;
+  canSend: boolean;
+}
+
+/** The composer offers no @ list in a conversation; one array, so the chat's memo on it holds. */
 const NO_MEMBERS: PublicUser[] = [];
 const NO_NAMES: string[] = [];
 
@@ -61,10 +67,10 @@ function toClientMessage(view: MessageView, conversationId: string, people: Read
 }
 
 /**
- * A row of the list as the server sent it. The last line in it can only be of a message the server reads, so it carries the label that
- * says so whatever the row says of itself.
+ * A row of the list as the server sent it: who the conversation is with. The last line and the count are this device's to say, so
+ * whatever the answer holds in their place is dropped.
  */
-const fromServer = (row: ConversationSummary): ConversationSummary => ({ ...row, legacy: row.legacy === true || row.last !== null });
+const fromServer = (row: ConversationSummary): ConversationSummary => ({ ...row, last: null, unread: 0 });
 
 /** What the device opened, in place of what was there: a message still being sent or failed to send stays. */
 function mergeViews(prev: ClientMessage[], next: ClientMessage[]): ClientMessage[] {
@@ -74,9 +80,10 @@ function mergeViews(prev: ClientMessage[], next: ClientMessage[]): ClientMessage
 /**
  * The list of conversations beside the open one, while the server's switch for end-to-end encryption is on. The conversation is made
  * and read on this device (`E2eeClient.dm`): the page shows the identity screens until the device is ready, then lists the
- * conversations, opens each one's group, shows the messages the device can read and sends the person's own as ciphertext. What the
- * server held in plaintext before the switch is shown in a read-only list of its own, labelled legacy. The page's layout is the plaintext
- * workspace's (see DirectWorkspace.tsx); only what feeds it differs.
+ * conversations, opens each one's group, shows the messages the device can read and sends the person's own as ciphertext.
+ *
+ * It sits in the page's row of panels (see Panels.tsx). On a phone the list of conversations, with the servers' rail beside it, is the
+ * drawer on the left of the chat, as on a server's page; opening a conversation slides the chat in.
  */
 export default function EncryptedDirectWorkspace({
   viewer,
@@ -136,9 +143,8 @@ export default function EncryptedDirectWorkspace({
       const merged = (data.conversations as ConversationSummary[]).map(fromServer).map((row): ConversationSummary => {
         const view = byId.get(row.id);
         if (!view) return row;
-        // What this device opened is always newer than what the server can read, which was written before there was a group
-        const last = view.last ? { excerpt: view.last.text, sentAt: new Date(view.last.at).toISOString(), authorId: view.last.mine ? viewer.id : (row.other?.id ?? null) } : row.last;
-        return { ...row, last, unread: row.unread + view.unread.total };
+        const last = view.last ? { excerpt: view.last.text, sentAt: new Date(view.last.at).toISOString(), authorId: view.last.mine ? viewer.id : (row.other?.id ?? null) } : null;
+        return { ...row, last, unread: view.unread.total };
       });
       setConversations(sortConversations(merged));
       setNow(new Date());
@@ -183,7 +189,6 @@ export default function EncryptedDirectWorkspace({
     personMenuButton.current?.focus();
   };
   const unreadElsewhere = conversations.some((c) => c.id !== activeId && c.unread > 0);
-  const activeRow = conversations.find((c) => c.id === activeId) ?? null;
 
   const pick = (
     <div className="chat-state">
@@ -231,7 +236,6 @@ export default function EncryptedDirectWorkspace({
         client={client}
         viewer={viewer}
         active={active}
-        legacy={activeRow?.legacy === true}
         saysOpen={saysOpen}
         blockedByViewer={active.other ? blocked.has(active.other.id) : false}
         subscribe={direct.subscribe}
@@ -328,14 +332,13 @@ type PaneStatus = "opening" | "ready" | "joining" | "noIdentity" | "otherPerson"
 
 /**
  * One open conversation on the device: it makes or joins the conversation's group, reads what the group holds, and sends, edits and
- * deletes as signed ciphertext. The messages the server held as plaintext are in the legacy list above, apart from these. A key of the
+ * deletes as signed ciphertext. A key of the
  * other person that changed since it was first seen stops the conversation behind the warning until it is accepted.
  */
 function ConversationPane({
   client,
   viewer,
   active,
-  legacy,
   saysOpen,
   blockedByViewer,
   subscribe,
@@ -345,7 +348,6 @@ function ConversationPane({
   client: E2eeClient;
   viewer: PublicUser;
   active: ActiveConversation;
-  legacy: boolean;
   saysOpen: boolean;
   blockedByViewer: boolean;
   subscribe: (listener: (signal: DirectSignal) => void) => () => void;
@@ -353,7 +355,6 @@ function ConversationPane({
   onChanged: () => void | Promise<void>;
 }) {
   const { t } = useI18n();
-  const direct = useDirect();
   const { id: conversationId, other } = active;
   const otherName = other?.name ?? t.chat.deletedUser;
 
@@ -376,7 +377,6 @@ function ConversationPane({
     if (other) map.set(other.id, other);
     return map as ReadonlyMap<string, PublicUser>;
   }, [viewer, other]);
-  const names = useMemo(() => new Map([...people].map(([id, user]) => [id, user.name])) as ReadonlyMap<string, string>, [people]);
 
   const sending = useRef(0);
   const closing = useRef(false);
@@ -482,14 +482,6 @@ function ConversationPane({
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
 
-  // A message that arrives in the conversation on screen, at its newest message, is read as it arrives
-  const isSeen = atBottom && visible;
-  const { setSeeing } = direct;
-  useEffect(() => {
-    setSeeing(isSeen ? conversationId : null);
-    return () => setSeeing(null);
-  }, [isSeen, conversationId, setSeeing]);
-
   // The conversation counts as read once its newest message has been in view, in a visible tab, for a moment
   const newest = useMemo(() => messages.findLast((m) => m.status === "SENT")?.sequence ?? 0, [messages]);
   useEffect(() => {
@@ -563,18 +555,13 @@ function ConversationPane({
 
   const chat = useMemo(
     () => ({
-      messagesPath: `/api/conversations/${conversationId}/messages`,
-      attachmentsPath: `/api/conversations/${conversationId}/attachments`,
-      toClient: () => {
-        throw new Error("An encrypted conversation reads its messages on the device");
-      },
       empty: { title: t.direct.chatEmptyTitle, text: t.direct.chatEmptyText(otherName) },
       hint: t.direct.sealedHint,
       blockedNote: canSend ? null : blockedNote,
       blockedAlert: !canSend && (status === "failed" || stopped !== null),
       sealed,
     }),
-    [conversationId, otherName, canSend, blockedNote, status, sealed, stopped, t],
+    [otherName, canSend, blockedNote, status, sealed, stopped, t],
   );
   const viewerMember = useMemo(() => ({ id: viewer.id, role: "GUEST" as const, user: viewer }), [viewer]);
 
@@ -646,8 +633,6 @@ function ConversationPane({
             {t.direct.sealedUnreadable}
           </p>
         )}
-        {/* What the server held as plaintext before the switch: its own list, labelled, read-only */}
-        {legacy && <LegacyMessages conversationId={conversationId} names={names} />}
       </div>
       <ChatContainer
         key={conversationId}

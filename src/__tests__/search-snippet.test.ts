@@ -1,59 +1,49 @@
-// A snippet that is only a piece of its message ends in an ellipsis (and starts with one when the message goes on before it).
+// The piece of a message a search hit shows: the text around the first word that matched, the matched words marked, and an ellipsis
+// where the piece stops short of the message. It is made on the person's device from the decrypted text.
 import { describe, expect, it } from "vitest";
-import { markCuts, snippetSource, toSnippetParts, MARK_START, MARK_END } from "@/lib/search";
+import { snippetOf } from "@/components/chat/EncryptedServerWorkspace";
+import { snippetSource } from "@/lib/search";
 
-const marked = (text: string, word: string) => text.replace(word, `${MARK_START}${word}${MARK_END}`);
 const plain = (parts: { text: string }[]) => parts.map((p) => p.text).join("");
+const marked = (parts: { text: string; match: boolean }[]) => parts.filter((p) => p.match).map((p) => p.text);
+const words = (n: number, from = 0) => Array.from({ length: n }, (_, i) => `word${from + i}`).join(" ");
 
-describe("markCuts", () => {
-  const message = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu";
-
-  it("leaves a snippet that is the whole message as it is", () => {
-    const parts = toSnippetParts(marked(message, "gamma"));
-    expect(markCuts(parts, message)).toEqual(parts);
+describe("the snippet of a hit", () => {
+  it("is the whole message, with no ellipsis, when that is short", () => {
+    const parts = snippetOf("alpha beta gamma.", "gamma");
+    expect(plain(parts)).toBe("alpha beta gamma.");
+    expect(marked(parts)).toEqual(["gamma"]);
   });
 
-  it("ends a snippet cut at the end in an ellipsis", () => {
-    const piece = "alpha beta gamma delta epsilon";
-    const out = markCuts(toSnippetParts(marked(piece, "gamma")), message);
-    expect(plain(out)).toBe("alpha beta gamma delta epsilon…");
-    expect(out.at(-1)).toEqual({ text: "…", match: false });
-    expect(out.filter((p) => p.match).map((p) => p.text)).toEqual(["gamma"]);
+  it("ends in an ellipsis when the message goes on, and starts with one when it began before", () => {
+    const start = plain(snippetOf(`needle ${words(80)}`, "needle"));
+    expect(start.startsWith("needle word0")).toBe(true);
+    expect(start.endsWith("…")).toBe(true);
+    const end = plain(snippetOf(`${words(80)} needle`, "needle"));
+    expect(end.startsWith("…")).toBe(true);
+    expect(end.endsWith("needle")).toBe(true);
+    const middle = plain(snippetOf(`${words(80)} needle ${words(80, 80)}`, "needle"));
+    expect(middle.startsWith("…")).toBe(true);
+    expect(middle.endsWith("…")).toBe(true);
+    expect(middle).toContain("needle");
   });
 
-  it("starts a snippet cut at the start with an ellipsis, and does not end it with one", () => {
-    const piece = "theta iota kappa lambda mu";
-    expect(plain(markCuts(toSnippetParts(marked(piece, "kappa")), message))).toBe("…theta iota kappa lambda mu");
+  it("marks the words whole and the last one as a prefix, whatever their case and accents, as the person sees them", () => {
+    expect(marked(snippetOf("Vi ses på Ön, vid ångbåten", "on ang"))).toEqual(["Ön", "ångbåten"]);
+    expect(marked(snippetOf("planning the plan", "plan the"))).toEqual(["the", "plan"]);
   });
 
-  it("marks both ends of a piece from the middle", () => {
-    const piece = "delta epsilon zeta";
-    expect(plain(markCuts(toSnippetParts(marked(piece, "zeta")), message))).toBe("…delta epsilon zeta…");
+  it("leaves mention tokens and folded white space out, and markup stays text", () => {
+    expect(snippetSource("<@u1> hello   there\nfriend")).toBe("hello there friend");
+    const parts = snippetOf("<@u1> hello   <b>there</b>", "there");
+    expect(plain(parts)).toBe("hello <b>there</b>");
+    expect(marked(parts)).toEqual(["there"]);
   });
 
-  it("finds the cut in the text the database was given: mention tokens and folded white space", () => {
-    const content = "<@u1> hello   there\nfriend and a long tail of words after it";
-    expect(snippetSource(content)).toBe("hello there friend and a long tail of words after it");
-    expect(plain(markCuts(toSnippetParts(marked("hello there friend", "friend")), content))).toBe("hello there friend…");
-    const whole = toSnippetParts(marked(snippetSource(content), "friend"));
-    expect(markCuts(whole, content)).toEqual(whole);
-  });
-
-  it("adds no ellipsis to a piece that is the whole message less its closing full stop", () => {
-    const content = "Thursday critique starts here: one thread per piece, newest on top.";
-    const piece = "Thursday critique starts here: one thread per piece, newest on top";
-    const parts = toSnippetParts(marked(piece, "starts"));
-    expect(markCuts(parts, content)).toEqual(parts);
-    expect(plain(markCuts(parts, content))).toBe(piece);
-  });
-
-  it("still ends in an ellipsis when the piece leaves a real word out at the end", () => {
-    const content = "Thursday critique starts here: one thread per piece, newest on top. Bring coffee.";
-    const piece = "Thursday critique starts here: one thread per piece, newest on top";
-    expect(plain(markCuts(toSnippetParts(marked(piece, "starts")), content))).toBe(`${piece}…`);
-  });
-
-  it("says the piece stops short when it cannot be placed in the text", () => {
-    expect(plain(markCuts(toSnippetParts("not in it"), message))).toBe("not in it…");
+  it("is the start of the message when no word of it is placed", () => {
+    const parts = snippetOf(words(80), "zebra");
+    expect(marked(parts)).toEqual([]);
+    expect(plain(parts).startsWith("word0 word1")).toBe(true);
+    expect(plain(parts).endsWith("…")).toBe(true);
   });
 });

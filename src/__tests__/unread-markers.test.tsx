@@ -85,9 +85,7 @@ describe("the server list", () => {
     isRestricted: false,
     memberCount: 3,
     role: "GUEST",
-    unread: false,
-    mentions: 0,
-    last: null,
+    encrypted: true,
     ...overrides,
   });
   const show = (servers: ServerSummary[], lang: Lang = "en") =>
@@ -100,23 +98,11 @@ describe("the server list", () => {
     );
   const rowOf = (id: string) => [...container.querySelectorAll("li.server-row")].find((li) => li.textContent?.includes(`Server ${id}`))!;
 
-  it("shows a dot per server with unread messages and the server's mention total", async () => {
-    await show([row("a"), row("b", { unread: true }), row("c", { unread: true, mentions: 3 })]);
-    expect(rowOf("a").querySelector(".unread-dot, .mention-badge")).toBeNull();
-    expect(rowOf("b").querySelector(".unread-dot")).not.toBeNull();
-    expect(rowOf("b").querySelector(".mention-badge")).toBeNull();
-    expect(rowOf("c").querySelector(".unread-dot")).not.toBeNull();
-    expect(rowOf("c").querySelector(".mention-badge")?.textContent).toBe("3");
-    expect(rowOf("c").querySelector(".sr-only")?.textContent).toBe("3 mentions in this server");
-  });
-
-  it("puts the mentions of all servers in the tab's title", async () => {
-    await show([row("a", { unread: true, mentions: 2 }), row("b", { unread: true, mentions: 1 })]);
-    expect(document.title).toBe("(3) TheCord");
-  });
-
-  it("leaves the title alone without mentions", async () => {
-    await show([row("a", { unread: true })]);
+  it("puts no mark on a server and nothing in the tab's title: only a device knows what is unread, and it says so on the server's page", async () => {
+    // What an answer says of it is not drawn
+    await show([row("a"), row("b", { unread: true, mentions: 3 } as never)]);
+    expect(rowOf("b")).toBeTruthy();
+    expect(container.querySelector(".unread-dot, .mention-badge")).toBeNull();
     expect(document.title).toBe("TheCord");
   });
 });

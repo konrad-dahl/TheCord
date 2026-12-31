@@ -56,7 +56,7 @@ export function createFakeSafetyTables() {
         reports.filter((row) => matchRow(where, row)).slice(0, take),
       count: async ({ where }: { where?: Row } = {}) => reports.filter((row) => matchRow(where, row)).length,
       create: async ({ data }: { data: Row }) => {
-        const row = { id: `report-${next++}`, createdAt: stamp(), handledAt: null, handledById: null, ...data };
+        const row = { id: `report-${next++}`, createdAt: stamp(), handledAt: null, handledById: null, e2eeGroupId: null, e2eeMessageId: null, evidence: null, evidenceExpiresAt: null, commitment: null, ...data };
         reports.push(row);
         return row;
       },

@@ -115,9 +115,8 @@ class BusEventSource {
   }
 }
 
-/** The plaintext half of the server, as far as the screens ask it. */
+/** The rest of the server, as far as the screens ask it: lists and files. */
 const plaintext = {
-  legacy: [] as { id: string; content: string; author: { id: string; name: string; avatarId: null }; sentAt: string }[],
   requests: [] as string[],
   files: new Map<string, Uint8Array>(),
   sent: [] as string[],
@@ -143,9 +142,6 @@ function pageFetch(person: Who) {
     if (url === `/api/servers/${S}/channels`) return json({ channels: plaintext.lists[person] ?? CHANNELS });
     if (url === `/api/servers/${S}/members`) return json({ members: plaintext.crew });
     if (url === `/api/servers/${S}/voice`) return json({ participants: [] });
-    if (url.startsWith(`/api/servers/${S}/channels/${GENERAL}/messages`) && method === "GET") {
-      return json({ messages: plaintext.legacy.map((m) => ({ ...m, clientId: m.id, status: "SENT", sequence: 1, serverId: S, channelId: GENERAL, createdAt: m.sentAt, member: null, editedAt: null, attachments: [], reactions: [] })) });
-    }
     const upload = /^\/api\/servers\/[^/]+\/channels\/([^/?]+)\/attachments$/.exec(url);
     if (upload && method === "POST") {
       const id = crypto.randomUUID();
@@ -198,7 +194,7 @@ async function mount(person: Who, options: { channel?: string; lang?: Lang; list
       <I18nProvider lang={options.lang ?? "en"}>
         <DebugProvider>
           <BlocksProvider initial={[]}>
-            <DirectProvider initialUnread={0}>
+            <DirectProvider>
               <E2eeProvider enabled profile={people[person].id} open={openDevice(person, browser)}>
                 <PresenceProvider>
                   <PanelTrack className="server-chat-page has-panels" initial="chat">
@@ -213,7 +209,6 @@ async function mount(person: Who, options: { channel?: string; lang?: Lang; list
                       initialMembers={plaintext.crew.map((m) => m.user)}
                       initialRoles={Object.fromEntries(plaintext.crew.map((m) => [m.user.id, m.role]))}
                       initialUnread={{}}
-                      otherMentions={0}
                     />
                   </PanelTrack>
                 </PresenceProvider>
@@ -302,7 +297,6 @@ beforeEach(() => {
   db.current.tables.channel.rows.push({ id: GENERAL, serverId: S, name: "general", isPrivate: false }, { id: RANDOM, serverId: S, name: "random", isPrivate: false });
   browsers.clear();
   localStorage.clear();
-  plaintext.legacy = [];
   plaintext.requests = [];
   plaintext.files.clear();
   plaintext.sent = [];
@@ -525,7 +519,7 @@ describe("a departure that has not been committed", () => {
     const opened = vi.fn(openDevice("alice", browsers.get("alice")!));
     await act(async () =>
       root.render(
-        <DirectProvider initialUnread={0}>
+        <DirectProvider>
           <RemovalWatch profile={A.id} open={opened} />
         </DirectProvider>,
       ),
@@ -640,47 +634,6 @@ describe("search, mentions and unread from the decrypted text", () => {
     await settle(() => /quokka/.test(feed()), "the channel after a reload");
     expect(channelRow("random")?.querySelector(".mention-badge")).toBeNull();
     await reloaded.unmount();
-  });
-});
-
-describe("a channel that holds plaintext from before the switch", () => {
-  it("shows it in a list of its own, labelled legacy and not encrypted, read-only, apart from the encrypted messages", async () => {
-    plaintext.legacy = [
-      { id: "old-1", content: "an old plaintext line from Bob", author: publicUser(B), sentAt: "2026-12-01T10:00:00.000Z" },
-      { id: "old-2", content: "and another one, readable", author: publicUser(A), sentAt: "2026-12-01T10:05:00.000Z" },
-    ];
-    await provisionBoth();
-    const alice = await mount("alice");
-    await send("a new encrypted one, 6d21-needle");
-    await settle(() => /6d21-needle/.test(feed()) && allSent(), "the encrypted message");
-
-    const legacy = document.querySelector("[data-legacy-list]")!;
-    expect(legacy).not.toBeNull();
-    expect(legacy.textContent).toContain(dictionary.en.sealedChannels.legacyTitle);
-    expect(legacy.textContent).toContain("an old plaintext line from Bob");
-    expect(legacy.textContent).toContain("and another one, readable");
-    // read-only: no field, no button that changes a message
-    expect(legacy.querySelector("textarea, input, [contenteditable]")).toBeNull();
-    expect([...legacy.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(dictionary.en.chat.send);
-    // apart: the legacy lines are not in the encrypted list, and the encrypted line is not in the legacy one
-    expect(feed()).not.toContain("an old plaintext line");
-    expect(legacy.textContent).not.toContain("6d21-needle");
-    await alice.unmount();
-  });
-
-  it("is labelled in Swedish on the Swedish pages, and a channel with none shows no legacy list", async () => {
-    plaintext.legacy = [{ id: "old-1", content: "en gammal rad", author: publicUser(B), sentAt: "2026-12-01T10:00:00.000Z" }];
-    await provisionBoth();
-    const sv = await mount("alice", { lang: "sv" });
-    await settle(() => !!document.querySelector("[data-legacy-list]"), "the legacy list");
-    expect(document.querySelector("[data-legacy-list]")!.textContent).toContain(dictionary.sv.sealedChannels.legacyTitle);
-    expect(dictionary.sv.sealedChannels.legacyTitle).toMatch(/inte krypterade/);
-    await sv.unmount();
-
-    const none = await mount("alice", { channel: RANDOM });
-    await settle(() => !!composer(), "the composer");
-    expect(document.querySelector("[data-legacy-list]")).toBeNull();
-    await none.unmount();
   });
 });
 

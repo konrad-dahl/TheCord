@@ -462,6 +462,17 @@ describe("search, mentions and unread, on the device", () => {
     expect(unread.pending).toBe(0);
   });
 
+  it("take the first 20 people a text names, so a message made of tokens is stored and alerts nobody after them", async () => {
+    const { a, b, c } = await world();
+    const others = Array.from({ length: 19 }, () => `<@${randomUUID()}>`);
+    await a.channels.send(S, GENERAL, { text: [...others, `<@${B}>`, `<@${C}>`].join(" ") });
+    await b.channels.receive(S);
+    await c.channels.receive(S);
+    expect(await b.channels.mentions(S)).toHaveLength(1);
+    expect(await c.channels.mentions(S)).toEqual([]);
+    expect((await c.channels.unread(S)).channels).toEqual({ [GENERAL]: { count: 1, mentions: 0, replies: 0 } });
+  });
+
   it("count unread from the read markers: reading a channel clears it, a new message from someone else counts again, one's own never does", async () => {
     const { a, b } = await world();
     await a.channels.send(S, GENERAL, { text: "one" });

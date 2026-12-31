@@ -93,9 +93,8 @@ class BusEventSource {
   }
 }
 
-/** The plaintext half of the server, as far as the screens ask it: the list of conversations and the old messages. */
+/** The rest of the server, as far as the screens ask it: the list of conversations. */
 const plaintext = {
-  legacy: [] as { id: string; content: string; author: { id: string; name: string; avatarId: null }; sentAt: string }[],
   requests: [] as string[],
 };
 
@@ -111,8 +110,6 @@ function pageFetch(person: Who) {
     plaintext.requests.push(`${init?.method ?? "GET"} ${url}`);
     if (url.startsWith("/api/e2ee")) return e2ee(url, init as never);
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
-    if (url.startsWith("/api/conversations/unread")) return json({ total: 0 });
-    if (url.startsWith(`/api/conversations/${CONVERSATION}/messages`)) return json({ messages: plaintext.legacy.map((m) => ({ ...m, clientId: m.id, status: "SENT", sequence: 1, conversationId: CONVERSATION, createdAt: m.sentAt, editedAt: null, attachments: [] })) });
     if (url.startsWith("/api/conversations")) return json({ conversations: [listRow(person)], unreadTotal: 0 });
     return json({});
   };
@@ -120,14 +117,12 @@ function pageFetch(person: Who) {
 
 const listRow = (person: Who): ConversationSummary => {
   const other = person === "alice" ? B : A;
-  const old = plaintext.legacy[plaintext.legacy.length - 1];
   return {
     id: CONVERSATION,
     other: publicUser(other),
-    last: old ? { excerpt: old.content, sentAt: old.sentAt, authorId: old.author.id } : null,
+    last: null,
     unread: 0,
     e2eeGroupId: null,
-    legacy: plaintext.legacy.length > 0,
   };
 };
 
@@ -169,7 +164,7 @@ async function mount(person: Who, options: { browser?: string; active?: boolean;
       <I18nProvider lang={options.lang ?? "en"}>
         <DebugProvider>
           <BlocksProvider initial={[]}>
-            <DirectProvider initialUnread={0}>
+            <DirectProvider>
               <E2eeProvider enabled profile={people[person].id} open={openDevice(person, browser)}>
                 <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
                   <EncryptedDirectWorkspace viewer={publicUser(people[person])} initialConversations={[listRow(person)]} initialNow={new Date().toISOString()} active={active} />
@@ -260,7 +255,6 @@ beforeEach(({ signal }) => {
   const [one, two] = [A.id, B.id].sort();
   db.current.tables.conversation.rows.push({ id: CONVERSATION, userOneId: one, userTwoId: two });
   browsers.clear();
-  plaintext.legacy = [];
   plaintext.requests = [];
   vi.stubGlobal("EventSource", BusEventSource);
   vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => pageFetch(who)(input, init));
@@ -372,56 +366,6 @@ describe("two people exchange direct messages through the mounted screens", () =
 
     const dump = db.current.dump();
     for (const needle of ["3b8e-needle", "c9a1-needle"]) expect(dump).not.toContain(needle);
-  });
-});
-
-describe("a conversation that holds plaintext from before the switch", () => {
-  it("shows it in a list of its own, labelled legacy and not encrypted, read-only, apart from the encrypted messages", async () => {
-    plaintext.legacy = [
-      { id: "old-1", content: "an old plaintext line from Bob", author: publicUser(B), sentAt: "2026-12-01T10:00:00.000Z" },
-      { id: "old-2", content: "and another one, readable", author: publicUser(A), sentAt: "2026-12-01T10:05:00.000Z" },
-    ];
-    await setUp("alice");
-    await setUp("bob");
-    const alice = await mount("alice");
-    await settle(() => !!composer(), "the composer");
-    await send("a new encrypted one, 6d21-needle");
-    await settle(() => /6d21-needle/.test(document.querySelector(".chat-feed")?.textContent ?? ""), "the encrypted message");
-
-    const legacy = document.querySelector("[data-legacy-list]")!;
-    expect(legacy).not.toBeNull();
-    expect(legacy.textContent).toContain(dictionary.en.direct.legacyTitle);
-    expect(legacy.textContent).toContain("an old plaintext line from Bob");
-    expect(legacy.textContent).toContain("and another one, readable");
-    // read-only: no field, no button that changes a message
-    expect(legacy.querySelector("textarea, input, [contenteditable]")).toBeNull();
-    expect([...legacy.querySelectorAll("button")].map((b) => b.textContent)).not.toContain(dictionary.en.chat.send);
-    // apart: the legacy lines are not in the encrypted list, and the encrypted line is not in the legacy one
-    expect(document.querySelector(".chat-feed")?.textContent).not.toContain("an old plaintext line");
-    expect(legacy.textContent).not.toContain("6d21-needle");
-    // the list of conversations says it is not encrypted
-    expect(document.querySelector(".direct-row-legacy")?.textContent).toBe(dictionary.en.direct.legacy);
-    await alice.unmount();
-  });
-
-  it("is labelled in Swedish on the Swedish pages", async () => {
-    plaintext.legacy = [{ id: "old-1", content: "en gammal rad", author: publicUser(B), sentAt: "2026-12-01T10:00:00.000Z" }];
-    await setUp("alice");
-    await setUp("bob");
-    const alice = await mount("alice", { lang: "sv" });
-    await settle(() => !!document.querySelector("[data-legacy-list]"), "the legacy list");
-    expect(document.querySelector("[data-legacy-list]")!.textContent).toContain(dictionary.sv.direct.legacyTitle);
-    expect(dictionary.sv.direct.legacyTitle).toMatch(/inte krypterade/);
-    await alice.unmount();
-  });
-
-  it("shows no legacy list for a conversation with none", async () => {
-    await setUp("alice");
-    await setUp("bob");
-    const alice = await mount("alice");
-    await settle(() => !!composer(), "the composer");
-    expect(document.querySelector("[data-legacy-list]")).toBeNull();
-    await alice.unmount();
   });
 });
 

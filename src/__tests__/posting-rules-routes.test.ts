@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Every route that changes something in a channel or an encrypted group is listed here, with whether it is a way to post. One that
 // is must ask what a send asks: may this person post here, and are they timed out. A new route fails this until somebody has
-// decided which it is, so the encrypted half cannot fall behind the readable one unnoticed.
+// decided which it is, so no way to post goes without them unnoticed.
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -14,9 +14,6 @@ const CHANNEL = "servers/[id]/channels/[channelId]";
 const POSTS = [
   "e2ee/groups/[groupId]/messages",
   `${CHANNEL}/attachments`,
-  `${CHANNEL}/messages`,
-  `${CHANNEL}/messages/[messageId]`,
-  `${CHANNEL}/messages/[messageId]/reactions`,
   `${CHANNEL}/typing`,
 ];
 
@@ -46,9 +43,6 @@ const NOT_POSTS: Record<string, string> = {
   "e2ee/welcomes/[id]": "drops a welcome the caller's device has taken",
   "servers/[id]/channels": "channel settings, with their own role rules",
   [CHANNEL]: "channel settings, with their own role rules",
-  [`${CHANNEL}/messages/[messageId]/pin`]: "pinning, with its own role rule",
-  [`${CHANNEL}/messages/[messageId]/reactions/[emoji]`]: "takes the caller's own reaction off",
-  [`${CHANNEL}/read`]: "the caller's own read marker",
   [`${CHANNEL}/voice`]: "joins voice, which asks about a time-out; speaking writes nothing a read-only server holds back",
 };
 

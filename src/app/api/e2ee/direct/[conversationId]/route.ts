@@ -20,8 +20,8 @@ const bindSchema = z.strictObject({ groupId: uuidSchema, deviceId: uuidSchema })
 
 /**
  * PUT /api/e2ee/direct/[conversationId] { groupId, deviceId }
- * Binds a group the caller's device made to the conversation, once: from then on the conversation is encrypted and the
- * plaintext routes refuse to send in it. The two people must be allowed to message each other (they share a server and neither
+ * Binds a group the caller's device made to the conversation, once: from then on the conversation's
+ * messages are in it. The two people must be allowed to message each other (they share a server and neither
  * blocked the other), the group must belong to no server and hold the caller's device, and no group may be bound already. When
  * the other person bound theirs first the answer is 409 `{ groupId }` with the one that stands, and the caller joins that one.
  * Answers 201 `{ conversationId, groupId }`; the same binding again answers 200.

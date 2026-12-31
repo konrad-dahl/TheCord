@@ -1,8 +1,7 @@
 // @vitest-environment node
-// Notification settings through the real routes over the in-memory database (fake-chat-db.ts): what a person can set, that
-// it is kept per member and follows them, and what each of the three levels does on the two paths it governs, the unread
-// state (GET /api/servers/[id]/unread) and the alert on the person's own stream (GET /api/me/stream). A setting never
-// grants access: a private channel the person cannot read stays unread-free, alert-free and a 404 for a setting.
+// Notification settings through the real routes over the in-memory database (fake-chat-db.ts): what a person can set, and that it is
+// kept per member and follows them. What a level does to the counts is worked out on the device (notification-levels.test.ts). A
+// setting never grants access: a private channel the person cannot read is a 404 for a setting.
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,8 +24,6 @@ vi.mock("@/lib/rbac", () => ({
 
 import { GET as SETTINGS, PUT as SET } from "@/app/api/servers/[id]/notifications/route";
 import { POST as IMPORT } from "@/app/api/me/notification-import/route";
-import { GET as UNREAD } from "@/app/api/servers/[id]/unread/route";
-import { POST as SEND } from "@/app/api/servers/[id]/channels/[channelId]/messages/route";
 import { GET as USER_STREAM } from "@/app/api/me/stream/route";
 
 const as = (userId: string | null) => {
@@ -45,23 +42,6 @@ async function settingsOf(userId: string, serverId = "s1") {
   const res = await SETTINGS(new NextRequest("http://localhost/api"), ctx({ id: serverId }));
   return { status: res.status, body: await res.json() };
 }
-async function unreadOf(userId: string, serverId = "s1") {
-  as(userId);
-  const res = await UNREAD(new NextRequest("http://localhost/api"), ctx({ id: serverId }));
-  return (await res.json()).channels as Record<string, { unread: boolean; mentions: number }>;
-}
-async function send(userId: string, content: string, over: { channelId?: string; replyToId?: string } = {}) {
-  as(userId);
-  const res = await SEND(
-    new NextRequest(
-      "http://localhost/api",
-      body("POST", { clientId: crypto.randomUUID(), content, sentAt: new Date().toISOString(), sequence: 1, replyToId: over.replyToId }),
-    ),
-    ctx({ id: "s1", channelId: over.channelId ?? "c1" }),
-  );
-  return { status: res.status, body: await res.json() };
-}
-
 const decoder = new TextDecoder();
 const aborts: AbortController[] = [];
 
@@ -83,7 +63,6 @@ async function listen(userId: string) {
   })().catch(() => {});
   const frames = () => received.split("\n\n").filter((f) => f.includes("\ndata: ")).map((f) => JSON.parse(f.split("\ndata: ")[1]));
   return {
-    alerts: () => frames().filter((f) => f.type === "mention.created").map((f) => ({ reason: f.mention.reason as string, channelId: f.mention.channelId as string })),
     changes: () => frames().filter((f) => f.type === "notifications.changed"),
   };
 }
@@ -93,7 +72,7 @@ const memberOf = (userId: string) => db.members.find((m) => m.userId === userId 
 
 beforeEach(() => {
   vi.clearAllMocks();
-  db.users.length = db.members.length = db.channels.length = db.channelMembers.length = db.messages.length = db.reads.length = db.settings.length = 0;
+  db.users.length = db.members.length = db.channels.length = db.channelMembers.length = db.settings.length = 0;
   db.addUser("alice", "Alice");
   db.addUser("bob", "Bob");
   db.addUser("carla", "Carla");
@@ -196,185 +175,6 @@ describe("a setting never grants access", () => {
     db.setLevel(memberOf("alice").id, "secret", "ALL");
     expect((await settingsOf("alice")).body.settings).toEqual({ server: null, channels: {} });
   });
-
-  it("leaves the channel out of the person's unread and raises no alert, whatever they set on it", async () => {
-    db.setLevel(memberOf("alice").id, "secret", "ALL");
-    db.setLevel(memberOf("alice").id, null, "ALL");
-    const alice = await listen("alice");
-    await send("carla", "secret news for <@alice>", { channelId: "secret" });
-    await send("carla", "and to everyone", { channelId: "secret" });
-    await flush();
-    expect(alice.alerts()).toEqual([]);
-    expect(Object.keys(await unreadOf("alice"))).toEqual(["c1", "c2"]);
-  });
-
-  it("still reaches the listed guest who set it to all messages", async () => {
-    db.setLevel(memberOf("carla").id, "secret", "ALL");
-    db.listOn("secret", memberOf("bob").id);
-    const carla = await listen("carla");
-    await send("bob", "inside", { channelId: "secret" });
-    await flush();
-    expect(carla.alerts()).toEqual([{ reason: "message", channelId: "secret" }]);
-  });
-});
-
-describe("what a level does to the unread state", () => {
-  const bob = () => memberOf("bob").id;
-
-  it("all messages: every message from someone else is unread, a mention counts", async () => {
-    db.setLevel(memberOf("alice").id, "c1", "ALL");
-    db.post("c1", bob(), "plain");
-    db.post("c1", bob(), "ping", ["alice"]);
-    expect((await unreadOf("alice")).c1).toEqual({ unread: true, mentions: 1 });
-  });
-
-  it("no setting at all is all messages, as before settings existed", async () => {
-    db.post("c1", bob(), "plain");
-    expect((await unreadOf("alice")).c1).toEqual({ unread: true, mentions: 0 });
-  });
-
-  it("mentions only: a plain message is not unread", async () => {
-    db.setLevel(memberOf("alice").id, "c1", "MENTIONS");
-    db.post("c1", bob(), "plain");
-    db.post("c1", bob(), "more plain");
-    expect((await unreadOf("alice")).c1).toEqual({ unread: false, mentions: 0 });
-  });
-
-  it("mentions only: a mention of the person is unread and counted", async () => {
-    db.setLevel(memberOf("alice").id, "c1", "MENTIONS");
-    db.post("c1", bob(), "plain");
-    db.post("c1", bob(), "ping <@alice>", ["alice"]);
-    expect((await unreadOf("alice")).c1).toEqual({ unread: true, mentions: 1 });
-  });
-
-  it("mentions only: a reply to the person's message is unread, a reply to someone else's is not", async () => {
-    db.setLevel(memberOf("alice").id, "c1", "MENTIONS");
-    const mine = db.post("c1", memberOf("alice").id, "my question");
-    const theirs = db.post("c1", bob(), "bob's remark");
-    db.post("c1", memberOf("carla").id, "to bob", [], theirs.id);
-    expect((await unreadOf("alice")).c1).toEqual({ unread: false, mentions: 0 });
-
-    db.post("c1", memberOf("carla").id, "to alice", [], mine.id);
-    expect((await unreadOf("alice")).c1).toEqual({ unread: true, mentions: 0 });
-  });
-
-  it("muted: nothing is unread and no mention is counted, not even a mention of the person", async () => {
-    db.setLevel(memberOf("alice").id, "c1", "MUTED");
-    const mine = db.post("c1", memberOf("alice").id, "my question");
-    db.post("c1", bob(), "plain");
-    db.post("c1", bob(), "ping", ["alice"]);
-    db.post("c1", bob(), "answer", [], mine.id);
-    expect((await unreadOf("alice")).c1).toEqual({ unread: false, mentions: 0 });
-    // Bob's view of the same messages is untouched
-    db.post("c1", memberOf("alice").id, "hello");
-    expect((await unreadOf("bob")).c1.unread).toBe(true);
-  });
-
-  it("a channel follows the server's default, and its own setting wins over it", async () => {
-    db.setLevel(memberOf("alice").id, null, "MUTED");
-    db.setLevel(memberOf("alice").id, "c2", "ALL");
-    db.post("c1", bob(), "in a channel that follows the server");
-    db.post("c2", bob(), "in a channel with its own setting");
-    expect(await unreadOf("alice")).toEqual({ c1: { unread: false, mentions: 0 }, c2: { unread: true, mentions: 0 } });
-  });
-
-  it("a channel set to follow the server again (its row cleared) goes back to the server's level", async () => {
-    db.setLevel(memberOf("alice").id, null, "MENTIONS");
-    await put("alice", { channelId: "c1", level: "ALL" });
-    db.post("c1", bob(), "plain");
-    expect((await unreadOf("alice")).c1.unread).toBe(true);
-    await put("alice", { channelId: "c1", level: null });
-    expect((await unreadOf("alice")).c1.unread).toBe(false);
-  });
-
-  it("belongs to the member: the same messages are unread for the person who did not turn them down", async () => {
-    db.setLevel(memberOf("alice").id, null, "MUTED");
-    db.post("c1", bob(), "plain");
-    expect((await unreadOf("alice")).c1.unread).toBe(false);
-    expect((await unreadOf("carla")).c1.unread).toBe(true);
-  });
-});
-
-describe("what a level does to the alerts on the person's stream", () => {
-  /** Alice sets a level for c1, then carla writes a mention, a reply to alice, and a plain message; what alice hears is returned. */
-  async function heardBy(level: string | null, over: { server?: boolean } = {}) {
-    if (level) db.setLevel(memberOf("alice").id, over.server ? null : "c1", level);
-    const alice = await listen("alice");
-    const mine = db.post("c1", memberOf("alice").id, "my question");
-    await send("carla", "ping <@alice>");
-    await send("carla", "an answer", { replyToId: mine.id });
-    await send("carla", "something else");
-    await flush();
-    return alice.alerts().map((a) => a.reason);
-  }
-
-  it("with nothing set: a mention and a reply, as before; a plain message makes no noise", async () => {
-    expect(await heardBy(null)).toEqual(["mention", "reply"]);
-  });
-
-  it("all messages, chosen: a mention, a reply and every other message", async () => {
-    expect(await heardBy("ALL")).toEqual(["mention", "reply", "message"]);
-  });
-
-  it("mentions only: a mention of them or a reply to them, and nothing else", async () => {
-    expect(await heardBy("MENTIONS")).toEqual(["mention", "reply"]);
-  });
-
-  it("muted: nothing at all, not even a mention", async () => {
-    expect(await heardBy("MUTED")).toEqual([]);
-  });
-
-  it("a server's default governs its channels (muting the server mutes them all)", async () => {
-    expect(await heardBy("MUTED", { server: true })).toEqual([]);
-  });
-
-  it("a channel set to all messages is heard in full inside a muted server", async () => {
-    db.setLevel(memberOf("alice").id, null, "MUTED");
-    db.setLevel(memberOf("alice").id, "c1", "ALL");
-    const alice = await listen("alice");
-    await send("carla", "plain in c1");
-    await send("carla", "plain in c2", { channelId: "c2" });
-    await send("carla", "ping <@alice> in c2", { channelId: "c2" });
-    await flush();
-    expect(alice.alerts()).toEqual([{ reason: "message", channelId: "c1" }]);
-  });
-
-  it("tells a person once, with the strongest reason, when a message mentions and answers them", async () => {
-    db.setLevel(memberOf("alice").id, "c1", "ALL");
-    const alice = await listen("alice");
-    const mine = db.post("c1", memberOf("alice").id, "my question");
-    await send("carla", "<@alice> here you go", { replyToId: mine.id });
-    await flush();
-    expect(alice.alerts()).toEqual([{ reason: "mention", channelId: "c1" }]);
-  });
-
-  it("never tells the author about their own message, and tells only the people who set it", async () => {
-    db.setLevel(memberOf("carla").id, "c1", "ALL");
-    db.setLevel(memberOf("bob").id, "c1", "MUTED");
-    const alice = await listen("alice");
-    const bob = await listen("bob");
-    const carla = await listen("carla");
-    await send("carla", "to the room");
-    await flush();
-    expect(alice.alerts()).toEqual([]);
-    expect(bob.alerts()).toEqual([]);
-    expect(carla.alerts()).toEqual([]);
-
-    await send("bob", "from bob");
-    await flush();
-    expect(carla.alerts()).toEqual([{ reason: "message", channelId: "c1" }]);
-    expect(bob.alerts()).toEqual([]);
-  });
-
-  it("reaches every open device of the person", async () => {
-    db.setLevel(memberOf("alice").id, "c1", "ALL");
-    const laptop = await listen("alice");
-    const phone = await listen("alice");
-    await send("carla", "hello");
-    await flush();
-    expect(laptop.alerts()).toHaveLength(1);
-    expect(phone.alerts()).toHaveLength(1);
-  });
 });
 
 describe("moving the old browser-only mutes to the account", () => {
@@ -391,7 +191,6 @@ describe("moving the old browser-only mutes to the account", () => {
       [memberOf("alice").id, null, "MUTED"],
       ["member-alice-s2", null, "MUTED"],
     ]);
-    expect((await unreadOf("alice")).c1).toEqual({ unread: false, mentions: 0 });
   });
 
   it("keeps a level the person already chose on the account", async () => {

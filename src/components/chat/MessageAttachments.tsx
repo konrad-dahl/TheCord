@@ -4,10 +4,10 @@ import { useState, type MouseEvent } from "react";
 import { useAttachmentSource, useOpenSealedFile } from "./SealedFiles";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
-import { attachmentUrl, formatBytes, isImageAttachment, splitName, type AttachmentWire } from "@/lib/attachments";
+import { formatBytes, isImageAttachment, splitName, type AttachmentWire } from "@/lib/attachments";
 
 /**
- * The files on one message. Pictures (png, jpeg, gif and webp, as the server found them from the bytes) are thumbnails
+ * The files on one message. Pictures (png, jpeg, gif and webp, as their sender named them) are thumbnails
  * in frames of a fixed size, so the list does not move when a picture arrives; a click opens the viewer. Every other
  * file is a row with its name, its size and a download link. A picture that cannot be loaded becomes such a row.
  */
@@ -46,7 +46,7 @@ function ImageThumb({ image, onOpen }: { image: AttachmentWire; onOpen: (opener:
 
   return (
     <button type="button" className="attachment-thumb" onClick={(e) => onOpen(e.currentTarget)} aria-label={t.chat.openImage(image.name)} title={image.name}>
-      {/* The bytes come from the attachments route, which asks who may read them; nothing here for Next's image loader to do */}
+      {/* The bytes were opened on this device; nothing here for Next's image loader to do */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={source.src ?? undefined} alt={image.name} loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)} />
     </button>
@@ -61,27 +61,32 @@ function FileRow({ file }: { file: AttachmentWire }) {
   const name = splitName(file.name);
   const size = formatBytes(file.size);
   // A file of an encrypted channel is opened on this device when it is asked for, and saved from an object URL
-  const sealedDownload = file.sealed && openSealed ? { messageId: file.sealed.messageId, index: file.sealed.index, open: openSealed } : null;
-  const props = sealedDownload
-    ? {
-        href: "#",
-        onClick: (event: MouseEvent<HTMLAnchorElement>) => {
-          event.preventDefault();
-          sealedDownload.open(sealedDownload.messageId, sealedDownload.index).then(
-            (opened) => {
-              const link = document.createElement("a");
-              link.href = opened.url;
-              link.download = file.name;
-              link.click();
-              setFailed(false);
-            },
-            () => setFailed(true),
-          );
-        },
-      }
-    : { href: attachmentUrl(file.id, true), download: file.name };
+  const save = () => {
+    if (!file.sealed || !openSealed) return setFailed(true);
+    openSealed(file.sealed.messageId, file.sealed.index).then(
+      (opened) => {
+        const link = document.createElement("a");
+        link.href = opened.url;
+        link.download = file.name;
+        link.click();
+        setFailed(false);
+      },
+      () => setFailed(true),
+    );
+  };
   return (
-    <a className="attachment-file" {...props} aria-label={t.chat.downloadFile(file.name, size)} title={file.name} data-sealed={sealedDownload ? "" : undefined} data-failed={failed ? "" : undefined}>
+    <a
+      className="attachment-file"
+      href="#"
+      onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+        event.preventDefault();
+        save();
+      }}
+      aria-label={t.chat.downloadFile(file.name, size)}
+      title={file.name}
+      data-sealed=""
+      data-failed={failed ? "" : undefined}
+    >
       <span className="attachment-file-icon" aria-hidden="true">
         <Icon name="file" size={20} />
       </span>

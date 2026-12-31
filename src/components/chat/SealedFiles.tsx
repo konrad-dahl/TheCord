@@ -1,14 +1,12 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { attachmentUrl, type AttachmentWire } from "@/lib/attachments";
+import type { AttachmentWire } from "@/lib/attachments";
 import type { SealedChannels } from "./sealed";
 
 /**
- * Where the bytes of a file come from. A file of an ordinary message is fetched from the attachments route by its address. A file
- * of an end-to-end encrypted channel is ciphertext on the server, so the device fetches and opens it (`openFile`) and gives the
- * page an object URL; the provider is mounted by the chat only when the channel is encrypted, so everywhere else this is the
- * address it always was.
+ * Where the bytes of a file come from. What the server holds is ciphertext, so the device fetches and opens it (`openFile`) and gives
+ * the page an object URL; the provider is mounted by the chat of a channel.
  */
 const OpenFile = createContext<SealedChannels["openFile"] | null>(null);
 
@@ -16,8 +14,8 @@ export function SealedFilesProvider({ openFile, children }: { openFile: SealedCh
   return <OpenFile.Provider value={openFile}>{children}</OpenFile.Provider>;
 }
 
-/** The file's address for an `<img>` or a link: at once for an ordinary file, after the device opened it for an encrypted one. */
-export function useAttachmentSource(attachment: AttachmentWire, download = false): { src: string | null; failed: boolean } {
+/** The file's address for an `<img>`, once the device has opened it. A file that no device here can open counts as failed. */
+export function useAttachmentSource(attachment: AttachmentWire): { src: string | null; failed: boolean } {
   const open = useContext(OpenFile);
   const sealed = attachment.sealed;
   const [opened, setOpened] = useState<{ key: string; url: string | null; failed: boolean } | null>(null);
@@ -33,12 +31,12 @@ export function useAttachmentSource(attachment: AttachmentWire, download = false
       live = false;
     };
   }, [open, sealed, key]);
-  if (!sealed || !open) return { src: attachmentUrl(attachment.id, download), failed: false };
+  if (!key) return { src: null, failed: true };
   const mine = opened?.key === key ? opened : null;
   return { src: mine?.url ?? null, failed: mine?.failed ?? false };
 }
 
-/** Opens an encrypted file on click and saves it, for a file that is no picture: null where the chat is not encrypted. */
+/** Opens an encrypted file on click and saves it, for a file that is no picture: null where no device is at hand. */
 export function useOpenSealedFile(): SealedChannels["openFile"] | null {
   return useContext(OpenFile);
 }

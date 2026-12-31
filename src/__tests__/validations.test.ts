@@ -4,9 +4,6 @@ import {
   updateServerSchema,
 } from '@/lib/validations/server';
 import {
-  createMessageSchema,
-} from '@/lib/validations/message';
-import {
   updateMemberRoleSchema,
 } from '@/lib/validations/member';
 
@@ -138,130 +135,6 @@ describe('Input Validation - Server Schemas', () => {
   });
 });
 
-describe('Input Validation - Message Schemas', () => {
-  describe('BDD: Message Input Validation', () => {
-    // Use proper UUID v4 format
-    const validClientId = '123e4567-e89b-12d3-a456-426614174000';
-
-    it('should reject empty message (whitespace only)', () => {
-      const input = {
-        clientId: validClientId,
-        content: '   ',
-        sentAt: new Date().toISOString(),
-        sequence: 1,
-      };
-
-      const result = createMessageSchema.safeParse(input);
-
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.error.issues[0].message).toContain('cannot be empty');
-      }
-    });
-
-    it('should reject message exceeding 2000 characters', () => {
-      const input = {
-        clientId: validClientId,
-        content: 'a'.repeat(2001),
-        sentAt: new Date().toISOString(),
-        sequence: 1,
-      };
-
-      const result = createMessageSchema.safeParse(input);
-
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.error.issues[0].message).toContain('cannot exceed 2000 characters');
-      }
-    });
-
-    it('should accept valid message at max length (2000 chars)', () => {
-      const input = {
-        clientId: validClientId,
-        content: 'a'.repeat(2000),
-        sentAt: new Date().toISOString(),
-        sequence: 1,
-      };
-
-      const result = createMessageSchema.safeParse(input);
-
-      expect(result.success).toBe(true);
-    });
-
-    it('should reject invalid UUID format for clientId', () => {
-      const input = {
-        clientId: 'invalid-uuid',
-        content: 'Valid message',
-        sentAt: new Date().toISOString(),
-        sequence: 1,
-      };
-
-      const result = createMessageSchema.safeParse(input);
-
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.error.issues[0].message).toContain('Invalid client ID format');
-      }
-    });
-
-    it('should not read a sentAt from the body: the server stamps the time', () => {
-      for (const sentAt of ['not-a-timestamp', new Date().toISOString(), undefined]) {
-        const result = createMessageSchema.safeParse({ clientId: validClientId, content: 'Valid message', sentAt, sequence: 1 });
-        expect(result.success).toBe(true);
-        if (result.success) expect(result.data).not.toHaveProperty('sentAt');
-      }
-    });
-
-    it('should reject sequence less than 1', () => {
-      const input = {
-        clientId: validClientId,
-        content: 'Valid message',
-        sentAt: new Date().toISOString(),
-        sequence: 0,
-      };
-
-      const result = createMessageSchema.safeParse(input);
-
-      expect(result.success).toBe(false);
-      if (!result.success) {
-        expect(result.error.issues[0].message).toContain('Sequence must be >= 1');
-      }
-    });
-
-    it('should accept valid message with all fields', () => {
-      const input = {
-        clientId: validClientId,
-        content: 'This is a valid message',
-        sentAt: new Date().toISOString(),
-        sequence: 1,
-      };
-
-      const result = createMessageSchema.safeParse(input);
-
-      expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.data.content).toBe('This is a valid message');
-      }
-    });
-
-    it('should trim whitespace from message content', () => {
-      const input = {
-        clientId: validClientId,
-        content: '  Valid message with spaces  ',
-        sentAt: new Date().toISOString(),
-        sequence: 1,
-      };
-
-      const result = createMessageSchema.safeParse(input);
-
-      expect(result.success).toBe(true);
-      if (result.success) {
-        expect(result.data.content).toBe('Valid message with spaces');
-      }
-    });
-  });
-});
-
 describe('Input Validation - Member Role Schemas', () => {
   describe('BDD: Role Assignment Validation', () => {
     it('should accept MODERATOR role', () => {
@@ -329,8 +202,6 @@ describe('Input Validation - Member Role Schemas', () => {
 });
 
 describe('Security - Injection Protection', () => {
-  const validClientId = '123e4567-e89b-12d3-a456-426614174000';
-
   it('should handle SQL-like strings in server name', () => {
     const input = {
       name: "'; DROP TABLE servers; --",
@@ -343,24 +214,6 @@ describe('Security - Injection Protection', () => {
       // Zod validates type and constraints but doesn't sanitize
       // Prisma handles SQL injection via parameterized queries
       expect(result.data.name).toBe("'; DROP TABLE servers; --");
-    }
-  });
-
-  it('should handle XSS-like strings in message content', () => {
-    const input = {
-      clientId: validClientId,
-      content: '<script>alert("XSS")</script>',
-      sentAt: new Date().toISOString(),
-      sequence: 1,
-    };
-
-    const result = createMessageSchema.safeParse(input);
-
-    expect(result.success).toBe(true);
-    if (result.success) {
-      // Zod validates constraints
-      // Frontend (React) handles XSS via automatic escaping
-      expect(result.data.content).toBe('<script>alert("XSS")</script>');
     }
   });
 });

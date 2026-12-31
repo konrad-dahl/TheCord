@@ -24,7 +24,6 @@ describe("MessageInput drafts", () => {
               userRole="GUEST"
               isRestricted={false}
               onSendMessage={send}
-              attachmentsPath="/api/servers/s1/channels/c1/attachments"
               members={[]}
               draftScope={scope}
             />

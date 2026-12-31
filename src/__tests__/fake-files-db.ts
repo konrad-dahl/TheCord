@@ -1,8 +1,7 @@
-// An in-memory stand-in for the tables the file routes touch: users, servers, members, channels, messages, conversations,
-// direct messages and attachments. It sits under the real rbac.ts and direct.ts, so who may read a file is decided by the
-// code the app runs, and it keeps the database's own rules where the routes depend on them: a deleted message,
-// channel, server, conversation or account takes the rows of its files with it (ON DELETE CASCADE), and an update that
-// claims a file matches only a file that is still on no message. The bytes are not here; the tests use a real temporary
+// An in-memory stand-in for the tables the file routes touch: users, servers, members, channels, conversations,
+// attachments and the encrypted groups. It sits under the real rbac.ts and direct.ts, so who may read a file is decided by the
+// code the app runs, and it keeps the database's own rules where the routes depend on them: a deleted
+// channel, server, conversation or account takes the rows of its files with it (ON DELETE CASCADE). The bytes are not here; the tests use a real temporary
 // folder for them.
 import { readFileSync } from "node:fs";
 import { Prisma } from "@prisma/client";
@@ -29,9 +28,7 @@ export function createFakeFilesDb() {
   const members: Row[] = [];
   const channels: Row[] = [];
   const channelMembers: ChannelMemberRow[] = [];
-  const messages: Row[] = [];
   const conversations: Row[] = [];
-  const directMessages: Row[] = [];
   const attachments: Row[] = [];
   // The conversations bound to an encrypted group (E2eeDirect); rows are { conversationId, groupId }
   const e2eeDirects: Row[] = [];
@@ -42,13 +39,11 @@ export function createFakeFilesDb() {
   const e2eeMessages: Row[] = [];
   const e2eeSelfGroups: Row[] = [];
   const waitlistSignups: Row[] = [];
-  let nextId = 1;
   // Rows start an hour before the run, so an upload is never older than the 24 h after which an unsent one is swept.
   let clock = Date.now() - 60 * 60 * 1000;
   const tick = () => new Date((clock += 1000));
 
   const userOf = (id: string | null) => users.find((u) => u.id === id) ?? null;
-  const memberWithUser = (m: Row | undefined) => (m ? { ...m, user: userOf(m.userId) } : null);
 
   /** What a where object may reach through a relation, row by row: one row (or null), or the rows of a one-to-many. */
   const relations: Record<string, Record<string, (row: Row) => Row | Row[] | null>> = {
@@ -91,29 +86,8 @@ export function createFakeFilesDb() {
   }
 
   const find = (table: string, rows: Row[], where?: Row) => rows.filter((row) => matches(table, row, where));
-  const fileFields = (a: Row) => ({ id: a.id, fileName: a.fileName, contentType: a.contentType, size: a.size });
+  const fileFields = (a: Row) => ({ id: a.id, size: a.size });
 
-  const messageWith = (message: Row) => ({
-    ...message,
-    // The export reads the server and the channel of each message it finds by its author
-    server: servers.find((s) => s.id === message.serverId) ?? null,
-    channel: channels.find((c) => c.id === message.channelId) ?? null,
-    member: memberWithUser(members.find((m) => m.id === message.memberId)),
-    replyTo: null,
-    reactions: [],
-    attachments: attachments.filter((a) => a.messageId === message.id).sort(byCreated).map(fileFields),
-  });
-  const directMessageWith = (message: Row) => ({
-    ...message,
-    author: userOf(message.authorId),
-    // The export reads the two sides of the conversation with each message
-    conversation: conversationWith(message.conversationId),
-    attachments: attachments.filter((a) => a.directMessageId === message.id).sort(byCreated).map(fileFields),
-  });
-  const conversationWith = (id: string) => {
-    const conversation = conversations.find((c) => c.id === id);
-    return conversation ? { ...conversation, userOne: userOf(conversation.userOneId), userTwo: userOf(conversation.userTwoId) } : null;
-  };
   const byCreated = (a: Row, b: Row) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1);
 
   // ON DELETE CASCADE, the way the schema declares it
@@ -138,19 +112,8 @@ export function createFakeFilesDb() {
       }
     }
   }
-  function dropMessage(id: string) {
-    for (let i = attachments.length - 1; i >= 0; i--) if (attachments[i].messageId === id) attachments.splice(i, 1);
-    const index = messages.findIndex((m) => m.id === id);
-    if (index !== -1) messages.splice(index, 1);
-  }
-  function dropDirectMessage(id: string) {
-    for (let i = attachments.length - 1; i >= 0; i--) if (attachments[i].directMessageId === id) attachments.splice(i, 1);
-    const index = directMessages.findIndex((m) => m.id === id);
-    if (index !== -1) directMessages.splice(index, 1);
-  }
   function dropChannel(id: string) {
     dropGroupsOfChannel(id);
-    for (const m of [...messages]) if (m.channelId === id) dropMessage(m.id);
     for (let i = attachments.length - 1; i >= 0; i--) if (attachments[i].channelId === id) attachments.splice(i, 1);
     const index = channels.findIndex((c) => c.id === id);
     if (index !== -1) channels.splice(index, 1);
@@ -163,7 +126,6 @@ export function createFakeFilesDb() {
     if (index !== -1) servers.splice(index, 1);
   }
   function dropConversation(id: string) {
-    for (const m of [...directMessages]) if (m.conversationId === id) dropDirectMessage(m.id);
     without(e2eeDirects, (d) => d.conversationId === id);
     for (let i = attachments.length - 1; i >= 0; i--) if (attachments[i].conversationId === id) attachments.splice(i, 1);
     const index = conversations.findIndex((c) => c.id === id);
@@ -175,9 +137,7 @@ export function createFakeFilesDb() {
     without(e2eeGroupMembers, (row) => row.userId === id);
     for (const s of servers.filter((server) => server.ownerId === id)) dropServer(s.id);
     for (let i = members.length - 1; i >= 0; i--) if (members[i].userId === id) members.splice(i, 1);
-    // ON DELETE SET NULL for a message's member (the membership is gone) and for a conversation's side
-    for (const m of messages) if (!members.some((member) => member.id === m.memberId)) m.memberId = null;
-    for (const m of directMessages) if (m.authorId === id) m.authorId = null;
+    // ON DELETE SET NULL for a conversation's side
     for (const c of conversations) {
       if (c.userOneId === id) c.userOneId = null;
       if (c.userTwoId === id) c.userTwoId = null;
@@ -186,7 +146,7 @@ export function createFakeFilesDb() {
     if (index !== -1) users.splice(index, 1);
   }
 
-  const tables = () => [messages, directMessages, attachments, e2eeGroups, e2eeGroupMembers, e2eeCommits, e2eeMessages, e2eeDirects, e2eeSelfGroups];
+  const tables = () => [attachments, e2eeGroups, e2eeGroupMembers, e2eeCommits, e2eeMessages, e2eeDirects, e2eeSelfGroups];
 
   const moderation = createFakeModeration();
 
@@ -238,35 +198,6 @@ export function createFakeFilesDb() {
         return channel;
       }),
     },
-    message: {
-      findFirst: vi.fn(async ({ where }: { where: Row }) => find("message", messages, where)[0] ?? null),
-      findMany: vi.fn(async ({ where, take }: { where: Row; take?: number }) =>
-        find("message", messages, where)
-          .sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime() || b.sequence - a.sequence)
-          .slice(0, take)
-          .map(messageWith),
-      ),
-      findUnique: vi.fn(async ({ where }: { where: { clientId?: string; id?: string } }) => {
-        const found = messages.find((m) => (where.clientId ? m.clientId === where.clientId : m.id === where.id));
-        return found ? messageWith(found) : null;
-      }),
-      create: vi.fn(async ({ data }: { data: Row }) => {
-        const { mentions: _mentions, ...columns } = data; // eslint-disable-line @typescript-eslint/no-unused-vars
-        const message = { id: `msg-${nextId++}`, status: "SENT", replyToId: null, replyToDeleted: false, editedAt: null, ...columns, createdAt: tick() };
-        messages.push(message);
-        return messageWith(message);
-      }),
-      updateMany: vi.fn(async ({ where, data }: { where: { replyToId: string }; data: Row }) => {
-        const hit = messages.filter((m) => m.replyToId === where.replyToId);
-        for (const m of hit) Object.assign(m, data);
-        return { count: hit.length };
-      }),
-      delete: vi.fn(async ({ where }: { where: { id: string } }) => {
-        const gone = messageWith(messages.find((m) => m.id === where.id)!);
-        dropMessage(where.id);
-        return gone;
-      }),
-    },
     e2eeDirect: {
       findUnique: vi.fn(async ({ where }: { where: { conversationId?: string; groupId?: string } }) =>
         e2eeDirects.find((d) => (where.conversationId !== undefined ? d.conversationId === where.conversationId : d.groupId === where.groupId)) ?? null,
@@ -302,32 +233,6 @@ export function createFakeFilesDb() {
         return { count: hit.length };
       }),
     },
-    directMessage: {
-      findUnique: vi.fn(async ({ where }: { where: { clientId: string } }) => {
-        const found = directMessages.find((m) => m.clientId === where.clientId);
-        return found ? directMessageWith(found) : null;
-      }),
-      findFirst: vi.fn(async ({ where }: { where: Row }) => {
-        const found = find("directMessage", directMessages, where)[0];
-        return found ? directMessageWith(found) : null;
-      }),
-      findMany: vi.fn(async ({ where, take }: { where: Row; take?: number }) =>
-        find("directMessage", directMessages, where)
-          .sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime() || b.sequence - a.sequence)
-          .slice(0, take)
-          .map(directMessageWith),
-      ),
-      create: vi.fn(async ({ data }: { data: Row }) => {
-        const message = { id: `dm-${nextId++}`, editedAt: null, ...data, createdAt: tick() };
-        directMessages.push(message);
-        return directMessageWith(message);
-      }),
-      delete: vi.fn(async ({ where }: { where: { id: string } }) => {
-        const gone = directMessageWith(directMessages.find((m) => m.id === where.id)!);
-        dropDirectMessage(where.id);
-        return gone;
-      }),
-    },
     attachment: {
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
         const found = attachments.find((a) => a.id === where.id);
@@ -357,8 +262,6 @@ export function createFakeFilesDb() {
         const row = {
           channelId: null,
           conversationId: null,
-          messageId: null,
-          directMessageId: null,
           e2ee: false,
           e2eeSentAt: null,
           ...data,
@@ -381,15 +284,15 @@ export function createFakeFilesDb() {
       }),
     },
     user: {
-      // The export reads the person with their memberships (no messages or read markers here: the files are listed separately)
+      // The export reads the person with their memberships (no read markers here: the files are listed separately)
       findUnique: vi.fn(async ({ where }: { where: { id?: string; avatarId?: string } }) => {
         // A profile picture is found by its id
         if (where.avatarId !== undefined) return users.find((u) => u.avatarId === where.avatarId) ?? null;
         const user = userOf(where.id!);
         const memberships = members
           .filter((m) => m.userId === where.id)
-          .map((m) => ({ ...m, server: servers.find((server) => server.id === m.serverId), messages: [], reads: [] }));
-        return user ? { ...user, createdAt: new Date(), termsVersion: null, termsAcceptedAt: null, memberships, reactions: [], mentions: [], servers: [] } : null;
+          .map((m) => ({ ...m, server: servers.find((server) => server.id === m.serverId), reads: [] }));
+        return user ? { ...user, createdAt: new Date(), termsVersion: null, termsAcceptedAt: null, memberships, servers: [] } : null;
       }),
       update: vi.fn(async ({ where, data }: { where: { id: string }; data: Row }) => Object.assign(userOf(where.id)!, data)),
       delete: vi.fn(async ({ where }: { where: { id: string } }) => {
@@ -429,9 +332,7 @@ export function createFakeFilesDb() {
     members,
     channels,
     channelMembers,
-    messages,
     conversations,
-    directMessages,
     attachments,
     e2eeDirects,
     e2eeGroups,
@@ -441,8 +342,7 @@ export function createFakeFilesDb() {
     e2eeSelfGroups,
     waitlistSignups,
     reset() {
-      for (const table of [users, servers, members, channels, channelMembers, messages, conversations, directMessages, attachments, e2eeDirects, e2eeGroups, e2eeGroupMembers, e2eeCommits, e2eeMessages, e2eeSelfGroups, waitlistSignups]) table.length = 0;
-      nextId = 1;
+      for (const table of [users, servers, members, channels, channelMembers, conversations, attachments, e2eeDirects, e2eeGroups, e2eeGroupMembers, e2eeCommits, e2eeMessages, e2eeSelfGroups, waitlistSignups]) table.length = 0;
     },
     addUser(id: string, name: string | null) {
       users.push({ id, name, email: `${id}@example.test`, clerkId: `mock-${id}`, termsVersion: null, termsAcceptedAt: null, avatarId: null, avatarType: null, avatarSize: null });
@@ -469,7 +369,7 @@ export function createFakeFilesDb() {
     },
     /** A file row as an upload would leave it (the bytes are the test's to write). */
     addAttachment(row: Row) {
-      attachments.push({ channelId: null, conversationId: null, messageId: null, directMessageId: null, e2ee: false, e2eeSentAt: null, createdAt: tick(), ...row });
+      attachments.push({ channelId: null, conversationId: null, e2ee: true, e2eeSentAt: null, createdAt: tick(), ...row });
     },
     tick,
   };

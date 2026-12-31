@@ -49,7 +49,6 @@ vi.mock("@/components/e2ee/E2eeProvider", () => ({
     return <div data-testid="e2ee-provider" data-profile={profile}>{children}</div>;
   },
 }));
-vi.mock("@/components/notifications/NotificationBridge", () => ({ default: () => null }));
 vi.mock("@/components/auth/ReverificationHost", () => ({ default: () => <div data-testid="reverification" /> }));
 vi.mock("@/components/auth/SignOutButton", () => ({ default: () => <button type="button">sign-out</button> }));
 vi.mock("@/components/chat/BuildGuard", () => ({ default: () => null }));
@@ -70,14 +69,13 @@ const serverOk = (over: Record<string, unknown> = {}) => ({
   encrypted: true,
   serverId: "s1",
   channelId: "c1",
-  server: { id: "s1", name: "Crew", nameSealed: null, description: "A crew", iconId: null, isRestricted: false, legacyFrozen: false },
+  server: { id: "s1", name: "Crew", nameSealed: null, description: "A crew", iconId: null, isRestricted: false },
   viewer,
   member: { id: "m1", role: "OWNER" },
   channels: [channel],
   members: [{ id: "m1", role: "OWNER", userId: viewer.id, serverId: "s1", createdAt: "2026-12-14T09:00:00.000Z", user: viewer }],
   unread: { c1: { unread: true, mentions: 2 } },
   notifications: { level: "ALL" },
-  otherMentions: 0,
   rail: [{ id: "s1", name: "Crew", iconId: null, unread: false, mentions: 0 }],
   invite: null,
   moderates: true,
@@ -169,8 +167,8 @@ describe("the servers list", () => {
     // the picture leads to the account page on the main origin, as the chat origin's header does
     expect(host.querySelector<HTMLAnchorElement>("a.header-profile")?.href).toBe(`https://main.example.test${lang === "en" ? "/en/settings" : "/settings"}`);
     expect(host.querySelector(".header-nav-link[aria-current]")?.textContent).toContain(t(lang).header.servers);
-    // the live connection's count, from /api/chat/me
-    expect(host.querySelector(".header-nav-count")?.textContent).toBe("2");
+    // the answer of /api/chat/me carries a number of unread messages: the server cannot know one, and it is not drawn
+    expect(host.querySelector(".header-nav-links")!.textContent).not.toContain("2");
   });
 
   it("sets the html language and the title from script, and follows the address to the other language", async () => {
@@ -210,7 +208,7 @@ describe("a server's channel", () => {
   it("draws a sealed server's name from the device: never the row's id", async () => {
     const rowId = "5e5e5e5e-5555-4555-8555-555555555555";
     answers["/api/chat/servers/s1/channels/c1?lang=en"] = {
-      body: serverOk({ server: { id: "s1", name: rowId, nameSealed: "c2VhbGVk", description: null, iconId: null, isRestricted: false, legacyFrozen: false } }),
+      body: serverOk({ server: { id: "s1", name: rowId, nameSealed: "c2VhbGVk", description: null, iconId: null, isRestricted: false } }),
     };
     await open("/en/servers/s1/c1");
     expect(byId("encrypted-server-workspace")!.dataset.sealed).toBe("c2VhbGVk");
@@ -358,7 +356,6 @@ const reportRow = (id: string, over: Record<string, unknown> = {}) => ({
   target: { id: "u-bob", name: "Bob", avatarId: null },
   text: "<b>buy now</b>",
   kind: "message",
-  messageGone: false,
   ...over,
 });
 const reportsOk = (over: Record<string, unknown> = {}) => ({ kind: "ok", serverId: "s1", serverName: "Crew", showHandled: false, reports: [reportRow("r1")], ...over });
@@ -416,20 +413,14 @@ describe("a server's settings", () => {
     expect(text()).toContain(dictionary.sv.serverSettings.empty);
   });
 
-  it("opens the person's device for the owner's switch of a server that is not switched yet, with the profile of the person, and for nobody else", async () => {
-    const cutover = (frozen: boolean) => ({ status: { enabledAt: null, frozen, purgedAt: null, backupsRollAt: null, backupsRolled: false }, legacy: { messages: 1, files: 0, fileBytes: 0, editTrails: 0, reactions: 0, reportCopies: 0 }, backupWindowDays: 7 });
-    // A moderator has no switch, and a server that is already switched has no use for the device: neither opens it
-    answers["/api/chat/servers/s1/settings"] = { body: settingsOk({ viewerId: viewer.id, role: "MODERATOR", cutover: null }) };
-    await open("/en/servers/s1/settings");
-    expect(openE2ee).not.toHaveBeenCalled();
-    answers["/api/chat/servers/s2/settings"] = { body: settingsOk({ serverId: "s2", viewerId: viewer.id, role: "OWNER", cutover: cutover(true) }) };
-    await open("/en/servers/s2/settings");
-    expect(openE2ee).not.toHaveBeenCalled();
-    // The owner of a server not yet switched: the same lazy loader the server's screen uses opens it
-    answers["/api/chat/servers/s3/settings"] = { body: settingsOk({ serverId: "s3", viewerId: viewer.id, role: "OWNER", cutover: cutover(false) }) };
-    await open("/en/servers/s3/settings");
-    expect(openE2ee).toHaveBeenCalledTimes(1);
-    expect(byId("e2ee-provider")?.dataset.profile).toBe(viewer.id);
+  it("opens no device for the switch, whoever reads them: the owner's device makes it by itself on the server's own page", async () => {
+    const cutover = (frozen: boolean) => ({ status: { enabledAt: null, frozen, purgedAt: null, backupsRollAt: null, backupsRolled: false } });
+    for (const [id, over] of [["s1", { role: "MODERATOR", cutover: null }], ["s2", { role: "OWNER", cutover: cutover(true) }], ["s3", { role: "OWNER", cutover: cutover(false) }]] as const) {
+      answers[`/api/chat/servers/${id}/settings`] = { body: settingsOk({ serverId: id, viewerId: viewer.id, ...over }) };
+      await open(`/en/servers/${id}/settings`);
+      expect(host.querySelector(".page.server-settings")).not.toBeNull();
+      expect(openE2ee).not.toHaveBeenCalled();
+    }
   });
 
   it.each(["sv", "en"] as const)("a person who may not open it reads the settings' own no-access page in %s", async (lang) => {

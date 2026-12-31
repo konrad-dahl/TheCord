@@ -9,25 +9,16 @@ export type DirectSignal = DirectEvent | { type: "connected" };
 interface DirectContextValue {
   /** The provider is mounted: the person is signed in and has accepted the terms. */
   enabled: boolean;
-  /** Unread direct messages in all conversations, for the header. */
-  unreadTotal: number;
   /** The stream has been gone for a few seconds. */
   reconnecting: boolean;
   /** Listen to the stream. Returns the function that stops the listening. */
   subscribe: (listener: (signal: DirectSignal) => void) => () => void;
-  /** The conversation on screen and at its newest message, or null: a message that arrives in it is not counted as unread. */
-  setSeeing: (conversationId: string | null) => void;
-  /** Ask the server for the unread total again (after a read, or a message that was deleted). */
-  refresh: () => void;
 }
 
 const idle: DirectContextValue = {
   enabled: false,
-  unreadTotal: 0,
   reconnecting: false,
   subscribe: () => () => {},
-  setSeeing: () => {},
-  refresh: () => {},
 };
 
 const DirectContext = createContext<DirectContextValue>(idle);
@@ -46,11 +37,6 @@ const RETRY_MAX_MS = 30_000;
 // stored message, its ciphertext);
 // the pages that mount the device's client listen for them here, and with the switch off none ever arrives.
 const EVENT_TYPES = [
-  "dm.created",
-  "dm.updated",
-  "dm.deleted",
-  "dm.read",
-  "mention.created",
   "notifications.changed",
   "e2ee.message",
   "e2ee.keys.changed",
@@ -68,18 +54,13 @@ const EVENT_TYPES = [
 ] as const satisfies readonly DirectEvent["type"][];
 
 /**
- * The person's one live connection to GET /api/me/stream, shared by the header (the unread total), the messages
- * pages (the list and the open conversation) and the browser notifications (direct messages and mentions). Everything
- * is driven by the stream's events: a message, a read or a delete asks the server for the unread total, and each
- * (re)connect asks again, so what happened while the connection was down is counted. Mounted only for a person who
- * has accepted the terms, so the stream is never opened to be refused.
+ * The person's one live connection to GET /api/me/stream, shared by every page that listens: the messages pages, a server's page
+ * and the parts that follow a changed setting or a removal. Each (re)connect is told to the listeners, so they read what happened
+ * while it was down. Mounted only for a person who has accepted the terms, so the stream is never opened to be refused.
  */
-export default function DirectProvider({ initialUnread, children }: { initialUnread: number; children: ReactNode }) {
-  const [unreadTotal, setUnreadTotal] = useState(initialUnread);
+export default function DirectProvider({ children }: { children: ReactNode }) {
   const [reconnecting, setReconnecting] = useState(false);
   const listeners = useRef(new Set<(signal: DirectSignal) => void>());
-  const seeing = useRef<string | null>(null);
-  const refreshRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     let disposed = false;
@@ -87,20 +68,6 @@ export default function DirectProvider({ initialUnread, children }: { initialUnr
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let noteTimer: ReturnType<typeof setTimeout> | undefined;
     let attempts = 0;
-    let latest = 0;
-
-    const refresh = async () => {
-      const id = ++latest;
-      try {
-        const res = await fetch("/api/conversations/unread", { credentials: "include" });
-        if (!res.ok || disposed || id !== latest) return;
-        const data = await res.json();
-        if (typeof data.total === "number") setUnreadTotal(data.total);
-      } catch {
-        // The next event or reconnect asks again.
-      }
-    };
-    refreshRef.current = () => void refresh();
 
     const emit = (signal: DirectSignal) => {
       for (const listener of [...listeners.current]) listener(signal);
@@ -115,17 +82,6 @@ export default function DirectProvider({ initialUnread, children }: { initialUnr
       setReconnecting(false);
     };
 
-    const handle = (event: DirectEvent) => {
-      if (event.type === "dm.created") {
-        // A message in the conversation on screen is read as it arrives; anywhere else the server says what is unread now
-        if (seeing.current !== event.message.conversationId) void refresh();
-      } else if (event.type === "dm.read" || event.type === "dm.deleted") {
-        // A read or a delete can change the count, and only the server knows by how much
-        void refresh();
-      }
-      emit(event);
-    };
-
     const connect = () => {
       const stream = new EventSource("/api/me/stream");
       source = stream;
@@ -134,14 +90,13 @@ export default function DirectProvider({ initialUnread, children }: { initialUnr
       stream.onopen = () => {
         attempts = 0;
         endOutage();
-        void refresh();
         emit({ type: "connected" });
       };
 
       for (const type of EVENT_TYPES) {
         stream.addEventListener(type, (message) => {
           try {
-            handle(JSON.parse((message as MessageEvent<string>).data) as DirectEvent);
+            emit(JSON.parse((message as MessageEvent<string>).data) as DirectEvent);
           } catch (error) {
             console.error("Unreadable stream event:", error);
           }
@@ -170,7 +125,6 @@ export default function DirectProvider({ initialUnread, children }: { initialUnr
 
     return () => {
       disposed = true;
-      refreshRef.current = () => {};
       source?.close();
       clearTimeout(reconnectTimer);
       clearTimeout(noteTimer);
@@ -183,14 +137,10 @@ export default function DirectProvider({ initialUnread, children }: { initialUnr
       listeners.current.delete(listener);
     };
   }, []);
-  const setSeeing = useCallback((conversationId: string | null) => {
-    seeing.current = conversationId;
-  }, []);
-  const refresh = useCallback(() => refreshRef.current(), []);
 
   const value = useMemo<DirectContextValue>(
-    () => ({ enabled: true, unreadTotal, reconnecting, subscribe, setSeeing, refresh }),
-    [unreadTotal, reconnecting, subscribe, setSeeing, refresh],
+    () => ({ enabled: true, reconnecting, subscribe }),
+    [reconnecting, subscribe],
   );
 
   return <DirectContext.Provider value={value}>{children}</DirectContext.Provider>;

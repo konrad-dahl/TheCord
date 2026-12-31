@@ -39,12 +39,12 @@ export async function GET(req: NextRequest) {
 
 /**
  * POST /api/reports
- * Report a channel message, a direct message or a person: `{ kind: "message" | "directMessage", messageId, reason, note? }`
- * or `{ kind: "user", userId, serverId?, reason, note? }`, with a reason from the short list and an optional line.
- * The report lands in the queue of the message's or the person's server, read by its owner and moderators; a direct
- * message, and a person met in a conversation (no `serverId`), go to the site's owner only. 201 with `{ report: { id } }`
- * (200 when the same report is still open). The answer holds nothing about the queue, and the reported person is told
- * nothing and reads nothing. A target the reporter cannot see answers 404, their own message or themselves 400.
+ * Report a person, `{ kind: "user", userId, serverId?, reason, note? }`, or a message of an encrypted direct conversation,
+ * `{ kind: "e2eeMessage", conversationId, evidence, reason, note? }`, with a reason from the short list and an optional line.
+ * A person reported from a server's member list lands in that server's queue, read by its owner and moderators; a person met in a
+ * conversation (no `serverId`) and a message go to the site's owner only. 201 with `{ report: { id } }` (200 when the same report is
+ * still open). The answer holds nothing about the queue, and the reported person is told nothing and reads nothing. A target the
+ * reporter cannot see answers 404, their own message or themselves 400.
  */
 export const POST = guardMutation(async function POST(req: NextRequest) {
   try {

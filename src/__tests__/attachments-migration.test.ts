@@ -69,27 +69,27 @@ describe("the table", () => {
   });
 });
 
-describe("the schema agrees with it", () => {
+describe("the schema agrees with what is left of it", () => {
   const attachment = model("Attachment");
 
   it("has the same columns and the same cascades", () => {
-    for (const relation of ["uploader", "channel", "conversation", "message", "directMessage"]) {
+    for (const relation of ["uploader", "channel", "conversation"]) {
       expect(attachment, relation).toMatch(new RegExp(`${relation}\\s+\\w+\\??\\s+@relation\\(fields: \\[\\w+\\], references: \\[id\\], onDelete: Cascade\\)`));
     }
     expect(attachment).toMatch(/size\s+Int/);
   });
 
   it("is listed on each side of its relations", () => {
-    for (const owner of ["User", "Channel", "Message", "Conversation", "DirectMessage"]) {
+    for (const owner of ["User", "Channel", "Conversation"]) {
       expect(model(owner), owner).toMatch(/attachments\s+Attachment\[\]/);
     }
   });
 
-  it("holds no column for the file's bytes or for the type a client sent", () => {
+  it("holds no column for the file's bytes, nor for its name, its type or the message it is on, which are inside the encrypted message", () => {
     const fields = attachment
       .split("\n")
       .map((line) => line.trim().match(/^(\w+)\s+\w+/)?.[1])
       .filter((field): field is string => Boolean(field) && field !== "model");
-    expect(fields).toEqual(["id", "fileName", "contentType", "size", "uploaderId", "uploader", "channelId", "channel", "conversationId", "conversation", "messageId", "message", "directMessageId", "directMessage", "e2ee", "e2eeSentAt", "createdAt"]);
+    expect(fields).toEqual(["id", "size", "uploaderId", "uploader", "channelId", "channel", "conversationId", "conversation", "e2ee", "e2eeSentAt", "createdAt"]);
   });
 });

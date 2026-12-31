@@ -29,7 +29,7 @@ describe("MessageInput mentions", () => {
       root.render(
         <I18nProvider lang="en">
           <DebugProvider>
-            <MessageInput userRole="GUEST" isRestricted={false} onSendMessage={send} attachmentsPath="/api/servers/s1/channels/c1/attachments" members={members} />
+            <MessageInput userRole="GUEST" isRestricted={false} onSendMessage={send} members={members} />
           </DebugProvider>
         </I18nProvider>,
       ),

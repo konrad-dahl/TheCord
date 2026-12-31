@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Moderation through the real routes over an in-memory database (fake-social-db.ts), with the real rbac.ts under them:
-// the ladder (nobody acts on an equal or a higher role) for a kick, a ban, a time-out and the removal of a message, what
+// the ladder (nobody acts on an equal or a higher role) for a kick, a ban and a time-out, what
 // each action writes (the ban, the time-out, the audit entry exactly once), what the post routes answer to someone who is
 // timed out and when that stops, and that a ban or a kick ends the person's live stream at once.
 import { NextRequest } from "next/server";
@@ -23,10 +23,7 @@ import { DELETE as KICK } from "@/app/api/servers/[id]/members/[memberId]/route"
 import { POST as BAN } from "@/app/api/servers/[id]/members/[memberId]/ban/route";
 import { PUT as TIME_OUT, DELETE as LIFT_TIMEOUT } from "@/app/api/servers/[id]/members/[memberId]/timeout/route";
 import { DELETE as UNBAN } from "@/app/api/servers/[id]/bans/[userId]/route";
-import { GET as LIST, POST as SEND } from "@/app/api/servers/[id]/channels/[channelId]/messages/route";
-import { PATCH as EDIT, DELETE as REMOVE } from "@/app/api/servers/[id]/channels/[channelId]/messages/[messageId]/route";
-import { POST as REACT } from "@/app/api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions/route";
-import { DELETE as UNREACT } from "@/app/api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions/[emoji]/route";
+import { resetTypingLimit } from "@/lib/realtime/typing-limit";
 import { POST as TYPING } from "@/app/api/servers/[id]/channels/[channelId]/typing/route";
 import { POST as UPLOAD } from "@/app/api/servers/[id]/channels/[channelId]/attachments/route";
 import { GET as STREAM } from "@/app/api/servers/[id]/stream/route";
@@ -50,6 +47,7 @@ let stop: () => void = () => {};
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetTypingLimit();
   db.reset();
   for (const [id, name] of [["alice", "Alice"], ["bob", "Bob"], ["carla", "Carla"], ["dmitri", "Dmitri"], ["erin", "Erin"]] as const) db.addUser(id, name);
   db.addServer("s1", "alice");
@@ -368,83 +366,48 @@ describe("a timed-out member reads and cannot post", () => {
     db.moderation.timeouts.push({ id: `t-${userId}-${serverId}`, serverId, userId, until, reason: "Cool off", issuedById: "alice" });
   const inAnHour = () => new Date(Date.now() + 3600_000);
 
-  const send = async (userId: string, content = "Hello", extra: Record<string, unknown> = {}, serverId = "s1", channelId = "c1") => {
+  /** A way to post: the typing signal, which asks what every way asks (the encrypted messages' route is in e2ee-routes tests). */
+  const post = async (userId: string, serverId = "s1", channelId = "c1") => {
     as(userId);
-    const res = await SEND(
-      new NextRequest(call(), json("POST", { clientId: crypto.randomUUID(), content, sentAt: new Date().toISOString(), sequence: 1, ...extra })),
-      ctx({ id: serverId, channelId }),
-    );
-    return { status: res.status, body: await res.json() };
+    const res = await TYPING(new NextRequest(call(), json("POST")), ctx({ id: serverId, channelId }));
+    return { status: res.status, body: res.status === 204 ? null : await res.json() };
   };
 
-  it("is refused a message with 403, the reason and when it ends, and nothing is stored", async () => {
+  it("is refused with 403, the reason and when it ends, and nobody hears a signal", async () => {
     const until = inAnHour();
     seedTimeout(until);
-    const res = await send("bob");
+    const res = await post("bob");
     expect(res.status).toBe(403);
     expect(res.body).toEqual({ error: "timed_out", until: until.toISOString(), reason: "Cool off" });
-    expect(db.messages).toEqual([]);
     expect(events).toEqual([]);
   });
 
-  it("is refused a reply, a reaction, a file for the composer, the typing signal and an edit", async () => {
-    const original = db.post("c1", "dmitri", "First!");
-    const own = db.post("c1", "bob", "Mine");
+  it("is refused a file for the composer", async () => {
+    vi.stubEnv("E2EE_ENABLED", "true");
     seedTimeout(inAnHour());
-
-    expect((await send("bob", "Answer", { replyToId: original.id })).status).toBe(403);
-
     as("bob");
-    const react = await REACT(new NextRequest(call(), json("POST", { emoji: "👍" })), ctx({ id: "s1", channelId: "c1", messageId: original.id }));
-    expect(react.status).toBe(403);
-    expect((await react.json()).error).toBe("timed_out");
-
-    const typing = await TYPING(new NextRequest(call(), json("POST")), ctx({ id: "s1", channelId: "c1" }));
-    expect(typing.status).toBe(403);
-
-    const upload = await UPLOAD(new NextRequest(call("http://localhost/api?name=a.txt"), { method: "POST", body: "text" }), ctx({ id: "s1", channelId: "c1" }));
+    const upload = await UPLOAD(new NextRequest(call("http://localhost/api"), { method: "POST", body: "text" }), ctx({ id: "s1", channelId: "c1" }));
     expect(upload.status).toBe(403);
     expect((await upload.json()).error).toBe("timed_out");
-
-    // An edit puts new text in front of the server: it is posting too
-    const edit = await EDIT(new NextRequest(call(), json("PATCH", { content: "Changed" })), ctx({ id: "s1", channelId: "c1", messageId: own.id }));
-    expect(edit.status).toBe(403);
-    expect(own.content).toBe("Mine");
-  });
-
-  it("still reads the channel, takes back a reaction and deletes their own message", async () => {
-    const mine = db.post("c1", "bob", "Mine");
-    db.reactions.push({ id: "r1", messageId: mine.id, userId: "bob", emoji: "👍", createdAt: new Date() });
-    seedTimeout(inAnHour());
-
-    as("bob");
-    const read = await LIST(new NextRequest(call()), ctx({ id: "s1", channelId: "c1" }));
-    expect(read.status).toBe(200);
-    expect((await read.json()).messages).toHaveLength(1);
-
-    const takeBack = await UNREACT(new NextRequest(call(), json("DELETE")), ctx({ id: "s1", channelId: "c1", messageId: mine.id, emoji: "👍" }));
-    expect(takeBack.status).toBe(200);
-
-    const remove = await REMOVE(new NextRequest(call(), json("DELETE")), ctx({ id: "s1", channelId: "c1", messageId: mine.id }));
-    expect(remove.status).toBe(200);
+    vi.unstubAllEnvs();
   });
 
   it("holds only for the person, in that server", async () => {
     seedTimeout(inAnHour());
-    expect((await send("dmitri")).status).toBe(201);
-    expect((await send("bob", "In the other server", {}, "s2", "c3")).status).toBe(201);
+    expect((await post("dmitri")).status).toBeLessThan(300);
+    expect((await post("bob", "s2", "c3")).status).toBeLessThan(300);
   });
 
   it("holds when the person leaves and joins again", async () => {
     seedTimeout(inAnHour());
     await kick("alice", "bob");
     db.join("bob", "s1", "GUEST");
-    expect((await send("bob")).status).toBe(403);
+    expect((await post("bob")).status).toBe(403);
   });
 
   it("is over when its time has passed: the post goes through, with no job to remove the row", async () => {
     seedTimeout(new Date(Date.now() - 1000));
-    expect((await send("bob")).status).toBe(201);
+    expect((await post("bob")).status).toBeLessThan(300);
     // The row stays; nothing expires it but the clock
     expect(db.moderation.timeouts).toHaveLength(1);
   });
@@ -454,127 +417,20 @@ describe("a timed-out member reads and cannot post", () => {
     vi.setSystemTime(new Date("2026-12-14T12:00:00.000Z"));
     seedTimeout(new Date("2026-12-14T12:01:00.000Z"));
 
-    expect((await send("bob")).status).toBe(403);
+    expect((await post("bob")).status).toBe(403);
 
     vi.setSystemTime(new Date("2026-12-14T12:00:59.999Z"));
-    expect((await send("bob")).status).toBe(403);
+    expect((await post("bob")).status).toBe(403);
 
     vi.setSystemTime(new Date("2026-12-14T12:01:00.000Z"));
-    expect((await send("bob")).status).toBe(201);
+    expect((await post("bob")).status).toBeLessThan(300);
   });
 
   it("is over at once when a moderator lifts it", async () => {
     await timeOut("carla", "bob", { durationSeconds: 3600, reason: REASON });
-    expect((await send("bob")).status).toBe(403);
+    expect((await post("bob")).status).toBe(403);
     await lift("carla", "bob");
-    expect((await send("bob")).status).toBe(201);
-  });
-});
-
-describe("removing a message", () => {
-  it("takes no reason and leaves no entry when the author removes their own", async () => {
-    const mine = db.post("c1", "bob", "Mine");
-    as("bob");
-    const res = await REMOVE(new NextRequest(call(), json("DELETE")), ctx({ id: "s1", channelId: "c1", messageId: mine.id }));
-    expect(res.status).toBe(200);
-    expect(db.messages).toEqual([]);
-    expect(db.moderation.audit).toEqual([]);
-  });
-
-  it("goes with a reason when a moderator removes a guest's message, and leaves one entry naming the author", async () => {
-    const bobs = db.post("c1", "bob", "Rude words");
-    as("carla");
-    const res = await REMOVE(new NextRequest(call(), json("DELETE", { reason: "  Insults  " })), ctx({ id: "s1", channelId: "c1", messageId: bobs.id }));
-    expect(res.status).toBe(200);
-    expect(db.messages).toEqual([]);
-    expect(db.moderation.audit).toEqual([
-      expect.objectContaining({ serverId: "s1", action: "MESSAGE_DELETE", actorId: "carla", targetId: "bob", reason: "Insults" }),
-    ]);
-    // The entry holds no text of the message
-    expect(JSON.stringify(db.moderation.audit)).not.toContain("Rude words");
-    expect(events.map((e) => e.type)).toEqual(["message.deleted"]);
-  });
-
-  it.each([
-    ["no body", undefined],
-    ["no reason", {}],
-    ["an empty reason", { reason: "  " }],
-    ["a reason over 300 characters", { reason: "x".repeat(301) }],
-  ])("refuses a moderator's removal with %s, and the message stays", async (_name, payload) => {
-    const bobs = db.post("c1", "bob", "Words");
-    as("carla");
-    const res = await REMOVE(new NextRequest(call(), json("DELETE", payload)), ctx({ id: "s1", channelId: "c1", messageId: bobs.id }));
-    expect(res.status).toBe(400);
-    expect(db.messages).toHaveLength(1);
-    expect(db.moderation.audit).toEqual([]);
-    expect(events).toEqual([]);
-  });
-
-  it("answers a removal with no body in the words of a missing reason", async () => {
-    const bobs = db.post("c1", "bob", "Words");
-    as("carla");
-    const res = await REMOVE(new NextRequest(call(), json("DELETE")), ctx({ id: "s1", channelId: "c1", messageId: bobs.id }));
-    expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "A reason is required" });
-  });
-
-  it("follows the ladder: an owner removes a moderator's message, a moderator does not", async () => {
-    const erins = db.post("c1", "erin", "Moderator words");
-    as("carla");
-    const refused = await REMOVE(new NextRequest(call(), json("DELETE", { reason: REASON })), ctx({ id: "s1", channelId: "c1", messageId: erins.id }));
-    expect(refused.status).toBe(403);
-    expect(db.messages).toHaveLength(1);
-    expect(db.moderation.audit).toEqual([]);
-
-    as("alice");
-    const removed = await REMOVE(new NextRequest(call(), json("DELETE", { reason: REASON })), ctx({ id: "s1", channelId: "c1", messageId: erins.id }));
-    expect(removed.status).toBe(200);
-    expect(db.moderation.audit).toHaveLength(1);
-  });
-
-  it("is refused for the owner's message and for a guest removing another guest's", async () => {
-    const owners = db.post("c1", "alice", "Owner words");
-    const dmitris = db.post("c1", "dmitri", "Guest words");
-    for (const [actor, message] of [["carla", owners], ["bob", owners], ["bob", dmitris]] as const) {
-      as(actor);
-      const res = await REMOVE(new NextRequest(call(), json("DELETE", { reason: REASON })), ctx({ id: "s1", channelId: "c1", messageId: message.id }));
-      expect(res.status).toBe(403);
-    }
-    expect(db.messages).toHaveLength(2);
-    expect(db.moderation.audit).toEqual([]);
-  });
-
-  it("lets an owner or a moderator remove what a kicked or banned person left behind, and a guest not", async () => {
-    db.post("c1", "bob", "Left behind");
-    await ban("alice", "bob", { reason: REASON });
-    const orphan = db.messages[0];
-    expect(orphan.memberId).toBeNull();
-
-    as("dmitri");
-    expect((await REMOVE(new NextRequest(call(), json("DELETE", { reason: REASON })), ctx({ id: "s1", channelId: "c1", messageId: orphan.id }))).status).toBe(403);
-
-    as("carla");
-    const res = await REMOVE(new NextRequest(call(), json("DELETE", { reason: "Spam from a banned account" })), ctx({ id: "s1", channelId: "c1", messageId: orphan.id }));
-    expect(res.status).toBe(200);
-    // The ban cleared the link to the membership and left the author on the message, so the entry names the banned person
-    expect(db.moderation.audit.at(-1)).toMatchObject({ action: "MESSAGE_DELETE", actorId: "carla", targetId: "bob", reason: "Spam from a banned account" });
-  });
-
-  it("writes exactly one entry for the action, not one for the replies it marks", async () => {
-    const bobs = db.post("c1", "bob", "Original");
-    db.post("c1", "dmitri", "Reply", { replyToId: bobs.id });
-    as("alice");
-    await REMOVE(new NextRequest(call(), json("DELETE", { reason: REASON })), ctx({ id: "s1", channelId: "c1", messageId: bobs.id }));
-    expect(db.moderation.audit).toHaveLength(1);
-  });
-
-  it("is not reachable through another channel", async () => {
-    db.addChannel("c2", "s1");
-    const bobs = db.post("c1", "bob", "Words");
-    as("alice");
-    const res = await REMOVE(new NextRequest(call(), json("DELETE", { reason: REASON })), ctx({ id: "s1", channelId: "c2", messageId: bobs.id }));
-    expect(res.status).toBe(403);
-    expect(db.moderation.audit).toEqual([]);
+    expect((await post("bob")).status).toBeLessThan(300);
   });
 });
 
@@ -585,11 +441,8 @@ describe("the audit entry is written once per action", () => {
     await kick("carla", "dmitri", { reason: "Joined by mistake" });
     await ban("alice", "bob", { reason: REASON });
     await unban("alice", "bob");
-    const bobsMessage = db.post("c1", "erin", "Words");
-    as("alice");
-    await REMOVE(new NextRequest(call(), json("DELETE", { reason: REASON })), ctx({ id: "s1", channelId: "c1", messageId: bobsMessage.id }));
 
-    expect(db.moderation.audit.map((e) => e.action)).toEqual(["TIMEOUT", "TIMEOUT_LIFTED", "KICK", "BAN", "UNBAN", "MESSAGE_DELETE"]);
+    expect(db.moderation.audit.map((e) => e.action)).toEqual(["TIMEOUT", "TIMEOUT_LIFTED", "KICK", "BAN", "UNBAN"]);
     // Every entry belongs to the server and names an actor
     for (const entry of db.moderation.audit) expect(entry).toMatchObject({ serverId: "s1", actorId: expect.any(String) });
   });

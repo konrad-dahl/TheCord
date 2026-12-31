@@ -15,7 +15,7 @@ import {
   UnknownMemberError,
 } from "@/lib/channel-access";
 import { writeAudit } from "@/lib/moderation-db";
-import { isFrozen } from "@/lib/legacy-cutover";
+import { isSwitched } from "@/lib/legacy-cutover";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { announceRemovals, closeChannelGroup } from "@/lib/e2ee-server/removal";
 import { updateChannelSchema } from "@/lib/validations/channel";
@@ -96,7 +96,7 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
     }
 
     // A server on end-to-end encryption names its channels with a sealed name and keeps no plain one
-    const switched = await isFrozen(serverId);
+    const switched = await isSwitched(serverId);
     if (switched && validatedData.name !== undefined) return NextResponse.json({ error: "sealed_name_required" }, { status: 400 });
     if (!switched && validatedData.sealedName !== undefined) return NextResponse.json({ error: "not_switched" }, { status: 400 });
 

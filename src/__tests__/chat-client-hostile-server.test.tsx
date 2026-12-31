@@ -81,9 +81,11 @@ class Stream {
   close() {
     this.readyState = Stream.CLOSED;
   }
+  /** Puts an event on an open stream, whether or not the page listens for its kind. */
   static async say(part: string, event: { type: string } & Record<string, unknown>) {
-    const heard = Stream.all.filter((s) => s.readyState !== Stream.CLOSED && s.url.includes(part)).flatMap((s) => s.listeners.get(event.type) ?? []);
-    expect(heard.length, `nobody listens for ${event.type}`).toBeGreaterThan(0);
+    const open = Stream.all.filter((s) => s.readyState !== Stream.CLOSED && s.url.includes(part));
+    expect(open.length, `no open stream at ${part}`).toBeGreaterThan(0);
+    const heard = open.flatMap((s) => s.listeners.get(event.type) ?? []);
     await act(async () => heard.forEach((listener) => listener({ data: JSON.stringify(event) })));
   }
 }
@@ -147,7 +149,7 @@ const serverOk = (over: Record<string, unknown> = {}, server: Record<string, unk
   encrypted: true,
   serverId: S,
   channelId: GENERAL,
-  server: { id: S, name: "Crew", nameSealed: null, description: null, iconId: null, isRestricted: false, legacyFrozen: false, ...server },
+  server: { id: S, name: "Crew", nameSealed: null, description: null, iconId: null, isRestricted: false, ...server },
   viewer: pub(A),
   member: { id: "m1", role: "OWNER" },
   channels: [channel],
@@ -157,7 +159,6 @@ const serverOk = (over: Record<string, unknown> = {}, server: Record<string, unk
   ],
   unread: {},
   notifications: { server: null, channels: {} },
-  otherMentions: 0,
   rail: [],
   invite: null,
   moderates: true,
@@ -497,16 +498,17 @@ describe("what a server puts in on its own", () => {
     vi.restoreAllMocks();
   });
 
-  it("a last line in the list of conversations or servers carries the label that it is not encrypted", async () => {
-    talkSays({ conversations: [row({ legacy: false, last: { excerpt: "call me on 4711", sentAt: "2030-01-01T00:00:00.000Z", authorId: B.id } })] });
+  it("a last line in the list of conversations or servers is not drawn: what stands there is the device's own", async () => {
+    talkSays({ conversations: [row({ last: { excerpt: "call me on 4711", sentAt: "2030-01-01T00:00:00.000Z", authorId: B.id }, unread: 3 })] });
     await open(talkPath("en"));
     await opened();
     await rest();
-    expect(host.querySelector(".direct-row-legacy")?.textContent).toBe(t.direct.legacy);
+    expect(host.querySelectorAll("a.direct-row")).toHaveLength(1);
+    expect(text()).not.toContain("4711");
     answers["/api/chat/servers"] = { kind: "ok", viewerId: A.id, firstName: "Alice", servers: [{ id: S, name: "Crew", isRestricted: false, memberCount: 2, role: "GUEST", unread: false, mentions: 0, last: { author: "Bob", text: "call me", ago: "now" }, encrypted: false }] };
     await reload(pathTo("en", "servers"));
-    await until(() => text().includes("call me"), "the servers");
-    expect(host.querySelector(".server-row-last .direct-row-legacy")?.textContent).toBe(t.direct.legacy);
+    await until(() => text().includes("Crew"), "the servers");
+    expect(text()).not.toContain("call me");
   });
 
   it("another person in the place of the one a conversation is with stops it, in both languages", async () => {

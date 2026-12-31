@@ -39,14 +39,12 @@ const frame = oncePerEvent((event: RealtimeEvent) => {
 
 /**
  * GET /api/servers/[id]/stream
- * Server-sent events for one server: every message created, edited or deleted (each carries its channelId), every
- * channel created, updated or deleted, and every member removed (requires membership), plus the caller's own
- * channel.read events (a read marker moved by that person on another device); another member's never arrive. There is one stream per
- * server, whatever channel a client shows: the client keeps the messages of its channel and the whole channel list.
- * An event about a private channel (its messages, reactions, typing, and the channel itself) goes only to the owner, the
- * moderators and the members listed on it: each connection is checked against the event's audience before a byte is
- * written, so a person who cannot read a channel never hears that it exists. When a person is taken off the list, or loses
- * the role that read every channel, they are sent channel.deleted for it, and channel.updated when they are let in.
+ * Server-sent events for one server: every channel created, updated or deleted, every member removed and who is in voice (requires
+ * membership). It carries no message: those travel as ciphertext on each person's own stream (GET /api/me/stream). There is one
+ * stream per server, whatever channel a client shows.
+ * An event about a private channel (typing, voice and the channel itself) goes only to the people who may read it: each
+ * connection is checked against the event's audience before a byte is written, so a person who cannot read a channel never hears
+ * that it exists. When a person is taken off the list, they are sent channel.deleted for it, and channel.updated when they are let in.
  * It also carries presence.changed (a member went online, idle or offline) and typing (a member is typing in a channel);
  * a new connection first receives one presence.changed for every member of the server, so its list starts true. The
  * connection counts as the caller being online (see lib/realtime/presence.ts) until it closes; the address may carry
@@ -54,9 +52,8 @@ const frame = oncePerEvent((event: RealtimeEvent) => {
  * A person has at most MAX_STREAMS_PER_SERVER of these open to one server and MAX_STREAMS_TOTAL in all (lib/limits.ts): a new one
  * closes their oldest, after one last `stream.superseded` event that tells that tab not to reconnect by itself.
  * The stream ends when the caller's own membership is removed, within a minute of their Clerk session ending, their Clerk user
- * being deleted or banned (lib/realtime/stream-guard.ts), and at 12 hours, when the browser reconnects through a fresh sign-in check. It carries no history: a client fetches the channels
- * and the recent page of its channel (GET /api/servers/[id]/channels and .../channels/[channelId]/messages)
- * whenever it (re)connects, then applies these events on top.
+ * being deleted or banned (lib/realtime/stream-guard.ts), and at 12 hours, when the browser reconnects through a fresh sign-in check. It carries no history: a client fetches the channels,
+ * the members and who is in voice whenever it (re)connects, then applies these events on top.
  */
 export const GET = withStorableParams(async function GET(req: NextRequest, context: RouteContext) {
   try {

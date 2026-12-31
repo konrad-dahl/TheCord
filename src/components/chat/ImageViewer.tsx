@@ -255,7 +255,7 @@ function ViewerPicture({ image }: { image: AttachmentWire }) {
 }
 
 function ViewerDownload({ file, label }: { file: AttachmentWire; label: string }) {
-  const { src } = useAttachmentSource(file, true);
+  const { src } = useAttachmentSource(file);
   return (
     <a className="viewer-button" href={src ?? undefined} download={file.name} title={label} aria-label={label}>
       <Icon name="download" size={20} />

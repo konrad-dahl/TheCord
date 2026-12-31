@@ -107,7 +107,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
 
   const { server, member, channels, rail: railServers, moderates, openReports, invite, timeouts } = data;
   const serverNameSealed = data.server.nameSealed;
-  // With the encryption switch on the encrypted workspace is the one drawn; the loader read the same switch for what is unread
+  // With the encryption switch off there are no messages: the workspace is drawn with nothing to feed the chat, and says so
   const encrypted = e2eeEnabled();
 
   // The server's name and actions sit on top of the channel column.
@@ -165,7 +165,7 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
     </div>
   );
 
-  // The same props for both workspaces: the encrypted one only changes where the messages, what is unread and the search come from
+  // The same props for both workspaces: the encrypted one adds the messages, what is unread and the search, from the device
   const workspaceProps = {
     serverId,
     header,
@@ -178,11 +178,9 @@ export default async function ServerChatPage({ lang, params, searchParams }: Ser
     initialRoles: Object.fromEntries(data.members.map((m) => [m.userId, m.role])),
     initialUnread: data.unread,
     initialNotifications: data.notifications,
-    otherMentions: data.otherMentions,
     initialTimeout: data.ownTimeout,
     initialMessageId: data.linkedMessageId,
     voiceAvailable: data.voiceAvailable,
-    legacyFrozen: server.legacyFrozen,
   };
 
   return (

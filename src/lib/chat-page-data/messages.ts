@@ -1,11 +1,10 @@
-import { sealedOnWire, shownName } from "@/lib/sealed-names";
 import type { User } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
-import { channelsForUnread, membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
 import { findConversationFor, listConversations, mayMessage, otherParticipantId } from "@/lib/direct";
 import { blockedIdsOf } from "@/lib/blocks";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
+import { toRailEntry } from "./out";
 import type { MessagesPage, MessagesPageOk, RailEntry } from "./types";
 
 /**
@@ -29,17 +28,14 @@ export async function loadMessagesPage(user: User, conversationId?: string | nul
 
   const [conversations, blockedIds] = await Promise.all([listConversations(user.id), blockedIdsOf(user.id)]);
 
-  // The person's servers for the phone's rail, each with what is unread in it. The messages do not depend on it.
+  // The person's servers for the phone's rail. The messages do not depend on it.
   const rail: RailEntry[] = await prisma.member
     .findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "asc" }, // the order the person joined in, as on a server's page
-      select: { ...membershipForUnread(user.id), server: { select: { name: true, nameSealed: true, iconId: true, channels: channelsForUnread(user.id) } } },
+      select: { serverId: true, server: { select: { name: true, nameSealed: true, iconId: true } } },
     })
-    .then(async (memberships) => {
-      const unreadMap = await unreadByChannel(memberships);
-      return memberships.map((m) => ({ id: m.serverId, name: shownName(m.server), ...(m.server.nameSealed && { nameSealed: sealedOnWire(m.server.nameSealed)! }), iconId: m.server.iconId, ...serverUnread(m.server.channels, unreadMap) }));
-    })
+    .then((memberships) => memberships.map(toRailEntry))
     .catch((error) => {
       console.error("The servers of the rail:", error);
       return [];

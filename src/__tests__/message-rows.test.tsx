@@ -57,9 +57,7 @@ describe("continuesRun", () => {
   it("keeps the header of a message that needs one", () => {
     expect(continuesRun(first, make("b", ann, 1, { replyToId: "x" }))).toBe(false);
     expect(continuesRun(first, make("b", ann, 1, { editedAt: "2026-12-14T10:05:00.000Z" }))).toBe(false);
-    expect(continuesRun(first, make("b", ann, 1, { pinnedAt: "2026-12-14T10:05:00.000Z" }))).toBe(false);
     expect(continuesRun(first, make("b", ann, 1, { status: "FAILED" }))).toBe(false);
-    expect(continuesRun(first, make("b", ann, 1), { dividerBefore: true })).toBe(false);
     expect(continuesRun(first, make("b", ann, 1), { blockedIds: new Set(["ann"]) })).toBe(false);
   });
 
@@ -98,7 +96,6 @@ function Harness({ initial }: { initial: ClientMessage[] }) {
       onReply={() => {}}
       replyingToId={null}
       onCancelReply={() => {}}
-      canPin
     />
   );
 }
@@ -232,12 +229,24 @@ describe("what a list tells a screen reader", () => {
     expect(container.querySelector("[role=alert]")).toBeNull();
   });
 
-  it("says as an alert that a message was not pinned", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "Failed to pin" }), { status: 500 })));
+  it.each([
+    ["en", "Copy link to message", "/en/servers/s1/c1?m=m1"],
+    ["sv", "Kopiera länk till meddelandet", "/servers/s1/c1?m=m1"],
+  ] as const)("copies the address that opens the channel at the message, in %s", async (lang, label, address) => {
+    const writeText = vi.fn(async () => undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    await render([make("m1", bob, 0)], lang);
+    await hover(rows()[0]);
+    await press(label);
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(`${window.location.origin}${address}`);
+  });
+
+  it("says as an alert that a link was not copied", async () => {
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async () => Promise.reject(new Error("no permission")) } });
     await render([make("m1", bob, 0)]);
     await hover(rows()[0]);
-    await press("Pin message");
-    expect(container.querySelector("[role=alert]")!.textContent).toBe("Failed to pin");
+    await press("Copy link to message");
+    expect(container.querySelector("[role=alert]")!.textContent).toBe("The link could not be copied.");
   });
 });
 

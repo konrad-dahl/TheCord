@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import DirectProvider from "@/components/direct/DirectProvider";
-import DirectWorkspace from "@/components/direct/DirectWorkspace";
+import EncryptedDirectWorkspace from "@/components/direct/EncryptedDirectWorkspace";
 import ServerRail from "@/components/chat/ServerRail";
 import { Panel, PanelTrack } from "@/components/chat/Panels";
 import { DebugProvider } from "@/contexts/DebugContext";
@@ -18,6 +18,15 @@ import { PHONE_QUERY, requestDrawerOnArrival, takeDrawerOnArrival } from "@/lib/
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/meddelanden" }));
 vi.mock("@/components/chat/ChatContainer", () => ({ default: () => <div data-testid="chat" /> }));
+// The device is open and ready; what it draws about itself under the list has tests of its own
+const held = vi.hoisted(() => ({ unread: {} as Record<string, number> }));
+vi.mock("@/components/e2ee/E2eeProvider", async () => {
+  const device = (await import("./fake-direct-device")).readyDevice([], () => held.unread);
+  return { useE2ee: () => device };
+});
+vi.mock("@/components/e2ee/ApproveDevice", () => ({ default: () => null }));
+vi.mock("@/components/e2ee/DeviceList", () => ({ default: () => null }));
+vi.mock("@/components/e2ee/DeviceHistory", () => ({ default: () => null }));
 
 class FakeEventSource {
   static CLOSED = 2;
@@ -31,12 +40,9 @@ class FakeEventSource {
 }
 
 const me = { id: "u-me", name: "Me" };
-const summary = (id: string, name: string, unread = 0): ConversationSummary => ({
-  id,
-  other: { id: `u-${name.toLowerCase()}`, name },
-  last: { excerpt: "hi", sentAt: "2026-12-15T10:00:00.000Z", authorId: `u-${name.toLowerCase()}` },
-  unread,
-});
+// What the server lists: who the conversation is with, and nothing of what is in it
+const summary = (id: string, name: string): ConversationSummary => ({ id, other: { id: `u-${name.toLowerCase()}`, name }, last: null, unread: 0 });
+const conversations = [summary("c1", "Bob"), summary("c2", "Carla")];
 const servers = [
   { id: "s1", name: "Design Review", unread: false, mentions: 0 },
   { id: "s2", name: "Weekend hikers", unread: true, mentions: 1 },
@@ -47,16 +53,16 @@ describe("the messages pages as panels", () => {
   let root: Root;
   const scrollTo = vi.fn();
 
-  const render = ({ lang = "en", active = true, conversations }: { lang?: Lang; active?: boolean; conversations?: ConversationSummary[] } = {}) =>
+  const render = ({ lang = "en", active = true }: { lang?: Lang; active?: boolean } = {}) =>
     act(async () =>
       root.render(
         <I18nProvider lang={lang}>
           <DebugProvider>
-            <DirectProvider initialUnread={0}>
+            <DirectProvider>
               <PanelTrack className="row" initial={active ? "chat" : "drawer"}>
-                <DirectWorkspace
+                <EncryptedDirectWorkspace
                   viewer={me}
-                  initialConversations={conversations ?? [summary("c1", "Bob"), summary("c2", "Carla", 2)]}
+                  initialConversations={conversations}
                   initialNow="2026-12-15T10:05:00.000Z"
                   active={active ? { id: "c1", other: { id: "u-bob", name: "Bob" }, canSend: true } : null}
                   rail={<ServerRail servers={servers} activeId={null} messagesActive />}
@@ -93,7 +99,8 @@ describe("the messages pages as panels", () => {
       addEventListener: () => {},
       removeEventListener: () => {},
     }));
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ conversations: [], messages: [] }) })));
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ conversations }) })));
+    held.unread = { c2: 2 };
     vi.stubGlobal("EventSource", FakeEventSource);
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -145,7 +152,8 @@ describe("the messages pages as panels", () => {
     expect(menu().querySelector(".chat-bar-dot")).not.toBeNull();
     await act(async () => root.unmount());
     root = createRoot(container);
-    await render({ conversations: [summary("c1", "Bob", 3), summary("c2", "Carla")] });
+    held.unread = { c1: 3 };
+    await render();
     expect(menu().querySelector(".chat-bar-dot")).toBeNull();
   });
 
@@ -175,7 +183,7 @@ describe("a tap on the rail", () => {
     act(async () =>
       root.render(
         <I18nProvider lang="en">
-          <DirectProvider initialUnread={0}>
+          <DirectProvider>
             <PanelTrack className="row">
               <Panel name="drawer">
                 <ServerRail servers={servers} activeId={props.activeId} messagesActive={props.messagesActive} />

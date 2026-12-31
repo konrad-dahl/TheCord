@@ -2615,45 +2615,6 @@ input[type="radio"] {
   gap: var(--space-xs);
 }
 
-// Removing someone else's message: the reason is asked under the message
-.message-remove-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-xs);
-  width: 100%;
-  min-width: 14rem;
-  margin-top: var(--space-xs);
-
-  label {
-    font-family: var(--font-mono);
-    font-size: var(--font-size-xs);
-    letter-spacing: 0.06em;
-    color: var(--color-text-tertiary);
-  }
-
-  input {
-    min-height: 32px;
-    padding: var(--space-xs) var(--space-sm);
-    background: var(--color-bg-input);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    color: var(--color-text-primary);
-    font-family: var(--font-sans);
-    font-size: var(--font-size-sm);
-
-    &:focus {
-      outline: none;
-      border-color: var(--color-border-focus);
-    }
-  }
-}
-
-.message-remove-actions {
-  display: flex;
-  gap: var(--space-sm);
-  justify-content: flex-end;
-}
-
 // Deleting one's own message: the question sits under the message, as on a server's row in the servers list
 .message-confirm {
   display: flex;
@@ -2694,87 +2655,6 @@ input[type="radio"] {
   cursor: pointer;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
   z-index: 10;
-}
-
-// The line before the first message that was unread when the channel opened. It fades out once the person has read
-// past it and keeps its height, so nothing under it moves.
-.unread-divider {
-  display: flex;
-  align-items: center;
-  gap: var(--space-md);
-  flex-shrink: 0;
-  color: var(--color-accent);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  transition: opacity 300ms var(--ease-out);
-
-  &::before,
-  &::after {
-    content: "";
-    flex: 1;
-    height: 1px;
-    background: currentColor;
-    opacity: 0.55;
-  }
-
-  &.is-read {
-    opacity: 0;
-  }
-}
-
-// Offered while the first unread message is out of sight. It hangs from the top of the list, so the composer and a
-// phone keyboard (which both sit below the list) never cover it.
-.jump-unread {
-  position: absolute;
-  top: var(--space-md);
-  left: 0;
-  right: 0;
-  width: fit-content;
-  max-width: calc(100% - var(--space-lg) * 2);
-  margin-inline: auto;
-  min-height: 36px;
-  padding: 0 var(--space-lg);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-  border: none;
-  border-radius: var(--radius-full);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-  cursor: pointer;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
-  z-index: 10;
-  transition: transform 160ms var(--ease-out);
-  animation: jump-unread-in 200ms var(--ease-out);
-
-  &:active {
-    transform: scale(0.97);
-  }
-
-  &.is-below-note {
-    top: 3rem;
-  }
-
-  .jump-unread-icon {
-    display: inline-flex;
-    transform: rotate(180deg);
-  }
-
-  @media (max-width: 768px) {
-    min-height: 44px;
-  }
-}
-
-@keyframes jump-unread-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
 }
 
 // The members move below the chat on a narrow screen, so the page scrolls and the chat keeps its own scroll
@@ -3918,20 +3798,6 @@ input[type="search"].search-input {
   margin-top: var(--space-sm);
 }
 
-.chat-around-bar {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-xs) var(--space-md);
-  padding: var(--space-xs) var(--space-lg);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-bg-tertiary);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-}
-
 // ----------------------------------------------------------------------------
 // The server page on a phone: a row of three panels (the drawer with the server rail and the channels, the chat, and
 // the members) that the person swipes between. On a wide screen the same markup is the three columns of the page:
@@ -4190,26 +4056,17 @@ input[type="search"].search-input {
     justify-content: center;
     width: 100%;
 
-    // The bar on the rail's edge: tall for the server that is open, a short one for a server with something unread
-    &.is-active::before,
-    &.is-unread::before {
+    // The bar on the rail's edge, for the server that is open
+    &.is-active::before {
       content: "";
       position: absolute;
       left: 0;
       top: 50%;
       width: 4px;
-      border-radius: 0 4px 4px 0;
-      background: var(--color-text-primary);
-      transform: translateY(-50%);
-    }
-
-    &.is-unread::before {
-      height: 8px;
-    }
-
-    &.is-active::before {
       height: 32px;
+      border-radius: 0 4px 4px 0;
       background: var(--color-accent);
+      transform: translateY(-50%);
     }
 
     &.is-active .rail-tile {
@@ -4217,14 +4074,6 @@ input[type="search"].search-input {
       background: var(--color-accent);
       color: var(--color-accent-ink);
     }
-  }
-
-  // A count on the corner of a tile, cut out of the rail's colour so it reads as sitting on the tile
-  .rail-badge {
-    position: absolute;
-    right: -4px;
-    bottom: -4px;
-    box-shadow: 0 0 0 3px var(--color-bg-rail);
   }
 
   // The bar over the messages: the way to the drawer, the channel's name and the way to the members
@@ -4332,16 +4181,6 @@ input[type="search"].search-input {
   .has-panels .member-form-actions > .btn {
     flex: 1 1 8rem;
     justify-content: center;
-  }
-
-  .has-panels .message-remove-form input {
-    min-height: 44px;
-    font-size: 16px;
-  }
-
-  .has-panels .message-remove-actions > .btn {
-    flex: 1 1 8rem;
-    min-height: 44px;
   }
 
   .has-panels .debug-toggle-container {
@@ -4517,7 +4356,7 @@ input[type="search"].search-input {
   }
 }
 
-// The newest message of a server: who wrote it and its start on one line, the time at the right end
+// The line under a server's name in the list: what its messages are
 .server-row-last {
   display: flex;
   align-items: baseline;
@@ -4526,29 +4365,6 @@ input[type="search"].search-input {
   margin: var(--space-xs) 0 0;
   font-size: var(--font-size-sm);
   color: var(--color-text-secondary);
-}
-
-.server-row-last .direct-row-legacy {
-  flex-shrink: 0;
-}
-
-.server-row-last-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.server-row-last-author {
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text-primary);
-}
-
-.server-row-last-time {
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  color: var(--color-text-tertiary);
 }
 
 .server-row-last-empty {
@@ -5456,30 +5272,9 @@ input[type="search"].emoji-picker-search {
 }
 
 // ----------------------------------------------------------------------------
-// Direct messages: the Messages count in the header, the Message button in the member list, and the page with the
-// conversations beside the open one. The list and the chat reuse the channel column and the channel chat.
+// Direct messages: the Message button in the member list, and the page with the conversations beside
+// the open one. The list and the chat reuse the channel column and the channel chat.
 // ----------------------------------------------------------------------------
-
-// The unread total beside "Messages" in the header, the mention badge's mustard so the two read as one family
-.header-nav-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 1.25rem;
-  height: 1.25rem;
-  margin-left: var(--space-xs);
-  padding: 0 0.375rem;
-  border-radius: var(--radius-full);
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold, 600);
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  vertical-align: middle;
-  animation: mention-badge-in 160ms var(--ease-out);
-}
 
 // The button sits in the member's row; it shows on hover and on focus, and always on a touch screen
 .member-message {
@@ -5615,13 +5410,7 @@ input[type="search"].emoji-picker-search {
   font-variant-numeric: tabular-nums;
 }
 
-.direct-row-legacy {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-  font-style: italic;
-}
-
-// A conversation while the encryption is on: the note above the messages, the identity screens in place of them, and the legacy list
+// A conversation while the encryption is on: the note above the messages, and the identity screens in place of them
 .direct-sealed-top {
   flex: none;
   display: flex;
@@ -5653,59 +5442,6 @@ input[type="search"].emoji-picker-search {
   margin: 0;
   padding: var(--space-md);
   overflow-y: auto;
-}
-
-.direct-legacy {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-sm) var(--space-md);
-  background: var(--color-bg-secondary);
-}
-
-.direct-legacy-summary {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  cursor: pointer;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-}
-
-.direct-legacy-count,
-.direct-legacy-time {
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-normal, 400);
-  color: var(--color-text-tertiary);
-}
-
-.direct-legacy-note {
-  margin: var(--space-xs) 0 var(--space-sm);
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-}
-
-.direct-legacy-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: 14rem;
-  overflow-y: auto;
-}
-
-.direct-legacy-item {
-  padding: var(--space-xs) 0;
-}
-
-.direct-legacy-author {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-}
-
-.direct-legacy-text {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .direct-encryption {
@@ -6635,189 +6371,17 @@ a.attachment-file {
   }
 }
 
-// ----------------------------------------------------------------------------
-// Pinned messages: the pins button in the channel bar with its list under it, the mark on a pinned message and the
-// pin toggle in a message's actions.
-// ----------------------------------------------------------------------------
-
-// The bar holds the panel, which hangs from its lower edge over the messages
+// The channel's bar lies over the messages
 .chat-channel-bar {
   position: relative;
   z-index: 5;
-}
-
-.pins-wrap {
-  display: flex;
-  flex: none;
-  margin-left: var(--space-sm);
-}
-
-.pins-button {
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 var(--space-sm);
-  color: var(--color-text-secondary);
-
-  &:hover,
-  &.is-open {
-    color: var(--color-accent);
-  }
-}
-
-.pins-count {
-  min-width: 1ch;
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-
-.pins-panel {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: var(--space-sm);
-  display: flex;
-  flex-direction: column;
-  width: min(26rem, calc(100% - 2 * var(--space-sm)));
-  max-height: min(30rem, calc(100dvh - 10rem));
-  overflow: hidden;
-  background: var(--color-bg-secondary);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-  transform-origin: top right;
-  animation: pins-panel-in 160ms var(--ease-out);
-}
-
-@keyframes pins-panel-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-}
-
-.pins-panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  flex: none;
-  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md);
-}
-
-.pins-panel-title {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-}
-
-.pins-note,
-.pins-empty {
-  margin: 0;
-  padding: var(--space-md);
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-}
-
-.pins-note {
-  color: var(--color-warning);
-}
-
-.pins-list {
-  flex: 1;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  list-style: none;
-}
-
-.pins-item {
-  display: flex;
-  align-items: stretch;
-  border-top: 1px solid var(--color-border);
-}
-
-.pins-open {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 2px;
-  min-width: 0;
-  min-height: 0;
-  padding: var(--space-sm) var(--space-md);
-  background: none;
-  border: 0;
-  border-radius: 0;
-  color: inherit;
-  font: inherit;
-  line-height: var(--line-height-normal);
-  text-align: left;
-  white-space: normal;
-  cursor: pointer;
-  transition: background-color var(--transition-fast);
-
-  &:hover,
-  &:focus-visible {
-    background: var(--color-bg-tertiary);
-  }
-}
-
-.pins-meta {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-sm);
-  min-width: 0;
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-
-  time {
-    flex: none;
-    font-family: var(--font-mono);
-  }
-}
-
-.pins-author {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-secondary);
-}
-
-.pins-text {
-  display: -webkit-box;
-  text-align: left;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.pins-unpin {
-  align-self: center;
-  flex: none;
-  margin-right: var(--space-xs);
-}
-
-.message-pinned {
-  display: inline-flex;
-  align-items: center;
-  align-self: center;
-  color: var(--color-accent);
 }
 
 .message-actions .btn.is-active {
   color: var(--color-accent);
 }
 
-// A refused pin or a link that could not be copied: under the toolbar, over the text, so it moves nothing
+// A link that could not be copied: under the toolbar, over the text, so it moves nothing
 .message-actions .message-refusal {
   position: absolute;
   top: calc(100% + var(--space-xs));
@@ -6842,32 +6406,6 @@ a.attachment-file {
 }
 
 @media (max-width: 768px) {
-  // The bar is the 44 px row of the phone: the pins button is a target of that size like its neighbours
-  .has-panels .chat-channel-bar .pins-button {
-    min-width: 44px;
-    min-height: 44px;
-    justify-content: center;
-  }
-
-  .pins-wrap {
-    margin-left: 0;
-  }
-
-  .pins-panel {
-    right: var(--space-xs);
-    left: var(--space-xs);
-    width: auto;
-    max-height: calc(100dvh - 8rem);
-  }
-
-  .pins-open {
-    min-height: 44px;
-  }
-
-  .pins-unpin {
-    width: 44px;
-    height: 44px;
-  }
 }
 
 
@@ -7671,10 +7209,6 @@ a.attachment-file {
 .report-text-body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-.report-text-note {
-  color: var(--color-text-tertiary);
 }
 
 .report-foot {
@@ -9065,7 +8599,7 @@ input.sf-backup-input {
   }
 }
 
-// A member's client runs another build than this one (BuildWarnings.tsx): over the messages, above the legacy list
+// A member's client runs another build than this one (BuildWarnings.tsx): over the messages
 .build-warning {
   flex-shrink: 0;
   padding: var(--space-xs) var(--space-lg);
@@ -9244,24 +8778,18 @@ input.sf-backup-input {
     justify-content: center;
     width: 100%;
 
-    // The bar on the rail's edge: tall for the server that is open, a short one for a server with something unread
-    &.is-active::before,
-    &.is-unread::before {
+    // The bar on the rail's edge, for the server that is open
+    &.is-active::before {
       content: "";
       position: absolute;
       left: 0;
       top: 50%;
       width: 4px;
-      height: 8px;
+      height: 28px;
       border-radius: 0 4px 4px 0;
-      background: var(--color-text-primary);
+      background: var(--color-accent);
       transform: translateY(-50%);
       transition: height 180ms var(--ease-out);
-    }
-
-    &.is-active::before {
-      height: 28px;
-      background: var(--color-accent);
     }
 
     &.is-active .rail-tile {
@@ -9278,14 +8806,6 @@ input.sf-backup-input {
   .rail-icon {
     font-size: var(--font-size-base);
     font-weight: var(--font-weight-semibold);
-  }
-
-  // A count on the corner of a tile, cut out of the rail's colour so it reads as sitting on the tile
-  .rail-badge {
-    position: absolute;
-    right: -4px;
-    bottom: -4px;
-    box-shadow: 0 0 0 3px var(--color-bg-rail);
   }
 }
 

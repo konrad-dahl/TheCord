@@ -1,9 +1,8 @@
-// The messages page with the encryption switch off and on: off, it draws the plaintext workspace and mounts nothing of the device (no
+// The messages page with the encryption switch off and on: off, it says that there are no messages and mounts nothing of the device (no
 // E2eeProvider, so no worker, no database, no request of /api/e2ee); on, it draws the encrypted workspace under the provider. The server
 // component is called as the framework calls it and the element tree it returns is read.
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import DirectWorkspace from "@/components/direct/DirectWorkspace";
 import EncryptedDirectWorkspace from "@/components/direct/EncryptedDirectWorkspace";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import MessagesPage from "@/site/pages/MessagesPage";
@@ -39,18 +38,21 @@ describe("the messages page and the encryption switch", () => {
   beforeEach(() => vi.unstubAllEnvs());
   afterEach(() => vi.unstubAllEnvs());
 
-  it("with the switch off draws the plaintext workspace and mounts no device", async () => {
+  it("with the switch off says so and mounts no device", async () => {
     vi.stubEnv("E2EE_ENABLED", "false");
-    const found = types(await MessagesPage({ lang: "en" }));
-    expect(found).toContain(DirectWorkspace);
+    const page = await MessagesPage({ lang: "en" });
+    const found = types(page);
+    expect((page as ReactElement<Record<string, unknown>>).props).toHaveProperty("data-no-encryption");
     expect(found).not.toContain(EncryptedDirectWorkspace);
     expect(found).not.toContain(E2eeProvider);
   });
 
   it("with the switch unset is the same", async () => {
     vi.stubEnv("E2EE_ENABLED", "");
-    const found = types(await MessagesPage({ lang: "sv" }));
-    expect(found).toContain(DirectWorkspace);
+    const page = await MessagesPage({ lang: "sv" });
+    const found = types(page);
+    expect((page as ReactElement<Record<string, unknown>>).props).toHaveProperty("data-no-encryption");
+    expect(found).not.toContain(EncryptedDirectWorkspace);
     expect(found).not.toContain(E2eeProvider);
   });
 
@@ -60,7 +62,6 @@ describe("the messages page and the encryption switch", () => {
     const found = types(page);
     expect(found).toContain(EncryptedDirectWorkspace);
     expect(found).toContain(E2eeProvider);
-    expect(found).not.toContain(DirectWorkspace);
     const provider = (function find(node: ReactNode): ReactElement<{ enabled: boolean; profile: string }> | null {
       if (Array.isArray(node)) return node.map(find).find(Boolean) ?? null;
       if (node && typeof node === "object" && "type" in node) {

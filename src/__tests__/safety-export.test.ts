@@ -26,7 +26,7 @@ vi.mock("@/lib/prisma", () => {
         ...db.prisma.user,
         findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
           const found = db.users.find((u) => u.id === where.id);
-          return found ? { ...found, createdAt: new Date(), termsVersion: null, termsAcceptedAt: null, memberships: [], reactions: [], mentions: [], servers: [] } : null;
+          return found ? { ...found, createdAt: new Date(), termsVersion: null, termsAcceptedAt: null, memberships: [], servers: [] } : null;
         }),
       },
       // The export selects the blocked person's name and the report's server along with the row
@@ -54,7 +54,7 @@ const exported = async (userId: string) => {
 
 const filed = new Date("2026-12-15T10:00:00Z");
 const report = (over: Record<string, unknown>) =>
-  db.moderation.reports.push({ id: `r${db.moderation.reports.length + 1}`, createdAt: filed, handledAt: null, handledById: null, serverId: null, note: null, targetMessageId: null, targetDirectMessageId: null, targetUserId: null, targetText: null, ...over });
+  db.moderation.reports.push({ id: `r${db.moderation.reports.length + 1}`, createdAt: filed, handledAt: null, handledById: null, serverId: null, note: null, targetUserId: null, e2eeMessageId: null, evidence: null, commitment: null, ...over });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -65,12 +65,12 @@ beforeEach(() => {
   db.addUser("bob", "Bob");
   db.addUser("carla", "Carla");
   db.moderation.blocks.push({ id: "b1", blockerId: "alice", blockedId: "bob", createdAt: filed }, { id: "b2", blockerId: "carla", blockedId: "alice", createdAt: filed });
-  report({ id: "r1", reporterId: "alice", targetUserId: "bob", targetMessageId: "m1", targetText: "an unkind message", serverId: "s1", reason: "HARASSMENT", note: "again today" });
-  report({ id: "r2", reporterId: "alice", targetUserId: "carla", targetDirectMessageId: "dm1", targetText: "a private threat", reason: "THREATS", handledAt: new Date("2026-12-16T08:00:00Z"), handledById: "sam" });
+  report({ id: "r1", reporterId: "alice", targetUserId: "bob", e2eeMessageId: "m1", evidence: "an unkind message", serverId: "s1", reason: "HARASSMENT", note: "again today" });
+  report({ id: "r2", reporterId: "alice", targetUserId: "carla", e2eeMessageId: "dm1", evidence: "a private threat", reason: "THREATS", handledAt: new Date("2026-12-16T08:00:00Z"), handledById: "sam" });
   report({ id: "r3", reporterId: "alice", targetUserId: "bob", serverId: "s1", reason: "SPAM" });
   // Reports about Alice, and one by Carla, are not Alice's to read
-  report({ id: "r4", reporterId: "bob", targetUserId: "alice", targetMessageId: "m2", targetText: "bob reports alice", serverId: "s1", reason: "OTHER", note: "bob's own line" });
-  report({ id: "r5", reporterId: "carla", targetUserId: "alice", targetDirectMessageId: "dm2", targetText: "carla reports alice", reason: "HATE" });
+  report({ id: "r4", reporterId: "bob", targetUserId: "alice", e2eeMessageId: "m2", evidence: "bob reports alice", serverId: "s1", reason: "OTHER", note: "bob's own line" });
+  report({ id: "r5", reporterId: "carla", targetUserId: "alice", e2eeMessageId: "dm2", evidence: "carla reports alice", reason: "HATE" });
 });
 
 describe("the export of blocks and reports", () => {

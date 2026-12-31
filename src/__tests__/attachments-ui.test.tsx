@@ -5,19 +5,26 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ImageViewer from "@/components/chat/ImageViewer";
 import MessageAttachments from "@/components/chat/MessageAttachments";
+import { SealedFilesProvider } from "@/components/chat/SealedFiles";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { AttachmentWire } from "@/lib/attachments";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const photo = (id: string, name = `${id}.png`): AttachmentWire => ({ id, name, type: "image/png", size: 52_000 });
-const pdf: AttachmentWire = { id: "doc", name: "Årsrapport 2026 slutlig version.pdf", type: "application/pdf", size: 3_400_000 };
-const svg: AttachmentWire = { id: "vector", name: "logo.svg", type: "image/svg+xml", size: 1_200 };
+// Each file is on a message of its own, which has its id
+const of = (id: string) => ({ id, sealed: { messageId: id, index: 0 } });
+const photo = (id: string, name = `${id}.png`): AttachmentWire => ({ ...of(id), name, type: "image/png", size: 52_000 });
+const pdf: AttachmentWire = { ...of("doc"), name: "Årsrapport 2026 slutlig version.pdf", type: "application/pdf", size: 3_400_000 };
+const svg: AttachmentWire = { ...of("vector"), name: "logo.svg", type: "image/svg+xml", size: 1_200 };
 
 let container: HTMLDivElement;
 let root: Root;
+/** The device: it fetches a file's ciphertext, opens it and answers an address on this page. */
+const openFile = vi.fn();
 
 beforeEach(() => {
+  openFile.mockReset();
+  openFile.mockImplementation(async (messageId: string, index: number) => ({ url: `blob:${messageId}/${index}`, name: "", type: "" }));
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -29,17 +36,18 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-const render = (node: React.ReactNode, lang: "en" | "sv" = "en") => act(async () => root.render(<I18nProvider lang={lang}>{node}</I18nProvider>));
+const render = (node: React.ReactNode, lang: "en" | "sv" = "en") => act(async () => root.render(<I18nProvider lang={lang}><SealedFilesProvider openFile={openFile}>{node}</SealedFilesProvider></I18nProvider>));
 
 describe("MessageAttachments", () => {
-  it("shows a picture as a thumbnail button that asks for the file from the attachments route", async () => {
+  it("shows a picture as a thumbnail button, from the bytes the device opened", async () => {
     const open = vi.fn();
     await render(<MessageAttachments attachments={[photo("p1", "strand.png")]} onOpenImage={open} />);
 
     const thumb = container.querySelector<HTMLButtonElement>("button.attachment-thumb")!;
     expect(thumb.getAttribute("aria-label")).toBe("Open image strand.png");
     const img = thumb.querySelector("img")!;
-    expect(img.getAttribute("src")).toBe("/api/attachments/p1");
+    expect(img.getAttribute("src")).toBe("blob:p1/0");
+    expect(openFile).toHaveBeenCalledWith("p1", 0);
     expect(img.getAttribute("alt")).toBe("strand.png");
     expect(img.getAttribute("loading")).toBe("lazy");
 
@@ -57,14 +65,33 @@ describe("MessageAttachments", () => {
     await render(<MessageAttachments attachments={[pdf]} onOpenImage={() => {}} />);
 
     const row = container.querySelector<HTMLAnchorElement>("a.attachment-file")!;
-    expect(row.getAttribute("href")).toBe("/api/attachments/doc?download=1");
-    expect(row.hasAttribute("download")).toBe(true);
     expect(row.textContent).toContain("3.2 MB");
     // The whole name is in the text: the start may be cut by the stylesheet, the end never
     expect(row.querySelector(".file-name-start")!.textContent! + row.querySelector(".file-name-end")!.textContent!).toBe(pdf.name);
     expect(row.querySelector(".file-name-end")!.textContent!.endsWith(".pdf")).toBe(true);
     expect(row.getAttribute("aria-label")).toBe(`Download ${pdf.name}, 3.2 MB`);
     expect(container.querySelector("img")).toBeNull();
+  });
+
+  it("opens such a file on the device when it is pressed and not before, and saves it under its own name", async () => {
+    const saved: { href: string; download: string }[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push({ href: this.href, download: this.download });
+    });
+    await render(<MessageAttachments attachments={[pdf]} onOpenImage={() => {}} />);
+    expect(openFile).not.toHaveBeenCalled();
+    const row = container.querySelector<HTMLAnchorElement>("a.attachment-file")!;
+    const press = () => act(async () => void row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+    await press();
+    expect(openFile).toHaveBeenCalledWith("doc", 0);
+    expect(saved).toEqual([{ href: "blob:doc/0", download: pdf.name }]);
+    expect(row.dataset.failed).toBeUndefined();
+
+    // One that cannot be opened says so and saves nothing
+    openFile.mockRejectedValueOnce(new Error("it does not open"));
+    await press();
+    expect(row.dataset.failed).toBe("");
+    expect(saved).toHaveLength(1);
   });
 
   it("never draws an SVG or any type that is not one of the four pictures: it is a download", async () => {
@@ -77,7 +104,15 @@ describe("MessageAttachments", () => {
     await render(<MessageAttachments attachments={[photo("gone", "borta.png")]} onOpenImage={() => {}} />);
     await act(async () => void container.querySelector("img")!.dispatchEvent(new Event("error")));
     expect(container.querySelector("button.attachment-thumb")).toBeNull();
-    expect(container.querySelector<HTMLAnchorElement>("a.attachment-file")!.getAttribute("href")).toBe("/api/attachments/gone?download=1");
+    expect(container.querySelector("a.attachment-file")!.getAttribute("aria-label")).toContain("borta.png");
+  });
+
+  it("shows a picture the device cannot open as a download row, and never asks an address for it", async () => {
+    openFile.mockRejectedValue(new Error("it does not open"));
+    await render(<MessageAttachments attachments={[photo("shut", "stängd.png")]} onOpenImage={() => {}} />);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("a.attachment-file")!.getAttribute("aria-label")).toContain("stängd.png");
+    expect(container.innerHTML).not.toContain("/api/attachments");
   });
 
   it("speaks Swedish", async () => {
@@ -127,9 +162,10 @@ describe("ImageViewer", () => {
     expect(viewer.parentElement).toBe(document.body);
     expect(viewer.getAttribute("aria-modal")).toBe("true");
     expect(viewer.getAttribute("aria-label")).toBe("Image: strand.png");
-    expect(viewer.querySelector("img")!.getAttribute("src")).toBe("/api/attachments/p1");
+    expect(viewer.querySelector("img")!.getAttribute("src")).toBe("blob:p1/0");
     // A download link for the original, and no step buttons for a single picture
-    expect(viewer.querySelector<HTMLAnchorElement>("a.viewer-button")!.getAttribute("href")).toBe("/api/attachments/p1?download=1");
+    expect(viewer.querySelector<HTMLAnchorElement>("a.viewer-button")!.getAttribute("href")).toBe("blob:p1/0");
+    expect(viewer.querySelector<HTMLAnchorElement>("a.viewer-button")!.getAttribute("download")).toBe("strand.png");
     expect(viewer.querySelector(".viewer-step")).toBeNull();
   });
 
@@ -305,18 +341,18 @@ describe("ImageViewer", () => {
       await open(three, "b");
       const shown = () => document.body.querySelector(".viewer-figure img")!.getAttribute("src");
       const count = () => document.body.querySelector(".viewer-count")!.textContent;
-      expect(shown()).toBe("/api/attachments/b");
+      expect(shown()).toBe("blob:b/0");
       expect(count()).toBe("2 of 3");
 
       const press = (key: string) => act(async () => void window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
       await press("ArrowRight");
-      expect(shown()).toBe("/api/attachments/c");
+      expect(shown()).toBe("blob:c/0");
       await press("ArrowRight");
-      expect(shown()).toBe("/api/attachments/c");
+      expect(shown()).toBe("blob:c/0");
       await press("ArrowLeft");
       await press("ArrowLeft");
       await press("ArrowLeft");
-      expect(shown()).toBe("/api/attachments/a");
+      expect(shown()).toBe("blob:a/0");
       expect(count()).toBe("1 of 3");
     });
 
@@ -327,7 +363,7 @@ describe("ImageViewer", () => {
       expect(previous.disabled).toBe(true);
       expect(next.disabled).toBe(false);
       await act(async () => next.click());
-      expect(document.body.querySelector(".viewer-figure img")!.getAttribute("src")).toBe("/api/attachments/b");
+      expect(document.body.querySelector(".viewer-figure img")!.getAttribute("src")).toBe("blob:b/0");
       expect(previous.disabled).toBe(false);
     });
 

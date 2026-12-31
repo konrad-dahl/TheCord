@@ -10,6 +10,7 @@ import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import type { WireEvent } from "@/lib/realtime/bus";
+import { fakeSealed } from "./fake-sealed";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -51,6 +52,7 @@ const NOW = new Date("2026-12-14T12:00:00.000Z");
 const inMinutes = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000).toISOString();
 
 describe("the workspace of a member a moderator acts on", () => {
+  let device: ReturnType<typeof fakeSealed>;
   let container: HTMLDivElement;
   let root: Root;
 
@@ -69,7 +71,7 @@ describe("the workspace of a member a moderator acts on", () => {
                 isRestricted={false}
                 initialMembers={people}
                 initialUnread={{}}
-                otherMentions={0}
+                sealed={device.sealed}
                 initialTimeout={initialTimeout}
               />
             </PresenceProvider>
@@ -88,6 +90,7 @@ describe("the workspace of a member a moderator acts on", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     vi.setSystemTime(NOW);
     FakeEventSource.instances = [];
+    device = fakeSealed({ c1: [] });
     router.push.mockClear();
     router.replace.mockClear();
     router.refresh.mockClear();
@@ -96,8 +99,6 @@ describe("the workspace of a member a moderator acts on", () => {
       "fetch",
       vi.fn(async (url: string) => {
         if (url.endsWith("/members")) return { ok: true, status: 200, json: async () => ({ members: people.map((user) => ({ user })) }) };
-        if (url.endsWith("/unread")) return { ok: true, status: 200, json: async () => ({ channels: {} }) };
-        if (url.includes("/messages")) return { ok: true, status: 200, json: async () => ({ messages: [] }) };
         if (url.endsWith("/api/presence")) return { ok: true, status: 204, json: async () => ({}) };
         return { ok: true, status: 200, json: async () => ({ channels: [channel] }) };
       }),

@@ -33,7 +33,6 @@ vi.mock("@/lib/rbac", () => ({
   canEditServer: vi.fn(),
   canDeleteServer: vi.fn(),
   resolveMemberAction: vi.fn(),
-  getMessageRemoval: vi.fn(),
   canCreateChannel: vi.fn(),
   canRenameChannel: vi.fn(),
   canReorderChannels: vi.fn(),
@@ -43,14 +42,12 @@ vi.mock("@/lib/rbac", () => ({
   resolveVoiceAction: vi.fn(),
   canSpeakInCall: vi.fn(),
 }));
-vi.mock("@/lib/rbac-message-edit", () => ({ canEditMessage: vi.fn() }));
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
 vi.mock("@/lib/security-events", async () => (await import("./no-security-events")).noSecurityEvents());
 vi.mock("@/lib/prisma", async () => ({
   prisma: {
     ...(await import("./fake-account-records")).createAccountRecords().models,
     user: { update: vi.fn(), findUnique: vi.fn(), delete: vi.fn() },
-    directMessage: { findMany: vi.fn(async () => []) },
     attachment: { findMany: vi.fn(async () => []) },
     ban: { findMany: vi.fn(async () => []) },
     userBlock: { findMany: vi.fn(async () => []) },
@@ -63,7 +60,6 @@ vi.mock("@/lib/prisma", async () => ({
     voiceParticipant: { findMany: vi.fn(async () => []), findFirst: vi.fn(), findUnique: vi.fn(), upsert: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
     server: { findUnique: vi.fn(), findMany: vi.fn(async () => []), create: vi.fn() },
     channel: { findMany: vi.fn(), findFirst: vi.fn(), count: vi.fn(), aggregate: vi.fn() },
-    message: { findMany: vi.fn(async () => []), findFirst: vi.fn() },
     report: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
     $queryRaw: vi.fn(async () => []),
     $transaction: vi.fn(),
@@ -81,19 +77,10 @@ import { GET as GET_SERVER, PATCH as PATCH_SERVER, DELETE as DELETE_SERVER } fro
 import { GET as LIST_MEMBERS } from "@/app/api/servers/[id]/members/route";
 import { PATCH as PATCH_MEMBER, DELETE as KICK_MEMBER } from "@/app/api/servers/[id]/members/[memberId]/route";
 import { GET as STREAM } from "@/app/api/servers/[id]/stream/route";
-import { GET as UNREAD } from "@/app/api/servers/[id]/unread/route";
-import { POST as MARK_READ } from "@/app/api/servers/[id]/channels/[channelId]/read/route";
 import { GET as LIST_CHANNELS, POST as CREATE_CHANNEL } from "@/app/api/servers/[id]/channels/route";
 import { PATCH as PATCH_CHANNEL, DELETE as DELETE_CHANNEL } from "@/app/api/servers/[id]/channels/[channelId]/route";
-import { GET as LIST_MESSAGES, POST as SEND_MESSAGE } from "@/app/api/servers/[id]/channels/[channelId]/messages/route";
-import { POST as ADD_REACTION } from "@/app/api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions/route";
-import { DELETE as REMOVE_REACTION } from "@/app/api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions/[emoji]/route";
 import { GET as LIST_CONVERSATIONS, POST as OPEN_CONVERSATION } from "@/app/api/conversations/route";
-import { GET as DIRECT_UNREAD } from "@/app/api/conversations/unread/route";
 import { GET as GET_CONVERSATION } from "@/app/api/conversations/[id]/route";
-import { GET as LIST_DIRECT_MESSAGES, POST as SEND_DIRECT_MESSAGE } from "@/app/api/conversations/[id]/messages/route";
-import { PATCH as EDIT_DIRECT_MESSAGE, DELETE as DELETE_DIRECT_MESSAGE } from "@/app/api/conversations/[id]/messages/[messageId]/route";
-import { POST as READ_CONVERSATION } from "@/app/api/conversations/[id]/read/route";
 import { POST as UPLOAD_TO_CHANNEL } from "@/app/api/servers/[id]/channels/[channelId]/attachments/route";
 import { POST as UPLOAD_TO_CONVERSATION } from "@/app/api/conversations/[id]/attachments/route";
 import { GET as DOWNLOAD_ATTACHMENT, DELETE as TAKE_BACK_ATTACHMENT } from "@/app/api/attachments/[id]/route";
@@ -101,11 +88,6 @@ import { GET as USER_STREAM } from "@/app/api/me/stream/route";
 import { GET as LIST_VOICE } from "@/app/api/servers/[id]/voice/route";
 import { POST as JOIN_VOICE, DELETE as LEAVE_VOICE, PATCH as VOICE_STATE } from "@/app/api/servers/[id]/channels/[channelId]/voice/route";
 import { PATCH as MODERATE_VOICE } from "@/app/api/servers/[id]/members/[memberId]/voice/route";
-import {
-  PATCH as EDIT_MESSAGE,
-  DELETE as DELETE_MESSAGE,
-} from "@/app/api/servers/[id]/channels/[channelId]/messages/[messageId]/route";
-
 const at = new Date("2026-12-14T09:00:00Z");
 const signedInAs = (termsVersion: string | null, termsAcceptedAt: Date | null = null) => {
   session.person = {
@@ -139,27 +121,13 @@ const gated: [string, Handler, () => NextRequest][] = [
   ["PATCH /api/servers/[id]/members/[memberId]", PATCH_MEMBER as Handler, () => request("PATCH", { role: "MODERATOR" })],
   ["DELETE /api/servers/[id]/members/[memberId]", KICK_MEMBER as Handler, () => request("DELETE")],
   ["GET /api/servers/[id]/stream", STREAM as Handler, () => request("GET")],
-  ["GET /api/servers/[id]/unread", UNREAD as Handler, () => request("GET")],
-  ["POST /api/servers/[id]/channels/[channelId]/read", MARK_READ as Handler, () => request("POST", { upTo: "msg1" })],
   ["GET /api/servers/[id]/channels", LIST_CHANNELS as Handler, () => request("GET")],
   ["POST /api/servers/[id]/channels", CREATE_CHANNEL as Handler, () => request("POST", { name: "gear" })],
   ["PATCH /api/servers/[id]/channels/[channelId]", PATCH_CHANNEL as Handler, () => request("PATCH", { name: "gear" })],
   ["DELETE /api/servers/[id]/channels/[channelId]", DELETE_CHANNEL as Handler, () => request("DELETE")],
-  ["GET /api/servers/[id]/channels/[channelId]/messages", LIST_MESSAGES as Handler, () => request("GET")],
-  ["POST /api/servers/[id]/channels/[channelId]/messages", SEND_MESSAGE as Handler, () => request("POST", { content: "hi" })],
-  ["PATCH .../messages/[messageId]", EDIT_MESSAGE as Handler, () => request("PATCH", { content: "edited" })],
-  ["DELETE .../messages/[messageId]", DELETE_MESSAGE as Handler, () => request("DELETE")],
-  ["POST .../messages/[messageId]/reactions", ADD_REACTION as Handler, () => request("POST", { emoji: "👍" })],
-  ["DELETE .../messages/[messageId]/reactions/[emoji]", REMOVE_REACTION as Handler, () => request("DELETE")],
   ["GET /api/conversations", LIST_CONVERSATIONS as Handler, () => request("GET")],
   ["POST /api/conversations", OPEN_CONVERSATION as Handler, () => request("POST", { userId: "u-other" })],
-  ["GET /api/conversations/unread", DIRECT_UNREAD as Handler, () => request("GET")],
   ["GET /api/conversations/[id]", GET_CONVERSATION as Handler, () => request("GET")],
-  ["GET /api/conversations/[id]/messages", LIST_DIRECT_MESSAGES as Handler, () => request("GET")],
-  ["POST /api/conversations/[id]/messages", SEND_DIRECT_MESSAGE as Handler, () => request("POST", { content: "hi" })],
-  ["PATCH /api/conversations/[id]/messages/[messageId]", EDIT_DIRECT_MESSAGE as Handler, () => request("PATCH", { content: "edited" })],
-  ["DELETE /api/conversations/[id]/messages/[messageId]", DELETE_DIRECT_MESSAGE as Handler, () => request("DELETE")],
-  ["POST /api/conversations/[id]/read", READ_CONVERSATION as Handler, () => request("POST", { upTo: "msg1" })],
   ["POST /api/servers/[id]/channels/[channelId]/attachments", UPLOAD_TO_CHANNEL as Handler, () => request("POST", undefined, "http://localhost/api?name=a.png")],
   ["POST /api/conversations/[id]/attachments", UPLOAD_TO_CONVERSATION as Handler, () => request("POST", undefined, "http://localhost/api?name=a.png")],
   ["GET /api/attachments/[id]", DOWNLOAD_ATTACHMENT as Handler, () => request("GET")],
@@ -277,7 +245,7 @@ describe("the gate on the routes that act for a person", () => {
     signedInAs(null);
     await handler(make(), ctx as never);
     expect(getServerMember).not.toHaveBeenCalled();
-    for (const model of [prisma.server, prisma.channel, prisma.message, prisma.member, prisma.conversation, prisma.directMessage]) {
+    for (const model of [prisma.server, prisma.channel, prisma.member, prisma.conversation, prisma.attachment]) {
       for (const fn of Object.values(model)) expect(fn).not.toHaveBeenCalled();
     }
   });

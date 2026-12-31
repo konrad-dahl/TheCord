@@ -4,7 +4,7 @@ import { requireFreshProof } from "@/lib/second-factor/gate";
 import { prisma } from "@/lib/prisma";
 import { SEALED_CHANNEL_TEXT, SEALED_SERVER_TEXT } from "@/lib/sealed-names";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
-import { attachmentUrl, cleanFileName } from "@/lib/attachments";
+import { attachmentUrl } from "@/lib/attachments";
 import { pictureUrl } from "@/lib/pictures";
 import { readableChannelIds } from "@/lib/channel-access";
 import { EXPORT_RATE } from "@/lib/limits";
@@ -16,24 +16,19 @@ import { encryptedConversationsExport } from "@/lib/e2ee-server/export";
  * GET /api/user/export
  * GDPR Compliance: Export all user data. A person may export EXPORT_RATE times in a window (lib/limits.ts, counted in the
  * database); the next answers 429 with `Retry-After`.
- * Every message the person wrote is in it: they are read by the author on the message (`authorUserId`), not through the
- * membership, so the messages in a server the person left, or was removed or banned from, are in the file too (a kick, a ban
- * and a leave remove the membership and clear the message's link to it, and leave the author). The earlier texts of a
- * message the person edited while a report of it was open (the edit trail the server keeps for its moderators) are not: like
- * a report about the person, they are not read by the person they concern.
+ * It holds no message: the server has ciphertext only. The readable conversations are exported on the person's device, and
+ * `encryptedConversations` is the server's index of the ciphertexts.
  * The file holds the person's own email address and nobody else's: other members of the person's servers
- * appear only as counts. It carries the person's read markers (the channel, with the time they have read up to) and the
- * mentions of them (the server, the channel and the time), the person's reactions (the emoji, the message id and the time), the
- * id of the message each of their messages answers, and their own direct messages (the conversation id, the other
- * participant's display name and nothing else about them, and never the other person's text), the files the person
- * uploaded (the name, type, size and time, where it went and a path to download it while signed in; the bytes are not in
- * the JSON, and a file another person uploaded is not listed), the profile picture (its id, type, size and a path to
+ * appear only as counts. It carries the person's old read markers (the channel, with the time they had read up to while the server
+ * could read the messages; none is written any more), the encrypted files the person
+ * uploaded (the size and time, where it went and a path to download the ciphertext while signed in; the name and the type are in
+ * the message, which the server cannot read, and a file another person uploaded is not listed), the profile picture (its id, type, size and a path to
  * download it while signed in) and, for each server the person owns, its description and its icon in the same form, the
  * version of the terms the person accepted and when
  * (null before they accept), the moderation that concerns the person (the bans and time-outs they are under, and the
  * actions they took or that were taken on them, with the server, the action, the reason and the time, and no name or
  * address of the other person), a private channel the person does not read (they were taken off it) left out of the read
- * markers and the mentions and not named over their own messages and files, which stay because they wrote them, the people
+ * markers and not named over their own files, the people
  * the person has blocked (their display names and when) and the reports the person filed (the reason, their line, what kind
  * of thing was reported, the server and the time, and whether it is handled; never who or what was reported, and never a
  * report about the person, which they do not read), the person's own security log (the kind, a short line and the time of each
@@ -43,7 +38,7 @@ import { encryptedConversationsExport } from "@/lib/e2ee-server/export";
  * push alerts are sent to (not the keys that encrypt them) and the invites the person made (the server, the times and the uses;
  * not the token, which still lets people in while the invite lasts), and stays open to a person who has not accepted the current terms: it reads the user with getVerifiedUser (the second factor still applies). It is open to a person the closed beta turned away too (`ownData`).
  *
- * The file holds everything the person wrote, so it asks what the deletions ask: a proof of the second factor younger than
+ * The file says much about the person, so it asks what the deletions ask: a proof of the second factor younger than
  * ten minutes (403 `reverification_required`, which the client answers with its prompt and a retry), and no impersonated
  * session (403 `impersonation_refused`).
  */
@@ -66,7 +61,7 @@ export async function GET(request: NextRequest) {
   const stale = await requireFreshProof(user, request.headers);
   if (stale) return stale;
 
-  // Counted before the database is read: an export reads everything the person wrote
+  // Counted before the database is read: an export reads a lot
   const tooMany = await storedRateRefusal("export", user.id, EXPORT_RATE);
   if (tooMany) return tooMany;
 
@@ -97,61 +92,13 @@ export async function GET(request: NextRequest) {
             },
           },
         },
-        reactions: {
-          select: { emoji: true, messageId: true, createdAt: true },
-          orderBy: { createdAt: "asc" },
-        },
-        mentions: {
-          select: {
-            message: { select: { sentAt: true, channelId: true, channel: { select: { name: true, nameSealed: true } }, server: { select: { id: true, name: true, nameSealed: true } } } },
-          },
-        },
-        servers: { include: { _count: { select: { members: true, messages: true } } } },
+        servers: { include: { _count: { select: { members: true } } } },
       },
     });
 
     if (!userData) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
-
-    // Only the messages the person wrote. The other participant appears as a display name; the other person's text
-    // and email address are not in the file.
-    const directMessages = await prisma.directMessage.findMany({
-      where: { authorId: user.id },
-      orderBy: [{ sentAt: "asc" }, { sequence: "asc" }],
-      select: {
-        id: true,
-        content: true,
-        sentAt: true,
-        editedAt: true,
-        conversationId: true,
-        conversation: {
-          select: {
-            userOneId: true,
-            userOne: { select: PUBLIC_USER_SELECT },
-            userTwo: { select: PUBLIC_USER_SELECT },
-          },
-        },
-      },
-    });
-
-    // Every message the person wrote, wherever it is now. They are found by the account on the message and not through the
-    // memberships: a kick, a ban or leaving removes the membership and the message loses its link to it, but not its author.
-    const authored = await prisma.message.findMany({
-      where: { authorUserId: user.id },
-      orderBy: [{ sentAt: "asc" }, { sequence: "asc" }, { id: "asc" }],
-      select: {
-        id: true,
-        content: true,
-        sentAt: true,
-        replyToId: true,
-        editedAt: true,
-        channelId: true,
-        serverId: true,
-        server: { select: { name: true, nameSealed: true } },
-        channel: { select: { name: true, nameSealed: true, isPrivate: true } },
-      },
-    });
 
     // The files the person uploaded, in channels and in conversations, sent or still waiting in a composer. Only the
     // person's own: a file another person uploaded is that person's to export, and the other participant of a
@@ -161,12 +108,9 @@ export async function GET(request: NextRequest) {
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       select: {
         id: true,
-        fileName: true,
-        contentType: true,
         size: true,
         createdAt: true,
-        messageId: true,
-        directMessageId: true,
+        e2eeSentAt: true,
         conversationId: true,
         channelId: true,
         channel: { select: { name: true, nameSealed: true, server: { select: { id: true, name: true, nameSealed: true } } } },
@@ -177,18 +121,12 @@ export async function GET(request: NextRequest) {
     });
 
     // The channels the person reads. A private channel they are not on (they were taken off it, or lost the role that read
-    // every channel) is not in the export by name: not as a read marker, not as the channel a mention was in, and not as
-    // the name over their own messages and files, which stay because they wrote them.
+    // every channel) is not in the export by name: not as a read marker, and not as the name over their own files.
     const readable = new Set(
       (await Promise.all(userData.memberships.map((m) => readableChannelIds(user.id, m.server.id)))).flat(),
     );
     const channelNameIfReadable = (channelId: string | null, name: string | undefined) =>
       channelId !== null && name !== undefined && readable.has(channelId) ? name : null;
-    // A message in a server the person has left keeps its channel's name when the channel is a public one, which they knew
-    // while they were in it; a private channel they do not read stays unnamed, as everywhere else in the file.
-    const channelNameOfMessage = (message: (typeof authored)[number]) =>
-      readable.has(message.channelId) || !message.channel.isPrivate ? channelText(message.channel) : null;
-
     // The moderation that concerns the person: what was done to them and what they did. The other person in an entry is not
     // named: the person reads what was said to them and by which action, not who the moderator was.
     const [bans, timeouts, moderationActions] = await Promise.all([
@@ -234,9 +172,7 @@ export async function GET(request: NextRequest) {
           note: true,
           createdAt: true,
           handledAt: true,
-          targetMessageId: true,
-          targetDirectMessageId: true,
-          targetText: true,
+          e2eeMessageId: true,
           server: { select: { id: true, name: true, nameSealed: true } },
         },
       }),
@@ -266,10 +202,6 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    // How many of their own messages are in each server, counted in one pass
-    const ownMessages = new Map<string, number>();
-    for (const message of authored) ownMessages.set(message.serverId, (ownMessages.get(message.serverId) ?? 0) + 1);
-
     const securityLog = await listSecurityEvents(user.id);
     const encrypted = await encryptedConversationsExport(user.id);
 
@@ -295,7 +227,6 @@ export async function GET(request: NextRequest) {
         serverName: serverText(m.server),
         role: m.role,
         joinedAt: m.createdAt,
-        messageCount: ownMessages.get(m.server.id) ?? 0,
       })),
       ownedServers: userData.servers.map((s) => ({
         id: s.id,
@@ -308,9 +239,8 @@ export async function GET(request: NextRequest) {
             : null,
         createdAt: s.createdAt,
         memberCount: s._count.members,
-        messageCount: s._count.messages,
       })),
-      // How far the person has read each channel; it is what shows a channel as new or read
+      // How far the person had read each channel while the server kept it
       readMarkers: userData.memberships.flatMap((m) =>
         m.reads.filter((read) => readable.has(read.channelId)).map((read) => ({
           serverId: m.server.id,
@@ -330,51 +260,21 @@ export async function GET(request: NextRequest) {
             level: setting.level,
           }))
       ),
-      // The messages that mention the person: where and when
-      mentions: userData.mentions
-        .filter((mention) => readable.has(mention.message.channelId))
-        .map((mention) => ({
-          serverId: mention.message.server.id,
-          serverName: serverText(mention.message.server),
-          channelName: channelText(mention.message.channel),
-          sentAt: mention.message.sentAt,
-        }))
-        .sort((a, b) => a.sentAt.getTime() - b.sentAt.getTime()),
-      // The person's reactions: which emoji on which message, and when
-      reactions: userData.reactions.map((reaction) => ({
-        emoji: reaction.emoji,
-        messageId: reaction.messageId,
-        createdAt: reaction.createdAt,
-      })),
-      // The person's own direct messages: the conversation, the other participant's display name (null once that account is gone) and the text
-      directMessages: directMessages.map((message) => {
-        const other = message.conversation.userOneId === user.id ? message.conversation.userTwo : message.conversation.userOne;
-        return {
-          id: message.id,
-          conversationId: message.conversationId,
-          withName: other ? toPublicUser(other).name : null,
-          content: message.content,
-          sentAt: message.sentAt,
-          editedAt: message.editedAt,
-        };
-      }),
       // The person's files. The bytes are fetched from downloadPath while signed in; the path asks again who may read them.
       attachments: attachments.map((file) => {
         const other = file.conversation ? (file.conversation.userOneId === user.id ? file.conversation.userTwo : file.conversation.userOne) : null;
         return {
           id: file.id,
-          fileName: cleanFileName(file.fileName),
-          contentType: file.contentType,
           size: file.size,
           uploadedAt: file.createdAt,
-          // The message it is on, or null while it is still waiting to be sent
-          messageId: file.messageId ?? file.directMessageId ?? null,
+          // When the message naming it was stored, or null while it is still waiting to be sent
+          sentAt: file.e2eeSentAt,
           serverId: file.channel?.server.id ?? null,
           serverName: file.channel ? serverText(file.channel.server) : null,
           channelName: channelNameIfReadable(file.channelId, file.channel ? channelText(file.channel) : undefined),
           conversationId: file.conversationId ?? null,
           withName: file.conversation ? (other ? toPublicUser(other).name : null) : null,
-          downloadPath: attachmentUrl(file.id, true),
+          downloadPath: attachmentUrl(file.id),
         };
       }),
       moderation: {
@@ -423,7 +323,7 @@ export async function GET(request: NextRequest) {
       ...(encrypted ? { encryptedConversations: encrypted } : {}),
       blocks: blocksMade.map((block) => ({ name: block.blocked.name, blockedAt: block.createdAt })),
       reports: reportsFiled.map((report) => ({
-        kind: report.targetMessageId !== null || report.targetDirectMessageId !== null || report.targetText !== null ? "message" : "user",
+        kind: report.e2eeMessageId !== null ? "message" : "user",
         reason: report.reason,
         note: report.note,
         serverId: report.server?.id ?? null,
@@ -431,16 +331,7 @@ export async function GET(request: NextRequest) {
         reportedAt: report.createdAt,
         handled: report.handledAt !== null,
       })),
-      messages: authored.map((msg) => ({
-        id: msg.id,
-        serverId: msg.serverId,
-        serverName: serverText(msg.server),
-        channelName: channelNameOfMessage(msg),
-        content: msg.content,
-        sentAt: msg.sentAt,
-        replyToId: msg.replyToId,
-        editedAt: msg.editedAt,
-      })),    };
+    };
 
     return NextResponse.json(exportData);
   } catch (error) {

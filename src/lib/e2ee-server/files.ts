@@ -24,7 +24,3 @@ export const MAX_ENCRYPTED_FILE_BYTES = encryptedFileSize(FILE_BUCKET_CHUNKS[FIL
 export function isBucketSize(size: number): boolean {
   return FILE_BUCKET_CHUNKS.some((chunks) => encryptedFileSize(chunks) === size);
 }
-
-/** What the routes put in the columns that say what a file is: the real name and type are inside the message. */
-export const ENCRYPTED_FILE_NAME = "encrypted";
-export const ENCRYPTED_FILE_TYPE = "application/octet-stream";

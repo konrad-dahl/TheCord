@@ -120,7 +120,7 @@ describe("reporting an encrypted message", () => {
     expect(Object.keys(filed.data)).toEqual(["report"]);
 
     const [row] = world.safety.reports;
-    expect(row).toMatchObject({ reporterId: B, targetUserId: A, serverId: null, targetMessageId: null, targetDirectMessageId: null, targetText: null, e2eeMessageId: sent.id, note: "again" });
+    expect(row).toMatchObject({ reporterId: B, targetUserId: A, serverId: null, e2eeMessageId: sent.id, note: "again" });
     // The evidence is kept for 90 days from the report, and the commitment is the hash of what was signed and the log's head
     expect(row.evidence).toBeInstanceOf(Buffer);
     expect((row.evidenceExpiresAt as Date).getTime() - Date.now()).toBeGreaterThan(REPORT_EVIDENCE_DAYS * DAY - 60_000);
@@ -137,7 +137,7 @@ describe("reporting an encrypted message", () => {
     expect((await body("bob", CONVERSATION, await b.dm.reportEvidence(CONVERSATION, sent.id))).status).toBe(201);
     const rows = await queue();
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ kind: "message", text: "a threat in the conversation", reporter: people.bob.name, messageGone: false });
+    expect(rows[0]).toMatchObject({ kind: "message", text: "a threat in the conversation", reporter: people.bob.name });
     expect(rows[0].evidenceExpired).toBeUndefined();
     // A report about the reader is never in their queue, as for every other report
     const own = await loadQueue({ serverId: null }, A, false);
@@ -179,6 +179,27 @@ describe("reporting an encrypted message", () => {
     expect([first.status, second.status]).toEqual([201, 200]);
     expect(second.data.report.id).toBe(first.data.report.id);
     expect(world.safety.reports).toHaveLength(1);
+  });
+
+  it("is another report than one of the person: neither swallows the other while both are open", async () => {
+    const { a, b } = await pair();
+    const sent = await a.dm.send(CONVERSATION, { text: "about this message" });
+    await b.dm.receive(CONVERSATION);
+    const evidence = await b.dm.reportEvidence(CONVERSATION, sent.id);
+    const person = () => call(FILE, "bob", { method: "POST", url: "http://localhost/api/reports", body: { kind: "user", userId: A, reason: "THREATS" } });
+
+    const message = await body("bob", CONVERSATION, evidence);
+    const first = await person();
+    expect([message.status, first.status]).toEqual([201, 201]);
+    expect(first.data.report.id).not.toBe(message.data.report.id);
+    expect(world.safety.reports.map((r) => [r.reason, r.e2eeMessageId])).toEqual([["HARASSMENT", sent.id], ["THREATS", null]]);
+
+    // Each one filed again is answered with its own
+    const [again, personAgain] = [await body("bob", CONVERSATION, evidence), await person()];
+    expect([again.status, personAgain.status]).toEqual([200, 200]);
+    expect(again.data.report.id).toBe(message.data.report.id);
+    expect(personAgain.data.report.id).toBe(first.data.report.id);
+    expect(world.safety.reports).toHaveLength(2);
   });
 });
 

@@ -12,19 +12,14 @@ import type { ReplyQuote } from "@/lib/reply";
 import { typingLine } from "@/lib/realtime/typing";
 import { formatBytes, MAX_FILES_PER_MESSAGE, splitName, type AttachmentWire } from "@/lib/attachments";
 import { loadDraft, saveDraft } from "./draftStore";
-import { useAttachments, type ComposerFile } from "./useAttachments";
-import type { Upload } from "@/lib/upload-client";
+import { useAttachments, type ComposerFile, type Upload } from "./useAttachments";
 
 interface MessageInputProps {
   userRole: MemberRole;
   isRestricted: boolean;
   /** Send the text with the files already uploaded for it (the ids go with the message). */
   onSendMessage: (content: string, attachments: AttachmentWire[]) => Promise<void>;
-  /** Where a picked file is uploaded: the channel's or the conversation's attachments route. */
-  attachmentsPath: string;
-  /** No files can be attached (an encrypted conversation takes text only for now): the paperclip is not drawn. */
-  noFiles?: boolean;
-  /** An encrypted channel's way to upload a picked file (sealed on the device first); absent, the file is posted to `attachmentsPath` as it is. */
+  /** The channel's way to upload a picked file, sealed on the device first. Absent, no files can be attached (a direct conversation takes text only for now) and the paperclip is not drawn. */
   upload?: (file: File, onProgress: (fraction: number) => void) => Upload;
   /** The server's members, offered when the person types @. */
   members: PublicUser[];
@@ -60,8 +55,6 @@ export default function MessageInput({
   userRole,
   isRestricted,
   onSendMessage,
-  attachmentsPath,
-  noFiles = false,
   upload,
   members,
   typingNames = [],
@@ -83,7 +76,7 @@ export default function MessageInput({
   const { t, err } = useI18n();
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const pickerRef = useRef<HTMLInputElement>(null);
-  const uploads = useAttachments(attachmentsPath, upload);
+  const uploads = useAttachments(upload);
   const caretRef = useRef<number | null>(null);
   const listId = useId();
 
@@ -270,7 +263,7 @@ export default function MessageInput({
         </p>
       )}
       <div className="message-input-row">
-        {!noFiles && (
+        {upload && (
           <>
             <input
               ref={pickerRef}

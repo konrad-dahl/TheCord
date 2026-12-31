@@ -10,8 +10,8 @@ import { ago } from "@/lib/relative-time";
 import { pathTo } from "@/site/routes";
 
 /**
- * The conversations, the one with the newest message first: the other person's name, the start of the last message,
- * when it was sent and a dot when there is something unread. `now` comes from the page, so the times read the same
+ * The conversations, the one with the newest message first: the other person's name, the start of the last message as the person's
+ * device opened it, when it was sent and a dot when there is something unread. `now` comes from the page, so the times read the same
  * on the server and in the browser.
  */
 export default function ConversationList({
@@ -76,8 +76,6 @@ export default function ConversationList({
                       )}
                     </span>
                     <span className="direct-row-text">{mine ? t.direct.youLast(text) : text}</span>
-                    {/* While end-to-end encryption is on, a conversation that still holds plaintext messages says so until the cutover removes them */}
-                    {conversation.legacy && <span className="direct-row-legacy">{t.direct.legacy}</span>}
                   </span>
                   {isUnread && <span className="unread-dot" role="img" aria-label={t.direct.unread} title={t.direct.unread} />}
                 </Link>

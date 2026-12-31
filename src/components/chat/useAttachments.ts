@@ -1,9 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ENCRYPTED_ONLY, ReadableRefusedError } from "@/lib/encrypted-only";
 import { MAX_FILE_BYTES, MAX_FILES_PER_MESSAGE, attachmentUrl, type AttachmentWire } from "@/lib/attachments";
-import { uploadFile, UploadAborted, type Upload } from "@/lib/upload-client";
 
 /** A file in the composer: waiting its turn, on its way, uploaded (and ready to be sent), or refused. */
 export interface ComposerFile {
@@ -21,6 +19,20 @@ export interface ComposerFile {
   error?: string;
 }
 
+/** An upload in flight: what it will answer, and the way to stop it. */
+export interface Upload {
+  promise: Promise<AttachmentWire>;
+  abort: () => void;
+}
+
+/** The error of an upload that was stopped on purpose. */
+export class UploadAborted extends Error {
+  constructor() {
+    super("Upload aborted");
+    this.name = "UploadAborted";
+  }
+}
+
 /** Pictures the browser can draw a thumbnail of before the server has said what the file is. */
 const PREVIEWABLE = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 
@@ -28,20 +40,21 @@ export const FILE_TOO_LARGE = "The file is larger than 25 MB";
 export const TOO_MANY_FILES = `A message holds at most ${MAX_FILES_PER_MESSAGE} files`;
 
 /**
- * The files of one composer. Picked files go to the server one after another (one upload at a time keeps a small
+ * The files of one composer. `send` seals a picked file on the device and uploads the ciphertext; a composer that is given none
+ * takes no files. Picked files go one after another (one upload at a time keeps a small
  * server from holding several large bodies at once) and each has its own progress and its own error. A file is ready
  * once it is uploaded; the composer sends the ready files' ids with the message and then `clear`s, which drops the list
  * without touching the server (the message has the files now). Taking a file out of the list stops its upload or, when it
  * was uploaded, deletes it from the server. Leaving the composer does the same for everything not sent.
  */
-export function useAttachments(attachmentsPath: string, send?: (file: File, onProgress: (fraction: number) => void) => Upload) {
+export function useAttachments(send?: (file: File, onProgress: (fraction: number) => void) => Upload) {
   const [items, setItems] = useState<ComposerFile[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const files = useRef(new Map<string, File>());
   const running = useRef<{ key: string; upload: Upload } | null>(null);
-  const latest = useRef({ items, attachmentsPath });
+  const latest = useRef({ items });
   useEffect(() => {
-    latest.current = { items, attachmentsPath };
+    latest.current = { items };
   });
   const sendRef = useRef(send);
   useEffect(() => {
@@ -58,12 +71,10 @@ export function useAttachments(attachmentsPath: string, send?: (file: File, onPr
     if (running.current) return;
     const next = items.find((item) => item.status === "queued");
     const file = next && files.current.get(next.key);
-    if (!next || !file) return;
+    if (!next || !file || !sendRef.current) return;
 
-    // An encrypted channel hands its own way to send (the file is sealed on the device first); every other composer posts the file as it is
     const onProgress = (progress: number) => settle(next.key, { progress });
-    const refused = (): Upload => ({ promise: Promise.reject(new ReadableRefusedError()), abort: () => undefined });
-    const upload = sendRef.current ? sendRef.current(file, onProgress) : ENCRYPTED_ONLY ? refused() : uploadFile(latest.current.attachmentsPath, file, onProgress);
+    const upload = sendRef.current(file, onProgress);
     running.current = { key: next.key, upload };
     // The state is set from the effect only to show that the file started; the upload itself is the external system
     settle(next.key, { status: "uploading", progress: 0 });

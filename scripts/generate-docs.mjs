@@ -154,9 +154,10 @@ function parseSchema() {
   return { models, enums };
 }
 
-/** The CHECKs, partial unique indexes and triggers the migrations leave behind: Prisma's schema cannot write them. */
+/** The tables the migrations leave behind, and their CHECKs, partial unique indexes and triggers: Prisma's schema cannot write those. */
 function databaseRules() {
   const rules = new Map(); // name -> { table, text }
+  const tables = new Set();
   const dir = "prisma/migrations";
   for (const migration of readdirSync(path.join(ROOT, dir)).sort()) {
     const file = path.join(dir, migration, "migration.sql");
@@ -167,8 +168,10 @@ function databaseRules() {
     let table = null;
     for (let match; (match = statement.exec(sql)); ) {
       const [, touched, check, index, indexTable, columns, where, trigger, event, triggerTable, droppedTable, dropped] = match;
-      if (touched) table = touched;
-      else if (check) {
+      if (touched) {
+        table = touched;
+        if (match[0].startsWith("CREATE")) tables.add(touched);
+      } else if (check) {
         let depth = 1;
         let end = statement.lastIndex;
         for (; depth && end < sql.length; end++) depth += sql[end] === "(" ? 1 : sql[end] === ")" ? -1 : 0;
@@ -178,11 +181,12 @@ function databaseRules() {
       } else if (trigger) {
         rules.set(trigger, { table: triggerTable, text: `trigger \`${trigger}\`, ${event.replace(/\s+/g, " ").trim().toLowerCase()}` });
       } else if (droppedTable) {
+        tables.delete(droppedTable);
         for (const [name, rule] of rules) if (rule.table === droppedTable) rules.delete(name);
       } else rules.delete(dropped);
     }
   }
-  return rules;
+  return { rules, tables };
 }
 
 const ON_DELETE = { Cascade: "deleted with it", SetNull: "set to null when it goes", Restrict: "blocks its deletion" };
@@ -240,12 +244,15 @@ function modelSection(model, names, rules) {
 function dataModelPage() {
   const { models, enums } = parseSchema();
   const names = new Set(models.map((m) => m.name));
-  const rules = databaseRules();
-  const orphan = [...rules.values()].find((r) => !names.has(r.table));
+  const { rules, tables } = databaseRules();
+  // A table is dropped a release after the code stops using it, so for that long the database holds one the schema does not
+  const waiting = [...tables].filter((table) => !names.has(table));
+  const orphan = [...rules.values()].find((r) => !names.has(r.table) && !waiting.includes(r.table));
   if (orphan) throw new Error(`A migration leaves a rule on ${orphan.table}, which the schema does not have`);
 
   let out = header("Data model", "prisma/schema.prisma and prisma/migrations");
   out += "\nEvery table PostgreSQL holds, with what may be in it and what removes it.\n\n";
+  if (waiting.length) out += `Still in the database and used by nothing, until a later migration drops them: ${waiting.map((table) => `\`${table}\``).join(", ")}.\n\n`;
   out += models.map((m) => `[\`${m.name}\`](#${m.name.toLowerCase()})`).join(" · ") + " · [Enums](#enums)\n";
   for (const model of models) out += modelSection(model, names, rules);
   out += "\n## Enums\n\n| Enum | Values | Notes |\n| --- | --- | --- |\n";

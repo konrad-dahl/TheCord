@@ -14,7 +14,6 @@ import {
   audienceIds,
   canReadChannel,
   channelAudience,
-  filterChannelReaders,
   findReadableChannel,
   listedMemberIds,
   listReadableChannels,
@@ -149,12 +148,6 @@ describe("who may hear an event about a channel", () => {
   it("is written out for the comparison before and after a change: null is every member of the server", () => {
     expect(audienceIds(null, ["a", "b"])).toEqual(["a", "b"]);
     expect(audienceIds(["a"], ["a", "b"])).toEqual(["a"]);
-  });
-
-  it("keeps of a list of people only those who read the channel", async () => {
-    const everyone = [cast.owner, cast.moderator, cast.member, cast.outsider];
-    expect((await filterChannelReaders(PRIVATE, everyone)).sort()).toEqual([cast.moderator, cast.member, cast.owner].sort());
-    expect(await filterChannelReaders(PUBLIC, everyone)).toEqual(everyone);
   });
 });
 

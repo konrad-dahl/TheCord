@@ -10,6 +10,7 @@ import MessageList from "@/components/chat/MessageList";
 import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
+import { fakeSealed } from "./fake-sealed";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -32,6 +33,9 @@ const mine: ClientMessage = {
   editedAt: null,
   reactions: [],
 };
+
+/** The person's device, which signs the deletion and sends it to the group. */
+let device: ReturnType<typeof fakeSealed>["sealed"]["channels"];
 
 function Harness() {
   const [messages, setMessages] = useState([mine]);
@@ -56,6 +60,7 @@ function Harness() {
       onReply={() => {}}
       replyingToId={null}
       onCancelReply={() => {}}
+      sealed={device}
     />
   );
 }
@@ -89,6 +94,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
+  device = fakeSealed().sealed.channels;
   fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
   vi.stubGlobal("fetch", fetchMock);
   confirmMock = vi.fn(() => true);
@@ -111,13 +117,12 @@ describe("deleting one's own message", () => {
     const ask = container.querySelector('[role="alert"].message-confirm');
     expect(ask?.textContent).toContain("Delete this message?");
     expect(confirmMock).not.toHaveBeenCalled();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(device.remove).not.toHaveBeenCalled();
 
     const del = [...ask!.querySelectorAll("button")].find((b) => b.textContent === "Delete message");
     await click(del!);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/servers/s1/channels/c1/messages/m1");
-    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "DELETE" });
+    expect(device.remove).toHaveBeenCalledExactlyOnceWith("c1", "m1");
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(container.querySelector('[data-message-id="m1"]')).toBeNull();
     expect(confirmMock).not.toHaveBeenCalled();
   });
@@ -128,7 +133,7 @@ describe("deleting one's own message", () => {
     const keep = [...container.querySelectorAll(".message-confirm button")].find((b) => b.textContent === "Keep");
     await click(keep!);
     expect(container.querySelector(".message-confirm")).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(device.remove).not.toHaveBeenCalled();
     expect(item()).not.toBeNull();
   });
 

@@ -18,9 +18,6 @@ const row = (role: string, over: Partial<ServerSummary> = {}): ServerSummary => 
   isRestricted: true,
   memberCount: 3,
   role,
-  unread: false,
-  mentions: 0,
-  last: { author: "Bob", text: "see you at the station", ago: "5 min ago" },
   encrypted: false,
   ...over,
 });
@@ -86,24 +83,22 @@ describe("an owner's row", () => {
     expect(li.textContent).not.toContain("Delete");
   });
 
-  it("keeps the newest message in its own paragraph under the role line", () => {
+  it("keeps the line about its messages in its own paragraph under the role line", () => {
     show("en", [row("OWNER")]);
-    const li = rowFor("Server OWNER");
-    const last = li.querySelector(".server-row-last")!;
-    expect(last.textContent).toContain("Bob: see you at the station");
+    const last = rowFor("Server OWNER").querySelector(".server-row-last")!;
     expect(last.parentElement?.classList.contains("server-row-text")).toBe(true);
     expect(last.previousElementSibling?.classList.contains("server-row-meta")).toBe(true);
   });
 });
 
-describe("a server with no message to show", () => {
-  it("says there are none only when this server could see them", () => {
-    show("en", [row("GUEST", { last: null })]);
+describe("the line about a server's messages", () => {
+  it("says there are none only while the encryption is off", () => {
+    show("en", [row("GUEST")]);
     expect(rowFor("Server GUEST").textContent).toContain("No messages yet");
   });
 
-  it("says that the messages are encrypted when it cannot", () => {
-    show("sv", [row("OWNER", { last: null, encrypted: true })]);
+  it("says that they are encrypted while it is on", () => {
+    show("sv", [row("OWNER", { encrypted: true })]);
     const text = rowFor("Server OWNER").textContent!;
     expect(text).toContain("Meddelandena är end-to-end-krypterade");
     expect(text).not.toContain("Inga meddelanden");

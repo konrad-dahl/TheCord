@@ -1,8 +1,7 @@
 /**
- * Reactions as the clients hold them: one group per emoji, with the people who used it. The server builds the groups
- * from the Reaction rows (`groupReactions` in public-user.ts) and the clients keep them current from the stream's
- * `reaction.added` and `reaction.removed` events with the two functions below. A person is `{ id, name }`, the public
- * shape: no email address is ever part of a reaction.
+ * Reactions as the page holds them: one group per emoji, with the people who used it. The device makes the groups from the
+ * messages it has opened, and the two functions below change them while a reaction of the viewer's own is on its way. A person is in
+ * the public shape: no email address is ever part of a reaction.
  */
 import type { PublicUser } from "./public-user";
 

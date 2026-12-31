@@ -11,7 +11,7 @@ export function messagePath(lang: Lang, serverId: string, channelId: string, mes
 
 /**
  * The message a `?m=` value names, or null. The value comes from an address anyone can write, so only the shape of an id
- * is taken (letters, digits, dash and underscore, up to 64); the messages route still decides whether it exists.
+ * is taken (letters, digits, dash and underscore, up to 64); the device that opens the channel says whether it exists.
  */
 export function messageIdFromParam(value: string | string[] | undefined): string | null {
   const text = Array.isArray(value) ? value[0] : value;

@@ -35,19 +35,23 @@ import { POST as UPLOAD_TO_CHANNEL } from "@/app/api/servers/[id]/channels/[chan
 import { POST as UPLOAD_TO_CONVERSATION } from "@/app/api/conversations/[id]/attachments/route";
 import { DELETE as TAKE_BACK } from "@/app/api/attachments/[id]/route";
 import { GET as LIST_CHANNELS } from "@/app/api/servers/[id]/channels/route";
-import { MAX_BYTES_PER_SERVER, MAX_BYTES_PER_USER, MAX_FILE_BYTES, MIN_FREE_DISK_BYTES } from "@/lib/attachments";
+import { MAX_BYTES_PER_SERVER, MAX_BYTES_PER_USER, MIN_FREE_DISK_BYTES } from "@/lib/attachments";
+import { encryptedFileSize, MAX_ENCRYPTED_FILE_BYTES } from "@/lib/e2ee-server/files";
 import { resetLimits } from "@/lib/limits";
 import { DISK_ALMOST_FULL, SERVER_BUDGET_REACHED, storageUsed, USER_BUDGET_REACHED } from "@/lib/storage-budget";
 
 const ctx = (p: Record<string, string>) => ({ params: Promise.resolve(p) });
-const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82]);
+/** Bytes of exactly the smallest bucket, as an encrypted file is. */
+const FILE = new Uint8Array(encryptedFileSize(1)).fill(7);
 
 let dir: string;
 const savedDir = process.env.UPLOADS_DIR;
+const savedFlag = process.env.E2EE_ENABLED;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "thecord-budget-"));
   process.env.UPLOADS_DIR = dir;
+  process.env.E2EE_ENABLED = "true";
   disk.free = null;
   vi.clearAllMocks();
   resetLimits();
@@ -66,31 +70,34 @@ beforeEach(async () => {
   db.addChannel("c2", "s2");
   db.join("alice", "s2", "OWNER");
   db.addConversation("conv1", "alice", "bob");
+  db.e2eeDirects.push({ conversationId: "conv1", groupId: "g1" });
   session.userId = "alice";
 });
 
 afterEach(async () => {
   if (savedDir === undefined) delete process.env.UPLOADS_DIR;
   else process.env.UPLOADS_DIR = savedDir;
+  if (savedFlag === undefined) delete process.env.E2EE_ENABLED;
+  else process.env.E2EE_ENABLED = savedFlag;
   await rm(dir, { recursive: true, force: true });
 });
 
 const request = (body: BodyInit | null, headers: Record<string, string> = {}) =>
   new NextRequest("http://localhost/api/upload?name=photo.png", { method: "POST", body, headers } as RequestInit);
-const toChannel = (body: BodyInit | null = PNG, headers?: Record<string, string>, server = "s1", channel = "c1") =>
+const toChannel = (body: BodyInit | null = FILE, headers?: Record<string, string>, server = "s1", channel = "c1") =>
   UPLOAD_TO_CHANNEL(request(body, headers), ctx({ id: server, channelId: channel }));
-const toConversation = (body: BodyInit | null = PNG) => UPLOAD_TO_CONVERSATION(request(body), ctx({ id: "conv1" }));
+const toConversation = (body: BodyInit | null = FILE) => UPLOAD_TO_CONVERSATION(request(body), ctx({ id: "conv1" }));
 
 /** A file on the books with no bytes on disk: the budgets count rows. */
 function book(row: Record<string, unknown>) {
   const id = (row.id as string) ?? crypto.randomUUID();
-  db.addAttachment({ id, fileName: "old.bin", contentType: "application/octet-stream", size: 1, uploaderId: "alice", channelId: "c1", ...row });
+  db.addAttachment({ id, size: 1, uploaderId: "alice", channelId: "c1", e2eeSentAt: new Date(), ...row });
   return id;
 }
 
 describe("the budget of one person", () => {
   it("is named, and holds a few files of the largest size", () => {
-    expect(MAX_BYTES_PER_USER).toBeGreaterThanOrEqual(MAX_FILE_BYTES);
+    expect(MAX_BYTES_PER_USER).toBeGreaterThanOrEqual(MAX_ENCRYPTED_FILE_BYTES);
     expect(MAX_BYTES_PER_SERVER).toBeGreaterThan(MAX_BYTES_PER_USER);
   });
 
@@ -105,11 +112,11 @@ describe("the budget of one person", () => {
   });
 
   it("counts the files in conversations and in every server together, and only the person's own", async () => {
-    book({ size: MAX_BYTES_PER_USER - 100, channelId: "c2" });
+    book({ size: MAX_BYTES_PER_USER - 2 * FILE.length, channelId: "c2" });
     expect((await toChannel()).status).toBe(201);
     book({ size: MAX_BYTES_PER_USER, uploaderId: "bob" });
     expect((await toConversation()).status).toBe(201);
-    expect(await storageUsed("alice", null)).toEqual({ user: MAX_BYTES_PER_USER - 100 + 2 * PNG.length, server: null });
+    expect(await storageUsed("alice", null)).toEqual({ user: MAX_BYTES_PER_USER, server: null });
   });
 
   it("refuses a file that declares more than is left, before it reads a byte", async () => {
@@ -147,21 +154,21 @@ describe("the budget of one person", () => {
   });
 
   it("takes a file that fills the budget exactly", async () => {
-    book({ size: MAX_BYTES_PER_USER - PNG.length });
+    book({ size: MAX_BYTES_PER_USER - FILE.length });
     expect((await toChannel()).status).toBe(201);
     expect((await toChannel()).status).toBe(413);
   });
 
   it("lets only one of two uploads at once into the last bytes", async () => {
-    book({ size: MAX_BYTES_PER_USER - PNG.length - 4 });
+    book({ size: MAX_BYTES_PER_USER - FILE.length - 4 });
     const answers = await Promise.all([toChannel(), toChannel()]);
     expect(answers.map((r) => r.status).sort()).toEqual([201, 413]);
     expect(db.attachments).toHaveLength(2);
     expect(await readdir(dir)).toHaveLength(1);
   });
 
-  it("keeps the file limit's own answer for a file over 25 MB when the budget has room", async () => {
-    const res = await toChannel(null, { "content-length": String(MAX_FILE_BYTES + 1) });
+  it("keeps the file limit's own answer for a file over the last bucket when the budget has room", async () => {
+    const res = await toChannel(null, { "content-length": String(MAX_ENCRYPTED_FILE_BYTES + 1) });
     expect(res.status).toBe(413);
     expect((await res.json()).error).toBe("The file is larger than 25 MB");
   });
@@ -176,7 +183,7 @@ describe("the budget of one server", () => {
     expect((await res.json()).error).toBe(SERVER_BUDGET_REACHED);
     expect(await readdir(dir)).toEqual([]);
 
-    expect((await toChannel(PNG, undefined, "s2", "c2")).status).toBe(201);
+    expect((await toChannel(FILE, undefined, "s2", "c2")).status).toBe(201);
     // A conversation belongs to no server
     expect((await toConversation()).status).toBe(201);
   });
@@ -223,7 +230,7 @@ describe("a disk that is almost full", () => {
       {
         pull(controller) {
           pulled++;
-          controller.enqueue(PNG);
+          controller.enqueue(FILE);
         },
       },
       { highWaterMark: 0 },

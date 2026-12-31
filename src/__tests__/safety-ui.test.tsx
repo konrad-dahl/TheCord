@@ -43,7 +43,7 @@ const message = (id: string, author: { id: string; name: string }, content: stri
 
 const history = [message("m1", bob, "a rude thing from Bob"), message("m2", carla, "a kind thing from Carla"), message("m3", me, "my own line")];
 
-function List({ direct = false }: { direct?: boolean }) {
+function List() {
   const [messages, setMessages] = useState(history);
   const [more, setMore] = useState(false);
   return (
@@ -66,11 +66,6 @@ function List({ direct = false }: { direct?: boolean }) {
       onReply={() => {}}
       replyingToId={null}
       onCancelReply={() => {}}
-      direct={
-        direct
-          ? { messagesPath: "/api/conversations/conv-1/messages", toClient: (raw: never) => raw as ClientMessage, empty: { title: "x", text: "y" } }
-          : undefined
-      }
     />
   );
 }
@@ -196,7 +191,7 @@ describe("blocking from a message's menu", () => {
     expect(item("m1").querySelector(".safety-form")).toBeNull();
 
     await hover("m3");
-    expect(item("m3").querySelector('button[aria-label="Report this message"]')).toBeNull();
+    expect(container.querySelector('button[aria-label^="Report"]')).toBeNull();
     expect(item("m3").querySelector('button[aria-label^="Block"]')).toBeNull();
   });
 
@@ -209,56 +204,6 @@ describe("blocking from a message's menu", () => {
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: "DELETE" });
     expect(item("m1").textContent).toContain("a rude thing from Bob");
     expect(item("m1").textContent).not.toContain("Blocked message from Bob");
-  });
-});
-
-describe("reporting from a message's menu", () => {
-  it("sends the message, a reason from the list and the line, and says who reads it", async () => {
-    await render("en", <List />);
-    await hover("m1");
-    await click(item("m1").querySelector('button[aria-label="Report this message"]'));
-    const form = item("m1").querySelector<HTMLFormElement>("form.safety-form")!;
-    expect(form.textContent).toContain("owner and the moderators of this server read your report");
-    const reasons = [...form.querySelectorAll("option")].map((o) => o.textContent);
-    expect(reasons).toEqual(Object.values(dictionary.en.safety.reasons));
-    expect(reasons).toHaveLength(6);
-
-    await type(form.querySelector("select")!, "SPAM");
-    await type(form.querySelector("input")!, "  selling things  ");
-    await submit(form);
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/reports");
-    expect(body(0)).toEqual({ kind: "message", messageId: "m1", reason: "SPAM", note: "selling things" });
-    expect(item("m1").querySelector('[role="status"] p')!.textContent).toBe("Report sent. Thank you.");
-
-    await click(buttonWithText("Close", item("m1")));
-    expect(item("m1").querySelector(".safety-form")).toBeNull();
-  });
-
-  it("sends a report of a direct message to the site's owner and says so", async () => {
-    await render("sv", <List direct />);
-    await hover("m1");
-    await click(item("m1").querySelector('button[aria-label="Rapportera det här meddelandet"]'));
-    const form = item("m1").querySelector<HTMLFormElement>("form.safety-form")!;
-    expect(form.textContent).toContain("Bara den som driver TheCord läser en rapport om ett direktmeddelande");
-    await submit(form);
-    expect(body(0)).toEqual({ kind: "directMessage", messageId: "m1", reason: "HARASSMENT" });
-  });
-
-  it("keeps the form and shows the server's answer when the report is refused", async () => {
-    fetchMock.mockImplementation(async () => refused("You have sent too many reports today", 429));
-    await render("sv", <List />);
-    await hover("m1");
-    await click(item("m1").querySelector('button[aria-label="Rapportera det här meddelandet"]'));
-    await submit(item("m1").querySelector<HTMLFormElement>("form.safety-form")!);
-    expect(item("m1").querySelector('[role="alert"]')!.textContent).toBe("Du har skickat för många rapporter i dag");
-    expect(item("m1").querySelector("form.safety-form")).not.toBeNull();
-  });
-
-  it("caps the line at 300 characters", async () => {
-    await render("en", <List />);
-    await hover("m1");
-    await click(item("m1").querySelector('button[aria-label="Report this message"]'));
-    expect(item("m1").querySelector("form.safety-form input")!.getAttribute("maxlength")).toBe("300");
   });
 });
 
@@ -299,6 +244,37 @@ describe("blocking and reporting from the member list", () => {
     await type(form.querySelector("select")!, "THREATS");
     await submit(form);
     expect(body(0)).toEqual({ kind: "user", userId: "u-bob", serverId: "s1", reason: "THREATS" });
+  });
+
+  it("says who reads the report, offers the reasons, takes a line of at most 300 characters, and thanks the person", async () => {
+    await render("en", <MembersList members={members} currentUserId={me.id} currentUserRole="GUEST" serverId="s1" />);
+    await more("Bob");
+    await click(buttonWithText("Report", row("Bob")));
+    const form = row("Bob").querySelector<HTMLFormElement>("form.safety-form")!;
+    expect(form.textContent).toContain("owner and the moderators of this server read your report");
+    const reasons = [...form.querySelectorAll("option")].map((o) => o.textContent);
+    expect(reasons).toEqual(Object.values(dictionary.en.safety.reasons));
+    expect(reasons).toHaveLength(6);
+    expect(form.querySelector("input")!.getAttribute("maxlength")).toBe("300");
+
+    await type(form.querySelector("select")!, "SPAM");
+    await type(form.querySelector("input")!, "  selling things  ");
+    await submit(form);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/reports");
+    expect(body(0)).toEqual({ kind: "user", userId: "u-bob", serverId: "s1", reason: "SPAM", note: "selling things" });
+    expect(row("Bob").querySelector('[role="status"] p')!.textContent).toBe("Report sent. Thank you.");
+    await click(buttonWithText("Close", row("Bob")));
+    expect(row("Bob").querySelector(".safety-form")).toBeNull();
+  });
+
+  it("keeps the form and shows the server's answer when the report is refused", async () => {
+    fetchMock.mockImplementation(async () => refused("You have sent too many reports today", 429));
+    await render("sv", <MembersList members={members} currentUserId={me.id} currentUserRole="GUEST" serverId="s1" />);
+    await more("Bob");
+    await click(buttonWithText("Rapportera", row("Bob")));
+    await submit(row("Bob").querySelector<HTMLFormElement>("form.safety-form")!);
+    expect(row("Bob").querySelector('[role="alert"]')!.textContent).toBe("Du har skickat för många rapporter i dag");
+    expect(row("Bob").querySelector("form.safety-form")).not.toBeNull();
   });
 
   it("offers Unblock for a person already blocked", async () => {

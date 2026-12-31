@@ -3,7 +3,6 @@
 import { memo, useCallback, useState, type ReactNode } from "react";
 import { MemberRole } from "@prisma/client";
 import type { ClientMessage } from "./ChatContainer";
-import type { SealedChannels } from "./sealed";
 import Icon from "@/components/Icon";
 import Avatar from "@/components/Avatar";
 import type { PublicUser } from "@/lib/public-user";
@@ -13,11 +12,10 @@ import { mentionsUser } from "@/lib/realtime/unread";
 import MessageText from "./MessageText";
 import ReactionChips from "./ReactionChips";
 import MessageAttachments from "./MessageAttachments";
-import { outranks, REASON_MAX } from "@/lib/moderation";
+import { outranks } from "@/lib/moderation";
 import { messageAuthor } from "@/lib/message-author";
 import { useBlocks } from "@/components/safety/BlocksProvider";
 import BlockPrompt from "@/components/safety/BlockPrompt";
-import ReportForm from "@/components/safety/ReportForm";
 
 /**
  * What a row asks of the list it sits in. The object is made once and never changes: each method calls the list's newest
@@ -34,15 +32,12 @@ export interface MessageRowApi {
   saveEdit: (id: string) => void;
   cancelEdit: () => void;
   togglePicker: (id: string, anchor: HTMLElement) => void;
-  toggleSafety: (id: string, mode: "block" | "report") => void;
+  toggleSafety: (id: string) => void;
   closeSafety: () => void;
   copyLink: (message: ClientMessage) => void;
-  pin: (message: ClientMessage) => Promise<void>;
-  askDelete: (id: string, needsReason: boolean) => void;
-  setRemoveReason: (text: string) => void;
-  cancelRemove: () => void;
+  askDelete: (id: string) => void;
   cancelConfirm: () => void;
-  deleteMessage: (id: string, reason?: string) => Promise<void>;
+  deleteMessage: (id: string) => Promise<void>;
   setRevealed: (id: string, shown: boolean) => void;
   jumpTo: (id: string) => Promise<void>;
   retry: (message: ClientMessage) => Promise<void>;
@@ -65,22 +60,18 @@ export interface MessageRowProps {
   flash: boolean;
   isDeleting: boolean;
   confirming: boolean;
-  removing: boolean;
-  removeReason: string;
   pickerOpen: boolean;
-  safety: "block" | "report" | null;
+  /** The question whether to block the author is open under the message. */
+  safety: boolean;
   copied: boolean;
-  pinning: boolean;
-  /** Why a pin or a copied link was just refused on this message, else null. */
+  /** Why the link could not be copied from this message just now, else null. */
   refusal: string | null;
   revealed: boolean;
   /** The composer is answering a message: Escape on a row cancels it. */
   replying: boolean;
   canPost: boolean;
-  canPin: boolean;
   isDebug: boolean;
-  sealed?: SealedChannels;
-  /** The row is in a direct conversation: no replies, reactions, pins or moderation. */
+  /** The row is in a direct conversation: no replies, reactions or moderation. */
   isDirect: boolean;
 }
 
@@ -97,19 +88,14 @@ function MessageRowView({
   flash,
   isDeleting,
   confirming,
-  removing,
-  removeReason,
   pickerOpen,
   safety,
   copied,
-  pinning,
   refusal,
   revealed,
   replying,
   canPost,
-  canPin,
   isDebug,
-  sealed,
   isDirect,
 }: MessageRowProps): ReactNode {
   const { t, err } = useI18n();
@@ -119,16 +105,14 @@ function MessageRowView({
   const [focusWithin, setFocusWithin] = useState(false);
 
   // On a phone the toolbar stands over the row (theme.scss), and under it when the list has no room above: the top of the
-  // list cuts it off, and the button to the first unread message lies over the list's first rows
+  // list cuts it off
   const placeToolbar = useCallback(
     (toolbar: HTMLElement | null) => {
       const list = api.container();
       if (!toolbar || !list) return;
       // Measured from above every time: this can run again on a toolbar that has already moved
       toolbar.classList.remove("is-below");
-      const jump = list.parentElement?.querySelector(".jump-unread");
-      const ceiling = Math.max(list.getBoundingClientRect().top, jump?.getBoundingClientRect().bottom ?? 0);
-      toolbar.classList.toggle("is-below", toolbar.getBoundingClientRect().top < ceiling);
+      toolbar.classList.toggle("is-below", toolbar.getBoundingClientRect().top < list.getBoundingClientRect().top);
     },
     [api],
   );
@@ -165,10 +149,6 @@ function MessageRowView({
     ? isOwnMessage || isOwner || isModerator // A message whose author has left: an owner or a moderator removes it
     : isOwnMessage || // Anyone can delete own messages
       outranks(currentMember.role, author.role as MemberRole); // Owner: moderators' and guests'; Moderator: guests'
-  // Someone else's message goes with a reason, for the moderation log (a direct conversation has no moderation)
-  // (an encrypted channel's removal is a signed message to the group, which has no log to give a reason to)
-  const needsReason = !isDirect && !sealed && !isOwnMessage;
-
   // In debug mode, show delete button on all messages (a direct conversation has no roles to try)
   const showDeleteButton = canDelete || (isDebug && !isDirect);
 
@@ -185,7 +165,7 @@ function MessageRowView({
 
   // Replying and reacting are posting, so the same rule applies; debug mode shows them to try the refusal
   const mayPost = !isDirect && (canPost || isDebug);
-  const showActions = isSent && !isEditing && !hidden && (hovered || focusWithin || pickerOpen || safety !== null || refusal !== null);
+  const showActions = isSent && !isEditing && !hidden && (hovered || focusWithin || pickerOpen || safety || refusal !== null);
   // The buttons are tab stops only while the message has the focus or the pointer
   const buttonTab = showActions ? 0 : -1;
   const quote = message.replyTo;
@@ -282,23 +262,6 @@ function MessageRowView({
               )}
               {canSafety && (
                 <>
-                  {/* A report names a message the server holds; an encrypted channel's messages are ciphertext to it, so there is nothing to name */}
-                  {!sealed && (
-                  <button
-                    type="button"
-                    tabIndex={buttonTab}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      api.toggleSafety(message.id, "report");
-                    }}
-                    className="btn btn-ghost btn-icon"
-                    title={t.safety.reportMessageTitle}
-                    aria-label={t.safety.reportMessageTitle}
-                    aria-expanded={safety === "report"}
-                  >
-                    <Icon name="flag" />
-                  </button>
-                  )}
                   <button
                     type="button"
                     tabIndex={buttonTab}
@@ -307,13 +270,13 @@ function MessageRowView({
                       if (isBlockedAuthor) {
                         void unblock(authorId);
                       } else {
-                        api.toggleSafety(message.id, "block");
+                        api.toggleSafety(message.id);
                       }
                     }}
                     className="btn btn-ghost btn-icon"
                     title={isBlockedAuthor ? t.safety.unblock : t.safety.blockTitle(authorName)}
                     aria-label={isBlockedAuthor ? t.safety.unblock : t.safety.blockTitle(authorName)}
-                    aria-expanded={safety === "block"}
+                    aria-expanded={safety}
                   >
                     <Icon name="ban" />
                   </button>
@@ -334,30 +297,13 @@ function MessageRowView({
                   <Icon name={copied ? "check" : "link"} />
                 </button>
               )}
-              {!isDirect && !sealed && (canPin || isDebug) && (
-                <button
-                  type="button"
-                  tabIndex={buttonTab}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void api.pin(message);
-                  }}
-                  disabled={pinning}
-                  className={`btn btn-ghost btn-icon${message.pinnedAt ? " is-active" : ""}`}
-                  title={message.pinnedAt ? t.pins.unpin : t.pins.pin}
-                  aria-label={message.pinnedAt ? t.pins.unpin : t.pins.pin}
-                  aria-pressed={Boolean(message.pinnedAt)}
-                >
-                  <Icon name="pin" />
-                </button>
-              )}
               {showDeleteButton && (
                 <button
                   type="button"
                   tabIndex={buttonTab}
                   onClick={(e) => {
                     e.stopPropagation();
-                    api.askDelete(message.id, needsReason);
+                    api.askDelete(message.id);
                   }}
                   disabled={isDeleting}
                   className="btn btn-ghost btn-icon btn-danger-quiet message-action-delete"
@@ -435,12 +381,6 @@ function MessageRowView({
                 >
                   {t.safety.hideBlocked}
                 </button>
-              )}
-              {message.pinnedAt && (
-                <span className="message-pinned" title={t.pins.pinnedMark}>
-                  <Icon name="pin" size={12} />
-                  <span className="sr-only">{t.pins.pinnedMark}</span>
-                </span>
               )}
               <span className="message-timestamp">
                 {clock}
@@ -549,38 +489,6 @@ function MessageRowView({
                 <span>{t.sealedChannels.waitingToSend}</span>
               </p>
             )}
-            {removing && (
-              <form
-                className="message-remove-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (removeReason.trim()) void api.deleteMessage(message.id, removeReason.trim());
-                }}
-              >
-                <label htmlFor={`remove-reason-${message.id}`}>{t.moderation.removeMessageLabel}</label>
-                <input
-                  id={`remove-reason-${message.id}`}
-                  type="text"
-                  value={removeReason}
-                  onChange={(e) => api.setRemoveReason(e.target.value)}
-                  maxLength={REASON_MAX}
-                  placeholder={t.moderation.removeMessagePlaceholder}
-                  autoComplete="off"
-                  autoFocus
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") api.cancelRemove();
-                  }}
-                />
-                <div className="message-remove-actions">
-                  <button type="submit" className="btn btn-sm btn-danger" disabled={isDeleting || !removeReason.trim()}>
-                    {t.moderation.removeMessageConfirm}
-                  </button>
-                  <button type="button" className="btn btn-sm btn-secondary" onClick={() => api.cancelRemove()}>
-                    {t.chat.cancel}
-                  </button>
-                </div>
-              </form>
-            )}
             {confirming && (
               <div
                 className="message-confirm"
@@ -614,17 +522,7 @@ function MessageRowView({
                 </div>
               </div>
             )}
-            {safety !== null && authorId !== null && (
-              safety === "block" ? (
-                <BlockPrompt userId={authorId} name={authorName} onDone={() => api.closeSafety()} />
-              ) : (
-                <ReportForm
-                  target={isDirect ? { kind: "directMessage", messageId: message.id } : { kind: "message", messageId: message.id }}
-                  title={t.safety.reportMessageTitle}
-                  onDone={() => api.closeSafety()}
-                />
-              )
-            )}
+            {safety && authorId !== null && <BlockPrompt userId={authorId} name={authorName} onDone={() => api.closeSafety()} />}
             {!isEditing && message.attachments && message.attachments.length > 0 && (
               <MessageAttachments
                 attachments={message.attachments}

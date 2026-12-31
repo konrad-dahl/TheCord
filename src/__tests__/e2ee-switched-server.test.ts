@@ -127,7 +127,7 @@ const namesOn = async (engine: E2eeEngine) => ({
 const versions = () => [serverRow(), ...db.current.tables.channel.rows].map((row) => versionOf(fromB64u(sealedOf(row as never))));
 
 /**
- * The server with a device each for its three people, switched the way the settings page does it: the owner's device makes the
+ * The server with a device each for its three people, switched the way the page of the server does it: the owner's device makes the
  * group and the name key, sends the key, reads the names to seal and sends them sealed.
  */
 async function switched() {
@@ -142,7 +142,7 @@ async function switched() {
   await alice.names.publishKey(groupId!, S);
   const read = await send("alice", "GET", `/api/servers/${S}/e2ee`);
   const names = await alice.names.switchNames(read.body.names.server, read.body.names.channels);
-  expect((await send("alice", "POST", `/api/servers/${S}/e2ee/switch`, { acknowledged: true, names })).status).toBe(200);
+  expect((await send("alice", "POST", `/api/servers/${S}/e2ee/switch`, { emptyOnly: true, names })).status).toBe(200);
   await bob.names.receiveKeys(groupId!, S);
   await carol.names.receiveKeys(groupId!, S);
   return { alice, bob, carol, groupId: groupId! };
@@ -182,7 +182,7 @@ describe("a server switched to end-to-end encryption", () => {
     // A file
     const first = await attach(alice, GENERAL, "what we plan for spring");
     expect(db.current.attachments).toHaveLength(1);
-    expect(db.current.attachments[0]).toMatchObject({ e2ee: true, fileName: "encrypted", channelId: GENERAL });
+    expect(db.current.attachments[0]).toMatchObject({ e2ee: true, channelId: GENERAL });
     expect(await opens(bob, first.message.id)).toBe("what we plan for spring");
 
     // A channel is renamed, the server is renamed and a channel is made, each name sealed on the owner's device

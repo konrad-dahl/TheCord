@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemberRole } from '@prisma/client';
 import {
   canKickMember,
-  canDeleteMessage,
   isServerOwner,
   canPost,
   canGenerateInvite,
@@ -13,7 +12,6 @@ import {
   canReorderChannels,
   canDeleteChannel,
 } from '@/lib/rbac';
-import { canEditMessage } from '@/lib/rbac-message-edit';
 import { prisma } from '@/lib/prisma';
 
 // Mock Prisma
@@ -26,9 +24,6 @@ vi.mock('@/lib/prisma', () => ({
     server: {
       findUnique: vi.fn(),
     },
-    message: {
-      findUnique: vi.fn(),
-    },
     channel: {
       findUnique: vi.fn(),
       count: vi.fn(),
@@ -39,230 +34,6 @@ vi.mock('@/lib/prisma', () => ({
 describe('RBAC Authorization Matrix', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  describe('Message Management (canDeleteMessage)', () => {
-    const serverId = 'server-1';
-    const messageId = 'msg-1';
-
-    it('BDD: User can delete their own message', async () => {
-      const userId = 'user-1';
-
-      // Mock: Actor is a GUEST
-      vi.mocked(prisma.member.findFirst).mockResolvedValue({
-        id: 'member-1',
-        userId,
-        serverId,
-        role: MemberRole.GUEST,
-        createdAt: new Date(),
-      });
-
-      // Mock: Message belongs to the same user
-      vi.mocked(prisma.message.findUnique).mockResolvedValue({
-        id: messageId,
-        clientId: 'client-1',
-        content: 'Test message',
-        status: 'SENT',
-        sentAt: new Date(),
-        sequence: 1,
-        memberId: 'member-1',
-        serverId,
-        createdAt: new Date(),
-        member: {
-          id: 'member-1',
-          userId,
-          serverId,
-          role: MemberRole.GUEST,
-          createdAt: new Date(),
-          user: {
-            id: userId,
-            clerkId: 'clerk-1',
-            email: 'user@test.com',
-            name: 'Test User',
-            createdAt: new Date(),
-          },
-        },
-      });
-
-      const result = await canDeleteMessage(userId, messageId, serverId);
-      expect(result).toBe(true);
-    });
-
-    it('BDD: OWNER can delete GUEST message', async () => {
-      const ownerId = 'owner-1';
-      const guestId = 'guest-1';
-
-      // Mock: Actor is OWNER
-      vi.mocked(prisma.member.findFirst).mockResolvedValue({
-        id: 'member-owner',
-        userId: ownerId,
-        serverId,
-        role: MemberRole.OWNER,
-        createdAt: new Date(),
-      });
-
-      // Mock: Message belongs to GUEST
-      vi.mocked(prisma.message.findUnique).mockResolvedValue({
-        id: messageId,
-        clientId: 'client-1',
-        content: 'Guest message',
-        status: 'SENT',
-        sentAt: new Date(),
-        sequence: 1,
-        memberId: 'member-guest',
-        serverId,
-        createdAt: new Date(),
-        member: {
-          id: 'member-guest',
-          userId: guestId,
-          serverId,
-          role: MemberRole.GUEST,
-          createdAt: new Date(),
-          user: {
-            id: guestId,
-            clerkId: 'clerk-guest',
-            email: 'guest@test.com',
-            name: 'Guest User',
-            createdAt: new Date(),
-          },
-        },
-      });
-
-      const result = await canDeleteMessage(ownerId, messageId, serverId);
-      expect(result).toBe(true);
-    });
-
-    it('BDD: GUEST cannot delete MODERATOR message', async () => {
-      const guestId = 'guest-1';
-      const modId = 'mod-1';
-
-      // Mock: Actor is GUEST
-      vi.mocked(prisma.member.findFirst).mockResolvedValue({
-        id: 'member-guest',
-        userId: guestId,
-        serverId,
-        role: MemberRole.GUEST,
-        createdAt: new Date(),
-      });
-
-      // Mock: Message belongs to MODERATOR
-      vi.mocked(prisma.message.findUnique).mockResolvedValue({
-        id: messageId,
-        clientId: 'client-1',
-        content: 'Mod message',
-        status: 'SENT',
-        sentAt: new Date(),
-        sequence: 1,
-        memberId: 'member-mod',
-        serverId,
-        createdAt: new Date(),
-        member: {
-          id: 'member-mod',
-          userId: modId,
-          serverId,
-          role: MemberRole.MODERATOR,
-          createdAt: new Date(),
-          user: {
-            id: modId,
-            clerkId: 'clerk-mod',
-            email: 'mod@test.com',
-            name: 'Mod User',
-            createdAt: new Date(),
-          },
-        },
-      });
-
-      const result = await canDeleteMessage(guestId, messageId, serverId);
-      expect(result).toBe(false);
-    });
-
-    it('BDD: MODERATOR cannot delete another MODERATOR message (nobody acts on an equal role)', async () => {
-      const mod1Id = 'mod-1';
-      const mod2Id = 'mod-2';
-
-      // Mock: Actor is MODERATOR
-      vi.mocked(prisma.member.findFirst).mockResolvedValue({
-        id: 'member-mod1',
-        userId: mod1Id,
-        serverId,
-        role: MemberRole.MODERATOR,
-        createdAt: new Date(),
-      });
-
-      // Mock: Message belongs to another MODERATOR
-      vi.mocked(prisma.message.findUnique).mockResolvedValue({
-        id: messageId,
-        clientId: 'client-1',
-        content: 'Mod message',
-        status: 'SENT',
-        sentAt: new Date(),
-        sequence: 1,
-        memberId: 'member-mod2',
-        serverId,
-        createdAt: new Date(),
-        member: {
-          id: 'member-mod2',
-          userId: mod2Id,
-          serverId,
-          role: MemberRole.MODERATOR,
-          createdAt: new Date(),
-          user: {
-            id: mod2Id,
-            clerkId: 'clerk-mod2',
-            email: 'mod2@test.com',
-            name: 'Mod 2',
-            createdAt: new Date(),
-          },
-        },
-      });
-
-      const result = await canDeleteMessage(mod1Id, messageId, serverId);
-      expect(result).toBe(false);
-    });
-
-    it('BDD: OWNER cannot delete another OWNER message (nobody acts on an equal role)', async () => {
-      const owner1Id = 'owner-1';
-      const owner2Id = 'owner-2';
-
-      // Mock: Actor is OWNER
-      vi.mocked(prisma.member.findFirst).mockResolvedValue({
-        id: 'member-owner1',
-        userId: owner1Id,
-        serverId,
-        role: MemberRole.OWNER,
-        createdAt: new Date(),
-      });
-
-      // Mock: Message belongs to another OWNER (edge case)
-      vi.mocked(prisma.message.findUnique).mockResolvedValue({
-        id: messageId,
-        clientId: 'client-1',
-        content: 'Owner message',
-        status: 'SENT',
-        sentAt: new Date(),
-        sequence: 1,
-        memberId: 'member-owner2',
-        serverId,
-        createdAt: new Date(),
-        member: {
-          id: 'member-owner2',
-          userId: owner2Id,
-          serverId,
-          role: MemberRole.OWNER,
-          createdAt: new Date(),
-          user: {
-            id: owner2Id,
-            clerkId: 'clerk-owner2',
-            email: 'owner2@test.com',
-            name: 'Owner 2',
-            createdAt: new Date(),
-          },
-        },
-      });
-
-      const result = await canDeleteMessage(owner1Id, messageId, serverId);
-      expect(result).toBe(false);
-    });
   });
 
   describe('Member Management (canKickMember)', () => {
@@ -744,41 +515,6 @@ describe('RBAC Authorization Matrix', () => {
         serverOwnedBy(ownerId);
         await canDeleteChannel('guest-1', channelId, serverId);
         expect(prisma.channel.count).not.toHaveBeenCalled();
-      });
-    });
-
-    describe('messages and channels (canDeleteMessage, canEditMessage)', () => {
-      const messageRow = (channelId: string) => ({
-        id: 'msg-1',
-        serverId,
-        channelId,
-        memberId: 'member-1',
-        member: {
-          id: 'member-1',
-          userId: 'author-1',
-          serverId,
-          role: MemberRole.GUEST,
-          createdAt: new Date(),
-          user: { id: 'author-1' },
-        },
-      });
-
-      it('BDD: an author deletes their message through the channel it is in', async () => {
-        vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: 'member-1', userId: 'author-1', serverId, role: MemberRole.GUEST } as never);
-        vi.mocked(prisma.message.findUnique).mockResolvedValue(messageRow('channel-1') as never);
-        expect(await canDeleteMessage('author-1', 'msg-1', serverId, 'channel-1')).toBe(true);
-      });
-
-      it('BDD: a message is not reachable through another channel of the same server', async () => {
-        vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: 'member-1', userId: 'author-1', serverId, role: MemberRole.GUEST } as never);
-        vi.mocked(prisma.message.findUnique).mockResolvedValue(messageRow('channel-1') as never);
-        expect(await canDeleteMessage('author-1', 'msg-1', serverId, 'channel-2')).toBe(false);
-      });
-
-      it('BDD: an author edits their message through its own channel and through no other', async () => {
-        vi.mocked(prisma.message.findUnique).mockResolvedValue(messageRow('channel-1') as never);
-        expect(await canEditMessage('author-1', 'msg-1', serverId, 'channel-1')).toBe(true);
-        expect(await canEditMessage('author-1', 'msg-1', serverId, 'channel-2')).toBe(false);
       });
     });
   });

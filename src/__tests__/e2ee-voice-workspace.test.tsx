@@ -76,7 +76,6 @@ const draw = (serverSays: Record<string, unknown> = {}) =>
           isRestricted={false}
           initialMembers={[me]}
           initialUnread={{}}
-          otherMentions={0}
           {...serverSays}
         />
       </I18nProvider>,

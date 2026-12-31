@@ -15,10 +15,9 @@ import { hangUp, voiceConnectionsOfAccount } from "@/lib/voice-db";
  * goes too (DELETE /api/user/delete).
  *
  * The row in User goes, and with it by cascade: the memberships (and with them the read markers and the notification
- * settings), the servers the person owned, the mentions of the person, their reactions, their second factor, their
- * security log, their devices and keys. Their messages stay without a link to them. Their direct messages stay in the other
- * person's conversation with no author (they read "Deleted user"), the person's side of each conversation is set to null,
- * and a conversation whose two sides are both null is deleted with its messages, in the same transaction. So is every
+ * settings), the servers the person owned, their second factor, their security log, their devices and keys. The ciphertext of
+ * what they wrote names no sender and stays in the groups of the others. The person's side of each conversation is set to null,
+ * and a conversation whose two sides are both null is deleted with its group, in the same transaction. So is every
  * encrypted group nobody can reach any more (the person's own devices' group, the group of a conversation that just went),
  * with its commits and messages; the groups of a server or a channel they owned go with the server. A newsletter sign-up
  * under the account's address goes in the same transaction. The bans and time-outs
@@ -59,7 +58,7 @@ export async function ownerRefusal(userId: string): Promise<NextResponse | null>
 /** Deletes the person's row and everything that goes with it, and tells whoever has to know. */
 export async function removeUserData(user: Pick<User, "id" | "avatarId" | "email">): Promise<void> {
   // The memberships that go with the account are read first, to tell the open clients of those servers afterwards:
-  // in a server the person only belonged to, their messages lose the author (the database sets Message.authorUserId to null); in one they owned, every member goes.
+  // in a server the person only belonged to, the lists that are open take their name off what they wrote; in one they owned, every member goes.
   const memberships = await prisma.member.findMany({
     where: { OR: [{ userId: user.id }, { server: { ownerId: user.id } }] },
     select: { id: true, userId: true, serverId: true },

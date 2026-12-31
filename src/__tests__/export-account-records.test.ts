@@ -1,6 +1,6 @@
 // @vitest-environment node
-// What the data export holds beside a person's words: their devices, passkeys, push addresses and invites, and the counts of
-// the servers they own and are in. The route is the real one over a stand-in that returns whole rows, keys and tokens included,
+// What the data export holds of an account: the devices, passkeys, push addresses and invites, and the servers the
+// person owns and is in. The route is the real one over a stand-in that returns whole rows, keys and tokens included,
 // so what is left out is left out by the route.
 import { NextRequest } from "next/server";
 import { describe, expect, it, vi } from "vitest";
@@ -17,30 +17,16 @@ vi.mock("@/lib/auth", () => ({ getVerifiedUser: async () => ({ user: { id: "alic
 vi.mock("@/lib/second-factor/gate", () => ({ requireFreshProof: async () => null }));
 vi.mock("@/lib/prisma", () => {
   const server = (id: string) => ({ id, name: `Server ${id}`, nameSealed: null, createdAt: new Date("2026-12-01T00:00:00Z") });
-  const message = (id: string, serverId: string) => ({
-    id,
-    serverId,
-    server: server(serverId),
-    channelId: "c1",
-    channel: { name: "general", nameSealed: null, isPrivate: false },
-    content: "hello",
-    sentAt: new Date("2026-12-02T00:00:00Z"),
-    replyToId: null,
-    editedAt: null,
-  });
   return {
     prisma: {
       ...db.prisma,
       ...records.models,
-      message: { findMany: async () => [message("m1", "s1"), message("m2", "s2"), message("m3", "s1")] },
       user: {
         findUnique: async () => ({
           id: "alice",
           createdAt: new Date(),
           memberships: ["s1", "s2", "s3"].map((id) => ({ server: server(id), role: "GUEST", createdAt: new Date(), reads: [], notifications: [] })),
-          reactions: [],
-          mentions: [],
-          servers: [{ ...server("s1"), isRestricted: false, description: null, iconId: null, _count: { members: 4, messages: 9 } }],
+          servers: [{ ...server("s1"), isRestricted: false, description: null, iconId: null, _count: { members: 4 } }],
         }),
       },
     },
@@ -74,7 +60,9 @@ describe("GET /api/user/export", () => {
     expect(body.pushAddresses).toEqual([{ address: "https://push.example/a", language: "sv", addedAt: when }]);
     expect(body.invites).toEqual([{ serverId: "s1", serverName: "Server s1", createdAt: when, expiresAt: when, maxUses: 3, uses: 1, revokedAt: null }]);
     expect(JSON.stringify(body)).not.toMatch(/CERT|CRED|"KEY"|P256|AUTH|TOKEN|PREVIEW/);
-    expect(body.memberships.map((m: { messageCount: number }) => m.messageCount)).toEqual([2, 1, 0]);
-    expect(body.ownedServers).toMatchObject([{ id: "s1", memberCount: 4, messageCount: 9 }]);
+    expect(body.memberships).toHaveLength(3);
+    expect(body.ownedServers).toMatchObject([{ id: "s1", memberCount: 4 }]);
+    // The server has no message of anybody's it could count or give
+    expect(JSON.stringify(body)).not.toMatch(/messageCount|"messages"/);
   });
 });

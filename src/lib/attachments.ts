@@ -1,4 +1,3 @@
-import type { Prisma } from "@prisma/client";
 import { isInlineImage } from "./file-type";
 
 /**
@@ -30,33 +29,28 @@ export const MAX_FILES_PER_MESSAGE = 5;
 export const MAX_PENDING_PER_USER = 20;
 /** How long an upload that was never sent is kept. */
 export const PENDING_TTL_MS = 24 * 60 * 60 * 1000;
-/** The longest file name stored, extension included. */
-export const MAX_NAME_LENGTH = 150;
-
 /**
- * An attachment as the browser gets it, in a message from the list, from the stream and from a send. The bytes are
- * fetched from `attachmentUrl(id)`, which asks the server whether this person may read them every time.
+ * A file on a message as the page shows it. The name, the type and the size are the sender's, read from the decrypted
+ * message; the server holds ciphertext it cannot name or type.
  */
 export interface AttachmentWire {
   id: string;
-  /** The file's own name, cleaned. */
+  /** The file's own name. */
   name: string;
-  /** The type found from the file's bytes. */
   type: string;
   /** Bytes. */
   size: number;
   /**
-   * Set on a file of an end-to-end encrypted channel: the server holds ciphertext it cannot name or type, so the name, type and size
-   * above are the sender's, read from the decrypted message, and the bytes are opened on the device (`messageId` and `index` say
-   * which file) and never fetched from `attachmentUrl`. `ref` is what the composer holds for a file it has encrypted and uploaded, and
-   * is read only by the device's own code.
+   * Which file of which message it is, for the device that fetches the ciphertext and opens it. `ref` is what the composer holds for a
+   * file it has encrypted and uploaded, and is read only by the device's own code. Absent in a direct conversation, whose screens
+   * draw no files yet.
    */
   sealed?: { messageId: string; index: number; ref?: unknown };
 }
 
-/** Where a file is fetched. `download` asks for a download even for an image. */
-export function attachmentUrl(id: string, download = false): string {
-  return `/api/attachments/${id}${download ? "?download=1" : ""}`;
+/** Where the ciphertext of a file is fetched. */
+export function attachmentUrl(id: string): string {
+  return `/api/attachments/${id}`;
 }
 
 /** Whether the chat shows this file as a picture: only png, jpeg, gif and webp. */
@@ -83,39 +77,6 @@ export function formatBytes(bytes: number): string {
   return `${value >= 10 ? Math.round(value) : Math.round(value * 10) / 10} ${units[unit]}`;
 }
 
-// Characters that can make a name lie about itself or that no file system takes: control characters, the right-to-left
-// and other direction marks and isolates (they flip the end of "report-gpj.exe"), zero-width characters and the
-// byte order mark, path separators, and the ones Windows refuses.
-const UNSAFE_NAME_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\\/<>:"|?*]/g;
-
-/**
- * A file name that is safe to store, to show and to put in a header. Directory parts are cut (a browser sends the bare
- * name, an API client may send a path), unsafe characters are replaced, leading dots and white space go (no hidden
- * file, no name that is only an extension), and a long name is shortened in the middle so its extension stays.
- * Never empty: a name with nothing left is "file".
- */
-export function cleanFileName(raw: string): string {
-  let name = String(raw ?? "");
-  // Whatever follows the last separator is the name
-  name = name.replace(/^[\s\S]*[\\/]/, "");
-  name = name
-    .normalize("NFC")
-    .replace(UNSAFE_NAME_CHARS, "_")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^\.+/, "")
-    .replace(/[. ]+$/, "")
-    .trim();
-
-  if (name.length > MAX_NAME_LENGTH) {
-    const dot = name.lastIndexOf(".");
-    const extension = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : "";
-    name = name.slice(0, MAX_NAME_LENGTH - extension.length).trimEnd() + extension;
-  }
-  // A name of nothing but replaced characters says nothing; a bare "_" is no better than no name
-  return /^[_ .]*$/.test(name) ? "file" : name;
-}
-
 /**
  * A name in two parts for a line that has room for the end of it only: the start may be cut with an ellipsis, the end
  * (the last characters, the extension with them) always shows. A short name has no end part.
@@ -123,32 +84,4 @@ export function cleanFileName(raw: string): string {
 export function splitName(name: string, tail = 8): { start: string; end: string } {
   if (name.length <= tail + 4) return { start: name, end: "" };
   return { start: name.slice(0, name.length - tail), end: name.slice(name.length - tail) };
-}
-
-/**
- * The Content-Disposition header for a file: `inline` or `attachment`, with the name cleaned once more (a row written by
- * an older version or by hand is cleaned too) in two forms. `filename` is plain ASCII for old clients, `filename*` is
- * the UTF-8 name of RFC 6266 and RFC 5987, percent-encoded so no quote or line break can end the header value early.
- */
-export function contentDisposition(disposition: "inline" | "attachment", fileName: string): string {
-  const name = cleanFileName(fileName);
-  const ascii = name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\%]/g, "_");
-  const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `${disposition}; filename="${ascii}"; filename*=UTF-8''${encoded}`;
-}
-
-/** What a query reads of an attachment to describe it to a client. Every field is named, so no column added later reaches a browser. */
-export const ATTACHMENT_SELECT = { id: true, fileName: true, contentType: true, size: true } as const satisfies Prisma.AttachmentSelect;
-
-/** An attachment as a query reads it with ATTACHMENT_SELECT. */
-export interface AttachmentRow {
-  id: string;
-  fileName: string;
-  contentType: string;
-  size: number;
-}
-
-/** The wire shape of an attachment: the name is cleaned once more on the way out. */
-export function toAttachmentWire(row: AttachmentRow): AttachmentWire {
-  return { id: row.id, name: cleanFileName(row.fileName), type: row.contentType, size: row.size };
 }

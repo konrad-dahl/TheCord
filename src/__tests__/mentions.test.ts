@@ -2,7 +2,6 @@
 // "Deleted user"), how the composer's "@Name" goes back to tokens, and the autocomplete's matching.
 import { describe, expect, it } from "vitest";
 import {
-  acceptMentions,
   filterMembers,
   mentionQueryAt,
   mentionsAsText,
@@ -10,7 +9,6 @@ import {
   tokenIds,
   toEditable,
   toTokens,
-  MAX_MENTIONS,
 } from "@/lib/mentions";
 
 const names = new Map([
@@ -26,31 +24,6 @@ describe("tokenIds", () => {
 
   it("ignores text that only looks like a token", () => {
     expect(tokenIds("@alice <@> <@ a> <@a b> < @a> <@a")).toEqual([]);
-  });
-});
-
-describe("acceptMentions", () => {
-  const members = new Set(["u-alice", "u-bob"]);
-
-  it("keeps the token of a member and lists them once", () => {
-    expect(acceptMentions("<@u-alice> <@u-alice>", members, "u-bob")).toEqual({
-      content: "<@u-alice> <@u-alice>",
-      mentioned: ["u-alice"],
-    });
-  });
-
-  it("turns the token of someone who is not a member into plain text", () => {
-    expect(acceptMentions("hi <@u-carla>!", members, "u-bob")).toEqual({ content: "hi @u-carla!", mentioned: [] });
-  });
-
-  it("keeps the author's own token in the text and gives it no row", () => {
-    expect(acceptMentions("<@u-bob>", members, "u-bob")).toEqual({ content: "<@u-bob>", mentioned: [] });
-  });
-
-  it("stores at most MAX_MENTIONS rows", () => {
-    const many = Array.from({ length: MAX_MENTIONS + 5 }, (_, i) => `u${i}`);
-    const text = many.map((id) => `<@${id}>`).join(" ");
-    expect(acceptMentions(text, new Set(many), "x").mentioned).toHaveLength(MAX_MENTIONS);
   });
 });
 

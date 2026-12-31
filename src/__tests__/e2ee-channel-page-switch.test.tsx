@@ -1,7 +1,6 @@
-// The channel page with the encryption switch off and on: off, it draws the plaintext workspace and mounts nothing of the device (no
-// E2eeProvider, so no worker, no database, no request of /api/e2ee) and counts what is unread from the server's rows as before; on, it
-// draws the encrypted workspace under the provider for this person's profile and starts with nothing unread, since what is unread is
-// counted on the device. The server component is called as the framework calls it and the element tree it returns is read.
+// The channel page with the encryption switch off and on: off, it draws the server without messages and mounts nothing of the device
+// (no E2eeProvider, so no worker, no database, no request of /api/e2ee); on, it draws the encrypted workspace under the provider for
+// this person's profile. Either way it starts with nothing unread, since what is unread is counted on the device. The server component is called as the framework calls it and the element tree it returns is read.
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import EncryptedServerWorkspace from "@/components/chat/EncryptedServerWorkspace";
@@ -12,7 +11,6 @@ import { ServerIcon, ServerNameText } from "@/components/chat/SealedNames";
 
 const user = { id: "u-anna", name: "Anna", email: "anna@example.test", termsVersion: "x", avatarId: null };
 const channel = { id: "c1", serverId: "s1", name: "general", position: 0, topic: null, isPrivate: false, kind: "TEXT", createdAt: new Date("2026-12-14T09:00:00Z") };
-const unreadCalls = vi.hoisted(() => ({ count: 0 }));
 // The server row as the database holds it: after the owner's switch its `name` is the row's own id and the real name is sealed
 const row = vi.hoisted(() => ({ name: "Crew", nameSealed: null as Uint8Array | null }));
 
@@ -27,13 +25,6 @@ vi.mock("@/lib/channel-access", () => ({ listReadableChannels: async () => [chan
 vi.mock("@/lib/blocks", () => ({ blockedIdsOf: async () => [] }));
 vi.mock("@/lib/reports", () => ({ openReportCount: async () => 0 }));
 vi.mock("@/lib/voice/config", () => ({ readVoiceConfig: () => null, voiceAvailable: () => false }));
-vi.mock("@/lib/unread", async (importActual) => ({
-  ...(await importActual<typeof import("@/lib/unread")>()),
-  unreadByChannel: async () => {
-    unreadCalls.count++;
-    return new Map([["c1", { unread: true, mentions: 2 }]]);
-  },
-}));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     server: { findUnique: async () => ({ id: "s1", name: row.name, nameSealed: row.nameSealed, description: null, iconId: null, isRestricted: false, members: [{ id: "m1", userId: user.id, role: "OWNER", createdAt: new Date(), user }], invites: [] }) },
@@ -59,12 +50,11 @@ describe("the channel page and the encryption switch", () => {
   beforeEach(() => {
     row.name = "Crew";
     row.nameSealed = null;
-    unreadCalls.count = 0;
     vi.unstubAllEnvs();
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("with the switch off draws the plaintext workspace, mounts no device and reads what is unread from the server", async () => {
+  it("with the switch off draws the server without its messages, mounts no device and has nothing unread", async () => {
     vi.stubEnv("E2EE_ENABLED", "false");
     const found = await render();
     const types = found.map((e) => e.type);
@@ -72,9 +62,8 @@ describe("the channel page and the encryption switch", () => {
     expect(types).not.toContain(EncryptedServerWorkspace);
     expect(types).not.toContain(E2eeProvider);
     const workspace = found.find((e) => e.type === ServerWorkspace)!;
-    expect(workspace.props.initialUnread).toEqual({ c1: { unread: true, mentions: 2 } });
+    expect(workspace.props.initialUnread).toEqual({ c1: { unread: false, mentions: 0 } });
     expect(workspace.props).not.toHaveProperty("sealed");
-    expect(unreadCalls.count).toBe(1);
   });
 
   it("with the switch unset is the same", async () => {
@@ -94,8 +83,6 @@ describe("the channel page and the encryption switch", () => {
     expect(found.find((e) => e.type === E2eeProvider)!.props).toMatchObject({ enabled: true, profile: user.id });
     const workspace = found.find((e) => e.type === EncryptedServerWorkspace)!;
     expect(workspace.props.initialUnread).toEqual({ c1: { unread: false, mentions: 0 } });
-    expect(workspace.props.otherMentions).toBe(0);
-    expect(unreadCalls.count).toBe(0);
   });
 
   describe("the name of a server the owner switched", () => {

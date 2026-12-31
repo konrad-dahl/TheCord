@@ -33,7 +33,7 @@ const clerk = vi.fn<typeof fetch>();
 const ALICE_FILE = "11111111-1111-4111-8111-111111111111";
 const BOB_FILE = "22222222-2222-4222-8222-222222222222";
 
-/** alice has a server of her own, a membership in bob's, a message there, a conversation with bob and two files. */
+/** alice has a server of her own, a membership in bob's, a conversation with bob and a file there, beside one of bob's. */
 async function world() {
   db.reset();
   for (const id of ["alice", "bob"]) {
@@ -47,11 +47,9 @@ async function world() {
   db.addChannel("c-bobs", "bobs");
   db.join("bob", "bobs", "OWNER");
   db.join("alice", "bobs");
-  db.messages.push({ id: "m1", serverId: "bobs", channelId: "c-bobs", memberId: db.members.find((m) => m.userId === "alice" && m.serverId === "bobs")!.id, content: "hi" });
   db.addConversation("conv", "alice", "bob");
-  db.directMessages.push({ id: "d1", conversationId: "conv", authorId: "alice", content: "hello" });
   for (const [id, uploaderId] of [[ALICE_FILE, "alice"], [BOB_FILE, "bob"]]) {
-    db.attachments.push({ id, uploaderId, channelId: "c-bobs", messageId: null, conversationId: null, directMessageId: null, fileName: id, contentType: "text/plain", size: 1 });
+    db.attachments.push({ id, uploaderId, channelId: "c-bobs", conversationId: null, size: 1, e2ee: true, e2eeSentAt: new Date() });
     await writeFile(join(dir, id), "x");
   }
   // The newsletter sign-up stores the address in lower case; the account holds it as Clerk wrote it
@@ -64,9 +62,7 @@ const left = () => ({
   servers: db.servers.map((s) => s.id),
   channels: db.channels.map((c) => c.id),
   memberships: db.members.map((m) => `${m.userId}@${m.serverId}`),
-  messages: db.messages.map((m) => [m.id, m.memberId]),
   conversations: db.conversations.map((c) => [c.userOneId, c.userTwoId]),
-  directMessages: db.directMessages.map((m) => [m.id, m.authorId]),
   attachments: db.attachments.map((a) => a.id),
   files: [ALICE_FILE, BOB_FILE].filter((id) => existsSync(join(dir, id))),
   signups: db.waitlistSignups.map((s) => s.email),
@@ -77,10 +73,8 @@ const REMOVED_BY_BOTH = {
   servers: ["bobs"],
   channels: ["c-bobs"],
   memberships: ["bob@bobs"],
-  // The message and the direct message stay, with no link to alice
-  messages: [["m1", null]],
+  // The conversation stays bob's, with no link to alice
   conversations: [[null, "bob"]],
-  directMessages: [["d1", null]],
   attachments: [BOB_FILE],
   files: [BOB_FILE],
   // Alice's sign-up is gone, another person's stays

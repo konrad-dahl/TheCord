@@ -1,6 +1,6 @@
 // @vitest-environment node
-// The two server-rendered pages that read channels: a server's chat page (its channel list, the unread state, a channel's
-// own address) and the servers list (the line under each server's name). Run for each of the five people the cast
+// The two server-rendered pages that read channels: a server's chat page (its channel list, a channel's own address)
+// and the servers list. Run for each of the five people the cast
 // describes (private-channels-cast.ts) over the real access rule and an in-memory database (fake-social-db.ts).
 // The address of a private channel someone cannot read is a missing page, as for a channel that was never made.
 import { isValidElement } from "react";
@@ -9,7 +9,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { db, session } = await vi.hoisted(async () => {
   const { createFakeSocialDb } = await import("./fake-social-db");
   const { whereMatches } = await import("./fake-channel-access");
-  const { matches } = await import("./fake-chat-db");
   const { vi } = await import("vitest");
   const db = createFakeSocialDb();
   const models = db.prisma as unknown as Record<string, Record<string, unknown>>;
@@ -49,20 +48,6 @@ const { db, session } = await vi.hoisted(async () => {
       iconId: null,
       members: db.members.filter((m) => m.serverId === server.id).map((m) => ({ ...m, user: userOf(m.userId) })),
     };
-  });
-  models.message.findFirst = vi.fn(async ({ where }: { where: { serverId: string; channelId: { in: string[] } } }) => {
-    const found = db.messages
-      .filter((m) => m.serverId === where.serverId && where.channelId.in.includes(m.channelId))
-      .sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime() || b.sequence - a.sequence)[0];
-    if (!found) return null;
-    const member = db.members.find((m) => m.id === found.memberId);
-    return { ...found, member: member ? { user: userOf(member.userId) } : null };
-  });
-  // The unread counts: the messages that satisfy the where object the app sends, grouped by channel
-  models.message.groupBy = vi.fn(async ({ where }: { where: unknown }) => {
-    const counts = new Map<string, number>();
-    for (const message of db.messages.filter((m) => matches(where, { mentions: [], ...m }))) counts.set(message.channelId, (counts.get(message.channelId) ?? 0) + 1);
-    return [...counts].map(([channelId, count]) => ({ channelId, _count: { _all: count } }));
   });
   return { db, session: { userId: null as string | null } };
 });
@@ -150,8 +135,6 @@ describe("the channels a chat page is given", () => {
     ["member", [PUBLIC, PRIVATE]],
     ["outsider", [PUBLIC]],
   ] as const)("hold for the %s the channels %j, with their unread state", async (person, expected) => {
-    db.post(PRIVATE, cast.owner, "in the inner circle");
-    db.post(PUBLIC, cast.owner, "in the open");
     const props = findProp(await chat(person, PUBLIC), "initialChannels")!;
     expect((props.initialChannels as { id: string }[]).map((c) => c.id)).toEqual(expected);
     expect(Object.keys(props.initialUnread as object).sort()).toEqual([...expected].sort());
@@ -173,37 +156,11 @@ describe("the channels a chat page is given", () => {
 });
 
 describe("the servers list", () => {
-  const listFor = async (person: Person) => {
+  it.each(["owner", "moderator", "member", "outsider"] as const)("says nothing to the %s of the channels or of what is written in them", async (person) => {
     session.userId = cast[person];
-    const props = findProp(await ServersPage({ lang: "en" }), "initialServers")!;
-    return props.initialServers as { id: string; unread: boolean; mentions: number; last: { text: string } | null }[];
-  };
-
-  it.each([
-    ["owner", "a word in the inner circle"],
-    ["moderator", "a word in the inner circle"],
-    ["member", "a word in the inner circle"],
-    ["outsider", "a word in the open"],
-  ] as const)("shows the %s as the newest line %j", async (person, expected) => {
-    db.post(PUBLIC, cast.owner, "a word in the open", { sentAt: new Date("2026-12-14T10:00:00Z") });
-    db.post(PRIVATE, cast.owner, "a word in the inner circle", { sentAt: new Date("2026-12-14T11:00:00Z") });
-    const [server] = await listFor(person);
-    expect(server.last?.text).toBe(expected);
-  });
-
-  it("shows a guest who is not listed nothing of a server whose only messages are in the private channel", async () => {
-    db.post(PRIVATE, cast.owner, "a word in the inner circle");
-    const [server] = await listFor("outsider");
-    expect(server.last).toBeNull();
-    expect(server.unread).toBe(false);
-    expect(server.mentions).toBe(0);
-  });
-
-  it("marks the server unread, and counts a mention, for the people who read the channel and for no one else", async () => {
-    db.post(PRIVATE, cast.owner, `look <@${cast.member}>`, { mentions: [{ userId: cast.member }] });
-    const forMember = (await listFor("member"))[0];
-    expect([forMember.unread, forMember.mentions]).toEqual([true, 1]);
-    const forOutsider = (await listFor("outsider"))[0];
-    expect([forOutsider.unread, forOutsider.mentions]).toEqual([false, 0]);
+    const { initialServers } = findProp(await ServersPage({ lang: "en" }), "initialServers") as { initialServers: Record<string, unknown>[] };
+    expect(initialServers).toHaveLength(1);
+    for (const key of ["last", "unread", "mentions", "channels"]) expect(initialServers[0], key).not.toHaveProperty(key);
+    expect(JSON.stringify(initialServers)).not.toContain(PRIVATE);
   });
 });

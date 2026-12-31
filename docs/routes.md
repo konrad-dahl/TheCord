@@ -41,7 +41,7 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | GET | `/.well-known/thecord/build-manifest.json` | The manifest of every file of the chat client's build (docs/build-verification.md). |
 | GET | `/.well-known/thecord/build-manifest.sig` | The owner's signature of the build manifest (docs/build-verification.md). |
 | GET | `/api/attachments/[id]` | The file of an attachment. |
-| DELETE | `/api/attachments/[id]` | Take back a file that was uploaded and not sent: the composer's remove button. |
+| DELETE | `/api/attachments/[id]` | Delete a file one uploaded: the composer's remove button, and the uploader's device when the message naming the file was deleted. |
 | POST | `/api/attachments/[id]/sent` | The uploader says that the encrypted message naming this file has been stored. |
 | GET | `/api/blocks` | The people the caller has blocked, newest block first, in the public shape (an id and a name), and their ids. |
 | POST | `/api/blocks` | Block a person: 201 with the block, 200 when it already stood. |
@@ -49,21 +49,15 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | GET | `/api/chat/conversations` | The messages screen on the list's own address: the conversations, with none open. |
 | GET | `/api/chat/conversations/[id]` | The messages screen with one conversation open. |
 | GET | `/api/chat/me` | What the frame of every chat screen needs: the person, the step of their second factor, whether they have accepted the terms, the direct messages they have not read and which factors they have. |
-| GET | `/api/chat/servers` | The servers screen: the servers the person belongs to, the one with the newest message first. |
+| GET | `/api/chat/servers` | The servers screen: the servers the person belongs to, the one joined last first. |
 | GET | `/api/chat/servers/[id]` | A server's own address: what its page is made of, or `kind: "redirect"` with the address of its first channel. |
 | GET | `/api/chat/servers/[id]/channels/[channelId]` | A channel's address: what the server's page is made of with that channel open, at the message `m` names when it has the shape of an id. |
 | GET | `/api/chat/servers/[id]/reports` | A server's queue of reports: the open ones, or the handled ones with `show=handled`. |
 | GET | `/api/chat/servers/[id]/settings` | A server's settings page: its moderation log (the page `before` asks for, the newest without it), the people waiting to be let in, the ban list and, for the owner, the forms. |
-| GET | `/api/conversations` | The caller's conversations that hold a message, the one with the newest message first, and the total of unread messages. |
+| GET | `/api/conversations` | The caller's conversations, each with the other person in the public shape and the encrypted group its messages are in. |
 | POST | `/api/conversations` | Open the conversation with another person: 201 with the new conversation, 200 with the one the two already have. |
 | GET | `/api/conversations/[id]` | One conversation: its id, the other person in the public shape (null when their account is gone) and whether the caller may send now (the two still share a server and neither has blocked the other: one answer, whoever blocked). |
-| POST | `/api/conversations/[id]/attachments` | Upload one file for a message in this conversation. |
-| GET | `/api/conversations/[id]/messages` | The messages of a conversation, oldest first, with cursor pagination (`before=<messageId>`, `limit` up to 100). |
-| POST | `/api/conversations/[id]/messages` | Send a message. |
-| PATCH | `/api/conversations/[id]/messages/[messageId]` | Edit one's own message; it gets its editedAt time. |
-| DELETE | `/api/conversations/[id]/messages/[messageId]` | Delete one's own message, with its files. |
-| POST | `/api/conversations/[id]/read` | Move the caller's read marker for the conversation forward to that message's createdAt. |
-| GET | `/api/conversations/unread` | The total of direct messages the caller has not read, for the header. |
+| POST | `/api/conversations/[id]/attachments` | Upload one encrypted file for a message in this conversation. |
 | GET | `/api/e2ee/blobs/[id]` | The encrypted bytes, as application/octet-stream, for a person with a device in the blob's group. |
 | DELETE | `/api/e2ee/blobs/[id]` | Deletes the blob, for the person who stored it. |
 | GET | `/api/e2ee/devices` | The caller's own devices, revoked ones included, and the caller's own id (the certificates name it): { userId, devices: [{ deviceId, certificate, createdAt, revokedAt }] }. |
@@ -72,7 +66,7 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | GET | `/api/e2ee/devices/[deviceId]/key-packages` | How many key packages of the caller's device wait to be claimed, so the browser knows when to upload more: { available, lastResort }. |
 | POST | `/api/e2ee/devices/[deviceId]/key-packages` | Publishes key packages of the caller's device. |
 | GET | `/api/e2ee/direct` | The caller's encrypted direct conversations, metadata only: `{ conversations: [{ conversationId, groupId, otherUserId, lastSeq }], selfGroupId }`. |
-| PUT | `/api/e2ee/direct/[conversationId]` | Binds a group the caller's device made to the conversation, once: from then on the conversation is encrypted and the plaintext routes refuse to send in it. |
+| PUT | `/api/e2ee/direct/[conversationId]` | Binds a group the caller's device made to the conversation, once: from then on the conversation's messages are in it. |
 | GET | `/api/e2ee/enrolments` | The requests of the caller's own new devices that are still waiting for a certificate (not approved, not expired): { enrolments: [{ id, request, createdAt, expiresAt }] }. |
 | POST | `/api/e2ee/enrolments` | A new device asks to be certified: `request` is what it made (its id and signature key, an ephemeral key, a nonce), kept as bytes. |
 | GET | `/api/e2ee/enrolments/[id]` | What became of one of the caller's requests: { approved: false } while it waits, { approved: true, answer } once a device has answered. |
@@ -114,7 +108,7 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | GET | `/api/pictures/[id]` | The file of a profile picture or a server icon. |
 | POST | `/api/presence` | The browser says that one of the caller's tabs came to the front or went to the back, as the visibilitychange event fires. |
 | GET | `/api/reports` | A queue of reports: a server's (`serverId`) or, with none, the site's own, which holds the reports of direct messages and of people met outside a server. |
-| POST | `/api/reports` | Report a channel message, a direct message or a person: `{ kind: "message" \| "directMessage", messageId, reason, note? }` or `{ kind: "user", userId, serverId?, reason, note? }`, with a reason from the short list and an optional line. |
+| POST | `/api/reports` | Report a person, `{ kind: "user", userId, serverId?, reason, note? }`, or a message of an encrypted direct conversation, `{ kind: "e2eeMessage", conversationId, evidence, reason, note? }`, with a reason from the short list and an optional line. |
 | PATCH | `/api/reports/[id]` | Mark a report handled. |
 | POST | `/api/servers` | Creates a new server with the authenticated user as owner, and its first channel, general. |
 | GET | `/api/servers/[id]` | Returns server data if user is authenticated and a member |
@@ -125,27 +119,15 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | POST | `/api/servers/[id]/channels` | Create a channel at the end of the list. |
 | PATCH | `/api/servers/[id]/channels/[channelId]` | Rename a channel (name), set or clear its topic (plain text of up to 120 characters, "" clears it) and move it in the list (position, counted from 0). |
 | DELETE | `/api/servers/[id]/channels/[channelId]` | Delete a channel, its messages and their files. |
-| POST | `/api/servers/[id]/channels/[channelId]/attachments` | Upload one file for a message in this channel. |
+| POST | `/api/servers/[id]/channels/[channelId]/attachments` | Upload one encrypted file for a message in this channel. |
 | GET | `/api/servers/[id]/channels/[channelId]/members` | Who is listed on the channel: `{ isPrivate, userIds }`. |
-| GET | `/api/servers/[id]/channels/[channelId]/messages` | List the messages of one channel (requires membership and the right to read the channel, the rule of lib/channel-access.ts: anyone else gets 404, as for a channel that does not exist). |
-| POST | `/api/servers/[id]/channels/[channelId]/messages` | Create a new message in a channel (requires post permission, and no timeout: 403 `timed_out` with `until` and `reason`; and the right to read the channel, else 404). |
-| PATCH | `/api/servers/[id]/channels/[channelId]/messages/[messageId]` | Edit a message; the message gets its editedAt time. |
-| DELETE | `/api/servers/[id]/channels/[channelId]/messages/[messageId]` | Delete a message, with its files. |
-| GET | `/api/servers/[id]/channels/[channelId]/messages/[messageId]/edits` | The edit trail of a message: the texts it had before the author changed it, oldest first, as `{ edits: [{ id, content, replacedAt }] }`. |
-| PUT | `/api/servers/[id]/channels/[channelId]/messages/[messageId]/pin` | Pin a message to its channel. |
-| DELETE | `/api/servers/[id]/channels/[channelId]/messages/[messageId]/pin` | Take the pin off a message. |
-| POST | `/api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions` | React to a message with one emoji: { emoji }. |
-| DELETE | `/api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions/[emoji]` | Take back one's own reaction. |
-| GET | `/api/servers/[id]/channels/[channelId]/pins` | The messages pinned to a channel, the most recently pinned first, as `{ pins, limit }` (at most PIN_LIMIT, so no paging). |
-| POST | `/api/servers/[id]/channels/[channelId]/read` | Move the caller's read marker for the channel forward to that message's createdAt (requires membership). |
 | POST | `/api/servers/[id]/channels/[channelId]/typing` | Tell the server's members that the caller is typing in this channel (requires the permission to post there). |
 | POST | `/api/servers/[id]/channels/[channelId]/voice` | Join a voice channel (requires membership; a member who is timed out is refused with the time and the reason). |
 | PATCH | `/api/servers/[id]/channels/[channelId]/voice` | What a person in the room says about themselves: `muted` (their microphone is off) and `deafened` (they hear nothing, which leaves the microphone off too). |
 | DELETE | `/api/servers/[id]/channels/[channelId]/voice` | Leave the voice channel. |
-| GET | `/api/servers/[id]/e2ee` | Where the server stands in its cut-over to end-to-end encryption: `{ status: { enabledAt, frozen, purgedAt, backupsRollAt, backupsRolled }, backupWindowDays }` for every member, so the client can label the history as not encrypted and read-only. |
-| POST | `/api/servers/[id]/e2ee/purge` | The owner has the frozen plaintext of the server deleted: every message with its files, edit trails, reactions and mentions, the files that never reached a message, the copy of the reported text in the server's reports, and the search vector with the rows. |
+| GET | `/api/servers/[id]/e2ee` | Where the server stands in its switch to end-to-end encryption: `{ status: { enabledAt, frozen, purgedAt, backupsRollAt, backupsRolled }, backupWindowDays }` for every member. |
 | POST | `/api/servers/[id]/e2ee/restart` | The owner restarts a broken encrypted group, of the server or of one of its private channels (listed on it or not). |
-| POST | `/api/servers/[id]/e2ee/switch` | The owner switches the server to end-to-end encryption, once and for good. |
+| POST | `/api/servers/[id]/e2ee/switch` | Switches the server to end-to-end encryption, once and for good. |
 | PUT | `/api/servers/[id]/icon` | Set the server's icon: the body is the picture itself (png, jpeg, gif or webp, up to 2 MB, found from its bytes). |
 | DELETE | `/api/servers/[id]/icon` | Take the icon away; the server is shown with the first letter of its name again. |
 | POST | `/api/servers/[id]/invite/regenerate` | Replace the server's invites with a new one: every invite that still admits people stops working at once (they are marked replaced; the invite page looks the token up on every visit), and the new one expires after `expiresIn` ("1h", "1d", "7d" the default, or "30d") and admits `maxUses` people at most (a whole number, null or left out for no limit). |
@@ -161,10 +143,8 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | PATCH | `/api/servers/[id]/members/[memberId]/voice` | Mute or move another member in voice. |
 | GET | `/api/servers/[id]/notifications` | The caller's own notification settings for the server (requires membership): `server` is their default for it (null when they never chose one: all messages) and `channels` maps a channel id to the level of a channel that has its own. |
 | PUT | `/api/servers/[id]/notifications` | Set the caller's own setting for the server (no channelId) or for one channel of it, or clear it with level null (requires membership). |
-| GET | `/api/servers/[id]/search` | Search the messages of every channel of the server the caller reads (requires membership; a private channel is searched only for those who read it, the rule of lib/channel-access.ts, and for anyone else its messages are never hits and its name is never in a result; a `channel` filter naming one finds nothing, as for a channel that does not exist). |
-| GET | `/api/servers/[id]/stream` | Server-sent events for one server: every message created, edited or deleted (each carries its channelId), every channel created, updated or deleted, and every member removed (requires membership), plus the caller's own channel.read events (a read marker moved by that person on another device); another member's never arrive. |
+| GET | `/api/servers/[id]/stream` | Server-sent events for one server: every channel created, updated or deleted, every member removed and who is in voice (requires membership). |
 | POST | `/api/servers/[id]/transfer` | Hand the server to another member: the member with that account becomes OWNER and the old owner MODERATOR, and the server's ownerId follows. |
-| GET | `/api/servers/[id]/unread` | What the caller has not read in each channel of the server (requires membership): `channels` maps a channel id to `{ unread, mentions }`, with an entry for every channel the caller may read (a private channel they are not on has none). |
 | GET | `/api/servers/[id]/voice` | Who is in each voice channel of the server (requires membership), in the order they came in, and whether there are calls on this installation at all. |
 | POST | `/api/servers/join` | Redeems an invite for the signed-in person. |
 | PUT | `/api/user/avatar` | Set the signed-in person's profile picture. |

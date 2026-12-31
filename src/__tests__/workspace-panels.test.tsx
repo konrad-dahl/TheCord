@@ -10,7 +10,7 @@ import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { PHONE_QUERY } from "@/lib/panels";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
-import type { UnreadMap } from "@/lib/realtime/unread";
+import { fakeSealed } from "./fake-sealed";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -40,11 +40,12 @@ const channels = [channel("c1", "general", 0), channel("c2", "critique", 1), cha
 const me = { id: "member-me", role: "OWNER" as const, user: { id: "user-me", name: "Me" } };
 
 describe("the workspace as panels", () => {
+  let device: ReturnType<typeof fakeSealed>;
   let container: HTMLDivElement;
   let root: Root;
   const scrollTo = vi.fn();
 
-  const render = (props: { channelId?: string | null; unread?: UnreadMap; otherMentions?: number; list?: RealtimeChannel[] } = {}) =>
+  const render = (props: { channelId?: string | null; list?: RealtimeChannel[] } = {}) =>
     act(async () =>
       root.render(
         <I18nProvider lang="en">
@@ -59,8 +60,8 @@ describe("the workspace as panels", () => {
                 currentMember={me}
                 isRestricted={false}
                 initialMembers={[me.user]}
-                initialUnread={props.unread ?? {}}
-                otherMentions={props.otherMentions ?? 0}
+                initialUnread={{}}
+                sealed={device.sealed}
               />
               <Panel name="members">
                 <div data-testid="members" />
@@ -87,6 +88,7 @@ describe("the workspace as panels", () => {
     });
 
   beforeEach(() => {
+    device = fakeSealed();
     scrollTo.mockClear();
     router.push.mockClear();
     HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
@@ -150,21 +152,27 @@ describe("the workspace as panels", () => {
     expect(scrollTo).toHaveBeenCalledWith({ left: 334, behavior: "smooth" });
   });
 
-  // What is unread is read when the workspace is made, so each case is its own render
+  /** What the device counts as unread in a channel. */
+  const counts = (count: number, mentions = 0) => ({ count, mentions, replies: 0 });
+
   it("shows a dot on the menu button when another channel has something unread", async () => {
-    await render({ unread: { c1: { unread: false, mentions: 0 }, c2: { unread: true, mentions: 0 }, c3: { unread: false, mentions: 0 } } });
+    device.unread.c2 = counts(1);
+    await render();
     expect(bar("menu").querySelector(".chat-bar-badge")).toBeNull();
     expect(bar("menu").querySelector(".chat-bar-dot")).not.toBeNull();
   });
 
-  it("shows the mentions waiting in this server and the others on the menu button, instead of the dot", async () => {
-    await render({ unread: { c2: { unread: true, mentions: 2 } }, otherMentions: 3 });
-    expect(bar("menu").querySelector(".chat-bar-badge")!.textContent).toBe("5");
+  it("shows the mentions waiting in this server on the menu button, instead of the dot", async () => {
+    device.unread.c2 = counts(3, 2);
+    device.unread.c3 = counts(1, 1);
+    await render();
+    expect(bar("menu").querySelector(".chat-bar-badge")!.textContent).toBe("3");
     expect(bar("menu").querySelector(".chat-bar-dot")).toBeNull();
   });
 
   it("shows nothing on the menu button for what is unread in the channel on show: it is on screen", async () => {
-    await render({ unread: { c1: { unread: true, mentions: 0 } } });
+    device.unread.c1 = counts(1);
+    await render();
     expect(bar("menu").querySelector(".chat-bar-badge")).toBeNull();
     expect(bar("menu").querySelector(".chat-bar-dot")).toBeNull();
   });
@@ -213,6 +221,7 @@ describe("the workspace as panels", () => {
 // A wide screen: the same markup, no panel is out of reach
 describe("the workspace on a wide screen", () => {
   it("leaves every panel in reach", async () => {
+    const device = fakeSealed();
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ channels, messages: [], members: [] }) })));
     vi.stubGlobal("EventSource", FakeEventSource);
@@ -232,7 +241,7 @@ describe("the workspace on a wide screen", () => {
               isRestricted={false}
               initialMembers={[me.user]}
               initialUnread={{}}
-              otherMentions={0}
+              sealed={device.sealed}
             />
           </PanelTrack>
         </DebugProvider>

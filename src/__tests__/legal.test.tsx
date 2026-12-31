@@ -312,7 +312,7 @@ describe("the terms, the guidelines and the notice page after the legal audit (a
     for (const lang of langs) {
       const safety = dictionary[lang].safety;
       expect(safety.reportInServer).toContain(CONTACT_EMAIL);
-      for (const line of [safety.reportInServer, safety.reportToSiteOwner, safety.reportPersonToSiteOwner]) {
+      for (const line of [safety.reportInServer, safety.reportPersonToSiteOwner]) {
         expect(line).not.toMatch(/never told|kan inte se den\./);
       }
     }

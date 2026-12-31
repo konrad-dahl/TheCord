@@ -12,7 +12,7 @@ import {
   TIMEOUT_PRESET_SECONDS,
   timeoutActive,
 } from "@/lib/moderation";
-import { banMemberSchema, optionalReasonSchema, removeMessageSchema, timeoutMemberSchema } from "@/lib/validations/moderation";
+import { banMemberSchema, optionalReasonSchema, timeoutMemberSchema } from "@/lib/validations/moderation";
 import { dictionary, durationUnit, translateError } from "@/i18n/dictionary";
 
 const { OWNER, MODERATOR, GUEST } = MemberRole;
@@ -70,7 +70,7 @@ describe("the reason", () => {
   });
 
   it("is required for a ban, a time-out and a removed message, up to 300 characters", () => {
-    for (const schema of [banMemberSchema, removeMessageSchema]) {
+    for (const schema of [banMemberSchema]) {
       expect(schema.safeParse({ reason: "Spam" }).success).toBe(true);
       expect(schema.safeParse({ reason: "x".repeat(REASON_MAX) }).success).toBe(true);
       expect(schema.safeParse({ reason: "x".repeat(REASON_MAX + 1) }).success).toBe(false);

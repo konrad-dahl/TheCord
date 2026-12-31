@@ -43,25 +43,6 @@ export function isBlankText(text: string): boolean {
   return text.replace(new RegExp(INVISIBLE_CHARS.source, "g"), "") === "";
 }
 
-/**
- * What is not kept of a message: control characters other than the tab and the line break, the direction overrides,
- * embeddings and isolates (they flip the text after them) and the byte order mark. Zero-width joiners stay: emoji
- * sequences and several scripts need them.
- */
-const UNSAFE_MESSAGE_CHARS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ufeff]/g;
-
-/**
- * A message as it is stored: line breaks are \n, the unsafe characters are removed, the ends are trimmed, and a text of
- * nothing but invisible characters is empty. The line breaks and spacing inside the text are the sender's own.
- */
-export function cleanMessageText(raw: string): string {
-  const text = raw
-    .replace(/\r\n?|\u2028|\u2029/g, "\n")
-    .replace(UNSAFE_MESSAGE_CHARS, "")
-    .trim();
-  return isBlankText(text) ? "" : text;
-}
-
 /** The length a person counts: characters, an emoji being one. */
 export function characterCount(text: string): number {
   return [...text].length;

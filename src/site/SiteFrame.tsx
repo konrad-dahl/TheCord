@@ -8,7 +8,7 @@ import SkipLink from "@/components/SkipLink";
 import { DebugProvider } from "@/contexts/DebugContext";
 import DirectProvider from "@/components/direct/DirectProvider";
 import RemovalWatch from "@/components/e2ee/RemovalWatch";
-import NotificationBridge from "@/components/notifications/NotificationBridge";
+import MutedServersMove from "@/components/notifications/MutedServersMove";
 import { getAuthenticatedUser } from "@/lib/auth";
 import { loadMe } from "@/lib/chat-page-data/me";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
@@ -31,9 +31,8 @@ export default async function SiteFrame({
   const user = await getAuthenticatedUser(headersList);
   // A session that has not shown the second factor gets no live connection (the stream would be refused), and the pages
   // show the check in place of themselves. The prompt of the ten-minute rule needs to know which factors the person has.
-  // A person who has accepted the terms has one live connection for their direct messages and mentions, shared by the
-  // header's count, the messages pages and the browser notifications. Without acceptance the stream would be refused,
-  // so none is opened. What the frame needs is what GET /api/chat/me sends the chat client (lib/chat-page-data).
+  // A person who has accepted the terms has one live connection of their own, shared by every page. Without acceptance the
+  // stream would be refused, so none is opened. What the frame needs is what GET /api/chat/me sends the chat client (lib/chat-page-data).
   const me = user ? await loadMe(user, headersList, { renew: false }) : null;
   const proven = me?.secondFactor.step === "ok";
   const factors = me && proven ? me.factors : null;
@@ -46,11 +45,10 @@ export default async function SiteFrame({
       <ConditionalFooter signedIn={Boolean(user)} />
     </DebugProvider>
   );
-  const unread = me?.unreadTotal ?? null;
-  return user && unread !== null ? (
-    <DirectProvider initialUnread={unread}>
+  return user && me && me.unreadTotal !== null ? (
+    <DirectProvider>
       {frame}
-      <NotificationBridge userId={user.id} />
+      <MutedServersMove />
       {e2eeEnabled() && <RemovalWatch profile={user.id} />}
     </DirectProvider>
   ) : (

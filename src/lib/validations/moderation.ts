@@ -27,8 +27,6 @@ export const timeoutMemberSchema = z.object({
   reason: requiredReason,
 });
 
-export const removeMessageSchema = z.object({ reason: requiredReason });
-
 export const optionalReasonSchema = z.object({ reason: optionalReason });
 
 export type BanMemberInput = z.infer<typeof banMemberSchema>;

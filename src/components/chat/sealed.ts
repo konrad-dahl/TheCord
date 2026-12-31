@@ -2,15 +2,15 @@ import type { ReactNode } from "react";
 import type { AttachmentWire } from "@/lib/attachments";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
-import type { Upload } from "@/lib/upload-client";
 import type { VoiceKeySource } from "@/lib/voice/types";
 import type { ClientMessage } from "./ChatContainer";
 import type { SearchHit, SearchState } from "./MessageSearch";
+import type { Upload } from "./useAttachments";
 
 /**
- * What an end-to-end encrypted server does in place of the channel routes. The channel pages know nothing of keys: with the
- * encryption switch on, the page that draws them is handed these functions (made by EncryptedServerWorkspace, the one place that
- * talks to the device), and with the switch off none is handed and every call below goes to the routes as it always did.
+ * How the channel pages read and write messages. They know nothing of keys: they are handed these functions, made by
+ * EncryptedServerWorkspace, the one place that talks to the device. With the encryption switch off none is handed and there are no
+ * messages.
  * Every function answers what the device now holds, in the shapes the lists and the composer already use.
  */
 export interface SealedChannels {

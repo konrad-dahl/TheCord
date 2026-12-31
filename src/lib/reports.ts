@@ -1,9 +1,7 @@
 import type { MemberRole, Prisma, ReportReason } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { PUBLIC_USER_SELECT, toPublicUser, type PublicUser } from "@/lib/public-user";
-import { canReadChannel } from "@/lib/channel-access";
-import { cleanMessageText } from "@/lib/validations/plain-text";
-import { mayReadReport, REPORT_TEXT_MAX, REPORTS_PER_DAY, type ReportReader } from "@/lib/moderation";
+import { mayReadReport, REPORTS_PER_DAY, type ReportReader } from "@/lib/moderation";
 import { isSiteOwner } from "@/lib/site-owner";
 import type { CreateReportInput } from "@/lib/validations/report";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
@@ -32,14 +30,6 @@ export interface ReportFiled {
 /** What a missing or unreadable target answers: one sentence for both, so an id reveals nothing. */
 const NOT_FOUND: ReportRefusal = { ok: false, status: 404, error: "Nothing to report was found" };
 
-/** The text kept with a reported message: cleaned like a message and cut to REPORT_TEXT_MAX characters (not splitting an emoji). */
-export function keptText(content: string): string | null {
-  const text = cleanMessageText(content);
-  if (text === "") return null;
-  const characters = [...text];
-  return characters.length > REPORT_TEXT_MAX ? characters.slice(0, REPORT_TEXT_MAX).join("") : text;
-}
-
 /** Whether the two people share a conversation (a direct one), which lets one report the other outside a server. */
 async function haveConversation(a: string, b: string): Promise<boolean> {
   const [one, two] = a < b ? [a, b] : [b, a];
@@ -50,17 +40,14 @@ async function haveConversation(a: string, b: string): Promise<boolean> {
 interface Resolved {
   serverId: string | null;
   targetUserId: string | null;
-  targetMessageId: string | null;
-  targetDirectMessageId: string | null;
-  targetText: string | null;
-  /** A report of an end-to-end encrypted message: the verified evidence and what is kept of it. Never with a targetText. */
+  /** A report of a message: the verified evidence and what is kept of it. */
   e2ee?: { groupId: string; messageId: string; evidence: Buffer; commitment: Buffer };
 }
 
 /**
  * A message of an encrypted direct conversation. The server holds no text of it: the evidence the reporter's device sends is
  * checked against the sender's key log (verifyEvidence), and what is kept is that evidence, for 90 days, and a commitment. The
- * report goes to the site's owner (no server), and no targetText is written.
+ * report goes to the site's owner (no server).
  */
 async function resolveEncrypted(reporterId: string, input: Extract<CreateReportInput, { kind: "e2eeMessage" }>): Promise<Resolved | ReportRefusal> {
   if (!e2eeEnabled()) return NOT_FOUND;
@@ -79,38 +66,11 @@ async function resolveEncrypted(reporterId: string, input: Extract<CreateReportI
   return {
     serverId: null,
     targetUserId: otherId,
-    targetMessageId: null,
-    targetDirectMessageId: null,
-    targetText: null,
     e2ee: { groupId: binding.groupId, messageId: checked.messageId, evidence: checked.stored, commitment: checked.commitment },
   };
 }
 
 async function resolveTarget(reporterId: string, input: CreateReportInput): Promise<Resolved | ReportRefusal> {
-  if (input.kind === "message") {
-    const message = await prisma.message.findUnique({
-      where: { id: input.messageId },
-      select: { id: true, content: true, serverId: true, channelId: true, authorUserId: true, member: { select: { userId: true } } },
-    });
-    // A message the reporter cannot read (another server, a private channel they are not on) is a message that is not there
-    if (!message || !(await canReadChannel(reporterId, message.channelId))) return NOT_FOUND;
-    // The author kept on the message: a kick or a ban removes the membership, and the report still has to name them
-    const authorId = message.authorUserId ?? message.member?.userId ?? null;
-    if (authorId === reporterId) return { ok: false, status: 400, error: "You cannot report your own message" };
-    return { serverId: message.serverId, targetUserId: authorId, targetMessageId: message.id, targetDirectMessageId: null, targetText: keptText(message.content) };
-  }
-
-  if (input.kind === "directMessage") {
-    const message = await prisma.directMessage.findFirst({
-      where: { id: input.messageId, conversation: { OR: [{ userOneId: reporterId }, { userTwoId: reporterId }] } },
-      select: { id: true, content: true, authorId: true },
-    });
-    if (!message) return NOT_FOUND;
-    if (message.authorId === reporterId) return { ok: false, status: 400, error: "You cannot report your own message" };
-    // A direct message is read by two people, so it never goes to a server's moderators
-    return { serverId: null, targetUserId: message.authorId, targetMessageId: null, targetDirectMessageId: message.id, targetText: keptText(message.content) };
-  }
-
   if (input.kind === "e2eeMessage") return resolveEncrypted(reporterId, input);
 
   if (input.userId === reporterId) return { ok: false, status: 400, error: "You cannot report yourself" };
@@ -121,7 +81,7 @@ async function resolveTarget(reporterId: string, input: CreateReportInput): Prom
   } else if (!(await haveConversation(reporterId, input.userId))) {
     return NOT_FOUND;
   }
-  return { serverId, targetUserId: input.userId, targetMessageId: null, targetDirectMessageId: null, targetText: null };
+  return { serverId, targetUserId: input.userId };
 }
 
 /**
@@ -137,11 +97,10 @@ export async function fileReport(reporterId: string, input: CreateReportInput, n
   const same: Prisma.ReportWhereInput = {
     reporterId,
     handledAt: null,
-    targetMessageId: row.targetMessageId,
-    targetDirectMessageId: row.targetDirectMessageId,
     targetUserId: row.targetUserId,
     serverId: row.serverId,
-    ...(e2ee ? { e2eeGroupId: e2ee.groupId, e2eeMessageId: e2ee.messageId } : {}),
+    e2eeGroupId: e2ee?.groupId ?? null,
+    e2eeMessageId: e2ee?.messageId ?? null,
   };
   const existing = await prisma.report.findFirst({ where: same, select: { id: true } });
   if (existing) return { ok: true, created: false, id: existing.id };
@@ -174,13 +133,11 @@ export interface ReportRow {
   reporter: string | null;
   /** The reported person; null once their account is gone. */
   target: PublicUser | null;
-  /** The text of the reported message as it stood; null for a report of a person. */
+  /** The text of the reported message, read from the evidence; null for a report of a person and once the evidence is deleted. */
   text: string | null;
-  /** What was reported: a message (channel or direct) or a person. */
+  /** What was reported: a message or a person. */
   kind: "message" | "user";
-  /** Whether the reported message is still there. */
-  messageGone: boolean;
-  /** A report of an encrypted message whose evidence has been deleted (90 days): the report is kept, the text is not. */
+  /** A report of a message whose evidence has been deleted (90 days): the report is kept, the text is not. */
   evidenceExpired?: true;
 }
 
@@ -192,9 +149,6 @@ const REPORT_SELECT = {
   handledAt: true,
   serverId: true,
   targetUserId: true,
-  targetMessageId: true,
-  targetDirectMessageId: true,
-  targetText: true,
   e2eeMessageId: true,
   evidence: true,
   evidenceExpiresAt: true,
@@ -206,27 +160,11 @@ const REPORT_SELECT = {
 
 type ReportRecord = Prisma.ReportGetPayload<{ select: typeof REPORT_SELECT }>;
 
-function toReportRow(report: ReportRecord, isMessage: boolean): ReportRow {
-  // A report of an encrypted message reads its text from the evidence, which goes after 90 days; the commitment stays
-  const encrypted = report.commitment !== null && report.commitment !== undefined;
-  if (encrypted) {
-    const live = report.evidence && report.evidenceExpiresAt && report.evidenceExpiresAt.getTime() > Date.now();
-    const text = live ? evidenceText(report.evidence ?? null) : null;
-    return {
-      id: report.id,
-      reason: report.reason,
-      note: report.note,
-      createdAt: report.createdAt.toISOString(),
-      handledAt: report.handledAt ? report.handledAt.toISOString() : null,
-      handledBy: report.handledBy?.name ?? null,
-      reporter: report.reporter ? (report.reporter.name ?? "") : null,
-      target: report.targetUser ? toPublicUser(report.targetUser) : null,
-      text,
-      kind: "message",
-      messageGone: false,
-      ...(text === null ? { evidenceExpired: true as const } : {}),
-    };
-  }
+function toReportRow(report: ReportRecord): ReportRow {
+  // A report of a message reads its text from the evidence, which goes after 90 days; the commitment stays
+  const isMessage = report.e2eeMessageId !== null || (report.commitment !== null && report.commitment !== undefined);
+  const live = report.evidence && report.evidenceExpiresAt && report.evidenceExpiresAt.getTime() > Date.now();
+  const text = isMessage && live ? evidenceText(report.evidence ?? null) : null;
   return {
     id: report.id,
     reason: report.reason,
@@ -236,9 +174,9 @@ function toReportRow(report: ReportRecord, isMessage: boolean): ReportRow {
     handledBy: report.handledBy?.name ?? null,
     reporter: report.reporter ? (report.reporter.name ?? "") : null,
     target: report.targetUser ? toPublicUser(report.targetUser) : null,
-    text: report.targetText,
+    text,
     kind: isMessage ? "message" : "user",
-    messageGone: isMessage && report.targetMessageId === null && report.targetDirectMessageId === null,
+    ...(isMessage && text === null ? { evidenceExpired: true as const } : {}),
   };
 }
 
@@ -262,7 +200,7 @@ export async function loadQueue(scope: { serverId: string | null }, viewerId: st
     orderBy: handled ? [{ handledAt: "desc" }, { id: "desc" }] : [{ createdAt: "asc" }, { id: "asc" }],
     take: QUEUE_PAGE,
   });
-  return rows.map((row) => toReportRow(row, row.targetText !== null || row.targetMessageId !== null || row.targetDirectMessageId !== null || row.e2eeMessageId !== null));
+  return rows.map(toReportRow);
 }
 
 /** How many open reports wait in a queue, the reports about the reader left out; the header link shows it. */

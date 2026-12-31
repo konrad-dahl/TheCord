@@ -85,10 +85,9 @@ describe("the chat client build", () => {
     expect(text).not.toMatch(/attachmentIds/);
     expect(text).not.toMatch(/JSON\.stringify\(\{(?:clientId|content|emoji)\b/);
     expect(text).not.toMatch(/XMLHttpRequest/);
-    // The address of the server's search still names a query on the page (the key of an answer), and nothing fetches it
-    const searchUrl = /function ([\w$]+)\([^)]*\)\{[^}]*new URLSearchParams\(\{q:/.exec(text)?.[1];
-    expect(searchUrl).toBeTruthy();
-    expect(text).not.toContain(`fetch(${searchUrl}(`);
+    // No query leaves for a server to answer
+    expect(text).not.toMatch(/new URLSearchParams\(\{\s*q:/);
+    expect(text).not.toMatch(/\/search[?`"']/);
     expect(text).not.toMatch(/THECORD_ENCRYPTED_ONLY/);
   });
 

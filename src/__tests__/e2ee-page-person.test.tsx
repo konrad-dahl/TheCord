@@ -53,7 +53,7 @@ it("never shows one person's group as another's", async () => {
         <I18nProvider lang="en">
           <GroupPeopleProvider>
             <E2eeProvider enabled profile={viewer.id} open={() => openDevice(viewer.id)}>
-              <EncryptedServerWorkspace key="s1" serverId="s1" header={null} initialChannels={[]} channelId={null} currentMember={{ id: "m1", role: "GUEST", user: viewer }} isRestricted={false} initialMembers={[alice, eve]} initialUnread={{}} otherMentions={0} />
+              <EncryptedServerWorkspace key="s1" serverId="s1" header={null} initialChannels={[]} channelId={null} currentMember={{ id: "m1", role: "GUEST", user: viewer }} isRestricted={false} initialMembers={[alice, eve]} initialUnread={{}} />
             </E2eeProvider>
             <GroupPeople />
           </GroupPeopleProvider>

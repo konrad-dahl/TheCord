@@ -6,6 +6,9 @@ import type { E2eeClient } from "@/lib/e2ee/client";
 /** Where the person's device stands: being opened, not openable in this browser, or open (its `state` says whether it is ready). */
 export type E2eePhase = { kind: "starting" } | { kind: "failed"; error: unknown } | { kind: "open"; client: E2eeClient };
 
+/** Opens the person's device for the profile (the user id); the chat client gives the loader of its lazy chunk. */
+export type OpenDevice = (profile: string) => Promise<E2eeClient>;
+
 const E2eeContext = createContext<E2eePhase | null>(null);
 
 /** The device's client, or null on a page that is not under an `E2eeProvider` (the switch is off, so nothing was mounted). */

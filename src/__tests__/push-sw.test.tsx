@@ -139,4 +139,15 @@ describe("the settings control", () => {
     expect(host.textContent).toContain("did not allow notifications");
     expect(calls.map((c) => c.method)).toEqual(["GET"]);
   });
+
+  it.each([["en", /Turn on alerts while closed/, "Your browser did not allow notifications"], ["sv", /Slå på aviseringar när stängt/, "Webbläsaren tillät inte aviseringar"]] as const)(
+    "tells a person whose browser blocks notifications already, when the button is pressed, in %s",
+    async (lang, label, words) => {
+      permission = "denied";
+      await mount(lang, true);
+      await act(async () => button(label)!.click());
+      expect(host.querySelector("[role='alert']")!.textContent).toContain(words);
+      expect(subscription).toBeNull();
+    },
+  );
 });

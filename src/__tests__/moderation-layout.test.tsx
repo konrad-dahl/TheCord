@@ -49,14 +49,11 @@ describe("the member sheet's stylesheet at 768 px and below", () => {
 
   it("keeps the fields at 16 px, so a focus does not zoom the page", () => {
     expect(phoneRule("  .has-panels .member-actions :is(input, select) {")).toMatch(/font-size: 16px;/);
-    expect(phoneRule("  .has-panels .message-remove-form input {")).toMatch(/font-size: 16px;/);
-    expect(phoneRule("  .has-panels .message-remove-form input {")).toMatch(/min-height: 44px;/);
   });
 
   it("lets the actions share the row and the form's buttons wrap, never run off the 390 px sheet", () => {
     expect(phoneRule("  .has-panels .member-moderation > .btn {")).toMatch(/flex: 1 1 auto;/);
     expect(phoneRule("  .has-panels .member-form-actions > .btn {")).toMatch(/flex: 1 1 8rem;/);
-    expect(phoneRule("  .has-panels .message-remove-actions > .btn {")).toMatch(/min-height: 44px;/);
     // The rows wrap and the form fields are the sheet's width, as set outside the phone block
     expect(scss).toMatch(/\.member-moderation \{[^}]*flex-wrap: wrap;/);
     expect(scss).toMatch(/\.member-form-actions \{[^}]*flex-wrap: wrap;/);

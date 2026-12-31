@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   TYPING_EXPIRES_MS,
-  clearTyping,
   nextTypingExpiry,
   noteTyping,
   pruneTyping,
@@ -69,20 +68,8 @@ describe("the picture of who is typing", () => {
     expect(nextTypingExpiry(pruneTyping(map, t0 + TYPING_EXPIRES_MS))).toBe(t0 + 2000 + TYPING_EXPIRES_MS);
   });
 
-  it("drops a name at once when that person's message arrives, in that channel only", () => {
-    let map = noteTyping({}, "c1", "anna", t0);
-    map = noteTyping(map, "c1", "bo", t0);
-    map = noteTyping(map, "c2", "anna", t0);
-
-    map = clearTyping(map, "c1", "anna");
-    expect(typersIn(map, "c1", "me", t0)).toEqual(["bo"]);
-    expect(typersIn(map, "c2", "me", t0)).toEqual(["anna"]);
-  });
-
-  it("leaves the same map when there is nothing to clear or to drop", () => {
+  it("leaves the same map when there is nothing to drop", () => {
     const map = noteTyping({}, "c1", "anna", t0);
-    expect(clearTyping(map, "c1", "bo")).toBe(map);
-    expect(clearTyping(map, "c9", "anna")).toBe(map);
     expect(pruneTyping(map, t0)).toBe(map);
   });
 

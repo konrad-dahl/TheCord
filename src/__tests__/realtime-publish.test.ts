@@ -3,7 +3,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { subscribe, type RealtimeEvent } from "@/lib/realtime/bus";
-import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
 
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 // getAcceptedUser is the terms gate over getAuthenticatedUser; these tests are about the routes behind it, so it lets the mocked user through.
@@ -11,12 +10,10 @@ vi.mock("@/lib/auth", () => {
   const getAuthenticatedUser = vi.fn();
   return { getAuthenticatedUser, getVerifiedUser: async (headers: Headers) => ({ user: await getAuthenticatedUser(headers), refusal: null }), getAcceptedUser: async (headers: Headers) => ({ user: await getAuthenticatedUser(headers), refusal: null }), isServerMember: vi.fn() };
 });
-vi.mock("@/lib/rbac-message-edit", () => ({ canEditMessage: vi.fn() }));
 vi.mock("@konrad-dahl/clerk-kit/next", () => ({ deleteClerkUser: vi.fn() }));
 vi.mock("@/lib/rbac", () => ({
   getServerMember: vi.fn(),
   canPost: vi.fn(),
-  getMessageRemoval: vi.fn(),
   resolveMemberAction: vi.fn(),
   canDeleteServer: vi.fn(),
   canEditServer: vi.fn(),
@@ -29,7 +26,6 @@ vi.mock("@/lib/rbac", () => ({
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    message: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn() },
     channel: { findFirst: vi.fn(), findMany: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn(), delete: vi.fn() },
     member: { delete: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(async () => null) },
     report: { count: vi.fn(async () => 0) },
@@ -50,7 +46,6 @@ import { getAuthenticatedUser } from "@/lib/auth";
 import {
   getServerMember,
   canPost,
-  getMessageRemoval,
   resolveMemberAction,
   canDeleteServer,
   canCreateChannel,
@@ -59,10 +54,7 @@ import {
   canDeleteChannel,
   isServerOwner,
 } from "@/lib/rbac";
-import { canEditMessage } from "@/lib/rbac-message-edit";
 import { prisma } from "@/lib/prisma";
-import { POST } from "@/app/api/servers/[id]/channels/[channelId]/messages/route";
-import { PATCH, DELETE as DELETE_MESSAGE } from "@/app/api/servers/[id]/channels/[channelId]/messages/[messageId]/route";
 import { POST as POST_CHANNEL } from "@/app/api/servers/[id]/channels/route";
 import { PATCH as PATCH_CHANNEL, DELETE as DELETE_CHANNEL } from "@/app/api/servers/[id]/channels/[channelId]/route";
 import { DELETE as KICK_MEMBER } from "@/app/api/servers/[id]/members/[memberId]/route";
@@ -70,28 +62,6 @@ import { DELETE as DELETE_SERVER } from "@/app/api/servers/[id]/route";
 import { DELETE as DELETE_ACCOUNT } from "@/app/api/user/delete/route";
 
 const alice = { id: "user-alice", clerkId: "mock-alice", email: "alice@example.com" };
-
-/** A message row as Prisma returns it with its author. */
-const row = {
-  id: "msg-1",
-  clientId: "3f1c2d8e-5a0b-4f7e-9a41-2b6c8d0e1f23",
-  content: "Hej",
-  status: "SENT",
-  sentAt: new Date("2026-12-14T10:00:00.000Z"),
-  sequence: 1,
-  memberId: "member-alice",
-  serverId: "server-a",
-  channelId: "chan-1",
-  createdAt: new Date("2026-12-14T10:00:00.100Z"),
-  member: {
-    id: "member-alice",
-    role: "GUEST",
-    userId: alice.id,
-    serverId: "server-a",
-    createdAt: new Date("2026-01-01T00:00:00.000Z"),
-    user: { id: alice.id, name: "Alice", email: "alice@example.com" },
-  },
-};
 
 /** A channel row as Prisma returns it. */
 const chan = (id: string, name: string, position: number) => ({
@@ -142,180 +112,6 @@ describe("Write routes publish after the database write commits", () => {
 
   afterEach(() => {
     unsubscribe();
-  });
-
-  it("POST message: message.created, once, after the insert", async () => {
-    vi.mocked(prisma.message.findUnique).mockResolvedValue(null);
-    vi.mocked(prisma.message.create).mockImplementation((async () => {
-      record("message.create");
-      return row;
-    }) as never);
-
-    const res = await POST(
-      request("/api/servers/server-a/channels/chan-1/messages", "POST", {
-        clientId: "3f1c2d8e-5a0b-4f7e-9a41-2b6c8d0e1f23",
-        content: "Hej",
-        sentAt: new Date().toISOString(),
-        sequence: 1,
-      }),
-      { params: Promise.resolve({ id: "server-a", channelId: "chan-1" }) }
-    );
-
-    expect(res.status).toBe(201);
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({
-      type: "message.created",
-      message: { id: "msg-1", channelId: "chan-1", content: "Hej", sequence: 1, status: "SENT", member: { role: "GUEST" } },
-    });
-    expect(writesSeenAtPublish[0]).toEqual(["message.create"]);
-  });
-
-  it("POST message: a repeated send of the same clientId publishes nothing again", async () => {
-    vi.mocked(prisma.message.findUnique).mockResolvedValue({ ...row, content: "Hej", sequence: 1 } as never);
-
-    const res = await POST(
-      request("/api/servers/server-a/channels/chan-1/messages", "POST", {
-        clientId: "3f1c2d8e-5a0b-4f7e-9a41-2b6c8d0e1f23",
-        content: "Hej",
-        sentAt: new Date().toISOString(),
-        sequence: 1,
-      }),
-      { params: Promise.resolve({ id: "server-a", channelId: "chan-1" }) }
-    );
-
-    expect(res.status).toBe(201);
-    expect(prisma.message.create).not.toHaveBeenCalled();
-    expect(events).toEqual([]);
-  });
-
-  it("POST message: a refused post publishes nothing", async () => {
-    vi.mocked(canPost).mockResolvedValue(false);
-
-    const res = await POST(
-      request("/api/servers/server-a/channels/chan-1/messages", "POST", {}),
-      { params: Promise.resolve({ id: "server-a", channelId: "chan-1" }) }
-    );
-
-    expect(res.status).toBe(403);
-    expect(events).toEqual([]);
-  });
-
-  it("PATCH message: message.updated with the new content, after the update", async () => {
-    vi.mocked(canEditMessage).mockResolvedValue(true);
-    vi.mocked(prisma.message.update).mockImplementation((async () => {
-      record("message.update");
-      return { ...row, content: "Hej då" };
-    }) as never);
-
-    const res = await PATCH(request("/api/servers/server-a/channels/chan-1/messages/msg-1", "PATCH", { content: "Hej då" }), {
-      params: Promise.resolve({ id: "server-a", channelId: "chan-1", messageId: "msg-1" }),
-    });
-
-    expect(res.status).toBe(200);
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: "message.updated", message: { id: "msg-1", content: "Hej då" } });
-    expect(writesSeenAtPublish[0]).toEqual(["message.update"]);
-  });
-
-  it("PATCH message: an edit that adds a mention sends the mentioned person no notice", async () => {
-    const heard: DirectEvent[] = [];
-    const stop = subscribeUser("user-bob", (event) => heard.push(event));
-    vi.mocked(canEditMessage).mockResolvedValue(true);
-    vi.mocked(prisma.member.findMany).mockResolvedValue([{ userId: "user-bob" }] as never);
-    vi.mocked(prisma.message.update).mockResolvedValue({ ...row, content: "Hej <@user-bob>" } as never);
-
-    const res = await PATCH(request("/api/servers/server-a/channels/chan-1/messages/msg-1", "PATCH", { content: "Hej <@user-bob>" }), {
-      params: Promise.resolve({ id: "server-a", channelId: "chan-1", messageId: "msg-1" }),
-    });
-    stop();
-
-    expect(res.status).toBe(200);
-    expect(events).toHaveLength(1);
-    expect(heard).toEqual([]);
-  });
-
-  it("PATCH message: a refused edit publishes nothing", async () => {
-    vi.mocked(canEditMessage).mockResolvedValue(false);
-
-    const res = await PATCH(request("/api/servers/server-a/channels/chan-1/messages/msg-1", "PATCH", { content: "x" }), {
-      params: Promise.resolve({ id: "server-a", channelId: "chan-1", messageId: "msg-1" }),
-    });
-
-    expect(res.status).toBe(403);
-    expect(events).toEqual([]);
-  });
-
-  it("DELETE message: message.deleted carrying the deleted message, after the delete", async () => {
-    vi.mocked(getMessageRemoval).mockResolvedValue({ own: true, authorUserId: alice.id });
-    vi.mocked(prisma.message.delete).mockImplementation((async () => {
-      record("message.delete");
-      return row;
-    }) as never);
-
-    const res = await DELETE_MESSAGE(request("/api/servers/server-a/channels/chan-1/messages/msg-1", "DELETE"), {
-      params: Promise.resolve({ id: "server-a", channelId: "chan-1", messageId: "msg-1" }),
-    });
-
-    expect(res.status).toBe(200);
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: "message.deleted", message: { id: "msg-1", content: "Hej" } });
-    expect(writesSeenAtPublish[0]).toEqual(["message.delete"]);
-  });
-
-  it("DELETE message by a moderator is published the same way", async () => {
-    // The route has one delete for the author and for moderation; getMessageRemoval decides, the event is the same.
-    vi.mocked(getAuthenticatedUser).mockResolvedValue({ id: "user-moderator" } as never);
-    vi.mocked(getMessageRemoval).mockResolvedValue({ own: false, authorUserId: alice.id });
-    vi.mocked(prisma.message.delete).mockResolvedValue(row as never);
-
-    await DELETE_MESSAGE(request("/api/servers/server-a/channels/chan-1/messages/msg-1", "DELETE", { reason: "Spam" }), {
-      params: Promise.resolve({ id: "server-a", channelId: "chan-1", messageId: "msg-1" }),
-    });
-
-    expect(events.map((e) => e.type)).toEqual(["message.deleted"]);
-  });
-
-  it("DELETE message: a refused delete publishes nothing", async () => {
-    vi.mocked(getMessageRemoval).mockResolvedValue(null);
-
-    const res = await DELETE_MESSAGE(request("/api/servers/server-a/channels/chan-1/messages/msg-1", "DELETE"), {
-      params: Promise.resolve({ id: "server-a", channelId: "chan-1", messageId: "msg-1" }),
-    });
-
-    expect(res.status).toBe(403);
-    expect(prisma.message.delete).not.toHaveBeenCalled();
-    expect(events).toEqual([]);
-  });
-
-  it("DELETE message: a failed delete publishes nothing", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.mocked(getMessageRemoval).mockResolvedValue({ own: true, authorUserId: alice.id });
-    vi.mocked(prisma.message.delete).mockRejectedValue(new Error("gone"));
-
-    const res = await DELETE_MESSAGE(request("/api/servers/server-a/channels/chan-1/messages/msg-1", "DELETE"), {
-      params: Promise.resolve({ id: "server-a", channelId: "chan-1", messageId: "msg-1" }),
-    });
-
-    expect(res.status).toBe(500);
-    expect(events).toEqual([]);
-  });
-
-  it("POST message: a channel of another server is refused and publishes nothing", async () => {
-    vi.mocked(prisma.channel.findFirst).mockResolvedValue(null);
-
-    const res = await POST(
-      request("/api/servers/server-a/channels/chan-x/messages", "POST", {
-        clientId: "3f1c2d8e-5a0b-4f7e-9a41-2b6c8d0e1f23",
-        content: "Hej",
-        sentAt: new Date().toISOString(),
-        sequence: 1,
-      }),
-      { params: Promise.resolve({ id: "server-a", channelId: "chan-x" }) }
-    );
-
-    expect(res.status).toBe(404);
-    expect(prisma.message.create).not.toHaveBeenCalled();
-    expect(events).toEqual([]);
   });
 
   it("POST channel: channel.created at the end of the list, after the insert", async () => {

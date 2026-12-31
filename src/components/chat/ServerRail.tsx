@@ -4,14 +4,13 @@ import { useLayoutEffect, useRef, type MouseEvent } from "react";
 import Link from "next/link";
 import Icon from "@/components/Icon";
 import Avatar from "@/components/Avatar";
-import { useDirect } from "@/components/direct/DirectProvider";
 import { usePanels } from "@/components/chat/Panels";
 import { useServerName, useSealedServerNames } from "@/components/chat/SealedNames";
 import { useI18n } from "@/i18n/I18nProvider";
 import { requestDrawerOnArrival } from "@/lib/panels";
 import { pathTo } from "@/site/routes";
 
-/** One server on the rail, with what is unread in it when the page was made. */
+/** One server on the rail. */
 export interface RailServer {
   id: string;
   name: string;
@@ -19,14 +18,11 @@ export interface RailServer {
   nameSealed?: string | null;
   /** The server's icon, or null/absent for the first letter of its name. */
   iconId?: string | null;
-  unread: boolean;
-  mentions: number;
 }
 
 /**
  * The strip of servers on the left of the phone's drawer: the person's messages on top, then a tile per server (the
- * one open is marked with a bar and a rounder shape, the others show a dot when something is unread and the count of
- * mentions), then a way to the list of servers, where one is created or joined. On a wide screen the page's columns
+ * one open is marked with a bar and a rounder shape), then a way to the list of servers, where one is created or joined. On a wide screen the page's columns
  * do the same work and the rail is not shown.
  *
  * A tap on a server or on the messages opens that page on its drawer, so the channels (or conversations) are what the
@@ -44,8 +40,6 @@ export default function ServerRail({
   messagesActive?: boolean;
 }) {
   const { lang, t } = useI18n();
-  const { enabled, unreadTotal } = useDirect();
-  const unreadMessages = enabled ? unreadTotal : 0;
   const { show } = usePanels();
   const openName = useServerName("", true);
   const nameOf = useSealedServerNames(servers);
@@ -77,15 +71,10 @@ export default function ServerRail({
         className={`rail-tile rail-messages${messagesActive ? " is-active" : ""}`}
         aria-current={messagesActive ? "page" : undefined}
         onClick={(event) => onTap(event, messagesActive)}
-        aria-label={unreadMessages > 0 ? t.header.messagesUnread(unreadMessages) : t.header.messages}
+        aria-label={t.header.messages}
         title={t.header.messages}
       >
         <Icon name="message" size={22} />
-        {unreadMessages > 0 && (
-          <span className="mention-badge rail-badge" aria-hidden="true">
-            {unreadMessages > 99 ? "99+" : unreadMessages}
-          </span>
-        )}
       </Link>
 
       <hr className="rail-divider" />
@@ -99,7 +88,7 @@ export default function ServerRail({
           const shown = listed.nameSealed && active && !openName.locked ? { name: openName.name, locked: false } : own;
           const server = { ...listed, name: shown.name };
           return (
-            <li key={server.id} className={`rail-item${active ? " is-active" : ""}${!active && server.unread ? " is-unread" : ""}`}>
+            <li key={server.id} className={`rail-item${active ? " is-active" : ""}`}>
               <Link
                 href={pathTo(lang, "server", { id: server.id })}
                 prefetch={false}
@@ -109,16 +98,7 @@ export default function ServerRail({
                 title={server.name}
               >
                 <Avatar className="rail-icon" name={shown.locked ? "" : server.name} locked={shown.locked} pictureId={server.iconId ?? null} />
-                <span className="sr-only">
-                  {server.name}
-                  {!active && server.unread ? `. ${t.unread.server}` : ""}
-                  {!active && server.mentions > 0 ? `. ${t.unread.serverMentions(server.mentions)}` : ""}
-                </span>
-                {!active && server.mentions > 0 && (
-                  <span className="mention-badge rail-badge" aria-hidden="true">
-                    {server.mentions > 99 ? "99+" : server.mentions}
-                  </span>
-                )}
+                <span className="sr-only">{server.name}</span>
               </Link>
             </li>
           );

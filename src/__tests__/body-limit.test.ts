@@ -44,7 +44,8 @@ import bytes from "next/dist/compiled/bytes";
 import nextConfig from "../../next.config";
 import proxy, { config } from "@/proxy";
 import { getAcceptedUser } from "@/lib/auth";
-import { TERMS_VERSION } from "@/lib/terms";
+import { E2EE_TERMS_VERSION, TERMS_VERSION } from "@/lib/terms";
+import { encryptedFileSize } from "@/lib/e2ee-server/files";
 import { MAX_BODY_BYTES } from "@/lib/body-limit";
 import { MAX_FILE_BYTES } from "@/lib/attachments";
 import { POST as UPLOAD_TO_CHANNEL } from "@/app/api/servers/[id]/channels/[channelId]/attachments/route";
@@ -191,6 +192,7 @@ describe("the upload routes", () => {
   });
 
   afterEach(async () => {
+    vi.unstubAllEnvs();
     if (savedDir === undefined) delete process.env.UPLOADS_DIR;
     else process.env.UPLOADS_DIR = savedDir;
     await rm(dir, { recursive: true, force: true });
@@ -217,13 +219,17 @@ describe("the upload routes", () => {
   };
   const ctx = { params: Promise.resolve({ id: "s1", channelId: "c1" }) };
 
-  it("takes a 20 MB file from a member, asking who it is through the headers and not through the proxy", async () => {
-    nodeAuth.authenticate.mockResolvedValue({ id: "alice", termsVersion: TERMS_VERSION });
-    const { req } = upload(20 * MB);
+  it("takes an encrypted file of 20 MB from a member, asking who it is through the headers and not through the proxy", async () => {
+    vi.stubEnv("E2EE_ENABLED", "true");
+    nodeAuth.authenticate.mockResolvedValue({ id: "alice", termsVersion: E2EE_TERMS_VERSION });
+    // The size bucket a file of 20 MB is padded into
+    const size = encryptedFileSize(320);
+    const { req } = upload(size);
     const res = await UPLOAD_TO_CHANNEL(req, ctx);
     expect(res.status).toBe(201);
-    expect((await res.json()).attachment.size).toBe(20 * MB);
-    expect(20 * MB).toBeLessThanOrEqual(MAX_FILE_BYTES);
+    expect((await res.json()).attachment.size).toBe(size);
+    expect(size).toBeGreaterThan(20 * MB);
+    expect(size).toBeLessThanOrEqual(MAX_FILE_BYTES);
   });
 
   it("answers someone who is not signed in 401 without reading a byte of a 20 MB body", async () => {

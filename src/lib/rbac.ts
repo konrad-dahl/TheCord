@@ -1,6 +1,5 @@
 import { prisma } from "./prisma";
 import { MemberRole } from "@prisma/client";
-import { ATTACHMENT_SELECT } from "./attachments";
 import { canReadChannel } from "./channel-access";
 import { findConversationFor } from "./direct";
 import { outranks } from "./moderation";
@@ -64,8 +63,8 @@ export async function canPost(userId: string, serverId: string): Promise<boolean
 }
 
 /**
- * The moderation ladder: owner over moderator over guest. Every action on a member (kick, ban, timeout) and on a
- * message goes through it, so they cannot disagree. The actor acts only on a role strictly below their own (see
+ * The moderation ladder: owner over moderator over guest. Every action on a member (kick, ban, timeout) goes through it,
+ * so they cannot disagree. The actor acts only on a role strictly below their own (see
  * `outranks` in moderation.ts), never on themselves and never on someone of another server.
  * @returns both memberships when the actor may act on the target, otherwise null
  */
@@ -123,67 +122,6 @@ export async function canTimeoutMember(
   serverId: string
 ): Promise<boolean> {
   return (await resolveMemberAction(actorId, targetMemberId, serverId)) !== null;
-}
-
-/**
- * How the actor stands to a message they want to remove, or null when they may not remove it.
- * Rules:
- * - Anyone can delete their own messages (own: true)
- * - Otherwise the ladder of canKickMember: Owner can delete moderators' and guests' messages, Moderator guests'
- * - Nobody else's message of an owner or of an equal role, and a guest never another person's
- * - A message whose author has left the server or deleted the account (so it has no member any more) can be removed
- *   by an Owner or a Moderator: a person who was kicked or banned leaves their messages behind, and they are
- *   the ones a moderator most needs to take away. The message still names its author (Message.authorUserId), so the
- *   moderation log records whose message it was; only a deleted account leaves none
- * When channelId is given, the message has to be in that channel too.
- * @returns whether it is the actor's own message and the author's account id (null for a message whose account is deleted)
- */
-export async function getMessageRemoval(
-  actorId: string,
-  messageId: string,
-  serverId: string,
-  channelId?: string
-): Promise<{ own: boolean; authorUserId: string | null } | null> {
-  const actor = await getServerMember(actorId, serverId);
-  const message = await prisma.message.findUnique({
-    where: { id: messageId },
-    include: {
-      member: {
-        include: { user: true },
-      },
-    },
-  });
-
-  if (!actor || !message) return null;
-  if (message.serverId !== serverId) return null; // Message not in this server
-  if (channelId !== undefined && message.channelId !== channelId) return null; // Message not in this channel
-
-  // The account that wrote it: kept on the message when the membership is removed, null once the account is deleted
-  const authorUserId = message.authorUserId ?? message.member?.userId ?? null;
-
-  // Anyone can delete their own messages, also one written before they were removed and came back
-  if (authorUserId === actorId) return { own: true, authorUserId: actorId };
-
-  if (!message.member) {
-    return actor.role === MemberRole.OWNER || actor.role === MemberRole.MODERATOR
-      ? { own: false, authorUserId }
-      : null;
-  }
-
-  // The rest is the ladder
-  return outranks(actor.role, message.member.role) ? { own: false, authorUserId } : null;
-}
-
-/**
- * Check if actor can delete target message (see getMessageRemoval for the rules)
- */
-export async function canDeleteMessage(
-  actorId: string,
-  messageId: string,
-  serverId: string,
-  channelId?: string
-): Promise<boolean> {
-  return (await getMessageRemoval(actorId, messageId, serverId, channelId)) !== null;
 }
 
 /**
@@ -310,52 +248,24 @@ export async function resolveVoiceAction(actorId: string, targetMemberId: string
 
 /**
  * The attachment if this person may read it, otherwise null (the route answers 404 for both, so an id tells nothing).
- * The rule is the rule for reading the message the file is on, asked again on every request:
- * - on a channel message: whoever may read the channel it is in (canReadChannel: a member of its server, and for a
- *   private channel the owner, the moderators and the members listed on it);
- * - on a direct message: one of the conversation's two participants, which holds after they stop sharing a server;
- * - on no message yet (a file waiting in a composer): only the person who uploaded it.
+ * The server cannot see which message a file is on, so the rule is who may read the place it was uploaded for, asked again on
+ * every request, and from when: the uploader says when the message naming it was stored (`e2eeSentAt`).
+ * - until then, only the person who uploaded it;
+ * - from then on, in a channel: whoever may read the channel (canReadChannel). A person who joined later gets the bytes and
+ *   none of the keys, which are in messages they cannot open;
+ * - in a conversation: one of its two participants, which holds after they stop sharing a server.
+ * A row that is not marked as ciphertext is its uploader's alone.
  */
 export async function getReadableAttachment(userId: string, attachmentId: string) {
   const attachment = await prisma.attachment.findUnique({
     where: { id: attachmentId },
-    select: {
-      ...ATTACHMENT_SELECT,
-      uploaderId: true,
-      conversationId: true,
-      channelId: true,
-      messageId: true,
-      directMessageId: true,
-      e2ee: true,
-      e2eeSentAt: true,
-    },
+    select: { id: true, size: true, uploaderId: true, conversationId: true, channelId: true, e2ee: true, e2eeSentAt: true },
   });
   if (!attachment) return null;
-
-  // A file of an encrypted conversation is on no message row: the sender says when its message was stored, and from then on
-  // the conversation's two people read it; before that, only whoever uploaded it
-  if (attachment.e2ee && attachment.conversationId) {
-    if (attachment.uploaderId === userId) return attachment;
-    if (!attachment.e2eeSentAt) return null;
-    return (await findConversationFor(userId, attachment.conversationId)) ? attachment : null;
-  }
-  // The same for a file of a channel: the ciphertext is the channel's readers' once its message is stored, and nobody's else (a
-  // person who joined later gets the bytes and none of the keys, which are in messages they cannot open)
-  if (attachment.e2ee && attachment.channelId) {
-    if (attachment.uploaderId === userId) return attachment;
-    if (!attachment.e2eeSentAt) return null;
-    return (await canReadChannel(userId, attachment.channelId)) ? attachment : null;
-  }
-
-  if (!attachment.messageId && !attachment.directMessageId) {
-    return attachment.uploaderId === userId ? attachment : null;
-  }
-  if (attachment.messageId && attachment.channelId) {
-    return (await canReadChannel(userId, attachment.channelId)) ? attachment : null;
-  }
-  if (attachment.directMessageId && attachment.conversationId) {
-    return (await findConversationFor(userId, attachment.conversationId)) ? attachment : null;
-  }
+  if (attachment.uploaderId === userId) return attachment;
+  if (!attachment.e2ee || !attachment.e2eeSentAt) return null;
+  if (attachment.conversationId) return (await findConversationFor(userId, attachment.conversationId)) ? attachment : null;
+  if (attachment.channelId) return (await canReadChannel(userId, attachment.channelId)) ? attachment : null;
   return null;
 }
 

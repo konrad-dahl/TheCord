@@ -1,8 +1,4 @@
 import type { ChannelKind, MemberRole } from "@prisma/client";
-import type { AttachmentWire } from "@/lib/attachments";
-import type { PublicUser } from "@/lib/public-user";
-import type { ReactionGroup } from "@/lib/reactions";
-import type { ReplyQuote } from "@/lib/reply";
 import type { PresenceState } from "./presence-state";
 
 /**
@@ -62,62 +58,11 @@ export interface RealtimeVoiceParticipant {
   joinedAt: string;
 }
 
-/** A message as the clients see it: the shape the messages routes return, with dates as ISO strings. */
-export interface RealtimeMessage {
-  id: string;
-  clientId: string;
-  content: string;
-  status: "SENT";
-  sentAt: string;
-  sequence: number;
-  serverId: string;
-  /** The channel it belongs to. The stream is one per server, so a client keeps the messages of the channel it shows. */
-  channelId: string;
-  createdAt: string;
-  /** The author's membership; null once the account or the membership is gone (the message then reads "Deleted user"). */
-  member: {
-    id: string;
-    role: MemberRole;
-    /** The author in the public shape (lib/public-user): an id and the display name, never an email address. */
-    user: PublicUser;
-  } | null;
-  /**
-   * The account that wrote it (public shape). A kick or a ban removes the membership above and leaves this, so the name
-   * stays on the message; it is null only once the account is deleted ("Deleted user").
-   */
-  author: PublicUser | null;
-  /** The message this one answers; null when it answers none or its original was deleted. */
-  replyToId: string | null;
-  /** The original was deleted: the quote reads "Original message deleted". */
-  replyToDeleted: boolean;
-  /** The quote above the message: the original's author (public shape) and the start of its text. */
-  replyTo: ReplyQuote | null;
-  /** When the author last edited it (an ISO string); null for a message never edited. */
-  editedAt: string | null;
-  /** When an owner or a moderator pinned it to the channel (an ISO string); null for a message that is not pinned. */
-  pinnedAt: string | null;
-  /** One group per emoji with the people who reacted, by public shape. */
-  reactions: ReactionGroup[];
-  /** The files on the message, in the order they were attached. Their bytes are fetched from /api/attachments/[id]. */
-  attachments: AttachmentWire[];
-}
-
 export type RealtimeEvent =
   /**
    * The events about a channel carry their `audience` (see Audience): the stream delivers each of them only to the
    * connections of the people in it. The field is required, so a publisher cannot forget it.
    */
-  | { type: "message.created"; message: RealtimeMessage; audience: Audience }
-  | { type: "message.updated"; message: RealtimeMessage; audience: Audience }
-  | { type: "message.deleted"; message: RealtimeMessage; audience: Audience }
-  /** An owner or a moderator pinned a message: the channel's list of pins takes it and the message shows the mark. */
-  | { type: "message.pinned"; message: RealtimeMessage; audience: Audience }
-  /** The pin was taken off. */
-  | { type: "message.unpinned"; message: RealtimeMessage; audience: Audience }
-  /** Someone reacted. The person is in the public shape ({ id, name }); the event holds no email address. */
-  | { type: "reaction.added"; messageId: string; channelId: string; emoji: string; user: PublicUser; audience: Audience }
-  /** Someone took their reaction back. Same shape as reaction.added. */
-  | { type: "reaction.removed"; messageId: string; channelId: string; emoji: string; user: PublicUser; audience: Audience }
   /** A channel was added, or a person was let in to a private one: it joins the list of whoever the audience names. */
   | { type: "channel.created"; channel: RealtimeChannel; audience: Audience }
   /** A channel was renamed, moved or made private or public. A move that shifts other channels sends one of these for each channel that changed place. */
@@ -127,8 +72,8 @@ export type RealtimeEvent =
   /** The server's name changed. Every open client asks the page again, so the new name shows in the header and the lists. */
   | { type: "server.updated"; name: string }
   /**
-   * A membership ended (kick, ban, deleted account, deleted server). The messages of that member lose their membership but
-   * keep their author, unless accountDeleted says the account itself is gone, and then they lose the author too.
+   * A membership ended (kick, ban, deleted account, deleted server). On an open page the messages of that member lose their
+   * membership but keep their author, unless accountDeleted says the account itself is gone, and then they lose the author too.
    */
   | { type: "member.removed"; userId: string; memberId: string; accountDeleted?: boolean }
   /**
@@ -136,12 +81,6 @@ export type RealtimeEvent =
    * list and the person's own controls change at once; `role` is the new one.
    */
   | { type: "member.updated"; userId: string; memberId: string; role: MemberRole }
-  /**
-   * One member read a channel up to lastReadAt. It is about one person: the stream (GET /api/servers/[id]/stream)
-   * delivers it only to connections of the member whose userId it names, so a second device clears too and nobody
-   * else learns what they have read. The userId decides the delivery and is left off the wire.
-   */
-  | { type: "channel.read"; userId: string; channelId: string; lastReadAt: string }
   /**
    * An owner or a moderator timed a member out, or lifted it. It is about one person: the stream delivers it only to
    * connections of the member whose userId it names, so their composer turns into the note (with the reason) or back, on
@@ -175,20 +114,19 @@ export type RealtimeEvent =
    */
   | { type: "voice.moved"; userId: string; channelId: string };
 
-/** An event as a client receives it: channel.read arrives without the userId it was routed by, and an event about a channel without its audience. */
-export type WireEvent = Exclude<RealtimeEvent, { type: "channel.read" | ChannelEvent["type"] }> | OmitAudience<ChannelEvent> | { type: "channel.read"; channelId: string; lastReadAt: string };
+/** An event as a client receives it: one about a channel arrives without its audience. */
+export type WireEvent = Exclude<RealtimeEvent, { type: ChannelEvent["type"] }> | OmitAudience<ChannelEvent>;
 
 /** The events that carry an audience. */
 type ChannelEvent = Extract<RealtimeEvent, { audience: Audience }>;
 type OmitAudience<E> = E extends unknown ? Omit<E, "audience"> : never;
 
 /**
- * Whether a connection of this person may receive this event: channel.read, member.timedout and voice.moved are about one
+ * Whether a connection of this person may receive this event: member.timedout and voice.moved are about one
  * person alone, and an event about a channel goes only to its audience (everyone for a public channel).
  */
 export function isFor(event: RealtimeEvent, userId: string): boolean {
   switch (event.type) {
-    case "channel.read":
     case "member.timedout":
     case "voice.moved":
       return event.userId === userId;
@@ -208,9 +146,8 @@ function hasAudience(event: RealtimeEvent): event is ChannelEvent {
   return "audience" in event;
 }
 
-/** The event as it goes to the client: without the id or the audience it was routed by. */
+/** The event as it goes to the client: without the audience it was routed by. */
 export function toWire(event: RealtimeEvent): WireEvent {
-  if (event.type === "channel.read") return { type: "channel.read", channelId: event.channelId, lastReadAt: event.lastReadAt };
   if (hasAudience(event)) {
     const { audience, ...rest } = event;
     void audience;

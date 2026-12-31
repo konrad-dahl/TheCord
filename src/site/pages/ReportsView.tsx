@@ -70,7 +70,6 @@ export default function ReportsView({ lang, data }: { lang: Lang; data: ReportsO
           <span className="report-text-label">{s.reportedText}</span>
           {/* The text is placed as a text node, never as markup */}
           {report.text ? <span className="report-text-body">{report.text}</span> : <span className="audit-none">{report.evidenceExpired ? s.evidenceExpired : s.noText}</span>}
-          {report.messageGone && <span className="report-text-note">{s.messageGone}</span>}
         </blockquote>
       )}
       <div className="report-foot">

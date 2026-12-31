@@ -11,6 +11,8 @@ import type { RealtimeEvent } from "@/lib/realtime/bus";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const CHANNEL_GONE = { type: "channel.deleted", channel: { id: "c9" } } as unknown as RealtimeEvent;
+
 /** The part of the browser's EventSource the hook uses, with test controls for what the network does to it. */
 class FakeEventSource {
   static CONNECTING = 0;
@@ -217,19 +219,18 @@ describe("useMessageStream", () => {
     expect(log).toEqual(["event:channel.created", "event:channel.updated", "event:channel.deleted"]);
   });
 
-  it("hands reaction.added and reaction.removed to the list", async () => {
+  it("hands on no message and no reaction: the server knows none, so one it sends is not listened to", async () => {
     await mount();
     await act(async () => FakeEventSource.latest.open());
     await settle();
     log.length = 0;
-    const reaction = { messageId: "m1", channelId: "c1", emoji: "👍", user: { id: "user-bob", name: "Bob" } };
 
     await act(async () => {
-      FakeEventSource.latest.emit({ type: "reaction.added", ...reaction });
-      FakeEventSource.latest.emit({ type: "reaction.removed", ...reaction });
+      for (const type of ["message.created", "message.updated", "message.deleted", "reaction.added", "reaction.removed"]) FakeEventSource.latest.emitRaw(type, { type, message: { id: "m1", content: "words" } });
+      FakeEventSource.latest.emit(CHANNEL_GONE);
     });
 
-    expect(log).toEqual(["event:reaction.added", "event:reaction.removed"]);
+    expect(log).toEqual(["event:channel.deleted"]);
   });
 
   it("reload fetches the page again over the open connection: the same stream, no new one", async () => {
@@ -287,10 +288,10 @@ describe("useMessageStream", () => {
     log.length = 0;
 
     await act(async () =>
-      FakeEventSource.latest.emit({ type: "message.deleted", message: { id: "m1" } as never })
+      FakeEventSource.latest.emit(CHANNEL_GONE)
     );
 
-    expect(log).toEqual(["event:message.deleted"]);
+    expect(log).toEqual(["event:channel.deleted"]);
   });
 
   it("holds an event that arrives while the page is being fetched and applies it after the page", async () => {
@@ -300,12 +301,12 @@ describe("useMessageStream", () => {
     await act(async () => FakeEventSource.latest.open());
 
     await act(async () =>
-      FakeEventSource.latest.emit({ type: "message.deleted", message: { id: "m1" } as never })
+      FakeEventSource.latest.emit(CHANNEL_GONE)
     );
     expect(log).toEqual([]);
 
     await act(async () => page.resolve(["fresh"]));
-    expect(log).toEqual(["page:fresh", "event:message.deleted"]);
+    expect(log).toEqual(["page:fresh", "event:channel.deleted"]);
   });
 
   it("uses only the newest page when an older answer arrives late", async () => {

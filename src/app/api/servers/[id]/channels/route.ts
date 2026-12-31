@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { getServerMember, canCreateChannel } from "@/lib/rbac";
 import { channelAudience, listedMemberIds, listReadableChannels, UnknownMemberError } from "@/lib/channel-access";
 import { createChannelSchema, createSealedChannelSchema, type CreateChannelInput } from "@/lib/validations/channel";
-import { isFrozen } from "@/lib/legacy-cutover";
+import { isSwitched } from "@/lib/legacy-cutover";
 import { publish } from "@/lib/realtime/bus";
 import { toRealtimeChannel } from "@/lib/realtime/channel";
 import { MAX_CHANNELS_PER_SERVER, TOO_MANY_CHANNELS } from "@/lib/limits";
@@ -97,7 +97,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     }
 
     // A server on end-to-end encryption names its channels with a sealed name and keeps no plain one
-    const switched = await isFrozen(serverId);
+    const switched = await isSwitched(serverId);
 
     // Validate input
     let validatedData: CreateChannelInput & { id?: string; sealedName?: Buffer };

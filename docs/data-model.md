@@ -4,7 +4,9 @@
 
 Every table PostgreSQL holds, with what may be in it and what removes it.
 
-[`User`](#user) · [`SecurityEvent`](#securityevent) · [`Invite`](#invite) · [`JoinRequest`](#joinrequest) · [`Server`](#server) · [`Channel`](#channel) · [`Member`](#member) · [`ChannelMember`](#channelmember) · [`VoiceParticipant`](#voiceparticipant) · [`ChannelRead`](#channelread) · [`NotificationSetting`](#notificationsetting) · [`Mention`](#mention) · [`Message`](#message) · [`MessageEdit`](#messageedit) · [`Reaction`](#reaction) · [`Conversation`](#conversation) · [`DirectMessage`](#directmessage) · [`ConversationRead`](#conversationread) · [`Attachment`](#attachment) · [`Ban`](#ban) · [`Timeout`](#timeout) · [`AuditEntry`](#auditentry) · [`UserBlock`](#userblock) · [`Report`](#report) · [`RateCounter`](#ratecounter) · [`TwoFactor`](#twofactor) · [`TwoFactorBackupCode`](#twofactorbackupcode) · [`Passkey`](#passkey) · [`WebauthnChallenge`](#webauthnchallenge) · [`E2eeDevice`](#e2eedevice) · [`E2eeKeyPackage`](#e2eekeypackage) · [`E2eeGroup`](#e2eegroup) · [`E2eeGroupMember`](#e2eegroupmember) · [`E2eeCommit`](#e2eecommit) · [`E2eeWelcome`](#e2eewelcome) · [`E2eeMessage`](#e2eemessage) · [`E2eeBlob`](#e2eeblob) · [`E2eePendingJoin`](#e2eependingjoin) · [`E2eeKeyLogEntry`](#e2eekeylogentry) · [`E2eeRecovery`](#e2eerecovery) · [`E2eeRecoveryPasskey`](#e2eerecoverypasskey) · [`E2eeEnrolment`](#e2eeenrolment) · [`WaitlistSignup`](#waitlistsignup) · [`CallerRateCounter`](#callerratecounter) · [`E2eeDirect`](#e2eedirect) · [`E2eeSelfGroup`](#e2eeselfgroup) · [`PushSubscription`](#pushsubscription) · [Enums](#enums)
+Still in the database and used by nothing, until a later migration drops them: `Message`, `Mention`, `Reaction`, `DirectMessage`, `MessageEdit`.
+
+[`User`](#user) · [`SecurityEvent`](#securityevent) · [`Invite`](#invite) · [`JoinRequest`](#joinrequest) · [`Server`](#server) · [`Channel`](#channel) · [`Member`](#member) · [`ChannelMember`](#channelmember) · [`VoiceParticipant`](#voiceparticipant) · [`ChannelRead`](#channelread) · [`NotificationSetting`](#notificationsetting) · [`Conversation`](#conversation) · [`ConversationRead`](#conversationread) · [`Attachment`](#attachment) · [`Ban`](#ban) · [`Timeout`](#timeout) · [`AuditEntry`](#auditentry) · [`UserBlock`](#userblock) · [`Report`](#report) · [`RateCounter`](#ratecounter) · [`TwoFactor`](#twofactor) · [`TwoFactorBackupCode`](#twofactorbackupcode) · [`Passkey`](#passkey) · [`WebauthnChallenge`](#webauthnchallenge) · [`E2eeDevice`](#e2eedevice) · [`E2eeKeyPackage`](#e2eekeypackage) · [`E2eeGroup`](#e2eegroup) · [`E2eeGroupMember`](#e2eegroupmember) · [`E2eeCommit`](#e2eecommit) · [`E2eeWelcome`](#e2eewelcome) · [`E2eeMessage`](#e2eemessage) · [`E2eeBlob`](#e2eeblob) · [`E2eePendingJoin`](#e2eependingjoin) · [`E2eeKeyLogEntry`](#e2eekeylogentry) · [`E2eeRecovery`](#e2eerecovery) · [`E2eeRecoveryPasskey`](#e2eerecoverypasskey) · [`E2eeEnrolment`](#e2eeenrolment) · [`WaitlistSignup`](#waitlistsignup) · [`CallerRateCounter`](#callerratecounter) · [`E2eeDirect`](#e2eedirect) · [`E2eeSelfGroup`](#e2eeselfgroup) · [`PushSubscription`](#pushsubscription) · [Enums](#enums)
 
 ## User
 
@@ -119,7 +121,7 @@ A server: a closed group with its channels and members. Deleting its owner delet
 | `requireApproval` | Boolean | default `false`. When true, a person who comes through an invite lands in the server's list of join requests (JoinRequest) and is a member only once an owner or a moderator accepts. Set by an owner or a moderator. |
 | `isRestricted` | Boolean | default `false`. Security Setting |
 | `description` | String? | What the server says about itself: plain text of up to 240 characters (src/lib/validations/server.ts), null for none. |
-| `e2eeEnabledAt` | DateTime? | The cut-over to end-to-end encryption, per server and one way (src/lib/legacy-cutover.ts). `e2eeEnabledAt` is when the owner switched: from then on the plaintext routes of the server refuse every write (the legacy history is frozen, read-only) and the server's new messages are encrypted. `legacyPurgedAt` is when the owner had the frozen messages, their files, edit trails, reactions, mentions and the copy of the text in reports deleted (the search vector is a column of the message, so it goes with it); backups hold the old rows until the window of LEGACY_BACKUP_WINDOW_DAYS has passed. Null: not yet. |
+| `e2eeEnabledAt` | DateTime? | The switch to end-to-end encryption, per server and one way (src/lib/legacy-cutover.ts): when the owner's device sealed the server's names. `legacyPurgedAt` is when the owner had the readable messages from before the encryption deleted; nothing sets it any more, and it says until when a backup can still hold them (LEGACY_BACKUP_WINDOW_DAYS). Null: never. |
 | `legacyPurgedAt` | DateTime? |  |
 | `nameSealed` | Bytes? | The server's name as its members' devices sealed it (src/lib/sealed-names.ts), set at the switch and with every rename after. Once it is set, `name` holds the server's id and nothing a person typed, so a dump of the database names no server. Null before the switch. |
 | `iconId` | String? | unique. The server icon, kept like a profile picture (see User.avatarId); the members of the server may read it, and it goes with the server. |
@@ -230,7 +232,7 @@ Keys and rules:
 
 ## ChannelRead
 
-How far a member has read a channel: the server-set createdAt of the newest message they have seen. A message is unread for the member when it is newer than lastReadAt and someone else wrote it. A member with no row for a channel has read nothing older than their own membership (Member.createdAt), so joining never shows the history as unread. The marker only moves forward, and one older than the membership counts as the membership's day. The row belongs to the membership: it goes with the member, the channel and (through the member) the account.
+How far a member had read a channel while the server could read the messages: the time of the newest one they had seen. Nothing writes a row any more, since a person's read marks are kept on their own devices and sent between them encrypted. The data export lists the rows that are left. A row goes with the member, the channel and (through the member) the account.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -273,108 +275,6 @@ Keys and rules:
 - index (`channelId`)
 - unique (`memberId`) where `"channelId" IS NULL`
 
-## Mention
-
-A message that mentions a member of its server. The text keeps the mention as the token <@userId>; this row is what the unread counts read. An author's own token earns no row. It goes with the message and with the account that was mentioned.
-
-| Column | Type | Notes |
-| --- | --- | --- |
-| `messageId` | String |  |
-| `userId` | String |  |
-
-Relations:
-
-- `messageId` points at `Message`, deleted with it
-- `userId` points at `User`, deleted with it
-
-Keys and rules:
-
-- primary key (`messageId`, `userId`)
-- index (`userId`)
-
-## Message
-
-A message in a channel. Messages are ordered by sentAt and sequence, and sequence counts inside a channel. Deleting the channel or the server deletes its messages.
-
-| Column | Type | Notes |
-| --- | --- | --- |
-| `id` | String | primary key |
-| `clientId` | String | unique. Made by the sender; unique, which makes sending idempotent |
-| `content` | String |  |
-| `status` | MessageStatus | default `SENT` |
-| `sentAt` | DateTime | The server's clock at the write; a sentAt in a request is ignored, so a device whose clock is off cannot reorder a channel |
-| `sequence` | Int |  |
-| `memberId` | String? | Which membership wrote it, and so with what role; null once that membership is gone (a kick, a ban, a leave, a deleted account) |
-| `authorUserId` | String? | The account that wrote the message. The membership above is removed by a kick or a ban and the message then loses it, so the author is kept here: a kicked or banned person's messages still carry their name. Only deleting the account sets it to null (the message then reads "Deleted user"). Set on every message. |
-| `serverId` | String |  |
-| `channelId` | String | The channel the message was written in; sequence orders the messages inside it. |
-| `replyToId` | String? | The message this one answers, always in the same channel (the routes check it). It is set to null when the original is deleted; replyToDeleted then says the message was a reply, so its quote can read "Original message deleted". |
-| `replyToDeleted` | Boolean | default `false` |
-| `editedAt` | DateTime? | When the author last changed the text; null for a message that was never edited. |
-| `pinnedAt` | DateTime? | When an owner or a moderator pinned the message to its channel; null for a message that is not pinned. A channel holds at most 50 pinned messages (src/lib/pins.ts); the pin route counts them under a lock on the channel row. |
-| `searchVector` | tsvector? | The words of content for full-text search: a generated column (the database computes it), so the database keeps it current. The search route reads it through raw SQL. |
-| `createdAt` | DateTime |  |
-
-Relations:
-
-- `memberId` points at `Member`, set to null when it goes
-- `authorUserId` points at `User`, set to null when it goes
-- `serverId` points at `Server`, deleted with it
-- `channelId` points at `Channel`, deleted with it
-- `replyToId` points at `Message`, set to null when it goes
-
-Keys and rules:
-
-- index (`serverId`, `sentAt`, `sequence`)
-- index (`authorUserId`)
-- index (`channelId`, `sequence`)
-- index (`channelId`, `createdAt`)
-- index (`channelId`, `pinnedAt`)
-- index (`replyToId`)
-- index (`searchVector`)
-- trigger `Message_author_from_member`, before insert
-
-## MessageEdit
-
-The text a message had before the author changed it, kept only when the message has a report that is not handled yet, so the owner and the moderators who read the report can see what it said when it was reported and what it was changed to. An edit of a message with no open report keeps nothing. One row per edit, oldest first by createdAt; the row goes with the message (a deleted message takes its trail along, the report keeps its own copy of the text as it was reported).
-
-| Column | Type | Notes |
-| --- | --- | --- |
-| `id` | String | primary key |
-| `messageId` | String |  |
-| `previousContent` | String | The text before this edit replaced it |
-| `createdAt` | DateTime |  |
-
-Relations:
-
-- `messageId` points at `Message`, deleted with it
-
-Keys and rules:
-
-- index (`messageId`, `createdAt`)
-
-## Reaction
-
-One person's reaction to one message: a single Unicode emoji (checked in src/lib/emoji.ts), stored with the variation selector a text-default character needs, so one emoji is one reaction. A person reacts with a given emoji once per message, and a message holds at most 20 different emoji. The row goes with the message and with the account.
-
-| Column | Type | Notes |
-| --- | --- | --- |
-| `id` | String | primary key |
-| `messageId` | String |  |
-| `userId` | String |  |
-| `emoji` | String |  |
-| `createdAt` | DateTime |  |
-
-Relations:
-
-- `messageId` points at `Message`, deleted with it
-- `userId` points at `User`, deleted with it
-
-Keys and rules:
-
-- unique (`messageId`, `userId`, `emoji`)
-- index (`userId`)
-
 ## Conversation
 
 A conversation between exactly two people. The pair is stored in order (userOneId sorts before userTwoId; a CHECK holds it, and src/lib/direct.ts orders the pair), so the unique index makes two people share one conversation, whoever opened it. When an account is deleted its side is set to null: the other person keeps the conversation, and the delete route removes it once both sides are null.
@@ -397,36 +297,9 @@ Keys and rules:
 - index (`userTwoId`)
 - check `"userOneId" COLLATE "C" < "userTwoId" COLLATE "C"`
 
-## DirectMessage
-
-A message in a conversation, ordered like a channel's: sentAt (the server's time at the write), then sequence, then id. The author is set to null when the account is deleted, and the message then reads "Deleted user". clientId makes a send safe to repeat.
-
-| Column | Type | Notes |
-| --- | --- | --- |
-| `id` | String | primary key |
-| `clientId` | String | unique |
-| `content` | String |  |
-| `sentAt` | DateTime |  |
-| `sequence` | Int |  |
-| `authorId` | String? |  |
-| `conversationId` | String |  |
-| `editedAt` | DateTime? | When the author last changed the text; null for a message never edited. |
-| `createdAt` | DateTime |  |
-
-Relations:
-
-- `authorId` points at `User`, set to null when it goes
-- `conversationId` points at `Conversation`, deleted with it
-
-Keys and rules:
-
-- index (`conversationId`, `sentAt`, `sequence`)
-- index (`conversationId`, `createdAt`)
-- index (`authorId`)
-
 ## ConversationRead
 
-How far a participant has read a conversation: the server-set createdAt of the newest message they have seen. A message is unread for a participant when it is newer than lastReadAt and someone else wrote it; a participant with no row has read nothing. It only moves forward. The row goes with the conversation and with the account.
+How far a participant had read a conversation while the server could read the messages: the time of the newest one they had seen. Nothing writes a row any more (see ChannelRead). The row goes with the conversation and with the account.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -448,22 +321,18 @@ Keys and rules:
 
 ## Attachment
 
-A file that travels with a message, in a channel or in a direct conversation. The bytes are not in the database: the file is stored under UPLOADS_DIR with the row's id as its name (a random id, so the name says nothing and cannot climb out of the folder), and the person's own file name lives here as text. A file is uploaded first and lands on a message when the message is sent, so a row with no message is a file still waiting in a composer: only its uploader may read it, and an upload that is never sent is removed after a day (src/lib/uploads.ts).
+A file uploaded for a message in a channel or in a direct conversation. It is ciphertext: the browser sealed it and padded it to a size bucket, and its name, type and key are inside the encrypted message, so no column holds them. The bytes are a file under UPLOADS_DIR named by this row's id. A file is uploaded first; `e2eeSentAt` is set when the sender says the message naming it was stored. Until then it is a file waiting in a composer: only its uploader may read it, and one that is never sent is removed after a day (src/lib/attachments-db.ts).
 
-It belongs to exactly one place, the channel (with its server) or the conversation it was uploaded for; the message it ends up on is in the same place (the routes check it). The row goes with its message, channel, server and conversation, and with the account that uploaded it. A row that goes takes no file with it by itself: every route that deletes something collects the ids first and removes the files after the delete has committed.
+It belongs to exactly one place, the channel (with its server) or the conversation it was uploaded for. The row goes with its channel, server and conversation, and with the account that uploaded it. A row that goes takes no file with it by itself: every route that deletes something collects the ids first and removes the files after the delete has committed.
 
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | String | primary key |
-| `fileName` | String | The name the person's file had, cleaned (src/lib/attachments.ts); sanitised again when it is sent for download |
-| `contentType` | String | The type found from the file's first bytes (src/lib/file-type.ts). What the client claimed is never stored. |
-| `size` | Int | Bytes |
+| `size` | Int | The ciphertext's bytes on disk |
 | `uploaderId` | String |  |
 | `channelId` | String? |  |
 | `conversationId` | String? |  |
-| `messageId` | String? |  |
-| `directMessageId` | String? |  |
-| `e2ee` | Boolean | default `false`. End-to-end encrypted conversation: the file is ciphertext (chunked AEAD, padded to a size bucket), fileName and contentType are fixed placeholders because the real ones are inside the encrypted message, and `size` counts the ciphertext bytes on disk. Such a file lands on no DirectMessage: `e2eeSentAt` is set when the sender says the message naming it was stored, and until then it is a waiting upload like any other. |
+| `e2ee` | Boolean | default `false`. Always true for a file this version stores; a row without it is a readable file from before the encryption, which nobody but its uploader is given |
 | `e2eeSentAt` | DateTime? |  |
 | `createdAt` | DateTime |  |
 
@@ -472,13 +341,9 @@ Relations:
 - `uploaderId` points at `User`, deleted with it
 - `channelId` points at `Channel`, deleted with it
 - `conversationId` points at `Conversation`, deleted with it
-- `messageId` points at `Message`, deleted with it
-- `directMessageId` points at `DirectMessage`, deleted with it
 
 Keys and rules:
 
-- index (`messageId`)
-- index (`directMessageId`)
 - index (`uploaderId`)
 - index (`channelId`)
 - index (`conversationId`)
@@ -588,16 +453,13 @@ Keys and rules:
 
 ## Report
 
-A report of a message or of a person. serverId is the server whose owner and moderators read it; null means it concerns a direct message or a person outside any server, and then only the site's owner reads it (SITE_OWNER_CLERK_IDS). The reported person never reads a report: the queue leaves out every report about its reader (src/lib/reports.ts). A report of a message holds the id of the message (a channel message or a direct message, never both), the author of it as targetUserId and the text as it stood when the report was made, so the queue still reads when the message is edited or deleted afterwards. A report of a person holds targetUserId alone. handledAt is the time an owner or moderator closed it. The reporter and the reported person are set to null when their account is deleted; the row goes with the server.
+A report of a message or of a person. serverId is the server whose owner and moderators read it; null means it concerns a direct message or a person outside any server, and then only the site's owner reads it (SITE_OWNER_CLERK_IDS). The reported person never reads a report: the queue leaves out every report about its reader (src/lib/reports.ts). A report of a message holds its author as targetUserId and the message as its sender signed it (`evidence`), for 90 days. A report of a person holds targetUserId alone. handledAt is the time an owner or moderator closed it. The reporter and the reported person are set to null when their account is deleted; the row goes with the server.
 
 | Column | Type | Notes |
 | --- | --- | --- |
 | `id` | String | primary key |
 | `reporterId` | String? |  |
-| `targetMessageId` | String? |  |
-| `targetDirectMessageId` | String? |  |
 | `targetUserId` | String? |  |
-| `targetText` | String? | The text of the reported message when it was reported, cleaned and cut to 1000 characters; null for a report of a person and always null for a report of an end-to-end encrypted message (its text is in `evidence` and goes with it) |
 | `e2eeGroupId` | String? | A report of an end-to-end encrypted direct message (src/lib/e2ee-server/report-evidence.ts). The reporter's client sends the message as the sender signed it plus the sender's key log; the server checks both and keeps `evidence` (that JSON) until `evidenceExpiresAt`, 90 days after the report, then sets it to null. `commitment` (SHA-256 over the signed message and the key log's head) stays with the report, so anyone who still holds the message can show it is the one reported. |
 | `e2eeMessageId` | String? |  |
 | `evidence` | Bytes? |  |
@@ -613,8 +475,6 @@ A report of a message or of a person. serverId is the server whose owner and mod
 Relations:
 
 - `reporterId` points at `User`, set to null when it goes
-- `targetMessageId` points at `Message`, set to null when it goes
-- `targetDirectMessageId` points at `DirectMessage`, set to null when it goes
 - `targetUserId` points at `User`, set to null when it goes
 - `serverId` points at `Server`, deleted with it
 - `handledById` points at `User`, set to null when it goes
@@ -624,8 +484,6 @@ Keys and rules:
 - index (`serverId`, `handledAt`, `createdAt`)
 - index (`reporterId`)
 - index (`targetUserId`)
-- index (`targetMessageId`)
-- index (`targetDirectMessageId`)
 - index (`evidenceExpiresAt`)
 - check `"targetMessageId" IS NULL OR "targetDirectMessageId" IS NULL`
 - check `"note" IS NULL OR char_length("note") <= 300`
@@ -1064,7 +922,7 @@ Keys and rules:
 
 ## E2eeDirect
 
-A direct conversation that is end-to-end encrypted: the group its messages are in. One row per conversation, one group per row. This row says only which conversation a group belongs to, which the server already knows (it holds the pair). A conversation with no row here is a legacy one (plaintext messages) or has not been written in since the switch. The row goes with the conversation and with the group.
+A direct conversation that is end-to-end encrypted: the group its messages are in. One row per conversation, one group per row. This row says only which conversation a group belongs to, which the server already knows (it holds the pair). A conversation with no row here has not been written in. The row goes with the conversation and with the group.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -1120,9 +978,8 @@ Keys and rules:
 | --- | --- | --- |
 | `MemberRole` | `OWNER`, `MODERATOR`, `GUEST` |  |
 | `NotificationLevel` | `ALL`, `MENTIONS`, `MUTED` | How much of a channel or a server a member wants to hear (see NotificationSetting). |
-| `MessageStatus` | `SENT` |  |
 | `ChannelKind` | `TEXT`, `VOICE` | What a channel is for: TEXT holds messages, VOICE is a room people talk in (see src/lib/voice/). |
-| `ModerationAction` | `KICK`, `BAN`, `UNBAN`, `TIMEOUT`, `TIMEOUT_LIFTED`, `MESSAGE_DELETE`, `INVITE_REGENERATED`, `TRANSFER`, `ROLE_CHANGE`, `PIN`, `UNPIN`, `CHANNEL_ACCESS` (Who may read a channel changed: it was made private or public, or its list of readers was set (see the channel route)), `E2EE_SWITCH` (The owner switched the server to end-to-end encryption: its plaintext history is frozen (see src/lib/legacy-cutover.ts)), `LEGACY_PURGE` (The owner had the server's frozen plaintext messages and files deleted), `E2EE_RESTART` (The owner closed a broken encrypted group so that a new one can open in its place) | What an owner or a moderator did to a member or a message; the audit log (AuditEntry) holds one entry per action. |
+| `ModerationAction` | `KICK`, `BAN`, `UNBAN`, `TIMEOUT`, `TIMEOUT_LIFTED`, `MESSAGE_DELETE`, `INVITE_REGENERATED`, `TRANSFER`, `ROLE_CHANGE`, `PIN`, `UNPIN`, `CHANNEL_ACCESS` (Who may read a channel changed: it was made private or public, or its list of readers was set (see the channel route)), `E2EE_SWITCH` (The owner switched the server to end-to-end encryption and its names were sealed (see src/lib/legacy-cutover.ts)), `LEGACY_PURGE` (The owner had the server's readable messages and files from before the encryption deleted. Nothing writes this any more; old entries of the log hold it), `E2EE_RESTART` (The owner closed a broken encrypted group so that a new one can open in its place) | What an owner or a moderator did to a member or a message; the audit log (AuditEntry) holds one entry per action. |
 | `SecurityEventKind` | `SIGN_IN_NEW_BROWSER`, `SECOND_FACTOR_ADDED`, `SECOND_FACTOR_REMOVED`, `PASSKEY_ADDED`, `PASSKEY_REMOVED`, `BACKUP_CODES_REGENERATED`, `BACKUP_CODE_USED`, `SECOND_FACTOR_LOCKED`, `SESSION_ENDED`, `STEP_UP_USED` | What happened to a person's own account that they would want to know about (see SecurityEvent). |
 | `JoinRequestStatus` | `PENDING`, `REFUSED` | Where a person who came through an invite of a server that needs approval stands (see JoinRequest). |
 | `ReportReason` | `SPAM`, `HARASSMENT`, `HATE`, `THREATS`, `ILLEGAL`, `OTHER` | Why a person reported a message or another person: a short list the reporter picks from. |

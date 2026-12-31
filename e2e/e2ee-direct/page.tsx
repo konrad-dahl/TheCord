@@ -23,13 +23,13 @@ const me = person === "alice" ? A : B;
 const other = person === "alice" ? B : A;
 document.documentElement.lang = lang;
 
-const row: ConversationSummary = { id: CONVERSATION, other, last: null, unread: 0, e2eeGroupId: null, legacy: false };
+const row: ConversationSummary = { id: CONVERSATION, other, last: null, unread: 0, e2eeGroupId: "group" };
 
 createRoot(document.getElementById("root")!).render(
   <I18nProvider lang={lang}>
     <DebugProvider>
       <BlocksProvider initial={[]}>
-        <DirectProvider initialUnread={0}>
+        <DirectProvider>
           <E2eeProvider enabled profile={me.id}>
             <PanelTrack className="server-chat-page has-panels direct-page" initial="chat">
               <EncryptedDirectWorkspace viewer={me} initialConversations={[row]} initialNow={new Date().toISOString()} active={{ id: CONVERSATION, other, canSend: true }} />

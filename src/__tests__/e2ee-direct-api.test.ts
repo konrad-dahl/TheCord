@@ -31,7 +31,6 @@ import * as messages from "@/app/api/e2ee/groups/[groupId]/messages/route";
 import * as direct from "@/app/api/e2ee/direct/route";
 import * as directOne from "@/app/api/e2ee/direct/[conversationId]/route";
 import * as selfGroup from "@/app/api/e2ee/self-group/route";
-import * as plaintextSend from "@/app/api/conversations/[id]/messages/route";
 import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
 
 const BASE = "http://localhost/api/e2ee";
@@ -145,7 +144,7 @@ describe("a message", () => {
     expect(Object.keys(heard.bob[0]).sort()).toEqual(["ciphertext", "createdAt", "epoch", "groupId", "seq", "type"]);
   });
 
-  it("is refused once one of the two blocked the other, as a plaintext send is", async () => {
+  it("is refused once one of the two blocked the other", async () => {
     const { a, b, groupId } = await pair();
     await commitAdding("alice", groupId, a.deviceId, 0, b.deviceId);
     db.blocked.add([people.alice.id, people.bob.id].sort().join("|"));
@@ -191,23 +190,6 @@ describe("the list and the person's own group", () => {
     db.current.tables.e2eeGroupMember.rows.push({ groupId: g, deviceId: a.deviceId, userId: people.alice.id, addedEpoch: BigInt(0) });
     expect((await put("bob", g, b.deviceId)).status).toBe(403);
     expect((await call(direct.GET, "alice", { url: `${BASE}/direct` })).data.selfGroupId).toBe(own);
-  });
-});
-
-describe("the plaintext route", () => {
-  const sendPlain = (who: Who, id: string) =>
-    call(plaintextSend.POST, who, { method: "POST", url: `http://localhost/api/conversations/${id}/messages`, params: { id }, headers: { origin: "http://localhost" }, body: { clientId: randomUUID(), content: "hello", sequence: 1 } });
-
-  it("refuses a message in a conversation that has a group, and says to send it encrypted", async () => {
-    await pair();
-    const refused = await sendPlain("alice", "conv-ab");
-    expect(refused).toMatchObject({ status: 409, data: { code: "end_to_end_required" } });
-  });
-
-  it("is refused for a conversation without a group too: from the cut-over no plaintext is stored", async () => {
-    // conv-ac is bound to nothing; the switch-on freeze answers before the route's own checks
-    const r = await sendPlain("alice", "conv-ac").catch((error) => ({ status: 500, data: { error: String(error) } }));
-    expect(r.data?.code).toBe("end_to_end_required");
   });
 });
 

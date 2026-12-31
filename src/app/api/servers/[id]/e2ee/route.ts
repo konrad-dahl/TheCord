@@ -5,15 +5,14 @@ import { prisma } from "@/lib/prisma";
 import { getServerMember } from "@/lib/rbac";
 import { e2eeOff } from "@/lib/e2ee-server/flag";
 import { channelOrder } from "@/lib/realtime/channel";
-import { countLegacy, LEGACY_BACKUP_WINDOW_DAYS, toCutoverStatus } from "@/lib/legacy-cutover";
+import { LEGACY_BACKUP_WINDOW_DAYS, NO_HISTORY, toCutoverStatus } from "@/lib/legacy-cutover";
 import { sealedOnWire } from "@/lib/sealed-names";
 
 /**
  * GET /api/servers/[id]/e2ee
- * Where the server stands in its cut-over to end-to-end encryption: `{ status: { enabledAt, frozen, purgedAt, backupsRollAt,
- * backupsRolled }, backupWindowDays }` for every member, so the client can label the history as not encrypted and read-only. For
- * the owner it also carries `legacy`, what would disappear on a purge (messages, files and their size, edit trails,
- * reactions, copies of reported text), which is what the owner is shown before the switch and before the purge. Until the server
+ * Where the server stands in its switch to end-to-end encryption: `{ status: { enabledAt, frozen, purgedAt, backupsRollAt,
+ * backupsRolled }, backupWindowDays }` for every member. The owner's answer also carries `legacy`, counts that are always zero, for a
+ * browser that holds an older build (NO_HISTORY in src/lib/legacy-cutover.ts). Until the server
  * is switched the owner's answer also carries `names`: the server's name and the id and name of every channel it has, private
  * ones included. The switch is refused unless the owner's device sealed exactly these (409 `names_mismatch`), and a private
  * channel the owner is not listed on is in no list the owner can read once the encryption is on, so this is the list the device
@@ -43,7 +42,7 @@ export const GET = withStorableParams(async function GET(request: NextRequest, c
     return NextResponse.json({
       status: toCutoverStatus(server),
       backupWindowDays: LEGACY_BACKUP_WINDOW_DAYS,
-      ...(isOwner && { legacy: await countLegacy(serverId) }),
+      ...(isOwner && { legacy: NO_HISTORY }),
       ...(toSeal && { names: { server: { id: serverId, name: server.name }, channels } }),
       ...(sealed && { sealed: { server: sealedOnWire(server.nameSealed), channels: sealed.map((c) => ({ id: c.id, nameSealed: sealedOnWire(c.nameSealed) })) } }),
     });

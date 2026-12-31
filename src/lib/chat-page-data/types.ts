@@ -7,7 +7,7 @@ import type { ServerSettings } from "@/lib/notification-levels";
 import type { ConversationSummary } from "@/lib/direct";
 import type { FactorStatus } from "@/lib/second-factor/store";
 import type { AuditPage } from "@/lib/audit";
-import type { CutoverStatus, LegacyCounts } from "@/lib/legacy-cutover";
+import type { CutoverStatus, NO_HISTORY } from "@/lib/legacy-cutover";
 import type { ReportRow } from "@/lib/reports";
 
 /** The second-factor step of a session that has not shown it (the step "ok" is the absence of this outcome). */
@@ -50,16 +50,13 @@ export interface RailEntry {
   /** The sealed name (base64url) a device that holds the key opens; `name` is empty then. */
   nameSealed?: string;
   iconId: string | null;
-  unread: boolean;
-  mentions: number;
 }
 
 export interface ServerPageOk {
   kind: "ok";
   /**
-   * The end-to-end encryption switch is on, so unread is counted on the device. The chat client does not choose by it: where it is not
-   * true it stops the composer and says so. It has to stay in the answer, because a browser can still hold an older build that draws
-   * the plaintext workspace without it.
+   * The end-to-end encryption switch is on. The chat client does not choose by it: where it is not true it stops the composer and says
+   * so. It has to stay in the answer, because a browser can still hold an older build that draws the plaintext workspace without it.
    */
   encrypted: boolean;
   serverId: string;
@@ -74,17 +71,16 @@ export interface ServerPageOk {
     description: string | null;
     iconId: string | null;
     isRestricted: boolean;
-    /** The server was switched to end-to-end encryption: its plaintext history is frozen. */
-    legacyFrozen: boolean;
   };
   viewer: PublicUser;
   member: { id: string; role: MemberRole };
   channels: RealtimeChannel[];
   members: WireMember[];
+  /** Every channel with nothing unread, which the device replaces with its own count. */
   unread: Record<string, { unread: boolean; mentions: number }>;
   notifications: ServerSettings;
-  /** The mentions waiting in the person's other servers. */
-  otherMentions: number;
+  /** Always 0, and read by nothing here: a browser with an older build adds it to the mentions its device has counted. */
+  otherMentions: 0;
   rail: RailEntry[];
   /** Present for an owner or a moderator: the live link, or all null when none admits anyone now. */
   invite: { code: string | null; expiresAt: string | null; maxUses: number | null; uses: number } | null;
@@ -122,11 +118,7 @@ export interface ServerSummary {
   iconId?: string | null;
   memberCount: number;
   role: string;
-  unread: boolean;
-  mentions: number;
-  /** The newest message this server can read, or null. */
-  last: { author: string; text: string; ago: string } | null;
-  /** The encryption is on, so a null `last` says nothing about whether there are messages: the server cannot see them. */
+  /** The encryption is on, so there may be messages: the server cannot see them. */
   encrypted: boolean;
 }
 
@@ -161,8 +153,8 @@ export interface ChatMe {
   /** The main origin (scheme and host): where the account page and the sign-out are, which the chat origin links to. */
   mainOrigin: string;
   terms: { accepted: boolean; acceptedVersion: string | null; currentVersion: string };
-  /** Direct messages not yet read; null while the session has no proof or the terms are not accepted (no live connection is opened then). */
-  unreadTotal: number | null;
+  /** Null while the session has no proof or the terms are not accepted: no live connection is opened then. Otherwise 0, since what is unread is the device's to count. */
+  unreadTotal: 0 | null;
   /** Which factors the person has; null when the second factor is switched off for this process. */
   factors: FactorStatus | null;
 }
@@ -195,8 +187,11 @@ export interface ServerSettingsOk {
   /** The `before` the page was read with, as the address carried it: the paging shows the way back to the newest when it is set. */
   before: string | null;
   bans: SettingsBan[];
-  /** The owner's switch to end-to-end encryption, only for an owner and only while the encryption is on. */
-  cutover: { status: CutoverStatus; legacy: LegacyCounts; backupWindowDays: number } | null;
+  /**
+   * Where the server stands in its switch to end-to-end encryption, only for an owner and only while the encryption is on. `legacy` and
+   * `backupWindowDays` are read by nothing here: an older build's page needs them (NO_HISTORY in lib/legacy-cutover.ts).
+   */
+  cutover: { status: CutoverStatus; legacy: typeof NO_HISTORY; backupWindowDays: number } | null;
   /**
    * The open encrypted groups the owner may restart: the server's own (`channel: null`) and private channels'. Null for anyone
    * but the owner, and while the encryption is off. A sealed channel's `name` is empty, as the server's is.

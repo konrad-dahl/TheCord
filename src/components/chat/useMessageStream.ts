@@ -15,13 +15,6 @@ const RETRY_MIN_MS = 3_000;
 const RETRY_MAX_MS = 30_000;
 
 const EVENT_TYPES = [
-  "message.created",
-  "message.updated",
-  "message.deleted",
-  "message.pinned",
-  "message.unpinned",
-  "reaction.added",
-  "reaction.removed",
   "channel.created",
   "channel.updated",
   "channel.deleted",
@@ -29,7 +22,6 @@ const EVENT_TYPES = [
   "member.removed",
   "member.updated",
   "member.timedout",
-  "channel.read",
   "presence.changed",
   "typing",
   "voice.joined",
@@ -38,15 +30,15 @@ const EVENT_TYPES = [
   "voice.moved",
 ] as const satisfies readonly RealtimeEvent["type"][];
 
-interface Options<Page, Scope extends string = string> {
+interface Options<Page> {
   serverId: string;
   /** The viewer's own user id: when their membership is removed the stream ends for good. */
   userId: string;
-  /** Fetch the recent page. Rejects when the fetch fails. `scope` is what `reload` asked for (a channel switch needs less than a reconnect). */
-  loadPage: (scope?: Scope) => Promise<Page>;
-  /** Put a fetched page into the list. */
+  /** Read the page again. Rejects when the fetch fails. */
+  loadPage: () => Promise<Page>;
+  /** Put a page that was read into place. */
   onPage: (page: Page) => void;
-  /** Apply one event from the stream to the list. */
+  /** Apply one event from the stream. */
   onEvent: (event: WireEvent) => void;
   /** This page load's tab id. It goes in the stream's address, so the server can tell which tab a connection belongs to. */
   tab?: string;
@@ -55,7 +47,7 @@ interface Options<Page, Scope extends string = string> {
 }
 
 /**
- * Keeps a server's message list live through GET /api/servers/[id]/stream.
+ * Keeps a server's page live through GET /api/servers/[id]/stream.
  *
  * The page is fetched on mount and again every time the stream (re)connects, so whatever happened while it was
  * down is in the list; the browser's EventSource reconnects by itself. Events that arrive while a page is being
@@ -73,11 +65,11 @@ interface Options<Page, Scope extends string = string> {
  * The connection belongs to the server, so it stays open when the viewer moves to another channel of it; `reload`
  * fetches the page again for the channel now on show, through the same path as a reconnect.
  */
-export function useMessageStream<Page, Scope extends string = string>(options: Options<Page, Scope>): { reconnecting: boolean; reload: (scope?: Scope) => void } {
+export function useMessageStream<Page>(options: Options<Page>): { reconnecting: boolean; reload: () => void } {
   const { serverId } = options;
   const [reconnecting, setReconnecting] = useState(false);
-  const reloadRef = useRef<(scope?: Scope) => void>(() => {});
-  const reload = useCallback((scope?: Scope) => reloadRef.current(scope), []);
+  const reloadRef = useRef<() => void>(() => {});
+  const reload = useCallback(() => reloadRef.current(), []);
 
   // The handlers change on every render; the connection must not. It reads the latest ones from here.
   const latest = useRef(options);
@@ -111,11 +103,11 @@ export function useMessageStream<Page, Scope extends string = string>(options: O
       if (!disposed) for (const event of events) latest.current.onEvent(event);
     };
 
-    const load = async (scope?: Scope) => {
+    const load = async () => {
       const id = ++latestLoad;
       loading++;
       try {
-        const page = await (scope === undefined ? latest.current.loadPage() : latest.current.loadPage(scope));
+        const page = await latest.current.loadPage();
         // Only the newest request counts: an older answer that arrives late is a staler picture.
         if (!disposed && id === latestLoad) {
           latest.current.onPage(page);
@@ -232,10 +224,10 @@ export function useMessageStream<Page, Scope extends string = string>(options: O
 
     connect();
     void load();
-    reloadRef.current = (scope) => {
+    reloadRef.current = () => {
       // The person acted (a channel opened, a jump): a superseded tab connects again, then fetches the page.
       resume();
-      void load(scope);
+      void load();
     };
 
     return () => {

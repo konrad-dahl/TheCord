@@ -99,9 +99,8 @@ class BusEventSource {
   }
 }
 
-/** The plaintext half of the server, as far as the screens ask it. */
+/** The rest of the server, as far as the screens ask it: lists and files. */
 const plaintext = {
-  legacy: [] as { id: string; content: string; author: { id: string; name: string; avatarId: null }; sentAt: string }[],
   requests: [] as string[],
   files: new Map<string, Uint8Array>(),
   sent: [] as string[],
@@ -123,9 +122,6 @@ function pageFetch(person: Who) {
     if (url === `/api/servers/${S}/channels`) return json({ channels: CHANNELS });
     if (url === `/api/servers/${S}/members`) return json({ members: [{ user: publicUser(A), role: "OWNER" }, { user: publicUser(B), role: "GUEST" }] });
     if (url === `/api/servers/${S}/voice`) return json({ participants: [] });
-    if (url.startsWith(`/api/servers/${S}/channels/${GENERAL}/messages`) && method === "GET") {
-      return json({ messages: plaintext.legacy.map((m) => ({ ...m, clientId: m.id, status: "SENT", sequence: 1, serverId: S, channelId: GENERAL, createdAt: m.sentAt, member: null, editedAt: null, attachments: [], reactions: [] })) });
-    }
     const upload = /^\/api\/servers\/[^/]+\/channels\/([^/?]+)\/attachments$/.exec(url);
     if (upload && method === "POST") {
       const id = crypto.randomUUID();
@@ -178,7 +174,7 @@ async function mount(person: Who, options: { channel?: string; lang?: Lang } = {
       <I18nProvider lang={options.lang ?? "en"}>
         <DebugProvider>
           <BlocksProvider initial={[]}>
-            <DirectProvider initialUnread={0}>
+            <DirectProvider>
               <E2eeProvider enabled profile={people[person].id} open={openDevice(person, browser)}>
                 <PresenceProvider>
                   <PanelTrack className="server-chat-page has-panels" initial="chat">
@@ -193,7 +189,6 @@ async function mount(person: Who, options: { channel?: string; lang?: Lang } = {
                       initialMembers={[publicUser(A), publicUser(B)]}
                       initialRoles={{ [A.id]: "OWNER", [B.id]: "GUEST" }}
                       initialUnread={{}}
-                      otherMentions={0}
                     />
                   </PanelTrack>
                 </PresenceProvider>
@@ -266,7 +261,6 @@ beforeEach(() => {
   vi.stubEnv("E2EE_ENABLED", "true");
   db.current.tables.member.rows.push({ id: "m1", userId: A.id, serverId: S, role: "OWNER" }, { id: "m2", userId: B.id, serverId: S, role: "GUEST" });
   browsers.clear();
-  plaintext.legacy = [];
   plaintext.requests = [];
   plaintext.files.clear();
   plaintext.sent = [];

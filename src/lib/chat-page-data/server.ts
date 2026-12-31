@@ -4,7 +4,7 @@ import { canGenerateInvite, getServerMember } from "@/lib/rbac";
 import { getActiveTimeout, getBan, toTimeoutWire } from "@/lib/moderation-db";
 import { roleCanModerate } from "@/lib/moderation";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
-import { sealedOnWire, shownName } from "@/lib/sealed-names";
+import { sealedOnWire } from "@/lib/sealed-names";
 import { blockedIdsOf } from "@/lib/blocks";
 import { openReportCount } from "@/lib/reports";
 import { liveInvitesInclude, pickLiveInvite } from "@/lib/invites";
@@ -13,9 +13,10 @@ import { firstChannel, toRealtimeChannel } from "@/lib/realtime/channel";
 import { listReadableChannels } from "@/lib/channel-access";
 import { toServerSettings } from "@/lib/notification-levels";
 import { voiceAvailable } from "@/lib/voice/config";
-import { channelsForUnread, membershipForUnread, serverUnread, unreadByChannel } from "@/lib/unread";
+import { settingsSelect } from "@/lib/notification-settings";
 import { pathTo } from "@/site/routes";
 import type { Lang } from "@/i18n/dictionary";
+import { toRailEntry } from "./out";
 import type { RailEntry, ServerPage } from "./types";
 
 export interface ServerPageParams {
@@ -78,33 +79,25 @@ export async function loadServerPage(user: User, params: ServerPageParams): Prom
     return { kind: "notFound", what: "channel" };
   }
 
-  // What is unread in every channel of every server of this person: this server's channels get their own marks, and
-  // the mentions waiting elsewhere count in the tab's title with this server's
+  // The person's servers, for the rail
   const memberships = await prisma.member.findMany({
     where: { userId: user.id },
     orderBy: { createdAt: "asc" }, // the rail keeps the order the person joined in, so its tiles stay where they are
-    select: { ...membershipForUnread(user.id), server: { select: { name: true, nameSealed: true, iconId: true, channels: channelsForUnread(user.id) } } },
+    select: { serverId: true, notifications: settingsSelect, server: { select: { name: true, nameSealed: true, iconId: true } } },
   });
-  // With the encryption switch on, what is unread is counted on the person's device from the messages it has opened (the server holds
-  // ciphertext it cannot count), so the page starts with nothing unread and the workspace fills it in once the device is ready
-  const encrypted = e2eeEnabled();
+  // What is unread is counted on the person's device from the messages it has opened (the server holds ciphertext it cannot count), so
+  // the page starts with nothing unread and the workspace fills it in once the device is ready
   // A server the owner switched keeps its name sealed on the members' devices and its row's id as the plain `name`: what the page draws
   // for it is the name the device opened (or a placeholder), never the row's value, so the plain text is not handed to the header at all
   const nameSealed = server.nameSealed ? sealedOnWire(server.nameSealed) : null;
-  const unreadMap = encrypted ? new Map<string, { unread: boolean; mentions: number }>() : await unreadByChannel(memberships);
-  const unread = Object.fromEntries(channels.map((c) => [c.id, unreadMap.get(c.id) ?? { unread: false, mentions: 0 }]));
+  const unread = Object.fromEntries(channels.map((c) => [c.id, { unread: false, mentions: 0 }]));
   // The person's own notification settings for this server, for the menus; a channel they cannot read has no entry
   const ownMembership = memberships.find((m) => m.serverId === serverId);
   const readable = new Set(channels.map((c) => c.id));
   const notifications = toServerSettings((ownMembership?.notifications ?? []).filter((row) => row.channelId === null || readable.has(row.channelId)));
-  const otherMentions = encrypted
-    ? 0
-    : memberships.filter((m) => m.serverId !== serverId).reduce((sum, m) => sum + serverUnread(m.server.channels, unreadMap).mentions, 0);
 
-  // The person's servers for the phone's rail, each with what is unread in it
-  const rail: RailEntry[] = memberships.map((m) => {
-    return { id: m.serverId, name: shownName(m.server), ...(m.server.nameSealed && { nameSealed: sealedOnWire(m.server.nameSealed)! }), iconId: m.server.iconId, ...serverUnread(m.server.channels, unreadMap) };
-  });
+  // The person's servers for the phone's rail
+  const rail: RailEntry[] = memberships.map(toRailEntry);
 
   // Only an owner or a moderator sees the invite link, the moderation log and who is timed out
   const showInvite = await canGenerateInvite(user.id, serverId);
@@ -125,7 +118,7 @@ export async function loadServerPage(user: User, params: ServerPageParams): Prom
 
   return {
     kind: "ok",
-    encrypted,
+    encrypted: e2eeEnabled(),
     serverId,
     channelId: channelId ?? null,
     server: {
@@ -135,7 +128,6 @@ export async function loadServerPage(user: User, params: ServerPageParams): Prom
       description: server.description,
       iconId: server.iconId,
       isRestricted: server.isRestricted,
-      legacyFrozen: !!server.e2eeEnabledAt,
     },
     viewer: toPublicUser(user),
     member: { id: member.id, role: member.role },
@@ -143,7 +135,7 @@ export async function loadServerPage(user: User, params: ServerPageParams): Prom
     members: server.members.map((m) => ({ ...toPublicMember(m), createdAt: m.createdAt.toISOString() })),
     unread,
     notifications,
-    otherMentions,
+    otherMentions: 0,
     rail,
     invite: showInvite
       ? { code: live?.token ?? null, expiresAt: live?.expiresAt.toISOString() ?? null, maxUses: live?.maxUses ?? null, uses: live?.uses ?? 0 }

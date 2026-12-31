@@ -10,12 +10,12 @@ import ServerRenameForm from "@/components/settings/ServerRenameForm";
 import ServerDangerZone from "@/components/settings/ServerDangerZone";
 import { ServerNameText } from "@/components/chat/SealedNames";
 import SealedSettingsName from "@/components/settings/SealedSettingsName";
-import DeviceEncryptionPanel, { type OpenDevice } from "@/components/settings/DeviceEncryptionPanel";
+import type { OpenDevice } from "@/components/e2ee/E2eeProvider";
 import ServerEncryptionPanel from "@/components/settings/ServerEncryptionPanel";
 import RestartEncryption from "@/components/settings/RestartEncryption";
 import { getT, type Lang } from "@/i18n/dictionary";
 import type { ServerSettingsOk } from "@/lib/chat-page-data/types";
-import { hasHistory, namesWereSealed } from "@/lib/server-names";
+import { namesWereSealed } from "@/lib/server-names";
 import { pathTo } from "@/site/routes";
 
 /** What a person who may not open a server's settings reads: the same page whether the server exists or not. */
@@ -41,9 +41,8 @@ export function ServerSettingsNoAccess({ lang }: { lang: Lang }) {
 /**
  * A server's settings, drawn from its data (lib/chat-page-data/settings): the old page and the chat client draw this one body.
  * The moderation log pages by link (`?before=`), so the address of each page is the page's own. `openDevice` is given by the chat client
- * only, the page that runs the encryption: the owner's switch of a server with history that is not switched yet opens the person's device through it.
- * The main origin's page gives none, and its switch button stays off. With it, letting somebody in is a decision of that device
- * (DeviceJoinApproval).
+ * only, the page that runs the encryption: with it a new name is sealed on the person's device, and letting somebody in is a decision of
+ * that device (DeviceJoinApproval). The main origin's page gives none.
  */
 export default function ServerSettingsView({ lang, data, openDevice }: { lang: Lang; data: ServerSettingsOk; openDevice?: OpenDevice }) {
   const { t } = getT(lang);
@@ -112,11 +111,7 @@ export default function ServerSettingsView({ lang, data, openDevice }: { lang: L
             {t.encryption.title}
           </h2>
           <div className="settings-body">
-            {openDevice && !cutover.status.frozen && hasHistory(cutover.legacy) ? (
-              <DeviceEncryptionPanel serverId={serverId} status={cutover.status} legacy={cutover.legacy} backupWindowDays={cutover.backupWindowDays} profile={data.viewerId} openDevice={openDevice} />
-            ) : (
-              <ServerEncryptionPanel serverId={serverId} status={cutover.status} legacy={cutover.legacy} backupWindowDays={cutover.backupWindowDays} />
-            )}
+            <ServerEncryptionPanel serverId={serverId} status={cutover.status} />
           </div>
         </section>
       )}

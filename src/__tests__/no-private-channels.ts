@@ -21,7 +21,6 @@ export function noPrivateChannels(readable: string[] = []) {
     channelAudience: async () => null,
     serverUserIds: async () => [] as string[],
     audienceIds: (audience: readonly string[] | null, everyone: readonly string[]) => (audience === null ? [...everyone] : [...audience]),
-    filterChannelReaders: async (_channelId: string, userIds: readonly string[]) => [...userIds],
     listedMemberIds: async (_serverId: string, userIds: readonly string[]) => [...userIds],
     setChannelMembers: async () => {},
     listedUserIds: async () => [] as string[],

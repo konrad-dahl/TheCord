@@ -4,16 +4,17 @@ import { useId, useState } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
 import { REPORT_NOTE_MAX, REPORT_REASONS, type ReportReasonKey } from "@/lib/moderation";
 
-/** What is being reported: a channel message, a direct message, or a person (from a server's member list). */
-export type ReportTarget =
-  | { kind: "message"; messageId: string }
-  | { kind: "directMessage"; messageId: string }
-  | { kind: "user"; userId: string; serverId?: string | null };
+/** What is being reported: a person, from a server's member list or from a conversation. */
+export interface ReportTarget {
+  kind: "user";
+  userId: string;
+  serverId?: string | null;
+}
 
 /**
- * The form to report a message or a person: a reason from the short list, an optional line and the send button. It says
- * who will read the report (the server's owner and moderators, or the site's owner for a direct message) and that the
- * reported person is told nothing. It sits under the message or the member it is about, and a sent report is replaced by a
+ * The form to report a person: a reason from the short list, an optional line and the send button. It says
+ * who will read the report (the server's owner and moderators, or the site's owner for a person met in a conversation) and that the
+ * reported person is told nothing. It sits under the member or the conversation's bar it is about, and a sent report is replaced by a
  * one-line thanks that the person closes.
  */
 export default function ReportForm({ target, title, onDone }: { target: ReportTarget; title: string; onDone: () => void }) {
@@ -24,9 +25,6 @@ export default function ReportForm({ target, title, onDone }: { target: ReportTa
   const [pending, setPending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Who reads it: a direct message and a person met in a conversation go to the site's owner, anything in a server to its moderators
-  const readers = target.kind === "directMessage" ? "siteOwner" : target.kind === "user" && !target.serverId ? "siteOwnerPerson" : "server";
 
   const send = async () => {
     setPending(true);
@@ -103,7 +101,7 @@ export default function ReportForm({ target, title, onDone }: { target: ReportTa
         />
       </div>
       <p className="safety-text">
-        {readers === "siteOwner" ? t.safety.reportToSiteOwner : readers === "siteOwnerPerson" ? t.safety.reportPersonToSiteOwner : t.safety.reportInServer}
+        {target.serverId ? t.safety.reportInServer : t.safety.reportPersonToSiteOwner}
       </p>
       {error && (
         <p className="inline-error" role="alert">

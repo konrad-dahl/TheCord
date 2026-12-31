@@ -1,15 +1,14 @@
 "use client";
 
-import { Fragment, useEffect, useLayoutEffect, useRef, Dispatch, SetStateAction, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, Dispatch, SetStateAction, useState } from "react";
 import type { MemberRole } from "@prisma/client";
 import type { ClientMessage, SealedDirect } from "./ChatContainer";
 import type { SealedChannels } from "./sealed";
 import { useDebug } from "@/contexts/DebugContext";
 import Icon from "@/components/Icon";
-import { ReadableRefusedError } from "@/lib/encrypted-only";
 import type { PublicUser } from "@/lib/public-user";
 import { useI18n } from "@/i18n/I18nProvider";
-import { applyRealtimeEvent, compareMessages, withoutMessage } from "@/lib/realtime/merge";
+import { compareMessages, withoutMessage, withOwnReaction } from "@/lib/realtime/merge";
 import { toEditable, toTokens, type MentionPick } from "@/lib/mentions";
 import { hasReacted } from "@/lib/reactions";
 import { excerpt as excerptOf, type ReplyQuote } from "@/lib/reply";
@@ -19,7 +18,6 @@ import EmojiPicker from "./EmojiPicker";
 import ImageViewer from "./ImageViewer";
 import { isImageAttachment } from "@/lib/attachments";
 import { messageAuthor } from "@/lib/message-author";
-import { findFirstUnread } from "@/lib/first-unread";
 import { useBlocks } from "@/components/safety/BlocksProvider";
 import { continuesRun } from "@/lib/message-groups";
 import { messagePath } from "@/lib/message-link";
@@ -97,8 +95,6 @@ interface MessageListProps {
   /** The message the composer is replying to now, if any. Escape on a message cancels it. */
   replyingToId: string | null;
   onCancelReply: () => void;
-  /** The viewer is an owner or a moderator: a message gets Pin and Unpin (a channel's messages only; a conversation has no pins). */
-  canPin?: boolean;
   /**
    * The messages are those of the channel that was on show a moment ago, kept while the next channel's page is fetched: the list is
    * dimmed and does not answer to the pointer or the keyboard, and it is replaced the moment the real messages arrive.
@@ -110,23 +106,14 @@ interface MessageListProps {
    */
   anchor?: { id: string; n: number } | null;
   /**
-   * How far the person had read this channel when it was opened (their read marker, from the server). The first message
-   * after it by someone else gets the New divider. Absent or null: no divider.
+   * An end-to-end encrypted server's channel: older pages, reactions, edits and deletes go through the device (see sealed.ts). One
+   * of `sealed` and `direct` is always set.
    */
-  readAt?: string | null;
-  /**
-   * A direct conversation shown in place of a channel: the messages route to read, edit and delete through (the
-   * channel's own is built from serverId and channelId when it is not given), how a fetched message becomes a list
-   * message, and the empty-state text. A direct list has no replies and no reactions, and only the author deletes.
-   */
-  /** An end-to-end encrypted server's channel: older pages, reactions, edits and deletes go through the device (see sealed.ts). */
   sealed?: SealedChannels;
+  /** A direct conversation shown in place of a channel: the empty-state text and the device's functions. It has no replies and no reactions, and only the author deletes. */
   direct?: {
-    messagesPath: string;
-    toClient: (raw: never) => ClientMessage;
     empty: { title: string; text: string };
-    /** An encrypted conversation: edit and delete go through the device and nothing is fetched. */
-    sealed?: SealedDirect;
+    sealed: SealedDirect;
   };
 }
 
@@ -150,8 +137,6 @@ export default function MessageList({
   replyingToId,
   onCancelReply,
   anchor = null,
-  readAt = null,
-  canPin = false,
   stale = false,
   sealed,
   direct,
@@ -161,13 +146,10 @@ export default function MessageList({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showNewMessagesPopup, setShowNewMessagesPopup] = useState(false);
   const [deletingMessageId, setDeletingMessageId] = useState<string | null>(null);
-  // Removing someone else's message asks for a reason first: the message it is for, and what has been typed
-  const [removingMessageId, setRemovingMessageId] = useState<string | null>(null);
-  const [removeReason, setRemoveReason] = useState("");
-  // Deleting one's own message asks first, inline under the message the way the servers list asks about a server
+  // Deleting a message asks first, inline under the message the way the servers list asks about a server
   const [confirmingMessageId, setConfirmingMessageId] = useState<string | null>(null);
-  // Blocking and reporting: the message whose question is open under it, and the blocked people's messages the viewer opened
-  const [safetyFor, setSafetyFor] = useState<{ messageId: string; mode: "block" | "report" } | null>(null);
+  // Blocking: the message whose question is open under it, and the blocked people's messages the viewer opened
+  const [safetyFor, setSafetyFor] = useState<string | null>(null);
   const [revealedIds, setRevealedIds] = useState<ReadonlySet<string>>(new Set());
   const { blocked } = useBlocks();
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
@@ -191,31 +173,15 @@ export default function MessageList({
   const instantRef = useRef(anchor !== null);
   const [finding, setFinding] = useState(false);
   const [notFoundNote, setNotFoundNote] = useState(false);
-  // Pin and Copy link: the message a pin is being sent for, the one whose link was just copied, and the note for a refusal
-  // of either, shown on the message whose button was pressed (the top of the list is usually scrolled out of sight)
-  const [pinningId, setPinningId] = useState<string | null>(null);
+  // Copy link: the message whose link was just copied, and the note for a refusal, shown on the message whose button was pressed
+  // (the top of the list is usually scrolled out of sight)
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<{ messageId: string; text: string } | null>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
   const jumpingRef = useRef(false);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const wasAtBottomRef = useRef(anchor === null);
-  // Where the unread messages began when the channel opened. Taken once, so a message that arrives while the person reads
-  // does not move it; looked at again only while older pages could still hold the real first unread message.
-  const [unreadStart, setUnreadStart] = useState<{ id: string | null; known: boolean } | null>(null);
-  const [dividerPlace, setDividerPlace] = useState<"below" | "visible" | "above">("visible");
-  // Set once the person has had the divider in view. A divider above the view that they have not seen is unread, to be
-  // jumped to; one they have been past is read. The list scrolling itself to the newest message passes the divider on the
-  // way and counts for nothing, so only a scroll the person made (touchedRef) or the landing at the divider sets it.
-  const [dividerSeen, setDividerSeen] = useState(false);
-  const touchedRef = useRef(false);
-  const [dividerScroll, setDividerScroll] = useState(0);
-  const landedRef = useRef(false);
-  if (readAt && !anchor && loaded && messages.length > 0 && (unreadStart === null || !unreadStart.known)) {
-    const found = findFirstUnread(messages, readAt, currentMember.user.id, hasMoreMessages);
-    if (!unreadStart || unreadStart.id !== found.id || unreadStart.known !== found.known) setUnreadStart(found);
-  }
-  const { isDebug, logAction } = useDebug();
+  const { isDebug } = useDebug();
   const { t, err, lang } = useI18n();
 
   // Scrolls the message list itself. scrollIntoView would also scroll the page on a phone, past the server header.
@@ -229,61 +195,18 @@ export default function MessageList({
     container.scrollTo({ top: container.scrollHeight, behavior: reduced || instant ? "auto" : "smooth" });
   };
 
-  const dividerElement = () => scrollContainerRef.current?.querySelector<HTMLElement>("[data-unread-divider]") ?? null;
-
-  /** Where the divider is in relation to the visible part of the list. */
-  const measureDivider = () => {
-    const container = scrollContainerRef.current;
-    const element = dividerElement();
-    if (!container || !element) return;
-    const box = container.getBoundingClientRect();
-    const at = element.getBoundingClientRect();
-    const place = at.bottom < box.top ? "above" : at.top > box.bottom ? "below" : "visible";
-    if (place === "visible" && touchedRef.current) setDividerSeen(true);
-    setDividerPlace(place);
-  };
-
-  const messagesPath = direct?.messagesPath ?? `/api/servers/${serverId}/channels/${channelId}/messages`;
-
   /** One page of messages older than `beforeId`, put into the list. Resolves to the page, oldest first. */
   const fetchOlder = async (beforeId: string): Promise<ClientMessage[]> => {
-    if (sealed) {
-      // The device holds what it has opened: the page is read from it, and nothing is fetched
-      const held = await sealed.older(channelId, beforeId);
-      if (held.length < 50) setHasMoreMessages(false);
-      if (held.length > 0) {
-        setMessages((prev) => {
-          const existingIds = new Set(prev.map((m) => m.id));
-          return [...held.filter((m) => !existingIds.has(m.id)).map((m) => ({ ...m, status: "SENT" as const })), ...prev].sort(compareMessages);
-        });
-      }
-      return held;
-    }
-    const res = await fetch(`${messagesPath}?before=${beforeId}&limit=50`, {
-      credentials: "include",
-    });
-
-    if (!res.ok) throw new Error("Failed to load older messages");
-
-    const data = await res.json();
-    const olderMessages: ClientMessage[] = direct ? (data.messages || []).map(direct.toClient) : data.messages || [];
-
-    // If we got less than requested, no more messages exist
-    if (olderMessages.length < 50) {
-      setHasMoreMessages(false);
-    }
-
-    if (olderMessages.length > 0) {
+    // The device holds what it has opened: the page is read from it, and nothing is fetched. A direct conversation is read whole
+    const held = sealed ? await sealed.older(channelId, beforeId) : [];
+    if (held.length < 50) setHasMoreMessages(false);
+    if (held.length > 0) {
       setMessages((prev) => {
-        const existingIds = new Set(prev.map((m) => m.clientId));
-        const newMessages = olderMessages
-          .filter((m) => !existingIds.has(m.clientId))
-          .map((m) => ({ ...m, status: "SENT" as const }));
-
-        return [...newMessages, ...prev].sort(compareMessages);
+        const existingIds = new Set(prev.map((m) => m.id));
+        return [...held.filter((m) => !existingIds.has(m.id)).map((m) => ({ ...m, status: "SENT" as const })), ...prev].sort(compareMessages);
       });
     }
-    return olderMessages;
+    return held;
   };
 
   const loadOlderMessages = async () => {
@@ -367,36 +290,17 @@ export default function MessageList({
     return () => timers.current.forEach(clearTimeout);
   }, []);
 
-  /** Add or take back the viewer's reaction: the list changes at once, and goes back if the server refuses. */
+  /** Add or take back the viewer's reaction: the list changes at once, and goes back if it could not be sent. */
   const toggleReaction = async (message: ClientMessage, emoji: string) => {
+    if (!sealed) return;
     const viewer = currentMember.user;
     const mine = hasReacted(message.reactions ?? [], emoji, viewer.id);
-    const event = (type: "reaction.added" | "reaction.removed") =>
-      ({ type, messageId: message.id, channelId, emoji, user: viewer }) as const;
-    const path = `${messagesPath}/${message.id}/reactions`;
 
-    setMessages((prev) => applyRealtimeEvent(prev, event(mine ? "reaction.removed" : "reaction.added")));
+    setMessages((prev) => withOwnReaction(prev, message.id, emoji, viewer, !mine));
     try {
-      if (sealed) {
-        await sealed.react(channelId, message.id, emoji, !mine);
-        return;
-      }
-      if (process.env.THECORD_ENCRYPTED_ONLY === "1") throw new ReadableRefusedError();
-      const res = mine
-        ? await fetch(`${path}/${encodeURIComponent(emoji)}`, { method: "DELETE", credentials: "include" })
-        : await fetch(path, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            credentials: "include",
-            body: JSON.stringify({ emoji }),
-          });
-      const data = await res.json().catch(() => ({}));
-      if (isDebug) {
-        logAction(mine ? "DELETE" : "POST", path, res.status, res.ok ? t.chat.react : err(data.error || "Failed to add reaction"));
-      }
-      if (!res.ok) throw new Error(data.error || (mine ? "Failed to remove reaction" : "Failed to add reaction"));
+      await sealed.react(channelId, message.id, emoji, !mine);
     } catch (error) {
-      setMessages((prev) => applyRealtimeEvent(prev, event(mine ? "reaction.added" : "reaction.removed")));
+      setMessages((prev) => withOwnReaction(prev, message.id, emoji, viewer, mine));
       alert(err(error instanceof Error ? error.message : "Failed to add reaction"));
     }
   };
@@ -407,29 +311,6 @@ export default function MessageList({
     setRefusal(note);
     // Its own note only: a later refusal keeps its full time
     timersRef.current.push(setTimeout(() => setRefusal((current) => (current === note ? null : current)), 4000));
-  };
-
-  /** Pin a message to the channel or take its pin off. The stream carries the change to everyone; the answer puts it in this list at once. */
-  const handlePin = async (message: ClientMessage) => {
-    const pin = !message.pinnedAt;
-    const path = `${messagesPath}/${encodeURIComponent(message.id)}/pin`;
-    setPinningId(message.id);
-    setRefusal(null);
-    try {
-      const res = await fetch(path, { method: pin ? "PUT" : "DELETE", credentials: "include" });
-      const data = await res.json().catch(() => ({}));
-      if (isDebug) logAction(pin ? "PUT" : "DELETE", path, res.status, res.ok ? (pin ? t.pins.pinned : t.pins.unpinned) : err(data.error || "Failed to pin"));
-      if (!res.ok) {
-        showRefusal(message.id, data.error === "pin_limit" ? t.pins.limitReached(typeof data.limit === "number" ? data.limit : 50) : err(data.error || "Failed to pin"));
-        return;
-      }
-      if (data.message) setMessages((prev) => applyRealtimeEvent(prev, { type: pin ? "message.pinned" : "message.unpinned", message: data.message }));
-    } catch (error) {
-      console.error("Failed to pin the message:", error);
-      showRefusal(message.id, err("Failed to pin"));
-    } finally {
-      setPinningId(null);
-    }
   };
 
   /** Put the address of a message on the clipboard: it opens the channel at the message. */
@@ -454,47 +335,13 @@ export default function MessageList({
     });
   };
 
-  /** Delete a message. A moderator's removal of another person's message carries the reason the moderation log keeps. */
-  const handleDeleteMessage = async (messageId: string, reason?: string) => {
+  /** Delete a message: one's own, or another person's as an owner or a moderator. */
+  const handleDeleteMessage = async (messageId: string) => {
     setDeletingMessageId(messageId);
     try {
-      if (sealed) {
-        await sealed.remove(channelId, messageId);
-        setRemovingMessageId(null);
-        setConfirmingMessageId(null);
-        setMessages((prev) => withoutMessage(prev, messageId));
-        return;
-      }
-      if (direct?.sealed) {
-        await direct.sealed.remove(messageId);
-        setRemovingMessageId(null);
-        setConfirmingMessageId(null);
-        setMessages((prev) => withoutMessage(prev, messageId));
-        return;
-      }
-      const res = await fetch(`${messagesPath}/${messageId}`, {
-        method: "DELETE",
-        credentials: "include",
-        ...(reason !== undefined && { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        // Log debug action for failed delete
-        if (isDebug) {
-          logAction("DELETE", `${messagesPath}/${messageId}`, res.status, err(data.error || "Failed to delete message"));
-        }
-        throw new Error(data.error || "Failed to delete message");
-      }
-
-      // Log debug action for successful delete
-      if (isDebug) {
-        logAction("DELETE", `${messagesPath}/${messageId}`, res.status, t.chat.messageDeleted);
-      }
-
-      // Remove from local state (the replies to it keep their place and read "Original message deleted")
-      setRemovingMessageId(null);
+      if (sealed) await sealed.remove(channelId, messageId);
+      else await direct?.sealed.remove(messageId);
+      // Remove from the list on show (the replies to it keep their place and read "Original message deleted")
       setConfirmingMessageId(null);
       setMessages((prev) => withoutMessage(prev, messageId));
     } catch (error) {
@@ -514,51 +361,10 @@ export default function MessageList({
     }
 
     try {
-      if (sealed) {
-        const saved = await sealed.edit(channelId, messageId, toTokens(editContent, editPicks));
-        setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, content: saved.content, editedAt: saved.editedAt } : m)));
-        setEditingMessageId(null);
-        setEditContent("");
-        return;
-      }
-      if (direct?.sealed) {
-        const saved = await direct.sealed.edit(messageId, toTokens(editContent, editPicks));
-        setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, content: saved.content, editedAt: saved.editedAt } : m)));
-        setEditingMessageId(null);
-        setEditContent("");
-        return;
-      }
-      if (process.env.THECORD_ENCRYPTED_ONLY === "1") throw new ReadableRefusedError();
-      const res = await fetch(`${messagesPath}/${messageId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ content: toTokens(editContent, editPicks) }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        // Log debug action for failed edit
-        if (isDebug) {
-          logAction("PATCH", `${messagesPath}/${messageId}`, res.status, err(data.error || "Failed to edit message"));
-        }
-        throw new Error(data.error || "Failed to edit message");
-      }
-
-      // Log debug action for successful edit
-      if (isDebug) {
-        logAction("PATCH", `${messagesPath}/${messageId}`, res.status, t.chat.messageEdited);
-      }
-
-      // Update local state
-      const savedContent: string = data.message?.content ?? toTokens(editContent, editPicks);
-      const savedEditedAt: string = data.message?.editedAt ?? new Date().toISOString();
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === messageId ? { ...m, content: savedContent, editedAt: savedEditedAt } : m
-        )
-      );
+      const text = toTokens(editContent, editPicks);
+      const saved = sealed ? await sealed.edit(channelId, messageId, text) : await direct?.sealed.edit(messageId, text);
+      if (!saved) return;
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, content: saved.content, editedAt: saved.editedAt } : m)));
       setEditingMessageId(null);
       setEditContent("");
     } catch (error) {
@@ -587,36 +393,6 @@ export default function MessageList({
       container.scrollHeight - container.scrollTop - container.clientHeight < 50
     );
   };
-
-  // The person reading on past the divider is what clears it and the button; the scroll tells where it is
-  const dividerId = unreadStart?.known ? unreadStart.id : null;
-  useEffect(() => {
-    const container = scrollContainerRef.current;
-    if (!container || !dividerId) return;
-    const touched = () => {
-      touchedRef.current = true;
-    };
-    const kinds = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
-    for (const kind of kinds) container.addEventListener(kind, touched, { passive: true });
-    container.addEventListener("scroll", measureDivider, { passive: true });
-    measureDivider();
-    return () => {
-      for (const kind of kinds) container.removeEventListener(kind, touched);
-      container.removeEventListener("scroll", measureDivider);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dividerId, loaded]);
-
-  // After a jump: scroll to the divider once it is in the list
-  useEffect(() => {
-    if (dividerScroll === 0) return;
-    const container = scrollContainerRef.current;
-    const element = dividerElement();
-    if (!container || !element) return;
-    const top = container.scrollTop + (element.getBoundingClientRect().top - container.getBoundingClientRect().top) - 12;
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    container.scrollTo({ top: Math.max(top, 0), behavior: reduced ? "auto" : "smooth" });
-  }, [dividerScroll]);
 
   // Track scroll position and mark messages as read
   useEffect(() => {
@@ -650,24 +426,6 @@ export default function MessageList({
     if (stale) {
       scrollToBottom(true);
       return;
-    }
-
-    // The first time the channel has its messages and its read marker: when the unread messages fit in one screen the
-    // list opens at the divider, and otherwise at the newest message, with the button to jump
-    if (!landedRef.current && readAt && !anchor && loaded && messages.length > 1) {
-      landedRef.current = true;
-      const container = scrollContainerRef.current;
-      const element = dividerElement();
-      if (container && element) {
-        const box = container.getBoundingClientRect();
-        const top = container.scrollTop + (element.getBoundingClientRect().top - box.top);
-        if (container.scrollHeight - top <= container.clientHeight) {
-          container.scrollTo({ top: Math.max(top - 12, 0), behavior: "auto" });
-          wasAtBottomRef.current = isUserAtBottom();
-          setDividerSeen(true);
-          return;
-        }
-      }
     }
     if (wasAtBottomRef.current || messages.length === 1) {
       const first = !filledRef.current && messages.length > 0;
@@ -719,22 +477,10 @@ export default function MessageList({
     saveEdit: (id) => void handleEditMessage(id),
     cancelEdit,
     togglePicker: (id, anchor) => setPicker((open) => (open?.messageId === id ? null : { messageId: id, anchor })),
-    toggleSafety: (id, mode) => setSafetyFor((open) => (open?.messageId === id && open.mode === mode ? null : { messageId: id, mode })),
+    toggleSafety: (id) => setSafetyFor((open) => (open === id ? null : id)),
     closeSafety: () => setSafetyFor(null),
     copyLink,
-    pin: handlePin,
-    askDelete: (id, needsReason) => {
-      if (needsReason) {
-        setConfirmingMessageId(null);
-        setRemoveReason("");
-        setRemovingMessageId(id);
-      } else {
-        setRemovingMessageId(null);
-        setConfirmingMessageId(id);
-      }
-    },
-    setRemoveReason,
-    cancelRemove: () => setRemovingMessageId(null),
+    askDelete: setConfirmingMessageId,
     cancelConfirm: () => setConfirmingMessageId(null),
     deleteMessage: handleDeleteMessage,
     setRevealed: (id, shown) =>
@@ -811,40 +557,6 @@ export default function MessageList({
   // The pictures of the message the viewer is on (none once that message is gone, which closes the viewer)
   const viewerImages = viewer ? (messages.find((m) => m.id === viewer.messageId)?.attachments ?? []).filter(isImageAttachment) : [];
 
-  // The button is offered while the first unread message is out of sight; reading on past it, or reaching it, ends it
-  const showJump = unreadStart?.id != null && !dividerSeen && (!unreadStart.known || dividerPlace === "above");
-  const jumpToFirstUnread = async () => {
-    touchedRef.current = true;
-    if (unreadStart?.known) {
-      setDividerScroll((n) => n + 1);
-      return;
-    }
-    if (jumpingRef.current || loadingOlder) return;
-    jumpingRef.current = true;
-    // The list must not follow new messages to the bottom while it is being filled upward
-    wasAtBottomRef.current = false;
-    setFinding(true);
-    try {
-      let all = messages;
-      let before = messages.find((m) => m.status === "SENT")?.id;
-      while (before) {
-        const page = await fetchOlder(before);
-        all = [...page, ...all];
-        if (findFirstUnread(all, readAt, currentMember.user.id, page.length >= 50).known) break;
-        if (page.length < 50) break;
-        before = page[0].id;
-      }
-      setDividerPlace("above");
-      setDividerScroll((n) => n + 1);
-    } catch (error) {
-      console.error("Failed to find the first unread message:", error);
-    } finally {
-      jumpingRef.current = false;
-      setFinding(false);
-      wasAtBottomRef.current = isUserAtBottom();
-    }
-  };
-
   const handleScrollToBottom = () => {
     scrollToBottom();
     setShowNewMessagesPopup(false);
@@ -890,22 +602,11 @@ export default function MessageList({
       {messages.map((message, index) => {
         const id = message.id;
         const isEditing = editingMessageId === id;
-        const removing = removingMessageId === id;
         const authorId = messageAuthor(message)?.id ?? null;
-        const grouped = continuesRun(messages[index - 1], message, { blockedIds: blocked, dividerBefore: dividerId === id });
+        const grouped = continuesRun(messages[index - 1], message, { blockedIds: blocked });
         return (
-          <Fragment key={id}>
-            {dividerId === id && (
-              <div
-                data-unread-divider
-                role="separator"
-                aria-label={t.chat.newDivider}
-                className={`unread-divider${dividerPlace === "above" && dividerSeen ? " is-read" : ""}`}
-              >
-                <span aria-hidden="true">{t.chat.newDivider}</span>
-              </div>
-            )}
             <MessageRow
+              key={id}
               message={message}
               api={api}
               currentMember={currentMember}
@@ -917,22 +618,16 @@ export default function MessageList({
               flash={flashId === id}
               isDeleting={deletingMessageId === id}
               confirming={confirmingMessageId === id}
-              removing={removing}
-              removeReason={removing ? removeReason : ""}
               pickerOpen={picker?.messageId === id}
-              safety={safetyFor?.messageId === id ? safetyFor.mode : null}
+              safety={safetyFor === id}
               copied={copiedId === id}
-              pinning={pinningId === id}
               refusal={refusal?.messageId === id ? refusal.text : null}
               revealed={revealedIds.has(id)}
               replying={replyingToId !== null}
               canPost={canPost}
-              canPin={canPin}
               isDebug={isDebug}
-              sealed={sealed}
               isDirect={Boolean(direct)}
             />
-          </Fragment>
         );
       })}
         <div ref={messagesEndRef} />
@@ -958,19 +653,6 @@ export default function MessageList({
             if (restoreFocus) anchor.focus();
           }}
         />
-      )}
-
-      {showJump && (
-        <button
-          type="button"
-          onClick={() => void jumpToFirstUnread()}
-          className={`jump-unread${reconnecting ? " is-below-note" : ""}`}
-        >
-          <span className="jump-unread-icon" aria-hidden="true">
-            <Icon name="arrow-down" size={16} />
-          </span>
-          {t.chat.jumpToFirstUnread}
-        </button>
       )}
 
       {/* New messages popup */}

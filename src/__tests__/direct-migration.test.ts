@@ -1,4 +1,5 @@
-// The migration that replaces the unused Conversation and DirectMessage tables, and the schema it must match. The
+// The migration that replaced the unused Conversation and DirectMessage tables, and the schema the conversation must match (the
+// app has no readable messages any more, so the schema has no DirectMessage). The
 // guard is proved against a real database in the card's done note; here the file's own order and rules are checked,
 // so a later edit cannot move a drop above the check or lose a rule.
 import { readFileSync } from "node:fs";
@@ -48,16 +49,10 @@ describe("the conversation", () => {
 });
 
 describe("the message", () => {
-  const message = model("DirectMessage");
-
   it("has a unique clientId, sentAt and sequence like a channel message, and editedAt", () => {
     expect(sql).toContain('CREATE UNIQUE INDEX "DirectMessage_clientId_key" ON "DirectMessage"("clientId")');
     expect(sql).toMatch(/"sentAt" TIMESTAMP\(3\) NOT NULL,\s+"sequence" INTEGER NOT NULL/);
     expect(sql).toContain('"editedAt" TIMESTAMP(3)');
-    expect(message).toMatch(/clientId\s+String\s+@unique/);
-    expect(message).toMatch(/sentAt\s+DateTime\n/);
-    expect(message).toMatch(/sequence\s+Int\n/);
-    expect(message).toMatch(/editedAt\s+DateTime\?/);
   });
 
   it("sets its author to null when the account is deleted and goes with its conversation", () => {
@@ -80,10 +75,17 @@ describe("the read marker", () => {
 });
 
 describe("the preview seed", () => {
-  it("fills the new tables, in the pair's order, and no old column", () => {
-    expect(seed).toMatch(/INSERT INTO "DirectMessage" \(id, "clientId", content, "authorId", "conversationId", "sentAt", sequence, "createdAt"\)/);
-    expect(seed).toContain('INSERT INTO "ConversationRead"');
-    // Each seeded conversation names the smaller id first
-    for (const [, one, two] of seed.matchAll(/\('00000000-0000-4000-8000-00000000d10\d', '([\w-]+)', '([\w-]+)'/g)) expect(one < two).toBe(true);
+  it("names the smaller id of each conversation first", () => {
+    const pairs = [...seed.matchAll(/\('00000000-0000-4000-8000-00000000d10\d', '([\w-]+)', '([\w-]+)'/g)];
+    expect(pairs).toHaveLength(2);
+    for (const [, one, two] of pairs) expect(one < two).toBe(true);
+  });
+
+  it("fills only tables the schema has, and writes no readable message", () => {
+    const filled = [...seed.matchAll(/(?:INSERT INTO|UPDATE) "(\w+)"/g)].map((m) => m[1]);
+    expect(filled.length).toBeGreaterThan(0);
+    for (const table of filled) expect(schema, table).toMatch(new RegExp(`model ${table} \\{`));
+    expect(filled).not.toContain("Message");
+    expect(filled).not.toContain("DirectMessage");
   });
 });

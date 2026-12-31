@@ -14,6 +14,7 @@ import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import type { WireEvent } from "@/lib/realtime/bus";
+import { fakeSealed } from "./fake-sealed";
 import { TYPING_EXPIRES_MS, TYPING_INTERVAL_MS } from "@/lib/realtime/typing";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -58,6 +59,7 @@ const people = [
 const channel = { id: "c1", name: "general", position: 0, serverId: "s1", createdAt: "2026-12-14T09:00:00.000Z" };
 
 describe("the typing line and the dots, driven by the stream", () => {
+  let device: ReturnType<typeof fakeSealed>;
   let container: HTMLDivElement;
   let root: Root;
   let fetchMock: ReturnType<typeof vi.fn>;
@@ -77,7 +79,7 @@ describe("the typing line and the dots, driven by the stream", () => {
                 isRestricted={false}
                 initialMembers={people}
                 initialUnread={{}}
-                otherMentions={0}
+                sealed={device.sealed}
               />
               <MembersList
                 members={people.map((user, i) => ({ id: `m${i}`, role: i === 0 ? ("OWNER" as const) : ("GUEST" as const), user }))}
@@ -110,12 +112,11 @@ describe("the typing line and the dots, driven by the stream", () => {
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     FakeEventSource.instances = [];
+    device = fakeSealed({ c1: [] });
     // jsdom has no scrolling: the list scrolls to a new message
     Element.prototype.scrollTo = () => {};
     fetchMock = vi.fn(async (url: string) => {
       if (url.endsWith("/members")) return { ok: true, status: 200, json: async () => ({ members: people.map((user) => ({ user })) }) };
-      if (url.endsWith("/unread")) return { ok: true, status: 200, json: async () => ({ channels: {} }) };
-      if (url.includes("/messages")) return { ok: true, status: 200, json: async () => ({ messages: [] }) };
       if (url.endsWith("/api/presence")) return { ok: true, status: 204, json: async () => ({}) };
       return { ok: true, status: 200, json: async () => ({ channels: [channel] }) };
     });
@@ -186,32 +187,6 @@ describe("the typing line and the dots, driven by the stream", () => {
     await emit(typingEvent("u-bo"));
     expect(line()).toBe("Anna and Bo are typing…");
     await advance(3100);
-    expect(line()).toBe("Bo is typing…");
-  });
-
-  it("drops a name at once when that person's message arrives", async () => {
-    await emit(typingEvent("u-anna"));
-    await emit(typingEvent("u-bo"));
-    await emit({
-      type: "message.created",
-      message: {
-        id: "m1",
-        clientId: "k1",
-        content: "hello",
-        status: "SENT",
-        sentAt: "2026-12-14T10:00:00.000Z",
-        sequence: 1,
-        serverId: "s1",
-        channelId: "c1",
-        createdAt: "2026-12-14T10:00:00.000Z",
-        member: { id: "m1", role: "GUEST", user: { id: "u-anna", name: "Anna" } },
-        replyToId: null,
-        replyToDeleted: false,
-        replyTo: null,
-        editedAt: null,
-        reactions: [],
-      },
-    });
     expect(line()).toBe("Bo is typing…");
   });
 

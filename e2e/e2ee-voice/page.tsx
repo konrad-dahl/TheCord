@@ -101,7 +101,7 @@ function member() {
     <I18nProvider lang="en">
       <DebugProvider>
         <BlocksProvider initial={[]}>
-          <DirectProvider initialUnread={0}>
+          <DirectProvider>
             <PresenceProvider>
               <PanelTrack className="server-chat-page has-panels" initial="chat">
                 <E2eeProvider enabled profile={me.id}>
@@ -116,7 +116,6 @@ function member() {
                     initialMembers={everyone}
                     initialRoles={Object.fromEntries(Object.values(PEOPLE).map(({ id, role }) => [id, role]))}
                     initialUnread={{}}
-                    otherMentions={0}
                     voiceAvailable
                   />
                 </E2eeProvider>

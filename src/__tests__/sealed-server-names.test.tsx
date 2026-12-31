@@ -1,7 +1,7 @@
 // A server on end-to-end encryption in the places that list servers: the server list and the rail draw the name the person's device
 // opens (the first letter of it in the icon), or the placeholder and a lock while it is closed, and never the row's own id; one device
 // serves the page and only when a listed server is sealed; a name opened once is drawn at once by the next place that lists it; and
-// where there is no device (the main origin) the placeholder stands. A mention's notification and the dictionary's words are checked too.
+// where there is no device (the main origin) the placeholder stands.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,20 +12,19 @@ import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
 import type { ServerSummary } from "@/lib/chat-page-data/types";
 import type { E2eeClient } from "@/lib/e2ee/client";
-import { mentionNotification } from "@/lib/notifications";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined, push: () => undefined }), usePathname: () => "/servers" }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => <a href={href} {...rest}>{children}</a> }));
-vi.mock("@/components/direct/DirectProvider", () => ({ useDirect: () => ({ enabled: true, unreadTotal: 0 }) }));
+vi.mock("@/components/direct/DirectProvider", () => ({ useDirect: () => ({ enabled: true }) }));
 vi.mock("@/components/chat/Panels", () => ({ usePanels: () => ({ show: () => undefined, panel: "chat" }) }));
 vi.mock("@/components/InviteControls", () => ({ default: () => null }));
 vi.mock("@/components/JoinInvite", () => ({ default: () => null }));
 vi.mock("@/components/useMentionTitle", () => ({ useMentionTitle: () => undefined }));
 
 const ROW_ID = "00000000-0000-4000-8000-0000000000c1";
-const row = (id: string, over: Partial<ServerSummary> = {}): ServerSummary => ({ id, name: `Plain ${id}`, isRestricted: false, memberCount: 3, role: "GUEST", unread: false, mentions: 0, last: null, ...over });
+const row = (id: string, over: Partial<ServerSummary> = {}): ServerSummary => ({ id, name: `Plain ${id}`, isRestricted: false, memberCount: 3, role: "GUEST", ...over });
 // A sealed server comes with an empty name: the row's id is never sent in its place
 const sealedRow = (id: string, sealed: string, over: Partial<ServerSummary> = {}) => row(id, { name: "", nameSealed: sealed, ...over });
 
@@ -126,8 +125,8 @@ describe("the rail", () => {
           <SealedNamesDevice needed profile="u-me" openDevice={open}>
             <ServerRail
               servers={[
-                { id: ROW_ID, name: "", nameSealed: "c2VhbGVkNQ", unread: true, mentions: 0 },
-                { id: "s2", name: "Plain", unread: false, mentions: 0 },
+                { id: ROW_ID, name: "", nameSealed: "c2VhbGVkNQ" },
+                { id: "s2", name: "Plain" },
               ]}
               activeId={activeId}
             />
@@ -148,13 +147,5 @@ describe("the rail", () => {
     await settle();
     expect(tiles()[0]).toEqual({ title: "Weekend Hikers", icon: "W", lock: false });
     expect(tiles()[1].icon).toBe("P");
-  });
-});
-
-describe("a notification about a server on end-to-end encryption", () => {
-  it.each(["en", "sv"] as const)("names the placeholders where the event carries an empty name (%s)", (lang) => {
-    const n = mentionNotification({ reason: "mention", messageId: "m1", serverId: "s1", serverName: "", channelId: "c1", channelName: "", author: { id: "u2", name: "Bob" }, text: "hi" }, dictionary[lang], lang);
-    expect(n.title).toContain(dictionary[lang].sealedChannels.serverNameLocked);
-    expect(n.title).toContain(dictionary[lang].sealedChannels.channelNameLocked);
   });
 });

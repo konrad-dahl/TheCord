@@ -142,14 +142,6 @@ export function audienceIds(audience: Audience, everyone: readonly string[]): st
   return audience === null ? [...everyone] : [...audience];
 }
 
-/** Of these people, the ones who may read the channel: a mention of anyone else must not notify them. */
-export async function filterChannelReaders(channelId: string, userIds: readonly string[], db: Db = prisma): Promise<string[]> {
-  const audience = await channelAudience(channelId, db);
-  if (audience === null) return [...userIds];
-  const allowed = new Set(audience);
-  return userIds.filter((id) => allowed.has(id));
-}
-
 /** A list of people for a private channel names someone who is not a member of the server. */
 export class UnknownMemberError extends Error {
   constructor() {

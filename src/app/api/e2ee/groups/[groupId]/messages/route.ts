@@ -63,7 +63,7 @@ export const GET = withStorableParams(async function GET(req: NextRequest, conte
  * group has moved on, 409 `epoch_stale` { epoch, commits } and the sender encrypts again in the new one. `clientId` makes sending idempotent: the
  * same id again answers 200 with the stored message and stores nothing. Answers 201 { id, seq, epoch, createdAt }; `createdAt` is the time
  * every device shows for the message.
- * A group of a server is under the rules of a plaintext send: a guest of a read-only server gets 403, and so does a person who
+ * A group of a server is under the rules for posting there: a guest of a read-only server gets 403, and so does a person who
  * is timed out (`error: "timed_out"` with `until` and `reason`). The server cannot tell what a ciphertext is, so this holds for
  * everything sent to the group: an edit, a delete, a reaction and the messages a client sends by itself (its build, a name key).
  * `notify` (optional) names the people to alert with a push to a closed browser; it is not stored (see push.ts).
@@ -91,7 +91,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     if (!(await liveDevice(user.id, deviceId)) || !(await prisma.e2eeGroupMember.findFirst({ where: { groupId, deviceId } }))) {
       return refuse("That device is not in the group", 403);
     }
-    // A group of a direct conversation takes a message only while the two may message each other (a block ends it, as it ends a plaintext send)
+    // A group of a direct conversation takes a message only while the two may message each other (a block ends it)
     if (!(await mayMessageInGroup(groupId, user.id))) return refuse("You cannot message this person", 403);
     const answerWithStored = async () => {
       const stored = await prisma.e2eeMessage.findFirst({ where: { groupId, clientId } });

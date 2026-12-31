@@ -239,7 +239,7 @@ describe("the notification menus", () => {
       await act(async () =>
         root.render(
           <I18nProvider lang="en">
-            <DirectProvider initialUnread={0}>
+            <DirectProvider>
               <DebugProvider>
                 <Harness initial={held} onChanged={onChanged} />
               </DebugProvider>

@@ -155,7 +155,7 @@ async function mount(person: Who) {
       <I18nProvider lang="en">
         <DebugProvider>
           <BlocksProvider initial={[]}>
-            <DirectProvider initialUnread={0}>
+            <DirectProvider>
               <E2eeProvider enabled profile={people[person].id} open={device}>
                 <PresenceProvider>
                   <PanelTrack className="server-chat-page has-panels" initial="chat">
@@ -163,7 +163,6 @@ async function mount(person: Who) {
                       serverId={server.id}
                       header={<h1>{sealed ? <ServerNameText plain="" sealed /> : server.name}</h1>}
                       serverNameSealed={sealed}
-                      legacyFrozen={!!server.e2eeEnabledAt}
                       initialChannels={channels}
                       channelId={channels[0].id}
                       currentMember={{ id: `member-${person}`, role: person === "alice" ? "OWNER" : "GUEST", user: me }}
@@ -171,7 +170,6 @@ async function mount(person: Who) {
                       initialMembers={[publicUser(A), publicUser(B)]}
                       initialRoles={{ [A.id]: "OWNER", [B.id]: "GUEST" }}
                       initialUnread={{}}
-                      otherMentions={0}
                     />
                   </PanelTrack>
                 </PresenceProvider>
@@ -204,7 +202,6 @@ const pause = () =>
   });
 const title = () => document.querySelector(".channel-column h1")?.textContent ?? "";
 const listed = () => [...document.querySelectorAll(".channel-column li .channel-name")].map((n) => n.textContent);
-const composer = () => document.querySelector("textarea.message-input-field");
 
 /** The database names the server and its channel by their rows' own ids, and holds no typed text. */
 function expectSealed() {
@@ -344,18 +341,6 @@ describe("a server made while the encryption is on", () => {
 
     await mount("bob");
     await settle(() => document.body.textContent!.length > 0 && listed().length === 1, "the member's page");
-    await pause();
-    expect(switches).toEqual([]);
-    expectReadable();
-  });
-
-  it("leaves a server with earlier messages for its owner to switch by hand", async () => {
-    await provision(await engineFor("alice"));
-    await create();
-    Object.assign(db.current.prisma.message, { count: async () => 1 });
-
-    await mount("alice");
-    await settle(() => !!composer(), "the owner's page");
     await pause();
     expect(switches).toEqual([]);
     expectReadable();

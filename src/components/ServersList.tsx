@@ -9,7 +9,6 @@ import Icon from "@/components/Icon";
 import Avatar from "@/components/Avatar";
 import JoinInvite from "@/components/JoinInvite";
 import { useI18n } from "@/i18n/I18nProvider";
-import { useMentionTitle } from "@/components/useMentionTitle";
 import { useSealedServerNames } from "@/components/chat/SealedNames";
 import { pathTo } from "@/site/routes";
 import { ENCRYPTED_ONLY } from "@/lib/encrypted-only";
@@ -40,9 +39,6 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
   const [opening, startOpening] = useTransition();
   const [createError, setCreateError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
-
-  // The tab's title carries the mentions waiting in every server: (3) TheCord
-  useMentionTitle(servers.reduce((sum, server) => sum + server.mentions, 0));
 
   // Escape closes a dialog
   useEffect(() => {
@@ -196,19 +192,6 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                       <Link href={pathTo(lang, "server", { id: server.id })} className="server-row-link" data-name-locked={shown.locked ? "" : undefined}>
                         {shown.name}
                       </Link>
-                      {(server.unread || server.mentions > 0) && (
-                        <>
-                          {server.unread && <span className="unread-dot" aria-hidden="true" />}
-                          {server.mentions > 0 && (
-                            <span className="mention-badge" aria-hidden="true">
-                              {server.mentions}
-                            </span>
-                          )}
-                          <span className="sr-only">
-                            {server.mentions > 0 ? t.unread.serverMentions(server.mentions) : t.unread.server}
-                          </span>
-                        </>
-                      )}
                     </h2>
                     {server.description && <p className="server-row-description">{server.description}</p>}
                     <p className="server-row-meta">
@@ -223,18 +206,7 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                         </span>
                       )}
                     </p>
-                    {server.last ? (
-                      <p className="server-row-last">
-                        {/* The line comes from the server, which reads only what was written before the encryption */}
-                        {ENCRYPTED_ONLY && <span className="direct-row-legacy">{t.direct.legacy}</span>}
-                        <span className="server-row-last-text">
-                          <span className="server-row-last-author">{server.last.author}:</span> {server.last.text}
-                        </span>
-                        <span className="server-row-last-time">{server.last.ago}</span>
-                      </p>
-                    ) : (
-                      <p className="server-row-last server-row-last-empty">{ENCRYPTED_ONLY || server.encrypted ? t.servers.encryptedMessages : t.servers.noMessages}</p>
-                    )}
+                    <p className="server-row-last server-row-last-empty">{ENCRYPTED_ONLY || server.encrypted ? t.servers.encryptedMessages : t.servers.noMessages}</p>
                   </div>
                   <Link href={pathTo(lang, "server", { id: server.id })} className="btn btn-sm server-row-open">
                     {t.servers.open}

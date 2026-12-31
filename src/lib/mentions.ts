@@ -17,7 +17,7 @@ export function readMentionToken(text: string, i: number): { userId: string; len
   return match ? { userId: match[1], length: match[0].length } : null;
 }
 
-/** The most mention rows one message stores, so a message made of tokens cannot make a thousand rows. */
+/** The most people one message mentions: what a device counts of a text, so a message made of tokens cannot alert a whole server. */
 export const MAX_MENTIONS = 20;
 
 export interface MentionPick {
@@ -32,26 +32,6 @@ export function tokenIds(content: string): string[] {
     if (!ids.includes(match[1])) ids.push(match[1]);
   }
   return ids;
-}
-
-/**
- * What the server keeps of a message's mentions: the token stays only for a member of the server, and any other token
- * becomes plain text (`@id`, without the brackets), so a stored token always names someone who could be mentioned.
- * `mentioned` holds the members' user ids that got a mention row; the author's own token stays text in the message
- * but earns no row (nobody is notified of what they wrote themselves).
- */
-export function acceptMentions(
-  content: string,
-  memberUserIds: ReadonlySet<string>,
-  authorUserId?: string,
-): { content: string; mentioned: string[] } {
-  const mentioned: string[] = [];
-  const accepted = content.replace(TOKEN, (token, id: string) => {
-    if (!memberUserIds.has(id)) return `@${id}`;
-    if (id !== authorUserId && !mentioned.includes(id) && mentioned.length < MAX_MENTIONS) mentioned.push(id);
-    return token;
-  });
-  return { content: accepted, mentioned };
 }
 
 export type MentionSegment =

@@ -2,43 +2,24 @@
 
 import { useState } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
-import { requestNotificationPermission, useNotificationPermission } from "@/components/notifications/permission";
 import { NotificationChoices } from "@/components/notifications/ServerNotifications";
 import ClosedBrowserPush from "@/components/settings/ClosedBrowserPush";
 import type { NotificationLevel } from "@/lib/notification-levels";
 
 /**
- * The notification settings: whether this browser may show notifications (the person is asked when they press the
- * button, never before), and per server what it counts and notifies about: all messages, mentions only, or nothing.
- * The per-server choice is saved on the person's account (PUT /api/servers/[id]/notifications), so it follows them to
- * every device; a channel's own choice is in the channel's menu. Direct messages belong to no server, so they follow the
- * browser's permission alone. While the encryption switch is on (`closedPush`) a person can also turn on alerts for a closed browser.
+ * The notification settings: per server what it counts and alerts about (all messages, mentions only, or nothing), and, while the
+ * encryption switch is on (`closedPush`), whether this browser is sent alerts. Those are Web Push, the only alerts there are: they reach
+ * a closed TheCord and an open tab in the background alike, and ClosedBrowserPush asks the browser for the permission when its button is
+ * pressed, never before. The per-server choice is saved on the person's account (PUT /api/servers/[id]/notifications), so it follows
+ * them to every device; a channel's own choice is in the channel's menu. Direct messages belong to no server, so no choice here covers them.
  */
 export default function NotificationSettings({ servers, closedPush = false }: { servers: { id: string; name: string; level?: NotificationLevel | null }[]; closedPush?: boolean }) {
   const { t } = useI18n();
-  const permission = useNotificationPermission();
-  const [asking, setAsking] = useState(false);
   const [levels, setLevels] = useState<Record<string, NotificationLevel | null>>(() =>
     Object.fromEntries(servers.map((server) => [server.id, server.level ?? null])),
   );
   const [saving, setSaving] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-
-  const status = {
-    unsupported: t.notifications.statusUnsupported,
-    default: t.notifications.statusOff,
-    granted: t.notifications.statusOn,
-    denied: t.notifications.statusBlocked,
-  };
-
-  const turnOn = async () => {
-    setAsking(true);
-    try {
-      await requestNotificationPermission();
-    } finally {
-      setAsking(false);
-    }
-  };
 
   const choose = async (serverId: string, level: NotificationLevel | null) => {
     setSaving(serverId);
@@ -66,19 +47,6 @@ export default function NotificationSettings({ servers, closedPush = false }: { 
         {t.notifications.title}
       </h2>
       <div className="settings-body">
-        <p className="gdpr-text">{t.notifications.intro}</p>
-
-        {permission && (
-          <p className="gdpr-text" role="status">
-            {status[permission]}
-          </p>
-        )}
-        {permission === "default" && (
-          <button type="button" className="btn btn-secondary" onClick={turnOn} disabled={asking}>
-            {t.notifications.enable}
-          </button>
-        )}
-
         {closedPush && <ClosedBrowserPush />}
 
         <h3 className="settings-subheading">{t.notifications.serversTitle}</h3>

@@ -9,7 +9,7 @@ import BuildGuard from "@/components/chat/BuildGuard";
 import BuildInfo from "@/components/chat/BuildInfo";
 import DirectProvider from "@/components/direct/DirectProvider";
 import RemovalWatch from "@/components/e2ee/RemovalWatch";
-import NotificationBridge from "@/components/notifications/NotificationBridge";
+import MutedServersMove from "@/components/notifications/MutedServersMove";
 import { ChatOriginProvider } from "@/contexts/ChatOriginContext";
 import { DebugProvider } from "@/contexts/DebugContext";
 import type { Lang } from "@/i18n/dictionary";
@@ -35,9 +35,9 @@ export default function ChatFrame({ lang, me, openDevice, children }: { lang: La
       <BuildGuard />
       <BuildInfo />
       {me.unreadTotal !== null ? (
-        <DirectProvider initialUnread={me.unreadTotal}>
+        <DirectProvider>
           {frame}
-          <NotificationBridge userId={me.user.id} />
+          <MutedServersMove />
           {/* The event is sent only while the server's encryption switch is on, so with it off no device is opened */}
           <RemovalWatch profile={me.user.id} open={openDevice} />
         </DirectProvider>

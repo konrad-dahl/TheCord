@@ -46,22 +46,14 @@ vi.mock("@/lib/prisma", () => ({
     passkey: factors.passkey,
     webauthnChallenge: factors.webauthnChallenge,
     $transaction: (work: unknown) => (typeof work === "function" ? factors.$transaction(work as never) : Promise.all(work as Promise<unknown>[])),
-    // What the export reads of the person and their words
+    // What the export reads of the person
     user: {
       ...db.prisma.user,
       findUnique: async ({ where }: { where: { id: string } }) => {
         const user = db.users.find((u) => u.id === where.id);
-        return user ? { ...user, createdAt: new Date(), memberships: [], reactions: [], mentions: [], servers: [] } : null;
+        return user ? { ...user, createdAt: new Date(), memberships: [], servers: [] } : null;
       },
     },
-    message: {
-      ...db.prisma.message,
-      findMany: async ({ where }: { where: { authorUserId: string } }) =>
-        db.messages
-          .filter((m) => m.memberId && db.members.find((member) => member.id === m.memberId)?.userId === where.authorUserId)
-          .map((m) => ({ ...m, server: { name: "bobs" }, channel: { name: "general", isPrivate: false } })),
-    },
-    directMessage: { ...db.prisma.directMessage, findMany: async () => [] },
   },
 }));
 
@@ -73,6 +65,9 @@ import { POST as SETUP } from "@/app/api/user/second-factor/totp/setup/route";
 import { POST as CONFIRM } from "@/app/api/user/second-factor/totp/confirm/route";
 import { POST as VERIFY } from "@/app/api/user/second-factor/verify/route";
 import { POST as TERMS } from "@/app/api/user/terms/route";
+
+/** A file the person uploaded while a tester. */
+const FILE = "11111111-1111-4111-8111-111111111111";
 
 type Handler = (request: NextRequest) => Promise<Response>;
 const call = async (handler: Handler, method: "GET" | "POST" | "DELETE", body?: unknown) => {
@@ -120,7 +115,7 @@ beforeEach(() => {
   db.addChannel("c1", "bobs");
   db.join("bob", "bobs", "OWNER");
   db.join("alice", "bobs");
-  db.messages.push({ id: "m1", serverId: "bobs", channelId: "c1", memberId: db.members.find((m) => m.userId === "alice")!.id, content: "written while a tester" });
+  db.attachments.push({ id: FILE, uploaderId: "alice", channelId: "c1", conversationId: null, size: 65568, e2ee: true, e2eeSentAt: new Date(), createdAt: new Date() });
   session.userId = "alice";
   session.sid = "sess_1";
   session.jar = {};
@@ -140,7 +135,8 @@ describe("a tester taken off the list", () => {
     expect((await call(VERIFY, "POST", { method: "code", code: codeFor(secret) })).status).toBe(200);
     const exported = await call(EXPORT, "GET");
     expect(exported.status, JSON.stringify(exported.body)).toBe(200);
-    expect(exported.body.messages.map((m: { content: string }) => m.content)).toEqual(["written while a tester"]);
+    expect(exported.body.user.email).toBe("alice@example.test");
+    expect(exported.body.attachments.map((f: { id: string }) => f.id)).toEqual([FILE]);
   });
 
   it.each([

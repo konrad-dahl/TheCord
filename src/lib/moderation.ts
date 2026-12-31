@@ -56,9 +56,6 @@ export type ReportReasonKey = (typeof REPORT_REASONS)[number];
 /** The longest line a reporter can add, in characters. */
 export const REPORT_NOTE_MAX = 300;
 
-/** How much of a reported message is kept with the report, in characters, so the queue still reads once it is edited or deleted. */
-export const REPORT_TEXT_MAX = 1000;
-
 /** A person files at most this many reports in a day; more is refused with 429, so the queue cannot be flooded. */
 export const REPORTS_PER_DAY = 20;
 

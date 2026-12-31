@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Files in an end-to-end encrypted conversation: the upload route keeps only ciphertext on disk, padded to a size bucket, with a
-// fixed name and type; the budget counts the ciphertext's bytes; the other person reads it once the sender says its message was
-// stored; and the plaintext path of a legacy conversation is what it was. Runs on the real routes over an in-memory database
+// no name and no type; the budget counts the ciphertext's bytes; the other person reads it once the sender says its message was
+// stored. Runs on the real routes over an in-memory database
 // and a real temporary folder.
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -82,24 +82,17 @@ describe("the size buckets", () => {
 });
 
 describe("uploading to an encrypted conversation", () => {
-  it("leaves only the ciphertext on disk, under a fixed name and type, whatever name the caller sent", async () => {
+  it("leaves only the ciphertext on disk, and nothing of the name the caller sent", async () => {
     const body = bucket(2);
     const res = await upload(body, "conv1", "name=secret-plans.pdf");
     expect(res.status).toBe(201);
     const { attachment } = await res.json();
-    expect(attachment).toMatchObject({ name: "encrypted", type: "application/octet-stream", size: body.length });
+    expect(attachment).toEqual({ id: attachment.id, size: body.length });
     expect(JSON.stringify(db.attachments)).not.toContain("secret-plans");
     const files = await readdir(dir);
     expect(files).toEqual([attachment.id]);
     expect(new Uint8Array(await readFile(join(dir, attachment.id)))).toEqual(body);
     expect(db.attachments[0]).toMatchObject({ e2ee: true, e2eeSentAt: null });
-  });
-
-  it("does not read a type from the bytes: a PNG header in the ciphertext is still octet-stream", async () => {
-    const body = bucket(1);
-    body.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
-    const { attachment } = await (await upload(body)).json();
-    expect(attachment.type).toBe("application/octet-stream");
   });
 
   it("refuses a size that is not a bucket, and leaves nothing on disk or in the database", async () => {
@@ -122,14 +115,6 @@ describe("uploading to an encrypted conversation", () => {
     await upload(bucket(3));
     await upload(bucket(1));
     expect((await storageUsed("alice", null)).user).toBe(encryptedFileSize(3) + encryptedFileSize(1));
-  });
-
-  it("keeps the legacy path for a conversation with no group: the name is kept, the type is read, an odd size is fine", async () => {
-    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82]);
-    const res = await upload(png, "legacy", "name=photo.png");
-    expect(res.status).toBe(201);
-    expect((await res.json()).attachment).toMatchObject({ name: "photo.png", type: "image/png", size: png.length });
-    expect(db.attachments[0]).toMatchObject({ e2ee: false });
   });
 
   it("is for a participant only", async () => {
@@ -171,7 +156,7 @@ describe("reading and removing an encrypted file", () => {
     const { id } = await stored();
     session.userId = "bob";
     expect((await sent(id)).status).toBe(404);
-    db.addAttachment({ id: crypto.randomUUID(), fileName: "a.png", contentType: "image/png", size: 5, uploaderId: "alice", conversationId: "legacy" });
+    db.addAttachment({ id: crypto.randomUUID(), size: 5, uploaderId: "alice", conversationId: "legacy", e2ee: false });
     session.userId = "alice";
     expect((await sent(db.attachments[1].id)).status).toBe(404);
     expect((await sent("not-an-id")).status).toBe(404);

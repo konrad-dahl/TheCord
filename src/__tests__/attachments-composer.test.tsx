@@ -10,7 +10,6 @@ import { MAX_FILE_BYTES, type AttachmentWire } from "@/lib/attachments";
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 interface FakeUpload {
-  url: string;
   file: File;
   progress: (fraction: number) => void;
   resolve: (attachment: AttachmentWire) => void;
@@ -19,37 +18,23 @@ interface FakeUpload {
 }
 const uploads = vi.hoisted(() => ({ list: [] as unknown[] }));
 
-vi.mock("@/lib/upload-client", () => {
-  class UploadAborted extends Error {
-    constructor() {
-      super("Upload aborted");
-      this.name = "UploadAborted";
-    }
-  }
-  return {
-    UploadAborted,
-    uploadFile: (url: string, file: File, progress: (fraction: number) => void) => {
-      const entry = { url, file, progress, aborted: false } as Record<string, unknown>;
-      const promise = new Promise<AttachmentWire>((resolve, reject) => {
-        entry.resolve = resolve;
-        entry.reject = reject;
-      });
-      uploads.list.push(entry);
-      return {
-        promise,
-        abort: () => {
-          entry.aborted = true;
-          (entry.reject as (error: Error) => void)(new UploadAborted());
-        },
-      };
-    },
-  };
-});
-
 import MessageInput from "@/components/chat/MessageInput";
+import { UploadAborted, type Upload } from "@/components/chat/useAttachments";
 
 const sent = () => uploads.list as FakeUpload[];
-const PATH = "/api/servers/s1/channels/c1/attachments";
+/** What the page hands the composer to seal and upload one file. */
+function upload(file: File, progress: (fraction: number) => void): Upload {
+  const entry = { file, progress, aborted: false } as FakeUpload;
+  const promise = new Promise<AttachmentWire>((resolve, reject) => Object.assign(entry, { resolve, reject }));
+  uploads.list.push(entry);
+  return {
+    promise,
+    abort: () => {
+      entry.aborted = true;
+      entry.reject(new UploadAborted());
+    },
+  };
+}
 
 let container: HTMLDivElement;
 let root: Root;
@@ -62,7 +47,7 @@ async function mount(lang: "en" | "sv" = "en") {
     root.render(
       <I18nProvider lang={lang}>
         <DebugProvider>
-          <MessageInput userRole="GUEST" isRestricted={false} onSendMessage={send} attachmentsPath={PATH} members={[]} />
+          <MessageInput userRole="GUEST" isRestricted={false} onSendMessage={send} upload={upload} members={[]} />
         </DebugProvider>
       </I18nProvider>,
     ),
@@ -141,7 +126,6 @@ describe("picking files", () => {
     expect(chips()).toHaveLength(2);
     // Only the first is on its way
     expect(sent()).toHaveLength(1);
-    expect(sent()[0].url).toBe(PATH);
     expect(sent()[0].file.name).toBe("a.png");
     expect(chips()[0].classList.contains("is-uploading")).toBe(true);
     expect(chips()[1].classList.contains("is-queued")).toBe(true);

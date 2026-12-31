@@ -12,6 +12,7 @@ import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 import type { ReplyQuote } from "@/lib/reply";
 import type { ReactionGroup } from "@/lib/reactions";
+import { fakeSealed } from "./fake-sealed";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -43,6 +44,9 @@ function message(id: string, minute: number, overrides: Partial<ClientMessage> =
 }
 
 const group = (emoji: string, ...users: { id: string; name: string }[]): ReactionGroup => ({ emoji, count: users.length, users });
+
+/** The person's device: it holds the messages, and signs and sends what they do. Nothing here asks a server. */
+let device: ReturnType<typeof fakeSealed>["sealed"]["channels"];
 
 interface HarnessProps {
   initial: ClientMessage[];
@@ -76,17 +80,15 @@ function Harness({ initial, hasMore = false, canPost = true, replyingToId = null
       onReply={onReply}
       replyingToId={replyingToId}
       onCancelReply={onCancelReply}
+      sealed={device}
     />
   );
 }
 
 let container: HTMLDivElement;
 let root: Root;
-let fetchMock: ReturnType<typeof vi.fn>;
 let alertMock: ReturnType<typeof vi.fn>;
 
-const ok = (data: unknown = {}) => ({ ok: true, status: 200, json: async () => data });
-const refused = (error: string, status = 403) => ({ ok: false, status, json: async () => ({ error }) });
 
 async function render(lang: Lang, ui: React.ReactNode) {
   await act(async () =>
@@ -110,8 +112,8 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  fetchMock = vi.fn(async () => ok());
-  vi.stubGlobal("fetch", fetchMock);
+  device = fakeSealed().sealed.channels;
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 204, json: async () => ({}) })));
   alertMock = vi.fn();
   vi.stubGlobal("alert", alertMock);
   // jsdom draws nothing, so the list's scrolling is recorded
@@ -156,7 +158,7 @@ describe("the quote above a reply", () => {
       await click(item("reply").querySelector(".message-quote"));
       expect(HTMLElement.prototype.scrollTo).toHaveBeenCalled();
       expect(item("orig").classList.contains("is-flash")).toBe(true);
-      expect(fetchMock).not.toHaveBeenCalled();
+      expect(device.older).not.toHaveBeenCalled();
       await act(async () => void vi.advanceTimersByTime(2000));
       expect(item("orig").classList.contains("is-flash")).toBe(false);
     } finally {
@@ -170,10 +172,7 @@ describe("the quote above a reply", () => {
     const target = message("far", 0, { content: "A long time ago", sentAt: new Date(Date.UTC(2026, 11, 14, 6, 0, 0)).toISOString() });
     const firstPage = older(100, 50); // does not hold the original, and is full: more exist
     const secondPage = [target, ...older(0, 10)]; // holds it, and is short: the channel ends here
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url.includes("before=old-100")) return ok({ messages: secondPage });
-      return ok({ messages: firstPage });
-    });
+    device.older.mockImplementation(async (_channelId, beforeId) => (beforeId === "old-100" ? secondPage : firstPage));
     const farReply = message("far-reply", 5, { replyToId: "far", replyTo: { id: "far", excerpt: "A long time ago", author: alice } });
     await render("en", <Harness initial={[farReply]} hasMore />);
 
@@ -182,23 +181,20 @@ describe("the quote above a reply", () => {
     await flush();
     await flush();
 
-    const urls = fetchMock.mock.calls.map((call) => call[0] as string);
-    expect(urls).toHaveLength(2);
-    expect(urls[0]).toContain("before=far-reply");
-    expect(urls[1]).toContain("before=old-100");
+    expect(device.older.mock.calls).toEqual([["c1", "far-reply"], ["c1", "old-100"]]);
     expect(item("far")).not.toBeNull();
     expect(item("far").classList.contains("is-flash")).toBe(true);
     expect(HTMLElement.prototype.scrollTo).toHaveBeenCalled();
   });
 
   it("says so when the original cannot be found after the last page", async () => {
-    fetchMock.mockImplementation(async () => ok({ messages: [message("other", 0)] }));
+    device.older.mockResolvedValue([message("other", 0)]);
     const lost = message("lost-reply", 5, { replyToId: "nowhere", replyTo: { id: "nowhere", excerpt: "x", author: alice } });
     await render("en", <Harness initial={[lost]} hasMore />);
     await click(item("lost-reply").querySelector(".message-quote"));
     await flush();
     expect(container.textContent).toContain("The original message could not be found");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(device.older).toHaveBeenCalledTimes(1);
   });
 
   it("reads Original message deleted for a reply whose original is gone, and offers nothing to click", async () => {
@@ -331,12 +327,10 @@ describe("sending a reply through the chat", () => {
         members={members}
         typingNames={[]}
         onAtBottomChange={() => {}}
+        sealed={device}
       />
     );
   }
-
-  // Typing also tells the server (a POST to .../typing); the message is the call to .../messages
-  const sentMessage = () => fetchMock.mock.calls.find(([url]) => String(url).endsWith("/messages"))!;
 
   const typeAndSend = async (text: string) => {
     const field = container.querySelector("textarea")!;
@@ -349,20 +343,20 @@ describe("sending a reply through the chat", () => {
     await flush();
   };
 
-  it("sends replyToId with the message, shows the quote at once, and clears the bar", async () => {
+  /** The device answers a message as it now holds it. */
+  const stores = () =>
+    device.send.mockImplementation(async (_channelId, sent) => message("m-new", 2, { member: asMember(bob), content: sent.content, replyToId: sent.replyTo?.id ?? null, replyTo: sent.replyTo }));
+
+  it("hands the device the quote with the message, shows it at once, and clears the bar", async () => {
     await render("en", <Chat />);
     await focus(item("t"));
     await click(button("Reply"));
     expect(container.querySelector(".reply-bar")).not.toBeNull();
 
-    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
-      const sent = JSON.parse(init.body as string);
-      return ok({ ...message("m-new", 2, { member: asMember(bob), content: sent.content, clientId: sent.clientId }), replyToId: sent.replyToId, replyTo: { id: "t", excerpt: "Shall we?", author: alice } });
-    });
+    stores();
     await typeAndSend("Yes");
 
-    const [, init] = sentMessage();
-    expect(JSON.parse(init.body)).toMatchObject({ content: "Yes", replyToId: "t" });
+    expect(device.send).toHaveBeenCalledExactlyOnceWith("c1", { content: "Yes", replyTo: expect.objectContaining({ id: "t", author: alice }), attachments: [] });
     expect(container.querySelector(".reply-bar")).toBeNull();
     expect(container.querySelectorAll(".message-quote")).toHaveLength(1);
   });
@@ -373,12 +367,9 @@ describe("sending a reply through the chat", () => {
     await click(button("Reply"));
     await press(container.querySelector("textarea")!, "Escape");
     expect(container.querySelector(".reply-bar")).toBeNull();
-    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
-      const sent = JSON.parse(init.body as string);
-      return ok(message("m-plain", 2, { member: asMember(bob), content: sent.content, clientId: sent.clientId }));
-    });
+    stores();
     await typeAndSend("Just talking");
-    expect(JSON.parse(sentMessage()[1].body)).not.toHaveProperty("replyToId");
+    expect(device.send.mock.calls[0][1]).toEqual({ content: "Just talking", replyTo: null, attachments: [] });
   });
 });
 
@@ -432,29 +423,24 @@ describe("reaction chips", () => {
     expect(tip).not.toContain("Person 14");
   });
 
-  it("adds the viewer's reaction on click: the count goes up at once and the server is asked", async () => {
+  it("adds the viewer's reaction on click: the count goes up at once and the device sends it", async () => {
     await render("en", <Harness initial={[reacted]} />);
     await click(item("r").querySelectorAll(".reaction-chip")[1]);
     const chip = item("r").querySelectorAll(".reaction-chip")[1];
     expect(chip.getAttribute("aria-pressed")).toBe("true");
     expect(chip.querySelector(".reaction-count")!.textContent).toBe("2");
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/servers/s1/channels/c1/messages/r/reactions");
-    expect(init.method).toBe("POST");
-    expect(JSON.parse(init.body)).toEqual({ emoji: "🎉" });
+    expect(device.react).toHaveBeenCalledExactlyOnceWith("c1", "r", "🎉", true);
   });
 
   it("takes the viewer's reaction back on click, and the chip goes when nobody is left", async () => {
     await render("en", <Harness initial={[message("solo", 1, { reactions: [group("👍", bob)] })]} />);
     await click(item("solo").querySelector(".reaction-chip"));
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe(`/api/servers/s1/channels/c1/messages/solo/reactions/${encodeURIComponent("👍")}`);
-    expect(init.method).toBe("DELETE");
+    expect(device.react).toHaveBeenCalledExactlyOnceWith("c1", "solo", "👍", false);
     expect(item("solo").querySelector(".reaction-chip")).toBeNull();
   });
 
-  it("puts the chip back and tells the person when the server refuses", async () => {
-    fetchMock.mockResolvedValue(refused("You do not have permission to post in this server"));
+  it("puts the chip back and tells the person when it could not be sent", async () => {
+    device.react.mockRejectedValue(new Error("You do not have permission to post in this server"));
     await render("en", <Harness initial={[reacted]} />);
     await click(item("r").querySelectorAll(".reaction-chip")[1]);
     await flush();
@@ -464,12 +450,12 @@ describe("reaction chips", () => {
     expect(alertMock).toHaveBeenCalledWith("You do not have permission to post in this server");
   });
 
-  it("tells the person in Swedish when the server refuses", async () => {
-    fetchMock.mockResolvedValue(refused("A reaction must be a single emoji", 400));
+  it("tells the person in Swedish when it could not be sent", async () => {
+    device.react.mockRejectedValue(new Error("Failed to add reaction"));
     await render("sv", <Harness initial={[reacted]} />);
     await click(item("r").querySelectorAll(".reaction-chip")[1]);
     await flush();
-    expect(alertMock).toHaveBeenCalledWith("En reaktion måste vara en enda emoji");
+    expect(alertMock).toHaveBeenCalledWith("Reaktionen kunde inte läggas till");
   });
 
   it("lets a guest who may not post see the chips and take back their own, but not add another", async () => {
@@ -478,10 +464,10 @@ describe("reaction chips", () => {
     expect(mine.getAttribute("aria-disabled")).toBeNull();
     expect(others.getAttribute("aria-disabled")).toBe("true");
     await click(others);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(device.react).not.toHaveBeenCalled();
     expect(others.querySelector(".reaction-count")!.textContent).toBe("1");
     await click(mine);
-    expect(fetchMock.mock.calls[0][1].method).toBe("DELETE");
+    expect(device.react).toHaveBeenCalledExactlyOnceWith("c1", "r", "👍", false);
   });
 
   it("draws reactions in Swedish with reaktioner", async () => {
@@ -519,7 +505,7 @@ describe("the emoji picker", () => {
     expect(document.activeElement).toBe(search());
     expect(container.querySelector(".emoji-picker-heading")!.textContent).toBe("Common");
     expect(items().slice(0, 3)).toEqual(["👍", "❤️", "😂"]);
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("searches offline in English and in Swedish, and says when nothing matches", async () => {
@@ -533,7 +519,7 @@ describe("the emoji picker", () => {
     await typeSearch("zzzzqq");
     expect(items()).toEqual([]);
     expect(container.querySelector(".emoji-picker-none")!.textContent).toBe("No emoji found");
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("reacts with the emoji picked, closes, and returns the focus to the button", async () => {
@@ -541,9 +527,7 @@ describe("the emoji picker", () => {
     await open();
     await click([...container.querySelectorAll<HTMLButtonElement>(".emoji-picker-item")].find((b) => b.textContent === "🎉")!);
     expect(picker()).toBeNull();
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/servers/s1/channels/c1/messages/p/reactions");
-    expect(JSON.parse(init.body)).toEqual({ emoji: "🎉" });
+    expect(device.react).toHaveBeenCalledExactlyOnceWith("c1", "p", "🎉", true);
     expect(item("p").querySelector(".reaction-chip .reaction-emoji")!.textContent).toBe("🎉");
   });
 

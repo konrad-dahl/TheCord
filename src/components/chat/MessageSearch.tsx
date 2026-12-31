@@ -3,8 +3,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import Icon from "@/components/Icon";
 import { useI18n } from "@/i18n/I18nProvider";
-import { ReadableRefusedError } from "@/lib/encrypted-only";
-import type { PublicMessage, PublicUser } from "@/lib/public-user";
+import type { PublicUser } from "@/lib/public-user";
+import type { ClientMessage } from "./ChatContainer";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
 import { MIN_QUERY_LENGTH, type SnippetPart } from "@/lib/search";
 import { messageAuthor } from "@/lib/message-author";
@@ -25,35 +25,21 @@ export interface SearchState {
 
 export const emptySearch: SearchState = { q: "", from: "", channel: "", after: "", before: "", open: false };
 
-/** One hit as GET /api/servers/[id]/search answers it. */
+/** One hit: a message the device has opened, its channel and the piece of its text around the match. */
 export interface SearchHit {
-  message: Omit<PublicMessage, "sentAt" | "createdAt"> & { sentAt: string; createdAt: string };
+  message: ClientMessage;
   channel: { id: string; name: string };
   snippet: SnippetPart[];
 }
 
-/** Whether the typed query is long enough for the server to search. */
+/** Whether the typed query is long enough to search for. */
 export const isSearchable = (state: SearchState) => state.q.trim().length >= MIN_QUERY_LENGTH;
 
 /** How long typing has to pause before a search is sent. A pause in typing, never a timer that checks anything. */
 const TYPING_PAUSE_MS = 180;
 
-/** The start of a day in the viewer's own zone, as the instant the server compares against. */
-function startOfDay(date: string, plusDays = 0): string {
-  const [y, m, d] = date.split("-").map(Number);
-  return new Date(y, m - 1, d + plusDays).toISOString();
-}
-
-/** The request for one page of hits. `to` is inclusive for the person, so the server's `before` is the start of the next day. */
-function searchUrl(serverId: string, state: SearchState, cursor: string | null): string {
-  const params = new URLSearchParams({ q: state.q.trim() });
-  if (state.from) params.set("from", state.from);
-  if (state.channel) params.set("channel", state.channel);
-  if (state.after) params.set("after", startOfDay(state.after));
-  if (state.before) params.set("before", startOfDay(state.before, 1));
-  if (cursor) params.set("cursor", cursor);
-  return `/api/servers/${serverId}/search?${params}`;
-}
+/** What tells one search from another: the query and the filters. */
+const searchKey = (state: SearchState) => JSON.stringify([state.q.trim(), state.from, state.channel, state.after, state.before]);
 
 interface BoxProps {
   value: string;
@@ -130,7 +116,6 @@ export function SearchBox({ value, open, panelId, inputRef, onChange, onClose, o
 
 interface PanelProps {
   id: string;
-  serverId: string;
   state: SearchState;
   members: PublicUser[];
   channels: RealtimeChannel[];
@@ -138,9 +123,9 @@ interface PanelProps {
   onChange: (next: Partial<SearchState>) => void;
   onClose: () => void;
   onPick: (hit: SearchHit) => void;
-  /** Where the hits come from when it is not the server's search route: an encrypted server searches the messages the device has opened. */
-  source?: (state: SearchState, cursor: string | null) => Promise<{ results: SearchHit[]; nextCursor: string | null }>;
-  /** A line under the status that says where the search runs (shown with `source`). */
+  /** Where the hits come from: the messages the person's device has opened. */
+  source: (state: SearchState, cursor: string | null) => Promise<{ results: SearchHit[]; nextCursor: string | null }>;
+  /** A line under the status that says where the search runs. */
   note?: string;
   /**
    * The ids of the channels whose name matches the query, found on the device from the names it opened (an encrypted server's channel
@@ -161,11 +146,11 @@ interface Answer {
 }
 
 /**
- * The results, over the chat. Each change of the query or a filter sends one request (after a short pause in typing)
+ * The results, over the chat. Each change of the query or a filter asks the device once (after a short pause in typing)
  * and drops the one before it; the answer is shown when it belongs to what is typed now, so a late answer for an
  * earlier query never replaces a newer one. 25 hits come at a time, with "Show more" for the next page.
  */
-export function SearchPanel({ id, serverId, state, members, channels, inputRef, onChange, onClose, onPick, source, note, nameSource, onPickChannel }: PanelProps) {
+export function SearchPanel({ id, state, members, channels, inputRef, onChange, onClose, onPick, source, note, nameSource, onPickChannel }: PanelProps) {
   const { t } = useI18n();
   const { blocked } = useBlocks();
   const listRef = useRef<HTMLUListElement>(null);
@@ -174,39 +159,29 @@ export function SearchPanel({ id, serverId, state, members, channels, inputRef, 
   const [attempt, setAttempt] = useState(0);
 
   const searchable = isSearchable(state);
-  const key = searchable ? `${attempt}|${searchUrl(serverId, state, null)}` : null;
+  const key = searchable ? `${attempt}|${searchKey(state)}` : null;
 
   useEffect(() => {
     if (!key) return;
-    const controller = new AbortController();
+    let live = true;
     const timer = setTimeout(async () => {
       try {
-        let data: { results?: SearchHit[]; nextCursor?: string | null };
-        if (source) {
-          data = await source(state, null);
-        } else if (process.env.THECORD_ENCRYPTED_ONLY === "1") {
-          throw new ReadableRefusedError();
-        } else {
-          const res = await fetch(searchUrl(serverId, state, null), { credentials: "include", signal: controller.signal });
-          if (!res.ok) throw new Error(String(res.status));
-          data = await res.json();
-        }
+        const data = await source(state, null);
         // The names of the channels are a second search over what the device opened; it never fails the message search
         const named = nameSource ? await nameSource(state.q.trim()).catch(() => []) : [];
-        if (controller.signal.aborted) return;
-        setAnswer({ key, hits: data.results ?? [], next: data.nextCursor ?? null, failed: false, named });
-      } catch (error) {
-        if ((error as Error).name === "AbortError") return;
-        setAnswer({ key, hits: [], next: null, failed: true, named: [] });
+        if (!live) return;
+        setAnswer({ key, hits: data.results, next: data.nextCursor, failed: false, named });
+      } catch {
+        if (live) setAnswer({ key, hits: [], next: null, failed: true, named: [] });
       }
     }, TYPING_PAUSE_MS);
     return () => {
       clearTimeout(timer);
-      controller.abort();
+      live = false;
     };
     // The request is made from the same fields the key is made from
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, serverId]);
+  }, [key]);
 
   const current = answer && answer.key === key ? answer : null;
   // The channels whose name matched, drawn with the names the page holds (the opened ones)
@@ -217,22 +192,13 @@ export function SearchPanel({ id, serverId, state, members, channels, inputRef, 
     if (!current?.next || loadingMore) return;
     setLoadingMore(true);
     try {
-      let data: { results?: SearchHit[]; nextCursor?: string | null };
-      if (source) {
-        data = await source(state, current.next);
-      } else if (process.env.THECORD_ENCRYPTED_ONLY === "1") {
-        throw new ReadableRefusedError();
-      } else {
-        const res = await fetch(searchUrl(serverId, state, current.next), { credentials: "include" });
-        if (!res.ok) throw new Error(String(res.status));
-        data = await res.json();
-      }
+      const data = await source(state, current.next);
       setAnswer((prev) =>
         prev && prev.key === current.key
           ? {
               ...prev,
-              hits: [...prev.hits, ...(data.results ?? []).filter((h) => !prev.hits.some((p) => p.message.id === h.message.id))],
-              next: data.nextCursor ?? null,
+              hits: [...prev.hits, ...data.results.filter((h) => !prev.hits.some((p) => p.message.id === h.message.id))],
+              next: data.nextCursor,
             }
           : prev,
       );
@@ -355,7 +321,7 @@ export function SearchPanel({ id, serverId, state, members, channels, inputRef, 
             </ul>
           </>
         )}
-        {source && note && (
+        {note && (
           <p className="search-hint" data-search-note>
             {note}
           </p>
@@ -380,10 +346,9 @@ export function SearchPanel({ id, serverId, state, members, channels, inputRef, 
         {current && current.hits.length > 0 && (
           <ul ref={listRef} className="search-hit-list">
             {current.hits.map((hit) => {
-              // A hit by a person the viewer has blocked says so instead of showing the text it matched; the server marked it
-              // when it answered, and a block made since is in the viewer's own list
+              // A hit by a person the viewer has blocked says so instead of showing the text it matched
               const author = messageAuthor(hit.message);
-              const hidden = hit.message.authorBlocked === true || (author !== null && blocked.has(author.id));
+              const hidden = author !== null && blocked.has(author.id);
               return (
                 <li key={hit.message.id}>
                   <button type="button" className="search-hit" data-search-hit onClick={() => onPick(hit)}>

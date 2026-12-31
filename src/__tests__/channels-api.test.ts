@@ -1,7 +1,6 @@
 // @vitest-environment node
 // The channels routes and what every channel changes in the routes around them: who may do what, what a bad request
-// gets, that messages and their cursor stay inside one channel, that a new server starts with general, and that the
-// data export names each message's channel.
+// gets, and that a new server starts with general.
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemberRole } from "@prisma/client";
@@ -29,10 +28,8 @@ vi.mock("@/lib/prisma", async () => ({
   prisma: {
     ...(await import("./fake-account-records")).createAccountRecords().models,
     channel: { findMany: vi.fn(), findFirst: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn(), delete: vi.fn() },
-    message: { findMany: vi.fn(), findFirst: vi.fn() },
     server: { create: vi.fn(), count: vi.fn(), findUnique: vi.fn(async () => ({ e2eeEnabledAt: null })) },
     user: { findUnique: vi.fn() },
-    directMessage: { findMany: vi.fn(async () => []) },
     attachment: { findMany: vi.fn(async () => []) },
     ban: { findMany: vi.fn(async () => []) },
     userBlock: { findMany: vi.fn(async () => []) },
@@ -49,9 +46,7 @@ import { getAuthenticatedUser } from "@/lib/auth";
 import { canCreateChannel, canRenameChannel, canReorderChannels, getServerMember, isServerOwner } from "@/lib/rbac";
 import { GET as LIST, POST as CREATE } from "@/app/api/servers/[id]/channels/route";
 import { PATCH, DELETE } from "@/app/api/servers/[id]/channels/[channelId]/route";
-import { GET as MESSAGES } from "@/app/api/servers/[id]/channels/[channelId]/messages/route";
 import { POST as CREATE_SERVER } from "@/app/api/servers/route";
-import { GET as EXPORT } from "@/app/api/user/export/route";
 
 const at = new Date("2026-12-14T09:00:00Z");
 const channelRow = (id: string, name: string, position: number) => ({ id, name, position, serverId: "s1", createdAt: at });
@@ -246,55 +241,6 @@ describe("DELETE /api/servers/[id]/channels/[channelId]", () => {
   });
 });
 
-describe("GET /api/servers/[id]/channels/[channelId]/messages", () => {
-  beforeEach(() => {
-    vi.mocked(getServerMember).mockResolvedValue({ id: "m1", role: MemberRole.GUEST } as never);
-    vi.mocked(prisma.channel.findFirst).mockResolvedValue({ id: "c1" } as never);
-    vi.mocked(prisma.message.findMany).mockResolvedValue([] as never);
-  });
-
-  it("answers 404 for a channel the server does not have, and reads no messages", async () => {
-    vi.mocked(prisma.channel.findFirst).mockResolvedValue(null);
-    const res = await MESSAGES(request("GET"), ctx({ id: "s1", channelId: "c-elsewhere" }));
-    expect(res.status).toBe(404);
-    expect(prisma.message.findMany).not.toHaveBeenCalled();
-    expect(vi.mocked(prisma.channel.findFirst).mock.calls[0][0]!.where).toEqual({ id: "c-elsewhere", serverId: "s1" });
-  });
-
-  it("is for members", async () => {
-    vi.mocked(getServerMember).mockResolvedValue(null);
-    expect((await MESSAGES(request("GET"), ctx({ id: "s1", channelId: "c1" }))).status).toBe(403);
-  });
-
-  it("reads the messages of the one channel", async () => {
-    await MESSAGES(request("GET"), ctx({ id: "s1", channelId: "c1" }));
-    expect(vi.mocked(prisma.message.findMany).mock.calls[0][0]!.where).toEqual({ channelId: "c1" });
-  });
-
-  it("looks for the cursor inside the channel, so a message of another channel is no cursor", async () => {
-    vi.mocked(prisma.message.findFirst).mockResolvedValue(null);
-    await MESSAGES(request("GET", undefined, "http://localhost/api?before=m-other"), ctx({ id: "s1", channelId: "c1" }));
-    expect(vi.mocked(prisma.message.findFirst).mock.calls[0][0]!.where).toEqual({ id: "m-other", channelId: "c1" });
-    expect(vi.mocked(prisma.message.findMany).mock.calls[0][0]!.where).toEqual({ channelId: "c1" });
-  });
-
-  it("pages older messages of the channel from the cursor by time, sequence and id", async () => {
-    const sentAt = new Date("2026-12-14T10:00:00Z");
-    vi.mocked(prisma.message.findFirst).mockResolvedValue({ id: "m5", sentAt, sequence: 5 } as never);
-    await MESSAGES(request("GET", undefined, "http://localhost/api?before=m5&limit=50"), ctx({ id: "s1", channelId: "c1" }));
-    const query = vi.mocked(prisma.message.findMany).mock.calls[0][0]!;
-    expect(query.where).toEqual({
-      channelId: "c1",
-      OR: [
-        { sentAt: { lt: sentAt } },
-        { sentAt, sequence: { lt: 5 } },
-        { sentAt, sequence: 5, id: { lt: "m5" } },
-      ],
-    });
-    expect(query.take).toBe(50);
-  });
-});
-
 describe("POST /api/servers", () => {
   it("creates the server with its general channel in the one write, so a server never exists without a channel", async () => {
     vi.mocked(prisma.server.create).mockResolvedValue({
@@ -315,48 +261,5 @@ describe("POST /api/servers", () => {
     expect(prisma.server.create).toHaveBeenCalledTimes(1);
     expect(vi.mocked(prisma.server.create).mock.calls[0][0].data.channels).toEqual({ create: { name: "general", position: 0 } });
     expect(body.channels).toEqual([expect.objectContaining({ name: "general", position: 0 })]);
-  });
-});
-
-describe("GET /api/user/export", () => {
-  it("names the channel of every message", async () => {
-    // The messages are found by their author, not through the membership
-    const server = { name: "Crew" };
-    vi.mocked(prisma.message.findMany).mockResolvedValue([
-      { id: "msg-1", content: "Hej", sentAt: at, serverId: "s1", server, channelId: "c1", channel: { name: "general", isPrivate: false } },
-      { id: "msg-2", content: "Gear?", sentAt: at, serverId: "s1", server, channelId: "c2", channel: { name: "gear", isPrivate: false } },
-    ] as never);
-    vi.mocked(prisma.user.findUnique).mockResolvedValue({
-      id: "u-me",
-      email: "me@example.test",
-      name: "Me",
-      createdAt: at,
-      servers: [],
-      mentions: [],
-      reactions: [],
-      memberships: [
-        {
-          id: "m1",
-          role: MemberRole.GUEST,
-          createdAt: at,
-          reads: [],
-          server: { id: "s1", name: "Crew", createdAt: at },
-        },
-      ],
-    } as never);
-
-    const res = await EXPORT(request("GET"));
-    const body = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(body.messages.map((m: { channelName: string; content: string }) => [m.channelName, m.content])).toEqual([
-      ["general", "Hej"],
-      ["gear", "Gear?"],
-    ]);
-    // The channel's name is read with each message, and the messages are the ones the person is the author of
-    expect(vi.mocked(prisma.message.findMany).mock.calls[0][0]).toMatchObject({
-      where: { authorUserId: "u-me" },
-      select: expect.objectContaining({ channel: { select: { name: true, nameSealed: true, isPrivate: true } } }),
-    });
   });
 });

@@ -1,6 +1,6 @@
 // The moderation actions in the browser: the member list (who is offered Time out, Ban and Remove, the form with its reason,
-// what is sent, how a time-out ends by itself), the removal of someone else's message with a reason, and the composer of a
-// member who is timed out, in both languages.
+// what is sent, how a time-out ends by itself), who may remove a message and the question before it, and the composer of a member who
+// is timed out, in both languages.
 import { useState } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -13,6 +13,7 @@ import { PresenceProvider } from "@/components/chat/PresenceContext";
 import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
+import { fakeSealed } from "./fake-sealed";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -370,7 +371,13 @@ const messages: ClientMessage[] = [
   message("from-nobody", null, 4),
 ];
 
-function Harness({ viewer, role, canPin }: { viewer: { id: string; name: string }; role: Role; canPin?: boolean }) {
+/** The person's device, which signs a removal and sends it to the group. */
+let device: ReturnType<typeof fakeSealed>["sealed"]["channels"];
+beforeEach(() => {
+  device = fakeSealed().sealed.channels;
+});
+
+function Harness({ viewer, role }: { viewer: { id: string; name: string }; role: Role }) {
   const [list, setList] = useState(messages);
   const [more, setMore] = useState(false);
   return (
@@ -390,7 +397,7 @@ function Harness({ viewer, role, canPin }: { viewer: { id: string; name: string 
       names={new Map()}
       onAtBottomChange={() => {}}
       canPost
-      canPin={canPin}
+      sealed={device}
       onReply={() => {}}
       replyingToId={null}
       onCancelReply={() => {}}
@@ -427,36 +434,32 @@ describe("who is offered the removal of a message (the ladder)", () => {
   });
 });
 
-describe("a refused pin", () => {
-  const pinButton = (id: string) => item(id)!.querySelector<HTMLButtonElement>("button[aria-label='Pin message']")!;
-  const limit = { ok: false, status: 409, json: async () => ({ error: "pin_limit", limit: 50 }) };
-  const pressPin = async (id: string) => {
-    await hover(id);
-    await click(pinButton(id));
-    await flush();
-  };
+describe("a link that could not be copied", () => {
+  const failed = dictionary.en.pins.copyFailed;
+  const linkButton = (id: string) => item(id)!.querySelector<HTMLButtonElement>(`button[aria-label="${dictionary.en.pins.copyLink}"]`)!;
   // React makes its mouseleave out of mouseout
   const leave = (id: string) => act(async () => void item(id)!.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body })));
+  beforeEach(() => vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: vi.fn(async () => Promise.reject(new Error("no permission"))) } }));
 
-  it("says why under the buttons of the message that was pressed, not at the top of the list", async () => {
-    fetchMock.mockResolvedValue(limit);
-    await render("en", <Harness viewer={carla} role="MODERATOR" canPin />);
-    await pressPin("from-bob");
+  it("says so under the buttons of the message that was pressed, not at the top of the list", async () => {
+    await render("en", <Harness viewer={carla} role="MODERATOR" />);
+    await hover("from-bob");
+    await click(linkButton("from-bob"));
+    await flush();
 
     const alerts = [...container.querySelectorAll("[role=alert]")];
-    expect(alerts.map((a) => a.textContent)).toEqual([dictionary.en.pins.limitReached(50)]);
+    expect(alerts.map((a) => a.textContent)).toEqual([failed]);
     expect(alerts[0].closest(".message-actions")).not.toBeNull();
     expect(alerts[0].closest("[data-message-id]")).toBe(item("from-bob"));
   });
 
   it("stays while the pointer is elsewhere and goes after a few seconds, the buttons with it", async () => {
     vi.useFakeTimers();
-    fetchMock.mockResolvedValue(refused("Forbidden: Only the owner and moderators pin messages"));
-    await render("en", <Harness viewer={carla} role="MODERATOR" canPin />);
+    await render("en", <Harness viewer={carla} role="MODERATOR" />);
     await hover("from-bob");
-    await click(pinButton("from-bob"));
+    await click(linkButton("from-bob"));
     await leave("from-bob");
-    expect(item("from-bob")!.querySelector("[role=alert]")!.textContent).toBe("Forbidden: Only the owner and moderators pin messages");
+    expect(item("from-bob")!.querySelector("[role=alert]")!.textContent).toBe(failed);
 
     await act(async () => void vi.advanceTimersByTime(4000));
     expect(container.querySelector("[role=alert]")).toBeNull();
@@ -468,81 +471,51 @@ describe("a refused pin", () => {
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       return { top: 0, bottom: this.classList.contains("message-refusal") ? 640 : 600 } as DOMRect;
     });
-    fetchMock.mockResolvedValue(limit);
-    await render("en", <Harness viewer={carla} role="MODERATOR" canPin />);
-    await pressPin("from-bob");
+    await render("en", <Harness viewer={carla} role="MODERATOR" />);
+    await hover("from-bob");
+    await click(linkButton("from-bob"));
+    await flush();
     expect(container.querySelector(".message-refusal")!.classList.contains("is-above")).toBe(true);
     vi.restoreAllMocks();
   });
 });
 
 describe("removing a message", () => {
-  const reasonField = () => container.querySelector<HTMLInputElement>(".message-remove-form input")!;
+  const confirmBar = (id: string) => item(id)!.querySelector(".message-confirm");
+  const confirmButton = (id: string, lang: "en" | "sv" = "en") => [...confirmBar(id)!.querySelectorAll("button")].find((b) => b.textContent === dictionary[lang].chat.delete)!;
 
-  it("asks a moderator for a reason before it removes someone else's message, and sends it", async () => {
-    await render("en", <Harness viewer={carla} role="MODERATOR" />);
+  it.each([["a moderator another person's", carla, "MODERATOR"], ["the author their own", bob, "GUEST"]] as const)("asks %s first, inline, and then has the device remove it", async (_who, viewer, role) => {
+    await render("en", <Harness viewer={viewer} role={role} />);
     await hover("from-bob");
     await click(deleteButton("from-bob"));
+    // Asked inline, not with the browser's box, and nothing is sent until they confirm
     expect(globalThis.confirm).not.toHaveBeenCalled();
-    expect(container.querySelector(".message-remove-form label")!.textContent).toBe(dictionary.en.moderation.removeMessageLabel);
-
-    // Nothing to send without a reason
-    const confirmButton = buttonWithText("Remove message")!;
-    expect(confirmButton.disabled).toBe(true);
-    await type(reasonField(), "Insults");
-    expect(buttonWithText("Remove message")!.disabled).toBe(false);
-    await submit(container.querySelector<HTMLFormElement>(".message-remove-form")!);
+    expect(device.remove).not.toHaveBeenCalled();
+    expect(confirmBar("from-bob")!.textContent).toContain(dictionary.en.chat.confirmDelete);
+    await click(confirmButton("from-bob"));
     await flush();
-
-    const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/servers/s1/channels/c1/messages/from-bob");
-    expect(init.method).toBe("DELETE");
-    expect(JSON.parse(init.body)).toEqual({ reason: "Insults" });
+    expect(device.remove).toHaveBeenCalledExactlyOnceWith("c1", "from-bob");
     expect(item("from-bob")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("keeps the message and shows the answer when the server refuses", async () => {
-    fetchMock.mockResolvedValue(refused("Forbidden: You do not have permission to delete this message"));
+  it("keeps the message and shows the answer when the removal is refused", async () => {
+    device.remove.mockRejectedValue(new Error("Forbidden: You do not have permission to delete this message"));
     await render("en", <Harness viewer={carla} role="MODERATOR" />);
     await hover("from-bob");
     await click(deleteButton("from-bob"));
-    await type(reasonField(), "Insults");
-    await submit(container.querySelector<HTMLFormElement>(".message-remove-form")!);
+    await click(confirmButton("from-bob"));
     await flush();
     expect(item("from-bob")).not.toBeNull();
     expect(globalThis.alert).toHaveBeenCalledWith("Forbidden: You do not have permission to delete this message");
-  });
-
-  it("closes the form with Escape and sends nothing", async () => {
-    await render("en", <Harness viewer={carla} role="MODERATOR" />);
-    await hover("from-bob");
-    await click(deleteButton("from-bob"));
-    await act(async () => void reasonField().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    expect(container.querySelector(".message-remove-form")).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("asks the author only to confirm, and sends no reason", async () => {
-    await render("en", <Harness viewer={bob} role="GUEST" />);
-    await hover("from-bob");
-    await click(deleteButton("from-bob"));
-    // The author is asked inline, not with the browser's box, and nothing is sent until they confirm
-    expect(globalThis.confirm).not.toHaveBeenCalled();
-    expect(container.querySelector(".message-remove-form")).toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
-    const confirmBar = item("from-bob")!.querySelector(".message-confirm")!;
-    expect(confirmBar.textContent).toContain(dictionary.en.chat.confirmDelete);
-    await click([...confirmBar.querySelectorAll("button")].find((b) => b.textContent === dictionary.en.chat.delete)!);
-    await flush();
-    expect(fetchMock.mock.calls[0][1].body).toBeUndefined();
-    expect(item("from-bob")).toBeNull();
   });
 
   it("speaks Swedish", async () => {
     await render("sv", <Harness viewer={carla} role="MODERATOR" />);
     await hover("from-bob");
     await click(item("from-bob")!.querySelector("button[aria-label='Radera meddelande']"));
-    expect(container.querySelector(".message-remove-form label")!.textContent).toBe(dictionary.sv.moderation.removeMessageLabel);
+    expect(confirmBar("from-bob")!.textContent).toContain(dictionary.sv.chat.confirmDelete);
+    expect(confirmButton("from-bob", "sv")).toBeTruthy();
   });
 });
 
@@ -598,31 +571,5 @@ describe("the composer of a member who is timed out", () => {
     await render("en", chat(null));
     expect(container.querySelector("textarea")).not.toBeNull();
     expect(container.querySelector(".notice")).toBeNull();
-  });
-
-  it("keeps the box for an encrypted channel of a switched server and replaces it with the note only for the plaintext list", async () => {
-    await render("en", chat(null, { legacyFrozen: true }));
-    expect(container.querySelector("textarea")).toBeNull();
-    expect(container.querySelector(".notice")!.textContent).toContain(dictionary.en.encryption.frozenNote);
-    // The same switched server, written through the device: the earlier messages are read-only, what is said now is not
-    const sealed = { send: vi.fn(), edit: vi.fn(), remove: vi.fn(), react: vi.fn(), older: vi.fn(), upload: vi.fn(), openFile: vi.fn() } as unknown as React.ComponentProps<typeof ChatContainer>["sealed"];
-    await render("en", chat(null, { legacyFrozen: true, sealed }));
-    expect(container.querySelector("textarea")).not.toBeNull();
-    expect(container.textContent).not.toContain(dictionary.en.encryption.frozenNote);
-  });
-
-  it("learns of a time-out it did not know when a post is refused with its end and reason", async () => {
-    const onTimedOut = vi.fn();
-    fetchMock.mockResolvedValue(refused("timed_out"));
-    fetchMock.mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: "timed_out", until, reason: "Cool off" }) });
-    await render("en", chat(null, { onTimedOut }));
-    const box = container.querySelector<HTMLTextAreaElement>("textarea")!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, "Hello");
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await submit(container.querySelector<HTMLFormElement>("form.message-input-form")!);
-    await flush();
-    expect(onTimedOut).toHaveBeenCalledWith({ until, reason: "Cool off" });
   });
 });

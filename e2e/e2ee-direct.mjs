@@ -98,7 +98,7 @@ db.tables.conversation.rows.push({ id: CONVERSATION, userOneId: one, userTwoId: 
 const requests = [];
 const whoOf = (req) => (/(?:^|; )mock-user=bob/.test(req.headers.cookie ?? "") ? "bob" : "alice");
 const json = (res, body, status = 200) => res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(body));
-const row = (who) => ({ id: CONVERSATION, other: { ...PEOPLE[who === "alice" ? "bob" : "alice"], avatarId: null }, last: null, unread: 0, e2eeGroupId: null, legacy: false });
+const row = (who) => ({ id: CONVERSATION, other: { ...PEOPLE[who === "alice" ? "bob" : "alice"], avatarId: null }, last: null, unread: 0, e2eeGroupId: "group" });
 
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm", ".css": "text/css", ".woff2": "font/woff2" };
 const server = createHttpServer(async (req, res) => {
@@ -123,7 +123,6 @@ const server = createHttpServer(async (req, res) => {
         return;
       }
       if (url.pathname === "/api/conversations/unread") return json(res, { total: 0 });
-      if (url.pathname === `/api/conversations/${CONVERSATION}/messages`) return json(res, { messages: [] });
       if (url.pathname === "/api/conversations") return json(res, { conversations: [row(who)], unreadTotal: 0 });
       return json(res, {});
     }

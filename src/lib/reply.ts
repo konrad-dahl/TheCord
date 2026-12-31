@@ -1,6 +1,6 @@
 /**
- * The quote above a reply: who wrote the original and the start of its text. The server builds it for every message
- * that answers another, so the list shows it even when the original is far above the page that was loaded.
+ * The quote above a reply: who wrote the original and the start of its text. The sender's device puts the start in the message, so
+ * the list shows it even when the original is far above the page that was loaded.
  */
 import type { PublicUser } from "./public-user";
 
@@ -13,8 +13,6 @@ export interface ReplyQuote {
   excerpt: string;
   /** The original's author in the public shape; null when their account is gone. */
   author: PublicUser | null;
-  /** Set to true, and only then present, in a read by a person who has blocked the original's author. */
-  authorBlocked?: true;
 }
 
 /**

@@ -1,13 +1,13 @@
 // The workspace: one live connection per server that stays open when the viewer opens another channel, a chat that
-// shows only its channel's messages, a list of channels that follows the stream, and Alt + Up and Down between channels.
-import { act, Fragment, type ReactNode } from "react";
+// shows only its channel's messages as the device holds them, a list of channels that follows the stream, and Alt + Up and Down between channels.
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
-import type { RealtimeChannel, RealtimeMessage, WireEvent } from "@/lib/realtime/bus";
-import type { UnreadMap } from "@/lib/realtime/unread";
+import type { RealtimeChannel, WireEvent } from "@/lib/realtime/bus";
+import { fakeSealed, held } from "./fake-sealed";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -63,31 +63,13 @@ const channel = (id: string, name: string, position: number): RealtimeChannel =>
 });
 const channels = [channel("c1", "general", 0), channel("c2", "critique", 1), channel("c3", "assets", 2)];
 
-const message = (id: string, channelId: string, content: string, minute = 1): RealtimeMessage => ({
-  id,
-  clientId: `client-${id}`,
-  content,
-  status: "SENT",
-  sentAt: new Date(Date.UTC(2026, 11, 14, 10, minute)).toISOString(),
-  sequence: 1,
-  serverId: "s1",
-  channelId,
-  createdAt: new Date(Date.UTC(2026, 11, 14, 10, minute)).toISOString(),
-  member: null,
-});
-
-const stored: Record<string, RealtimeMessage[]> = {
-  c1: [message("m1", "c1", "hello general")],
-  c2: [message("m2", "c2", "hello critique")],
-  c3: [],
-};
-
 const me = { id: "member-me", role: "GUEST" as const, user: { id: "user-me", name: "Me" } };
 
 describe("ServerWorkspace", () => {
   let container: HTMLDivElement;
   let root: Root;
   let fetchMock: ReturnType<typeof vi.fn>;
+  let device: ReturnType<typeof fakeSealed>;
 
   const render = (channelId: string | null, extra: ReactNode = null) =>
     act(async () =>
@@ -103,7 +85,7 @@ describe("ServerWorkspace", () => {
               isRestricted={false}
               initialMembers={[me.user]}
               initialUnread={{}}
-              otherMentions={0}
+              sealed={device.sealed}
             />
             {extra}
           </DebugProvider>
@@ -111,64 +93,31 @@ describe("ServerWorkspace", () => {
       ),
     );
 
-  // The server page for another channel's address mounts a new workspace (the key stands for that), and the new one renders before the old is taken down
-  const renderAtAddress = (channelId: string, initialUnread: UnreadMap = {}) =>
-    act(async () =>
-      root.render(
-        <I18nProvider lang="en">
-          <DebugProvider>
-            <Fragment key={channelId}>
-              <ServerWorkspace
-                serverId="s1"
-                header={<h1>Crew</h1>}
-                initialChannels={channels}
-                channelId={channelId}
-                currentMember={me}
-                isRestricted={false}
-                initialMembers={[me.user]}
-                initialUnread={initialUnread}
-                otherMentions={0}
-              />
-            </Fragment>
-          </DebugProvider>
-        </I18nProvider>,
-      ),
-    );
-  /** The next fetch of a channel's messages waits until `slow.resolve` is called, and then answers with `reply`. */
-  const slowPage = (channelId: string, reply: RealtimeMessage[]) => {
-    const slow: { resolve?: (value: unknown) => void } = {};
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url.includes(`/channels/${channelId}/messages`)) {
-        await new Promise((resolve) => (slow.resolve = resolve));
-        return { ok: true, status: 200, json: async () => ({ messages: reply }) };
-      }
-      return { ok: true, status: 200, json: async () => ({ channels }) };
-    });
-    return slow;
-  };
-
   const text = () => container.querySelector("[data-testid=chat]")?.textContent ?? "";
   const names = () => [...container.querySelectorAll("a[data-channel-link]")].map((a) => a.textContent);
   const emit = (event: WireEvent) => act(async () => FakeEventSource.latest.emit(event));
   const altKey = (key: string, target: EventTarget = window) =>
     act(async () => void target.dispatchEvent(new KeyboardEvent("keydown", { key, altKey: true, bubbles: true, cancelable: true })));
 
-  /** The fetch answers: the channel list, and a channel's messages. */
+  /** The fetch answers: the channel list and the members. */
   function answer() {
     fetchMock.mockImplementation(async (url: string) => {
       if (url.endsWith("/members")) return { ok: true, status: 200, json: async () => ({ members: [{ user: me.user }] }) };
-      if (url.endsWith("/unread")) return { ok: true, status: 200, json: async () => ({ channels: {} }) };
-      const inChannel = /\/channels\/([^/]+)\/messages/.exec(url);
-      if (inChannel) return { ok: true, status: 200, json: async () => ({ messages: stored[inChannel[1]] ?? [] }) };
       return { ok: true, status: 200, json: async () => ({ channels }) };
     });
   }
+  /** Something new was written, and the device took it in. */
+  const write = (channelId: string, id: string, content: string, sequence: number) => {
+    device.messages[channelId] = [...(device.messages[channelId] ?? []), held(id, channelId, content, sequence)];
+    return act(async () => device.arrive());
+  };
 
   beforeEach(() => {
     router.push.mockClear();
     router.replace.mockClear();
     FakeEventSource.instances = [];
     fetchMock = vi.fn();
+    device = fakeSealed({ c1: [held("m1", "c1", "hello general")], c2: [held("m2", "c2", "hello critique")], c3: [] });
     answer();
     vi.stubGlobal("fetch", fetchMock);
     vi.stubGlobal("EventSource", FakeEventSource);
@@ -189,7 +138,30 @@ describe("ServerWorkspace", () => {
     expect(names()).toEqual(["#general", "#critique", "#assets"]);
     expect(container.querySelector(".chat-channel-title")!.textContent).toBe("#general");
     expect(text()).toBe("hello general");
-    expect(fetchMock.mock.calls.map((c) => c[0])).toContain("/api/servers/s1/channels/c1/messages");
+  });
+
+  it("asks the server for the channels, the members and who is in voice, and for no message", async () => {
+    await render("c1");
+    await act(async () => FakeEventSource.latest.open());
+    await render("c2");
+    const asked = fetchMock.mock.calls.map((c) => String(c[0])).filter((url) => url !== "/api/presence");
+    expect([...new Set(asked)].sort()).toEqual(["/api/servers/s1/channels", "/api/servers/s1/members", "/api/servers/s1/voice"]);
+  });
+
+  it("holds no message and says why while the encryption is off", async () => {
+    await act(async () =>
+      root.render(
+        <I18nProvider lang="en">
+          <DebugProvider>
+            <ServerWorkspace serverId="s1" header={<h1>Crew</h1>} initialChannels={channels} channelId="c1" currentMember={me} isRestricted={false} initialMembers={[me.user]} initialUnread={{}} />
+          </DebugProvider>
+        </I18nProvider>,
+      ),
+    );
+    expect(container.querySelector("[data-testid=chat]")).toBeNull();
+    expect(container.querySelector("[data-no-encryption]")!.textContent).toContain("There are no messages here");
+    expect(names()).toEqual(["#general", "#critique", "#assets"]);
+    expect(fetchMock.mock.calls.map((c) => String(c[0])).filter((url) => /messages|unread|search|pins|\/read/.test(url))).toEqual([]);
   });
 
   it("shows the topic of the channel on show in the bar, as plain text, and nothing for a channel with none", async () => {
@@ -228,10 +200,10 @@ describe("ServerWorkspace", () => {
     await render("c1");
     await act(async () => FakeEventSource.latest.open());
 
-    await emit({ type: "message.created", message: message("m3", "c2", "said in critique", 5) });
+    await write("c2", "m3", "said in critique", 5);
     expect(text()).toBe("hello general");
 
-    await emit({ type: "message.created", message: message("m4", "c1", "said in general", 6) });
+    await write("c1", "m4", "said in general", 6);
     expect(text()).toBe("hello generalsaid in general");
   });
 
@@ -244,26 +216,19 @@ describe("ServerWorkspace", () => {
 
     expect(FakeEventSource.instances).toHaveLength(1);
     expect(stream.readyState).not.toBe(FakeEventSource.CLOSED);
-    expect(fetchMock.mock.calls.map((c) => c[0])).toContain("/api/servers/s1/channels/c2/messages");
+    expect(device.sealed.page).toHaveBeenLastCalledWith("c2", null);
     expect(container.querySelector("[data-testid=chat]")!.getAttribute("data-channel")).toBe("c2");
     expect(text()).toBe("hello critique");
     expect(container.querySelector("li.is-active")!.textContent).toContain("critique");
 
-    await emit({ type: "message.created", message: message("m5", "c1", "late one in general", 9) });
+    await write("c1", "m5", "late one in general", 9);
     expect(text()).toBe("hello critique");
   });
 
   it("holds the old channel's messages in place, marked stale, until the new channel's page arrives", async () => {
     await render("c1");
     await act(async () => FakeEventSource.latest.open());
-    const slow: { resolve?: (value: unknown) => void } = {};
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url.includes("/channels/c3/messages")) {
-        await new Promise((resolve) => (slow.resolve = resolve));
-        return { ok: true, status: 200, json: async () => ({ messages: [] }) };
-      }
-      return { ok: true, status: 200, json: async () => ({ channels }) };
-    });
+    const slow = device.slowPage("c3");
 
     await render("c3");
 
@@ -272,7 +237,7 @@ describe("ServerWorkspace", () => {
     expect(container.querySelector("[data-testid=chat]")!.getAttribute("data-stale")).toBe("true");
     expect(container.querySelector("[data-testid=chat]")!.getAttribute("data-loaded")).toBe("false");
 
-    await act(async () => slow.resolve!(undefined));
+    await act(async () => slow.resolve());
     expect(text()).toBe("");
     expect(container.querySelector("[data-testid=chat]")!.getAttribute("data-stale")).toBe("false");
     expect(container.querySelector("[data-testid=chat]")!.getAttribute("data-loaded")).toBe("true");
@@ -284,14 +249,8 @@ describe("ServerWorkspace", () => {
     await render("c2");
     expect(text()).toBe("hello critique");
 
-    const slow: { resolve?: (value: unknown) => void } = {};
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url.includes("/channels/c1/messages")) {
-        await new Promise((resolve) => (slow.resolve = resolve));
-        return { ok: true, status: 200, json: async () => ({ messages: [...stored.c1, message("m6", "c1", "written meanwhile", 7)] }) };
-      }
-      return { ok: true, status: 200, json: async () => ({ channels }) };
-    });
+    device.messages.c1 = [...device.messages.c1, held("m6", "c1", "written meanwhile", 7)];
+    const slow = device.slowPage("c1");
 
     await render("c1");
 
@@ -302,25 +261,19 @@ describe("ServerWorkspace", () => {
     expect(chat.getAttribute("data-loaded")).toBe("true");
     expect(chat.getAttribute("data-stale")).toBe("false");
 
-    await act(async () => slow.resolve!(undefined));
+    await act(async () => slow.resolve());
     expect(text()).toBe("hello generalwritten meanwhile");
   });
 
-  it("shows a seen channel with something unread as it was, dimmed, until its page brings the read marker", async () => {
+  it("shows a seen channel with something unread as it was, dimmed, until the device has read it again", async () => {
     await render("c1");
     await act(async () => FakeEventSource.latest.open());
     await render("c2");
     // Something is written in the channel left behind
-    await emit({ type: "message.created", message: message("m7", "c1", "new in general", 8) });
+    device.unread.c1 = { count: 1, mentions: 0, replies: 0 };
+    await write("c1", "m7", "new in general", 8);
 
-    const slow: { resolve?: (value: unknown) => void } = {};
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url.includes("/channels/c1/messages")) {
-        await new Promise((resolve) => (slow.resolve = resolve));
-        return { ok: true, status: 200, json: async () => ({ messages: [...stored.c1, message("m7", "c1", "new in general", 8)] }) };
-      }
-      return { ok: true, status: 200, json: async () => ({ channels }) };
-    });
+    const slow = device.slowPage("c1");
 
     await render("c1");
 
@@ -330,92 +283,18 @@ describe("ServerWorkspace", () => {
     expect(chat.getAttribute("data-loaded")).toBe("false");
     expect(chat.getAttribute("data-stale")).toBe("true");
 
-    await act(async () => slow.resolve!(undefined));
+    await act(async () => slow.resolve());
     expect(text()).toBe("hello generalnew in general");
     expect(chat.getAttribute("data-loaded")).toBe("true");
-    expect(chat.getAttribute("data-stale")).toBe("false");
-  });
-
-  it("hands the channels it kept to the workspace that the next channel's address mounts, so a seen channel opens as it was", async () => {
-    await renderAtAddress("c1");
-    await renderAtAddress("c2");
-    expect(text()).toBe("hello critique");
-
-    const slow = slowPage("c1", [...stored.c1, message("m6", "c1", "written meanwhile", 7)]);
-    await renderAtAddress("c1");
-
-    const chat = container.querySelector("[data-testid=chat]")!;
-    expect(chat.getAttribute("data-channel")).toBe("c1");
-    expect(text()).toBe("hello general");
-    expect(chat.getAttribute("data-loaded")).toBe("true");
-    expect(chat.getAttribute("data-stale")).toBe("false");
-
-    await act(async () => slow.resolve!(undefined));
-    expect(text()).toBe("hello generalwritten meanwhile");
-  });
-
-  it("opens a seen channel with something unread on its own kept messages, dimmed, in the workspace the address mounts", async () => {
-    await renderAtAddress("c1");
-    await renderAtAddress("c2");
-
-    const slow = slowPage("c1", [...stored.c1, message("m7", "c1", "new in general", 8)]);
-    await renderAtAddress("c1", { c1: { unread: true, mentions: 0 } });
-
-    const chat = container.querySelector("[data-testid=chat]")!;
-    expect(text()).toBe("hello general");
-    expect(chat.getAttribute("data-loaded")).toBe("false");
-    expect(chat.getAttribute("data-stale")).toBe("true");
-
-    await act(async () => slow.resolve!(undefined));
-    expect(text()).toBe("hello generalnew in general");
-    expect(chat.getAttribute("data-loaded")).toBe("true");
-    expect(chat.getAttribute("data-stale")).toBe("false");
-  });
-
-  it("opens a channel with something unread as loaded, with its read marker, when its page had arrived before its address mounted the workspace", async () => {
-    await renderAtAddress("c1");
-    await renderAtAddress("c2");
-    // c1 now has news; the tap shows it, and its page (with the read marker) arrives before the address does
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url.includes("/channels/c1/messages")) {
-        return { ok: true, status: 200, json: async () => ({ messages: [...stored.c1, message("m8", "c1", "news in general", 9)], readAt: "2026-12-14T10:01:30.000Z" }) };
-      }
-      return { ok: true, status: 200, json: async () => ({ channels }) };
-    });
-    await altKey("ArrowUp");
-    expect(router.push).toHaveBeenCalled();
-    expect(text()).toBe("hello generalnews in general");
-
-    await renderAtAddress("c1", { c1: { unread: true, mentions: 0 } });
-    const chat = container.querySelector("[data-testid=chat]")!;
-    expect(chat.getAttribute("data-loaded")).toBe("true");
-    expect(chat.getAttribute("data-stale")).toBe("false");
-    expect(text()).toBe("hello generalnews in general");
-  });
-
-  it("opens a channel not seen yet on the messages the last workspace had in view, dimmed, and never blank", async () => {
-    await renderAtAddress("c1");
-    const slow = slowPage("c2", stored.c2);
-    await renderAtAddress("c2");
-
-    const chat = container.querySelector("[data-testid=chat]")!;
-    expect(chat.getAttribute("data-channel")).toBe("c2");
-    expect(text()).toBe("hello general");
-    expect(chat.getAttribute("data-stale")).toBe("true");
-
-    await act(async () => slow.resolve!(undefined));
-    expect(text()).toBe("hello critique");
     expect(chat.getAttribute("data-stale")).toBe("false");
   });
 
   it("never shows one channel's messages under another's name when the viewer goes back and forth between three channels", async () => {
-    await renderAtAddress("c1");
-    await renderAtAddress("c2");
-    await renderAtAddress("c3");
+    for (const id of ["c1", "c2", "c3"]) await render(id);
     const order = ["c1", "c3", "c2", "c1", "c2", "c3", "c1"];
     const content: Record<string, string> = { c1: "hello general", c2: "hello critique", c3: "" };
     for (const id of order) {
-      await renderAtAddress(id);
+      await render(id);
       const chat = container.querySelector("[data-testid=chat]")!;
       expect(chat.getAttribute("data-channel")).toBe(id);
       // Loaded means its own messages and nothing else; a channel held in place says so
@@ -426,32 +305,19 @@ describe("ServerWorkspace", () => {
   it("drops a page that arrives after the viewer moved on to another channel", async () => {
     await render("c1");
     await act(async () => FakeEventSource.latest.open());
-    answer();
-    const late: { resolve?: (value: unknown) => void } = {};
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url.includes("/channels/c2/messages")) {
-        await new Promise((resolve) => (late.resolve = resolve));
-        return { ok: true, status: 200, json: async () => ({ messages: stored.c2 }) };
-      }
-      if (url.includes("/channels/c3/messages")) return { ok: true, status: 200, json: async () => ({ messages: [message("m9", "c3", "hello assets")] }) };
-      return { ok: true, status: 200, json: async () => ({ channels }) };
-    });
+    device.messages.c3 = [held("m9", "c3", "hello assets")];
+    const late = device.slowPage("c2");
 
     await render("c2"); // its page is still on its way
     await render("c3"); // the viewer moves on
     expect(text()).toBe("hello assets");
 
-    await act(async () => late.resolve!(undefined));
+    await act(async () => late.resolve());
     expect(text()).toBe("hello assets");
   });
 
   it("hands the chat only messages that carry its channel's id, whatever a page held", async () => {
-    fetchMock.mockImplementation(async (url: string) => {
-      if (url.includes("/channels/c1/messages")) {
-        return { ok: true, status: 200, json: async () => ({ messages: [message("m1", "c1", "mine"), message("mx", "c2", "from elsewhere", 2)] }) };
-      }
-      return { ok: true, status: 200, json: async () => ({ channels }) };
-    });
+    device.messages.c1 = [held("m1", "c1", "mine"), held("mx", "c2", "from elsewhere", 2)];
 
     await render("c1");
 
@@ -524,13 +390,12 @@ describe("ServerWorkspace", () => {
   });
 
   it("says so when a server has no channel at all, and opens the first one that appears", async () => {
-    stored.c9 = [];
     fetchMock.mockImplementation(async () => ({ ok: true, status: 200, json: async () => ({ channels: [] }) }));
     await act(async () =>
       root.render(
         <I18nProvider lang="en">
           <DebugProvider>
-            <ServerWorkspace serverId="s1" header={<h1>Crew</h1>} initialChannels={[]} channelId={null} currentMember={me} isRestricted={false} initialMembers={[]} initialUnread={{}} otherMentions={0} />
+            <ServerWorkspace serverId="s1" header={<h1>Crew</h1>} initialChannels={[]} channelId={null} currentMember={me} isRestricted={false} initialMembers={[]} initialUnread={{}} sealed={device.sealed} />
           </DebugProvider>
         </I18nProvider>,
       ),

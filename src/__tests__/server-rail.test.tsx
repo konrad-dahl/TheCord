@@ -1,17 +1,15 @@
-// The phone's rail of servers: the open one marked, the others with a dot and a count of mentions, and a way to the
-// messages and to the list of servers, in both languages.
+// The phone's rail of servers: the open one marked, nothing counted on any, and a way to the messages and to the
+// list of servers, in both languages.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import ServerRail, { type RailServer } from "@/components/chat/ServerRail";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { Lang } from "@/i18n/dictionary";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const direct = vi.hoisted(() => ({ enabled: true, unreadTotal: 0 }));
-vi.mock("@/components/direct/DirectProvider", () => ({ useDirect: () => direct }));
-
+// What an answer says of unread messages is drawn nowhere
 const servers: RailServer[] = [
   { id: "s1", name: "Design Review", unread: true, mentions: 2 },
   { id: "s2", name: "weekend hikers", unread: true, mentions: 0 },
@@ -33,8 +31,6 @@ describe("ServerRail", () => {
   const tile = (id: string) => container.querySelector<HTMLAnchorElement>(`a[href$="/servers/${id}"]`)!;
 
   beforeEach(() => {
-    direct.enabled = true;
-    direct.unreadTotal = 0;
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -53,44 +49,18 @@ describe("ServerRail", () => {
     expect(tile("s1").closest("li")!.classList.contains("is-active")).toBe(true);
   });
 
-  it("marks a server with something unread, and counts its mentions, but not the one that is open", async () => {
+  it("puts no count and no mark on a server or on the messages: only the person's device knows what is unread", async () => {
     await mount();
-    expect(tile("s1").closest("li")!.classList.contains("is-unread")).toBe(false);
-    expect(tile("s1").querySelector(".rail-badge")).toBeNull();
-
-    expect(tile("s2").closest("li")!.classList.contains("is-unread")).toBe(true);
-    expect(tile("s2").querySelector(".rail-badge")).toBeNull();
-    expect(tile("s3").closest("li")!.classList.contains("is-unread")).toBe(false);
-
-    await mount("en", "s3");
-    expect(tile("s1").querySelector(".rail-badge")!.textContent).toBe("2");
-    expect(tile("s1").textContent).toContain("Design Review. Unread messages in this server. 2 mentions in this server");
+    expect(container.querySelector("[class*=badge], .is-unread, .unread-dot")).toBeNull();
+    for (const id of ["s1", "s2", "s3"]) expect(tile(id).textContent).not.toMatch(/\d|unread/i);
   });
 
-  it("leads to the messages, with the count of unread ones, and to the servers", async () => {
+  it("leads to the messages and to the servers", async () => {
     await mount();
     const messages = container.querySelector<HTMLAnchorElement>(".rail-messages")!;
     expect(messages.getAttribute("href")).toBe("/en/messages");
     expect(messages.getAttribute("aria-label")).toBe("Messages");
-    expect(messages.querySelector(".rail-badge")).toBeNull();
-
-    direct.unreadTotal = 3;
-    await mount();
-    expect(messages.getAttribute("aria-label")).toBe("Messages, 3 unread");
-    expect(messages.querySelector(".rail-badge")!.textContent).toBe("3");
-
-    direct.unreadTotal = 140;
-    await mount();
-    expect(messages.querySelector(".rail-badge")!.textContent).toBe("99+");
-
     expect(container.querySelector<HTMLAnchorElement>(".rail-add")!.getAttribute("href")).toBe("/en/servers");
-  });
-
-  it("shows no count of messages while the person's stream is not open", async () => {
-    direct.enabled = false;
-    direct.unreadTotal = 5;
-    await mount();
-    expect(container.querySelector(".rail-messages .rail-badge")).toBeNull();
   });
 
   it("is in Swedish at the Swedish addresses", async () => {

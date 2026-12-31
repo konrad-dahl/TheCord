@@ -1,6 +1,6 @@
 // @vitest-environment node
-// Reports through the real routes over an in-memory database: filing a report of a message, a direct message or a person,
-// where each one lands, and who can read or close it. The matrix at the end is the one the card asks to prove: a report is
+// Reports through the real routes over an in-memory database: filing a report of a person, where each one lands
+// (a report of a message carries its evidence: e2ee-report-evidence.test.ts), and who can read or close it. The matrix at the end is the one the card asks to prove: a report is
 // visible only to those allowed to see it (the owner and the moderators of its server, the site's owner for a report outside
 // any server), and never to the reported person, whatever their role.
 import { NextRequest } from "next/server";
@@ -13,10 +13,7 @@ const { db, session } = await vi.hoisted(async () => {
   type Row = Record<string, unknown>;
   const users: { id: string; name: string; email: string; clerkId: string; orphanedAt?: Date | null }[] = [];
   const members: { id: string; userId: string; serverId: string; role: string }[] = [];
-  const channels: { id: string; serverId: string; isPrivate: boolean }[] = [];
-  const messages: { id: string; content: string; serverId: string; channelId: string; authorId: string | null }[] = [];
   const conversations: { id: string; userOneId: string; userTwoId: string }[] = [];
-  const directMessages: { id: string; content: string; authorId: string | null; conversationId: string }[] = [];
   const user = (id: unknown) => users.find((u) => u.id === id) ?? null;
 
   const prisma = {
@@ -36,29 +33,12 @@ const { db, session } = await vi.hoisted(async () => {
       findFirst: async ({ where }: { where: Row }) => members.find((m) => matchRow(where, m)) ?? null,
       findMany: async ({ where }: { where: Row }) => members.filter((m) => matchRow(where, m)),
     },
-    channel: { findFirst: async ({ where }: { where: Row }) => channels.find((c) => matchRow(where, c)) ?? null },
-    channelMember: { findUnique: async () => null },
-    message: {
-      findUnique: async ({ where }: { where: { id: string } }) => {
-        const m = messages.find((row) => row.id === where.id);
-        if (!m) return null;
-        const member = members.find((x) => x.userId === m.authorId && x.serverId === m.serverId);
-        return { ...m, authorUserId: m.authorId, member: member ? { userId: member.userId } : null };
-      },
-    },
     conversation: {
       findFirst: async ({ where }: { where: Row }) => conversations.find((c) => matchRow(where, c)) ?? null,
     },
-    directMessage: {
-      findFirst: async ({ where }: { where: { id: string; conversation: { OR: Row[] } } }) => {
-        const m = directMessages.find((row) => row.id === where.id);
-        const c = m && conversations.find((x) => x.id === m.conversationId);
-        return m && c && where.conversation.OR.some((clause) => matchRow(clause, c)) ? m : null;
-      },
-    },
   };
   return {
-    db: { prisma, users, members, channels, messages, conversations, directMessages, reports: safety.reports, blocks: safety.blocks },
+    db: { prisma, users, members, conversations, reports: safety.reports, blocks: safety.blocks },
     session: { userId: null as string | null },
   };
 });
@@ -97,14 +77,17 @@ async function read(userId: string | null, query = "") {
   const res = await READ(new NextRequest(`${url}${query}`));
   return { status: res.status, body: await res.json() };
 }
-const reportOf = (messageId: string, extra: Record<string, unknown> = {}) => ({ kind: "message", messageId, reason: "HARASSMENT", ...extra });
+/** A report of a member of s1. */
+const reportOf = (userId: string, extra: Record<string, unknown> = {}) => ({ kind: "user", userId, serverId: "s1", reason: "HARASSMENT", ...extra });
+/** A report of a person met in a conversation, outside any server. */
+const reportOutside = (userId: string, extra: Record<string, unknown> = {}) => ({ kind: "user", userId, reason: "THREATS", ...extra });
 
 // The site's owner is named by Clerk user id (SITE_OWNER_CLERK_IDS), never by an address
 const SITE_OWNER = "user_sam";
 
 beforeEach(() => {
   vi.stubEnv("SITE_OWNER_CLERK_IDS", ` ${SITE_OWNER} , user_other`);
-  for (const rows of [db.users, db.members, db.channels, db.messages, db.conversations, db.directMessages, db.reports, db.blocks]) rows.length = 0;
+  for (const rows of [db.users, db.members, db.conversations, db.reports, db.blocks]) rows.length = 0;
   for (const [id, name] of [["olga", "Olga"], ["mo", "Mo"], ["gus", "Gus"], ["bad", "Bad"], ["gina", "Gina"], ["sam", "Sam"], ["zed", "Zed"]]) {
     db.users.push({ id, name, email: `${id}@example.test`, clerkId: `user_${id}` });
   }
@@ -116,56 +99,17 @@ beforeEach(() => {
   join("bad", "s1", MemberRole.GUEST);
   join("gina", "s1", MemberRole.GUEST);
   join("zed", "s2", MemberRole.OWNER);
-  db.channels.push({ id: "c1", serverId: "s1", isPrivate: false }, { id: "c2", serverId: "s2", isPrivate: false });
-  db.messages.push(
-    { id: "m-bad", content: "an unkind **message**", serverId: "s1", channelId: "c1", authorId: "bad" },
-    { id: "m-mo", content: "a moderator's message", serverId: "s1", channelId: "c1", authorId: "mo" },
-    { id: "m-gus", content: "Gus's own message", serverId: "s1", channelId: "c1", authorId: "gus" },
-    { id: "m-zed", content: "Zed's message", serverId: "s2", channelId: "c2", authorId: "zed" },
-  );
   db.conversations.push({ id: "conv-1", userOneId: "bad", userTwoId: "gus" });
-  db.directMessages.push({ id: "dm-bad", content: "a private threat", authorId: "bad", conversationId: "conv-1" });
 });
 
 describe("filing a report", () => {
-  it("files a report of a channel message into the queue of its server, with the text as it stood", async () => {
-    const res = await file("gus", reportOf("m-bad", { note: "  it keeps happening  " }));
+  it("files a report of a person from a server's member list, to that server", async () => {
+    const res = await file("gus", reportOf("bad", { note: "  it keeps happening  " }));
     expect(res.status).toBe(201);
     // The answer holds the id and nothing about the queue or the person
-    expect(Object.keys(res.body)).toEqual(["report"]);
-    expect(Object.keys(res.body.report)).toEqual(["id"]);
+    expect(res.body).toEqual({ report: { id: expect.any(String) } });
     expect(db.reports).toHaveLength(1);
-    expect(db.reports[0]).toMatchObject({
-      reporterId: "gus",
-      serverId: "s1",
-      targetUserId: "bad",
-      targetMessageId: "m-bad",
-      targetDirectMessageId: null,
-      targetText: "an unkind **message**",
-      reason: "HARASSMENT",
-      note: "it keeps happening",
-      handledAt: null,
-    });
-  });
-
-  it("names the author of a message whose author has since been kicked", async () => {
-    db.members.splice(db.members.findIndex((m) => m.userId === "bad"), 1);
-    expect((await file("gus", reportOf("m-bad"))).status).toBe(201);
-    expect(db.reports[0]).toMatchObject({ serverId: "s1", targetUserId: "bad", targetMessageId: "m-bad" });
-    const [shown] = await loadQueue({ serverId: "s1" }, "olga", false);
-    expect(shown.target).toMatchObject({ id: "bad", name: "Bad" });
-  });
-
-  it("files a report of a direct message with no server, so no server's moderators can reach it", async () => {
-    const res = await file("gus", { kind: "directMessage", messageId: "dm-bad", reason: "THREATS" });
-    expect(res.status).toBe(201);
-    expect(db.reports[0]).toMatchObject({ serverId: null, targetUserId: "bad", targetDirectMessageId: "dm-bad", targetMessageId: null });
-  });
-
-  it("files a report of a person from a server's member list, to that server", async () => {
-    const res = await file("gus", { kind: "user", userId: "bad", serverId: "s1", reason: "SPAM" });
-    expect(res.status).toBe(201);
-    expect(db.reports[0]).toMatchObject({ serverId: "s1", targetUserId: "bad", targetMessageId: null, targetText: null });
+    expect(db.reports[0]).toMatchObject({ reporterId: "gus", serverId: "s1", targetUserId: "bad", reason: "HARASSMENT", note: "it keeps happening", handledAt: null });
   });
 
   it("files a report of a person met in a conversation, outside any server, for the site's owner", async () => {
@@ -175,20 +119,19 @@ describe("filing a report", () => {
   });
 
   it("answers the same report twice with the first one, while it is open", async () => {
-    const first = await file("gus", reportOf("m-bad"));
-    const again = await file("gus", reportOf("m-bad", { reason: "SPAM" }));
+    const first = await file("gus", reportOf("bad"));
+    const again = await file("gus", reportOf("bad", { reason: "SPAM" }));
     expect(again.status).toBe(200);
     expect(again.body.report.id).toBe(first.body.report.id);
     expect(db.reports).toHaveLength(1);
-    // Another person's report of the same message is their own
-    expect((await file("gina", reportOf("m-bad"))).status).toBe(201);
+    // Another person's report of the same person is their own
+    expect((await file("gina", reportOf("bad"))).status).toBe(201);
   });
 
   it("refuses what the reporter cannot see: 404, one answer for every case", async () => {
     const answers = [
-      await file("gus", reportOf("m-zed")), // a message of a server they are not in
-      await file("gus", reportOf("nothing")), // a message that does not exist
-      await file("gina", { kind: "directMessage", messageId: "dm-bad", reason: "SPAM" }), // a conversation of two others
+      await file("gus", reportOf("nobody")), // a person who does not exist
+      await file("zed", reportOf("bad")), // a server the reporter is not in
       await file("gus", { kind: "user", userId: "zed", serverId: "s1", reason: "SPAM" }), // a person who is not in that server
       await file("gina", { kind: "user", userId: "bad", reason: "SPAM" }), // no conversation, no server named
     ];
@@ -196,57 +139,53 @@ describe("filing a report", () => {
     expect(db.reports).toHaveLength(0);
   });
 
-  it("refuses a report of a message in a private channel the reporter is not on", async () => {
-    db.channels[0].isPrivate = true;
-    expect((await file("gus", reportOf("m-bad"))).status).toBe(404);
-    // The owner and the moderators read every channel, so they may report there
-    expect((await file("mo", reportOf("m-bad"))).status).toBe(201);
+  it("refuses a report of oneself: 400", async () => {
+    expect((await file("gus", { kind: "user", userId: "gus", serverId: "s1", reason: "SPAM" })).status).toBe(400);
+    expect(db.reports).toHaveLength(0);
   });
 
-  it("refuses a report of oneself or of one's own message: 400", async () => {
-    expect((await file("gus", reportOf("m-gus"))).status).toBe(400);
-    expect((await file("gus", { kind: "user", userId: "gus", serverId: "s1", reason: "SPAM" })).status).toBe(400);
-    expect((await file("bad", { kind: "directMessage", messageId: "dm-bad", reason: "SPAM" })).status).toBe(400);
+  it("takes no report that names a stored message, which an older page still sends: 400, and nothing is written", async () => {
+    for (const kind of ["message", "directMessage"]) expect((await file("gus", { kind, messageId: "m1", reason: "SPAM" })).status).toBe(400);
     expect(db.reports).toHaveLength(0);
   });
 
   it("takes only a reason from the list and a line of at most 300 characters", async () => {
-    expect((await file("gus", reportOf("m-bad", { reason: "BORING" }))).status).toBe(400);
-    expect((await file("gus", reportOf("m-bad", { reason: undefined }))).status).toBe(400);
-    expect((await file("gus", reportOf("m-bad", { note: "x".repeat(REPORT_NOTE_MAX + 1) }))).status).toBe(400);
-    expect((await file("gus", reportOf("m-bad", { note: "x".repeat(REPORT_NOTE_MAX) }))).status).toBe(201);
-    expect((await file("gus", { kind: "other", messageId: "m-bad", reason: "SPAM" })).status).toBe(400);
+    expect((await file("gus", reportOf("bad", { reason: "BORING" }))).status).toBe(400);
+    expect((await file("gus", reportOf("bad", { reason: undefined }))).status).toBe(400);
+    expect((await file("gus", reportOf("bad", { note: "x".repeat(REPORT_NOTE_MAX + 1) }))).status).toBe(400);
+    expect((await file("gus", reportOf("bad", { note: "x".repeat(REPORT_NOTE_MAX) }))).status).toBe(201);
+    expect((await file("gus", { kind: "other", userId: "bad", reason: "SPAM" })).status).toBe(400);
   });
 
   it("cleans the line: control characters and direction marks become spaces, and an empty line is none", async () => {
-    await file("gus", reportOf("m-bad", { note: "bad‮text\nhere" }));
+    await file("gus", reportOf("bad", { note: "bad‮text\nhere" }));
     expect(db.reports[0].note).toBe("bad text here");
     db.reports.length = 0;
-    await file("gus", reportOf("m-bad", { note: "   " }));
+    await file("gus", reportOf("bad", { note: "   " }));
     expect(db.reports[0].note).toBeNull();
   });
 
   it("needs a signed-in person", async () => {
-    expect((await file(null, reportOf("m-bad"))).status).toBe(401);
+    expect((await file(null, reportOf("bad"))).status).toBe(401);
   });
 
   it("stops a person at 20 reports in a day", async () => {
     for (let i = 0; i < REPORTS_PER_DAY; i++) {
-      db.messages.push({ id: `extra-${i}`, content: `message ${i}`, serverId: "s1", channelId: "c1", authorId: "bad" });
+      db.members.push({ id: `m-extra-${i}`, userId: `extra-${i}`, serverId: "s1", role: MemberRole.GUEST });
       expect((await file("gus", reportOf(`extra-${i}`))).status).toBe(201);
     }
-    const res = await file("gus", reportOf("m-bad"));
+    const res = await file("gus", reportOf("bad"));
     expect(res.status).toBe(429);
     expect(db.reports).toHaveLength(REPORTS_PER_DAY);
   });
 });
 
 describe("who reads a report and who closes it", () => {
-  /** A report of Bad's message in s1, a report of Mo's message in s1, and a report of Bad's direct message. */
+  /** A report of Bad in s1, a report of Mo in s1, and a report of Bad from a conversation. */
   async function fileThree() {
-    const inServer = (await file("gus", reportOf("m-bad"))).body.report.id as string;
-    const aboutMod = (await file("gus", reportOf("m-mo"))).body.report.id as string;
-    const direct = (await file("gus", { kind: "directMessage", messageId: "dm-bad", reason: "THREATS" })).body.report.id as string;
+    const inServer = (await file("gus", reportOf("bad"))).body.report.id as string;
+    const aboutMod = (await file("gus", reportOf("mo"))).body.report.id as string;
+    const direct = (await file("gus", reportOutside("bad"))).body.report.id as string;
     return { inServer, aboutMod, direct };
   }
 
@@ -280,7 +219,7 @@ describe("who reads a report and who closes it", () => {
     expect((await handle("mo", about.id as string)).status).toBe(200);
   });
 
-  it("gives a report of a direct message to the site's owner only", async () => {
+  it("gives a report from outside any server to the site's owner only", async () => {
     const { direct } = await fileThree();
     // No owner or moderator of the reporter's server reads it, nor the reporter, nor the reported person
     for (const other of ["olga", "mo", "gus", "bad", "gina", "zed"]) expect((await handle(other, direct)).status).toBe(404);
@@ -288,18 +227,13 @@ describe("who reads a report and who closes it", () => {
     // The site's owner does, matched by address without regard to case or the spaces around it
     const siteQueue = await loadQueue({ serverId: null }, "sam", false);
     expect(siteQueue.map((r) => r.id)).toEqual([direct]);
-    expect(siteQueue[0]).toMatchObject({ text: "a private threat", kind: "message" });
+    expect(siteQueue[0]).toMatchObject({ text: null, kind: "user" });
     expect((await handle("sam", direct)).status).toBe(200);
   });
 
-  it("keeps a report of a direct message out of every server's queue", async () => {
-    await fileThree();
-    for (const viewer of ["olga", "mo"]) {
-      for (const serverId of ["s1", "s2"]) {
-        const texts = (await loadQueue({ serverId }, viewer, false)).map((r) => r.text);
-        expect(texts).not.toContain("a private threat");
-      }
-    }
+  it("keeps a report from outside any server out of every server's queue", async () => {
+    const { direct } = await fileThree();
+    for (const viewer of ["olga", "mo"]) for (const serverId of ["s1", "s2"]) expect((await loadQueue({ serverId }, viewer, false)).map((r) => r.id)).not.toContain(direct);
   });
 
   it("lets nobody read a report outside a server when the site has no owner set", async () => {
@@ -339,21 +273,13 @@ describe("who reads a report and who closes it", () => {
     expect(rows[0].reporter).toBe("Gus");
     expect(rows[0].target).toEqual({ id: "bad", name: "Bad", avatarId: null });
   });
-
-  it("reads a report whose message was deleted since, from the text kept with it", async () => {
-    const { inServer } = await fileThree();
-    const row = db.reports.find((r) => r.id === inServer)!;
-    row.targetMessageId = null; // ON DELETE SET NULL
-    const [shown] = (await loadQueue({ serverId: "s1" }, "olga", false)).filter((r) => r.id === inServer);
-    expect(shown).toMatchObject({ kind: "message", messageGone: true, text: "an unkind **message**" });
-  });
 });
 
 describe("reading a queue through GET /api/reports", () => {
   async function fileThree() {
-    const inServer = (await file("gus", reportOf("m-bad"))).body.report.id as string;
-    const aboutMod = (await file("gus", reportOf("m-mo"))).body.report.id as string;
-    const direct = (await file("gus", { kind: "directMessage", messageId: "dm-bad", reason: "THREATS" })).body.report.id as string;
+    const inServer = (await file("gus", reportOf("bad"))).body.report.id as string;
+    const aboutMod = (await file("gus", reportOf("mo"))).body.report.id as string;
+    const direct = (await file("gus", reportOutside("bad"))).body.report.id as string;
     return { inServer, aboutMod, direct };
   }
   const ids = (body: { reports: { id: string }[] }) => body.reports.map((r) => r.id);
@@ -382,12 +308,12 @@ describe("reading a queue through GET /api/reports", () => {
     expect(await read("gus", "?serverId=nowhere")).toEqual(await read("gus", "?serverId=s1"));
   });
 
-  it("hands the site's own queue, the direct messages, to the site's owner alone", async () => {
+  it("hands the site's own queue to the site's owner alone", async () => {
     const { direct } = await fileThree();
     const site = await read("sam");
     expect(site.status).toBe(200);
     expect(ids(site.body)).toEqual([direct]);
-    expect(site.body.reports[0]).toMatchObject({ text: "a private threat", kind: "message", reporter: "Gus" });
+    expect(site.body.reports[0]).toMatchObject({ text: null, kind: "user", reporter: "Gus" });
     // Not the owner of the server the reporter is in, not a moderator, not the reporter, not the reported person
     for (const other of ["olga", "mo", "gus", "bad", "gina", "zed"]) expect((await read(other)).status).toBe(404);
     // Running the site opens no server's queue
@@ -505,5 +431,4 @@ describe("the rule itself", () => {
     // The row of the owner's gone Clerk user is flagged orphaned and is nobody's
     expect(isSiteOwner({ clerkId: "user_sam", orphanedAt: new Date() }, "user_sam")).toBe(false);
   });
-
 });

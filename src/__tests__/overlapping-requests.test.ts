@@ -1,6 +1,5 @@
 // @vitest-environment node
-// Requests that overlap: a message sent while its author is kicked or its channel deleted is refused cleanly (the foreign
-// key refusal becomes 403 or 404, never 500), and a channel create that loses the race for a position takes the next one.
+// Requests that overlap: a channel create that loses the race for a position takes the next one.
 import { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { prisma } = vi.hoisted(() => ({
   prisma: {
     server: { findUnique: vi.fn(async () => ({ e2eeEnabledAt: null })) },
-    message: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
     channel: { findFirst: vi.fn(), findMany: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), count: vi.fn(async () => 0) },
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
@@ -27,12 +25,6 @@ vi.mock("@/lib/rbac", () => ({
 }));
 vi.mock("@/lib/channel-access", async () => (await import("./no-private-channels")).noPrivateChannels());
 vi.mock("@/lib/moderation-db", () => ({ timeoutRefusal: async () => null }));
-vi.mock("@/lib/mentions-server", () => ({
-  keepMemberMentions: async (content: string) => ({ content, mentioned: [] }),
-  announceMentions: async () => {},
-}));
-
-import { POST as SEND } from "@/app/api/servers/[id]/channels/[channelId]/messages/route";
 import { POST as CREATE_CHANNEL } from "@/app/api/servers/[id]/channels/route";
 import { PATCH as MOVE_CHANNEL } from "@/app/api/servers/[id]/channels/[channelId]/route";
 
@@ -42,38 +34,13 @@ const ctx = (p: Record<string, string>) => ({ params: Promise.resolve(p) });
 const post = (body: unknown) =>
   new NextRequest("http://localhost/api", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
 
-const send = () =>
-  SEND(
-    post({ clientId: crypto.randomUUID(), content: "hi", sentAt: new Date().toISOString(), sequence: 1 }),
-    ctx({ id: "s1", channelId: "c1" })
-  );
-
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
-  prisma.message.findUnique.mockResolvedValue(null);
   prisma.channel.findFirst.mockResolvedValue({ id: "c1" });
   prisma.$transaction.mockImplementation(async (work: unknown) =>
     typeof work === "function" ? (work as (tx: unknown) => Promise<unknown>)(prisma) : Promise.all(work as Promise<unknown>[])
   );
-});
-
-describe("a message that overlaps a kick or a delete", () => {
-  it("answers 403 when the membership went before the insert", async () => {
-    prisma.message.create.mockRejectedValue(refusal("P2003", "Message_memberId_fkey (index)"));
-    const res = await send();
-    expect(res.status).toBe(403);
-  });
-
-  it("answers 404 when the channel went before the insert", async () => {
-    prisma.message.create.mockRejectedValue(refusal("P2003", "Message_channelId_fkey (index)"));
-    expect((await send()).status).toBe(404);
-  });
-
-  it("still answers 500 for an error that is not a foreign key refusal", async () => {
-    prisma.message.create.mockRejectedValue(new Error("down"));
-    expect((await send()).status).toBe(500);
-  });
 });
 
 describe("two channel creates at once", () => {

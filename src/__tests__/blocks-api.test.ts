@@ -19,7 +19,6 @@ vi.mock("@/lib/auth", () => ({
 
 import { POST as OPEN } from "@/app/api/conversations/route";
 import { GET as CONVERSATION } from "@/app/api/conversations/[id]/route";
-import { GET as MESSAGES, POST as SEND } from "@/app/api/conversations/[id]/messages/route";
 import { POST as UPLOAD } from "@/app/api/conversations/[id]/attachments/route";
 import { GET as LIST_BLOCKS, POST as BLOCK } from "@/app/api/blocks/route";
 import { DELETE as UNBLOCK } from "@/app/api/blocks/[userId]/route";
@@ -35,11 +34,8 @@ async function call(userId: string | null, run: () => Promise<Response>) {
 }
 
 const open = (userId: string, other: string) => call(userId, () => OPEN(new NextRequest(url, json("POST", { userId: other }))));
-const send = (userId: string, conversationId: string, content: string) =>
-  call(userId, () =>
-    SEND(new NextRequest(url, json("POST", { clientId: crypto.randomUUID(), content, sequence: 1 })), ctx({ id: conversationId })),
-  );
-const history = (userId: string, conversationId: string) => call(userId, () => MESSAGES(new NextRequest(url), ctx({ id: conversationId })));
+/** Whether the two may write to each other: what the page asks, and the rule the encrypted message route asks (mayMessage). */
+const maySend = async (userId: string, conversationId: string) => (await conversation(userId, conversationId)).body.conversation.canSend as boolean;
 const conversation = (userId: string, conversationId: string) => call(userId, () => CONVERSATION(new NextRequest(url), ctx({ id: conversationId })));
 const block = (userId: string | null, other: unknown) => call(userId, () => BLOCK(new NextRequest(url, json("POST", { userId: other }))));
 const unblock = (userId: string, other: string) => call(userId, () => UNBLOCK(new NextRequest(url, { method: "DELETE" }), ctx({ userId: other })));
@@ -144,16 +140,16 @@ describe("a block works both ways for direct messages", () => {
   it.each([
     ["the blocker", "alice"],
     ["the blocked person", "bob"],
-  ])("refuses %s a message in a conversation that was open before the block", async (_who, from) => {
+  ])("ends %s's right to write in a conversation that was open before the block", async (_who, from) => {
     const opened = await open("alice", "bob");
     const id = opened.body.conversation.id;
-    expect((await send("alice", id, "before")).status).toBe(201);
+    expect(await maySend(from, id)).toBe(true);
     await block("alice", "bob");
-    expect((await send(from, id, "after")).status).toBe(403);
-    expect(db.messages.map((m) => m.content)).toEqual(["before"]);
+    expect(await maySend(from, id)).toBe(false);
   });
 
   it("refuses a file for the composer from either of the two", async () => {
+    vi.stubEnv("E2EE_ENABLED", "true");
     const id = (await open("alice", "bob")).body.conversation.id;
     await block("alice", "bob");
     for (const who of ["alice", "bob"]) {
@@ -166,14 +162,11 @@ describe("a block works both ways for direct messages", () => {
     }
   });
 
-  it("leaves the history readable to both, and says the same to both: the person cannot send", async () => {
+  it("leaves the conversation open to both, and says the same to both: the person cannot send", async () => {
     const id = (await open("alice", "bob")).body.conversation.id;
-    await send("alice", id, "hello");
-    await send("bob", id, "hi");
     await block("bob", "alice");
 
     for (const who of ["alice", "bob"]) {
-      expect((await history(who, id)).body.messages.map((m: { content: string }) => m.content)).toEqual(["hello", "hi"]);
       const info = await conversation(who, id);
       expect(info.body.conversation.canSend).toBe(false);
       // Nothing in the answer says who blocked whom
@@ -181,38 +174,13 @@ describe("a block works both ways for direct messages", () => {
     }
   });
 
-  it("marks the blocked person's messages for the blocker's own read, and for nobody else's", async () => {
-    const id = (await open("alice", "bob")).body.conversation.id;
-    await send("alice", id, "hello");
-    await send("bob", id, "hi");
-    await block("alice", "bob");
-
-    const mine = (await history("alice", id)).body.messages as { content: string; authorBlocked?: boolean }[];
-    expect(mine.map((m) => [m.content, m.authorBlocked ?? false])).toEqual([["hello", false], ["hi", true]]);
-    // The text is still there, so the blocker can open it; the blocked person's own read holds no trace of the block
-    expect(mine[1].content).toBe("hi");
-    expect(JSON.stringify((await history("bob", id)).body)).not.toContain("authorBlocked");
-  });
-
-  it("marks only in the direction of the block, and stops when it is lifted", async () => {
-    const id = (await open("alice", "bob")).body.conversation.id;
-    await send("alice", id, "hello");
-    await send("bob", id, "hi");
-    await block("bob", "alice");
-    const bobsRead = (await history("bob", id)).body.messages as { content: string; authorBlocked?: boolean }[];
-    expect(bobsRead.filter((m) => m.authorBlocked).map((m) => m.content)).toEqual(["hello"]);
-    expect(JSON.stringify((await history("alice", id)).body)).not.toContain("authorBlocked");
-    await unblock("bob", "alice");
-    expect(JSON.stringify((await history("bob", id)).body)).not.toContain("authorBlocked");
-  });
-
   it("lets both write again once the block is lifted", async () => {
     const id = (await open("alice", "bob")).body.conversation.id;
     await block("alice", "bob");
-    expect((await send("bob", id, "no")).status).toBe(403);
+    expect(await maySend("bob", id)).toBe(false);
     await unblock("alice", "bob");
-    expect((await send("bob", id, "yes")).status).toBe(201);
-    expect((await send("alice", id, "yes")).status).toBe(201);
+    expect(await maySend("bob", id)).toBe(true);
+    expect(await maySend("alice", id)).toBe(true);
     expect((await open("bob", "alice")).status).toBe(200);
   });
 
@@ -221,8 +189,8 @@ describe("a block works both ways for direct messages", () => {
     await block("alice", "bob");
     await block("bob", "alice");
     await unblock("alice", "bob");
-    expect((await send("alice", id, "still no")).status).toBe(403);
+    expect(await maySend("alice", id)).toBe(false);
     await unblock("bob", "alice");
-    expect((await send("alice", id, "now yes")).status).toBe(201);
+    expect(await maySend("alice", id)).toBe(true);
   });
 });

@@ -14,7 +14,6 @@ vi.mock("@/lib/prisma", () => ({ prisma: db.prisma }));
 import {
   canReadChannel,
   channelAudience,
-  filterChannelReaders,
   findReadableChannel,
   listedMemberIds,
   listReadableChannels,
@@ -72,10 +71,6 @@ describe("the rule with the encryption on", () => {
     db.listOn(PRIVATE, cast.moderator);
     expect((await channelAudience(PRIVATE))!.sort()).toEqual([cast.member, cast.moderator].sort());
     expect(await channelAudience(PUBLIC)).toBeNull();
-  });
-
-  it("lets a mention notify the listed only", async () => {
-    expect(await filterChannelReaders(PRIVATE, [cast.owner, cast.moderator, cast.member, cast.outsider])).toEqual([cast.member]);
   });
 
   it("keeps the owner and the moderator on a list, since the listing is the only way in", async () => {

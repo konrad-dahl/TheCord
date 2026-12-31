@@ -118,7 +118,7 @@ export const ENROLMENT_RATE: RateRule = { max: 20, windowMs: 10 * 60_000 };
 
 // ---- Web Push to a closed browser ----
 
-/** The people one message may name to be alerted (the same cap as the mentions of a plaintext message, `MAX_MENTIONS`). */
+/** The people one message may name to be alerted (the same cap as the mentions a device counts in a text, `MAX_MENTIONS`). */
 export const MAX_NOTIFY = 20;
 /** Browsers one person may have subscribed: the oldest goes when a new one comes. */
 export const MAX_PUSH_SUBSCRIPTIONS = 10;

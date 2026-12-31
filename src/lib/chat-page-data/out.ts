@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { getBan } from "@/lib/moderation-db";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
+import { sealedOnWire, shownName } from "@/lib/sealed-names";
+import type { RailEntry } from "./types";
 
 export type Banned = { kind: "banned"; serverName: string; nameSealed: boolean; reason: string };
 
@@ -15,4 +17,9 @@ export async function bannedOutcome(userId: string, serverId: string): Promise<B
   if (!banned) return null;
   const sealed = e2eeEnabled() && !!banned.nameSealed;
   return { kind: "banned", serverName: sealed ? "" : banned.name, nameSealed: sealed, reason: ban.reason };
+}
+
+/** One of the person's servers as the phone's rail shows it. A sealed name goes as `nameSealed`, with an empty `name`. */
+export function toRailEntry(m: { serverId: string; server: { name: string; nameSealed: Uint8Array | null; iconId: string | null } }): RailEntry {
+  return { id: m.serverId, name: shownName(m.server), ...(m.server.nameSealed && { nameSealed: sealedOnWire(m.server.nameSealed)! }), iconId: m.server.iconId };
 }

@@ -1,10 +1,11 @@
+import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { getAuthenticatedUser, redirectToSignIn } from "@/lib/auth";
-import DirectWorkspace from "@/components/direct/DirectWorkspace";
 import EncryptedDirectWorkspace from "@/components/direct/EncryptedDirectWorkspace";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
+import Icon from "@/components/Icon";
 import ServerRail from "@/components/chat/ServerRail";
 import { PanelTrack } from "@/components/chat/Panels";
 import { loadMessagesPage } from "@/lib/chat-page-data/messages";
@@ -13,7 +14,7 @@ import { pathTo } from "@/site/routes";
 import { hasAcceptedTerms } from "@/lib/terms";
 import TermsGate from "@/site/pages/TermsGate";
 import { secondFactorBarrier } from "@/site/pages/SecondFactorBarrier";
-import type { Lang } from "@/i18n/dictionary";
+import { getT, type Lang } from "@/i18n/dictionary";
 
 /**
  * The person's direct messages: the list of conversations, and beside it the conversation named by the address (none
@@ -40,6 +41,25 @@ export default async function MessagesPage({ lang, params }: { lang: Lang; param
   if (data.kind !== "ok") notFound();
   const { active } = data;
 
+  // With the encryption switch off there are no messages, and no conversation holds one
+  if (!e2eeEnabled()) {
+    const { t } = getT(lang);
+    return (
+      <div className="state-page" data-no-encryption>
+        <div className="state-card">
+          <span className="state-icon">
+            <Icon name="lock" size={24} />
+          </span>
+          <h1 className="state-title">{t.chat.offTitle}</h1>
+          <p className="state-text">{t.chat.offText}</p>
+          <Link href={pathTo(lang, "servers")} className="btn">
+            {t.common.yourServers}
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   const workspaceProps = {
     viewer: data.viewer,
     initialConversations: data.conversations,
@@ -48,24 +68,13 @@ export default async function MessagesPage({ lang, params }: { lang: Lang; param
     rail: <ServerRail servers={data.rail} activeId={null} messagesActive />,
   };
 
-  // With the encryption switch on, the conversations are made and read on the person's device; with it off the page is what it was
-  if (e2eeEnabled()) {
-    return (
-      <BlocksProvider initial={data.blockedIds}>
-        <E2eeProvider enabled profile={user.id}>
-          <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
-            <EncryptedDirectWorkspace {...workspaceProps} />
-          </PanelTrack>
-        </E2eeProvider>
-      </BlocksProvider>
-    );
-  }
-
   return (
     <BlocksProvider initial={data.blockedIds}>
-      <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
-        <DirectWorkspace {...workspaceProps} />
-      </PanelTrack>
+      <E2eeProvider enabled profile={user.id}>
+        <PanelTrack className="server-chat-page has-panels direct-page" initial={active ? "chat" : "drawer"}>
+          <EncryptedDirectWorkspace {...workspaceProps} />
+        </PanelTrack>
+      </E2eeProvider>
     </BlocksProvider>
   );
 }

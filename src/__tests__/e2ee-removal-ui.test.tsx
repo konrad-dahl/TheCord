@@ -101,7 +101,7 @@ const draw = async () => {
     root.render(
       <I18nProvider lang="en">
         <GroupPeopleProvider>
-          <EncryptedServerWorkspace serverId="s1" header={null} initialChannels={[]} channelId={null} currentMember={{ id: "m1", role: "OWNER", user: me }} isRestricted={false} initialMembers={[me]} initialUnread={{}} otherMentions={0} />
+          <EncryptedServerWorkspace serverId="s1" header={null} initialChannels={[]} channelId={null} currentMember={{ id: "m1", role: "OWNER", user: me }} isRestricted={false} initialMembers={[me]} initialUnread={{}} />
         </GroupPeopleProvider>
       </I18nProvider>,
     ),

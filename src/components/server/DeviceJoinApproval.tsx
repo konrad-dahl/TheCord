@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import LocalTime from "@/components/LocalTime";
 import ApplicantRow from "@/components/e2ee/ApplicantRow";
 import E2eeProvider, { useE2ee } from "@/components/e2ee/E2eeProvider";
-import type { OpenDevice } from "@/components/settings/DeviceEncryptionPanel";
+import type { OpenDevice } from "@/components/e2ee/E2eeProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import type { Applicant } from "@/lib/e2ee/people";
 import { LetInRefused, letPersonIn } from "@/lib/let-in";

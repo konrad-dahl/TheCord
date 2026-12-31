@@ -1,6 +1,6 @@
 /**
  * The client's picture of who is typing: per channel, a person mapped to when they started and when the signal runs
- * out. The stream's typing events feed it, a message from the person clears them at once, and a signal that is not
+ * out. The stream's typing events feed it, and a signal that is not
  * renewed expires after six seconds. Nothing about it is stored anywhere. Pure functions, like merge.ts and
  * unread.ts, so the same events give the same picture.
  */
@@ -17,17 +17,6 @@ export function noteTyping(map: TypingMap, channelId: string, userId: string, no
   // A signal on top of a live one renews it and keeps the person's place in the line.
   const since = current && current.until > now ? current.since : now;
   return { ...map, [channelId]: { ...channel, [userId]: { since, until: now + TYPING_EXPIRES_MS } } };
-}
-
-/** The picture without this person in this channel: their message arrived. Nothing to clear returns the same map. */
-export function clearTyping(map: TypingMap, channelId: string, userId: string): TypingMap {
-  const channel = map[channelId];
-  if (!channel || !(userId in channel)) return map;
-  const rest = { ...channel };
-  delete rest[userId];
-  const next = { ...map, [channelId]: rest };
-  if (Object.keys(rest).length === 0) delete next[channelId];
-  return next;
 }
 
 /** The picture without the signals that have run out. Nothing to drop returns the same map. */

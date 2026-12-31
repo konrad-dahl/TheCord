@@ -7,6 +7,7 @@ import ServerWorkspace from "@/components/chat/ServerWorkspace";
 import { DebugProvider } from "@/contexts/DebugContext";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { RealtimeChannel, WireEvent } from "@/lib/realtime/bus";
+import { fakeSealed } from "./fake-sealed";
 import type { MemberRole } from "@prisma/client";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -59,6 +60,7 @@ const users = { olga: { id: "olga", name: "Olga" }, mats: { id: "mats", name: "M
 const roles: Record<string, MemberRole> = { olga: "OWNER", mats: "MODERATOR", lina: "GUEST" };
 
 describe("ServerWorkspace and private channels", () => {
+  let device: ReturnType<typeof fakeSealed>;
   let container: HTMLDivElement;
   let root: Root;
 
@@ -77,7 +79,7 @@ describe("ServerWorkspace and private channels", () => {
               initialMembers={Object.values(users).map((u) => ({ ...u, avatarId: null }))}
               initialRoles={roles}
               initialUnread={{}}
-              otherMentions={0}
+              sealed={device.sealed}
             />
           </DebugProvider>
         </I18nProvider>,
@@ -97,14 +99,13 @@ describe("ServerWorkspace and private channels", () => {
     router.push.mockClear();
     router.replace.mockClear();
     FakeEventSource.instances = [];
+    device = fakeSealed({ c1: [], c2: [], c3: [] });
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) => {
         if (url.endsWith("/members")) {
           return { ok: true, status: 200, json: async () => ({ members: Object.values(users).map((user) => ({ user, role: roles[user.id] })) }) };
         }
-        if (url.endsWith("/unread")) return { ok: true, status: 200, json: async () => ({ channels: {} }) };
-        if (/\/messages/.test(url)) return { ok: true, status: 200, json: async () => ({ messages: [] }) };
         return { ok: true, status: 200, json: async () => ({ channels }) };
       }),
     );

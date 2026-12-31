@@ -226,23 +226,26 @@ describe("nothing visible changes", () => {
       path.join("components", "direct", "EncryptedDirectWorkspace.tsx"),
       // Opens the device of an owner or a moderator while somebody asks to join
       path.join("components", "server", "DeviceJoinApproval.tsx"),
-      path.join("components", "settings", "DeviceEncryptionPanel.tsx"),
       path.join("components", "settings", "SealedSettingsName.tsx"),
       // The rename form reads the device SealedSettingsName opened, and opens none
       path.join("components", "settings", "ServerRenameForm.tsx"),
       path.join("site", "SiteFrame.tsx"),
       path.join("site", "pages", "MessagesPage.tsx"),
       path.join("site", "pages", "ServerChatPage.tsx"),
+      // Names the type of the loader it hands on, and mounts nothing (checked below)
+      path.join("site", "pages", "ServerSettingsView.tsx"),
     ]);
     // The main origin's frame mounts the watch only with the switch on. The chat client is the encrypted app itself
     expect(readFileSync(path.join(src, "site", "SiteFrame.tsx"), "utf8")).toContain("{e2eeEnabled() && <RemovalWatch");
-    // The page draws the provider and the encrypted workspace only inside the branch the server's switch opens
+    // The page returns a notice while the switch is off, and draws the provider and the encrypted workspace only after that
     const page = readFileSync(path.join(src, "site", "pages", "MessagesPage.tsx"), "utf8");
-    const branch = page.indexOf("if (e2eeEnabled())");
-    expect(branch).toBeGreaterThan(-1);
+    const off = page.indexOf("if (!e2eeEnabled()) {");
+    expect(off).toBeGreaterThan(-1);
+    const branch = page.indexOf("\n  }\n", off);
+    expect(page.slice(off, branch)).toMatch(/return \([\s\S]*data-no-encryption/);
     expect(page.indexOf("<E2eeProvider")).toBeGreaterThan(branch);
     expect(page.indexOf("<EncryptedDirectWorkspace")).toBeGreaterThan(branch);
-    expect(page.indexOf("<DirectWorkspace")).toBeGreaterThan(page.indexOf("<EncryptedDirectWorkspace"));
+    expect(page).not.toContain("<DirectWorkspace");
     // The channel page too: the provider and the encrypted workspace stand only in the branch of the server's switch, the plaintext one after it
     const channels = readFileSync(path.join(src, "site", "pages", "ServerChatPage.tsx"), "utf8");
     const on = channels.indexOf("const encrypted = e2eeEnabled()");
@@ -259,16 +262,10 @@ describe("nothing visible changes", () => {
     expect(client).toMatch(/<EncryptedDirectWorkspace[^>]* saysOpen=\{data\.encrypted !== true\}/);
     expect(client.match(/data\.encrypted/g)).toHaveLength(2);
     expect(client).not.toMatch(/<ServerWorkspace|<DirectWorkspace|chat\/ServerWorkspace"|direct\/DirectWorkspace"/);
-    // A server's settings: the owner's switch opens the device through the one panel that mounts it, and only where the chat client gave
-    // the view a loader (`openDevice`), for a server that is not switched yet, inside the cut-over the server only sends while the switch is on.
-    // The main origin's page gives none, and its settings never start the worker.
-    const panel = readFileSync(path.join(src, "components", "settings", "DeviceEncryptionPanel.tsx"), "utf8");
-    expect(panel.match(/<E2eeProvider/g)).toHaveLength(1);
+    // A server's settings: the name of a switched server is opened only where the chat client gave the view a loader (`openDevice`), by one
+    // provider in the one component that holds it. The main origin's page gives none, and its settings never start the worker.
     const view = readFileSync(path.join(src, "site", "pages", "ServerSettingsView.tsx"), "utf8");
-    expect(view.match(/<DeviceEncryptionPanel/g)).toHaveLength(1);
-    expect(view.indexOf("<DeviceEncryptionPanel")).toBeGreaterThan(view.indexOf("openDevice && !cutover.status.frozen"));
-    expect(view.indexOf("openDevice && !cutover.status.frozen")).toBeGreaterThan(view.indexOf("{cutover && ("));
-    // And the name of a switched server is opened by the same loader only: one more provider, in the one component that holds it
+    expect(view.match(/import[^\n]*components\/e2ee[^\n]*/g)).toEqual(['import type { OpenDevice } from "@/components/e2ee/E2eeProvider";']);
     expect(readFileSync(path.join(src, "components", "settings", "SealedSettingsName.tsx"), "utf8").match(/<E2eeProvider/g)).toHaveLength(1);
     expect(view.match(/<SealedSettingsName/g)).toHaveLength(1);
     expect(view.indexOf("<SealedSettingsName")).toBeGreaterThan(view.indexOf("openDevice && server.nameSealed"));

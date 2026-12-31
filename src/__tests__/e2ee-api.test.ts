@@ -47,7 +47,7 @@ import {
   WELCOME_MAX_BYTES,
 } from "@/lib/e2ee-server/limits";
 import { groupFor } from "@/lib/e2ee-server/access";
-import { resetLimits } from "@/lib/limits";
+import { MESSAGE_RATE, resetLimits } from "@/lib/limits";
 import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
 import { createHash } from "node:crypto";
 
@@ -536,6 +536,18 @@ describe("messages", () => {
     expect(db.current.tables.e2eeMessage.rows).toHaveLength(1);
     const racing = await Promise.all([1, 2, 3].map(() => send("alice", groupId, { ...body, clientId: randomUUID() })));
     expect(racing.map((r) => r.data.seq).sort()).toEqual([2, 3, 4]);
+  });
+
+  it("stops a person who sends faster than the limit with 429 and Retry-After, stores nothing more, and counts each person alone", async () => {
+    const { a, b, groupId } = await pair();
+    const from = (who: Who, device: Device) => send(who, groupId, { deviceId: device.deviceId, epoch: 1, clientId: randomUUID(), ciphertext: b64(noise(40)) });
+    for (let i = 0; i < MESSAGE_RATE.max; i++) expect((await from("alice", a)).status).toBe(201);
+    const over = await from("alice", a);
+    expect(over.status).toBe(429);
+    expect(over.data.error).toEqual(expect.any(String));
+    expect(Number(over.headers.get("retry-after"))).toBeGreaterThanOrEqual(1);
+    expect(db.current.tables.e2eeMessage.rows).toHaveLength(MESSAGE_RATE.max);
+    expect((await from("bob", b)).status).toBe(201);
   });
 
   it("refuses a message made in an epoch the group has left, with the epoch to catch up to", async () => {

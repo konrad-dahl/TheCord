@@ -59,7 +59,6 @@ const props = {
   initialMembers: [A, B],
   initialRoles: { [A.id]: "OWNER", [B.id]: "GUEST" } as Record<string, "OWNER" | "GUEST">,
   initialUnread: {},
-  otherMentions: 0,
 };
 
 /** Gives the page the owner's switch: the names are sealed by the device in the worker and sent to the host, which stands in for the switch route. */
@@ -81,7 +80,7 @@ createRoot(document.getElementById("root")!).render(
   <I18nProvider lang="en">
     <DebugProvider>
       <BlocksProvider initial={[]}>
-        <DirectProvider initialUnread={0}>
+        <DirectProvider>
           <PresenceProvider>
             <PanelTrack className="server-chat-page has-panels" initial="chat">
               {off ? (

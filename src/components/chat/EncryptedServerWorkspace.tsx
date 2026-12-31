@@ -32,7 +32,7 @@ import { readServerGroup } from "@/lib/server-read";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
 import { MIN_QUERY_LENGTH, SNIPPET_ELLIPSIS, snippetSource, type SnippetPart } from "@/lib/search";
-import { UploadAborted } from "@/lib/upload-client";
+import { UploadAborted } from "./useAttachments";
 import type { VoiceDevice, VoiceKeySignal, VoiceKeySource, VoiceRefusal } from "@/lib/voice/types";
 
 /** The messages a page of the open channel holds before an older one is asked for. */
@@ -55,7 +55,7 @@ function inTurn<T>(queue: { current: Promise<unknown> }, work: () => Promise<T>)
 const lower = (value: string) => value.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
 
 /** The snippet of a message for a query: the text around the first matched word, matched words marked, an ellipsis where it is cut. */
-function snippetOf(text: string, query: string): SnippetPart[] {
+export function snippetOf(text: string, query: string): SnippetPart[] {
   const source = snippetSource(text);
   const terms = lower(query).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   // The words are found on the source with accents kept and compared without them, so a match marks the characters the person sees
@@ -87,12 +87,11 @@ function startOfDay(date: string, plusDays = 0): number {
 }
 
 /**
- * The channel pages of a server while the encryption switch is on. The page is the plaintext workspace (ServerWorkspace: the channel
+ * The channel pages of a server while the encryption switch is on. The page is the shared workspace (ServerWorkspace: the channel
  * list, the members, voice, the composer and the message list); what feeds it is the person's own device (`E2eeClient.channels`): the
  * server's one group carries every public channel, each message is signed ciphertext the server cannot read, and the device opens it,
  * counts what is unread and which messages mention the person, and searches the decrypted text. Until the device is ready the chat
- * panel holds the identity screens; until it is in the server's group, a note says why. What the server held as plaintext before the
- * switch is a read-only list of its own above the messages, labelled legacy.
+ * panel holds the identity screens; until it is in the server's group, a note says why.
  *
  * Each client also tells the group which build it runs (the pin of the chat origin's service worker) and warns when a member's
  * differs from its own (src/lib/e2ee/builds.ts); that rides the same messages and the same events.
@@ -134,7 +133,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
   /** The server's answer calls this chat unencrypted, on a page that is only ever drawn for an encrypted one. */
   saysOpen?: boolean;
 }) {
-  const { serverId, currentMember, initialMembers, initialRoles = {}, initialChannels, legacyFrozen = false } = props;
+  const { serverId, currentMember, initialMembers, initialRoles = {}, initialChannels } = props;
   const { t } = useI18n();
   const router = useRouter();
   const direct = useDirect();
@@ -232,7 +231,6 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
         replyTo,
         replyToDeleted: false,
         editedAt: view.edited ? at : null,
-        pinnedAt: null,
         reactions: view.reactions.map((r) => ({ emoji: r.emoji, count: r.count, users: r.people.map(userOf) })),
         attachments: view.files.map((f): AttachmentWire => ({ id: `${view.id}:${f.index}`, name: f.name, type: f.type, size: f.size, sealed: { messageId: view.id, index: f.index } })),
       };
@@ -311,12 +309,12 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     }
   }, [client, serverId, serverNameSealed, currentMember.role]);
 
-  /** Set once there is nothing more to seal from this page: it switched the server, or the server is one the owner switches by hand. */
+  /** Set once there is nothing more to seal from this page: it switched the server, or the server is switched already. */
   const nothingToSeal = useRef(false);
 
-  /** The owner's device seals the names of a server that has no history (lib/server-names.ts). A try that fails is made again. */
+  /** The owner's device seals the names of a server that is not switched yet (lib/server-names.ts). A try that fails is made again. */
   const sealNames = useCallback(async () => {
-    if (!client || !groupId.current || nothingToSeal.current || stopped || serverNameSealed || legacyFrozen || currentMember.role !== "OWNER") return;
+    if (!client || !groupId.current || nothingToSeal.current || stopped || serverNameSealed || currentMember.role !== "OWNER") return;
     try {
       const sealed = await sealNewServer({ serverId, groupId: groupId.current, names: client.names });
       nothingToSeal.current = true;
@@ -328,7 +326,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     } catch (error) {
       if ((error as Error)?.message !== "closed") console.error("Failed to seal the server's names:", error);
     }
-  }, [client, serverId, serverNameSealed, stopped, legacyFrozen, currentMember.role, router]);
+  }, [client, serverId, serverNameSealed, stopped, currentMember.role, router]);
 
   /** Sends this client's pinned build into the group (nothing while there is no pin), for the other members' clients to compare. */
   const publishBuild = useCallback(async () => {
@@ -911,7 +909,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
         const hits = found.filter(({ message }) => (!state.from || message.from === state.from) && (after === null || message.at >= after) && (before === null || message.at < before));
         const offset = Number(cursor ?? 0) || 0;
         const results: SearchHit[] = hits.slice(offset, offset + SEARCH_PAGE).map(({ message }) => ({
-          message: toClient(message) as unknown as SearchHit["message"],
+          message: toClient(message),
           channel: { id: message.channelId, name: people.current.channels.find((c) => c.id === message.channelId)?.name ?? "" },
           snippet: snippetOf(message.text, query),
         }));

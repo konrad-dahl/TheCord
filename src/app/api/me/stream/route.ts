@@ -28,12 +28,10 @@ const frame = oncePerEvent((event: DirectEvent) => `event: ${event.type}\ndata: 
 
 /**
  * GET /api/me/stream
- * The caller's own stream, Server-Sent Events. It carries direct-message events (dm.created, dm.updated, dm.deleted) for
- * the conversations the caller is in, the caller's own dm.read, and mention.created when a new message in a server
- * mentions the caller (where it was said, who said it and the text as one plain line); the other participant's reads
- * and every other person's messages and mentions never arrive. Messages are in the public shape, an id and a name for the author and no email
- * address. The stream has no history: a client fetches GET /api/conversations (and the conversation's messages)
- * whenever it (re)connects, then applies these events on top. The per-server stream is a separate route and is not
+ * The caller's own stream, Server-Sent Events. It carries the events of the encrypted groups the caller has a device in (a stored
+ * message as ciphertext with its number and epoch, a new epoch, somebody asking to join, a removal that is owed) and
+ * notifications.changed when the caller changed a setting on another device. Nothing in it is readable text, and it holds no email
+ * address. The stream has no history: a client reads what it missed whenever it (re)connects. The per-server stream is a separate route and is not
  * touched by this one. The connection does not count as presence. It ends within a minute of the person's Clerk session ending or
  * their Clerk user being deleted or banned, and at 12 hours (lib/realtime/stream-guard.ts).
  */

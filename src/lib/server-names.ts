@@ -42,13 +42,6 @@ export async function renewServerNames({ serverId, groupId, names, held, fetch: 
   await names.markResealed(serverId, next.version);
 }
 
-/**
- * Whether a server holds something written before encryption that a switch would freeze: a message, a readable file or the copy of a
- * reported text. A server with none has only its names to protect, so the owner's device switches it by itself (`sealNewServer`);
- * one with any is switched by its owner, by hand.
- */
-export const hasHistory = (legacy: { messages: number; files: number; reportCopies: number }): boolean => legacy.messages > 0 || legacy.files > 0 || legacy.reportCopies > 0;
-
 /** Opens the person's device to ask it one thing, whether it has opened a sealed name of this server, and closes it again. */
 export async function namesWereSealed(open: () => Promise<{ names: { wasSealed(serverId: string): Promise<boolean> }; close(): void }>, serverId: string): Promise<boolean> {
   const client = await open();
@@ -67,19 +60,18 @@ export interface SealingDevice {
 }
 
 /**
- * Switches a server with no history, on the owner's device, with nothing to press: the name key is made and sent into the server's
- * group, then the names the server holds now are sealed under it and sent to the switch route with `emptyOnly`, which the route
- * refuses for a server with history. The owner's page calls it each time it opens a server that is not switched, so a try that was
- * cut off is made again. Answers the server's name, plain and as sealed, when this call switched it; null when there was nothing
- * to do (switched already, or a server its owner switches by hand). A failure that may pass is thrown.
+ * Switches a server, on the owner's device, with nothing to press: the name key is made and sent into the server's group, then the
+ * names the server holds now are sealed under it and sent to the switch route. The owner's page calls it each time it opens a server
+ * that is not switched, so a try that was cut off is made again. Answers the server's name, plain and as sealed, when this call
+ * switched it; null when it is switched already. A failure that may pass is thrown.
  */
 export async function sealNewServer({ serverId, groupId, names, fetch: request = (input, init) => fetch(input, init) }: { serverId: string; groupId: string; names: SealingDevice; fetch?: Fetch }): Promise<{ name: string; sealedName: string } | null> {
   // A channel made or removed while the names were being sealed is refused once; the second read has it
   for (let attempt = 1; ; attempt++) {
     const read = await request(`/api/servers/${serverId}/e2ee`, { credentials: "include", cache: "no-store" });
     if (!read.ok) throw new Error(`The names to seal could not be read: ${read.status}`);
-    const { names: plain, legacy } = (await read.json()) as { names?: { server: { id: string; name: string }; channels: { id: string; name: string }[] }; legacy?: Parameters<typeof hasHistory>[0] };
-    if (!plain || !legacy || hasHistory(legacy)) return null;
+    const { names: plain } = (await read.json()) as { names?: { server: { id: string; name: string }; channels: { id: string; name: string }[] } };
+    if (!plain) return null;
 
     // The key is in the group before anything is sealed under it for good, so it never exists on this device alone
     await names.createKey(serverId);
@@ -92,7 +84,7 @@ export async function sealNewServer({ serverId, groupId, names, fetch: request =
       return { name: plain.server.name, sealedName: sealed.server };
     }
     const refused = ((await res.json().catch(() => ({}))) as { error?: string }).error;
-    if (refused === "already_switched" || refused === "has_history") return null;
+    if (refused === "already_switched") return null;
     if (refused !== "names_mismatch" || attempt > 1) throw new Error(`The names could not be sealed: ${res.status}`);
   }
 }

@@ -1,8 +1,7 @@
 /**
- * The user-scoped half of the real-time bus: events that belong to people and not to a server. A direct message goes
- * to its two participants and to nobody else, a read marker goes to the person who moved it, and a mention goes to the
- * person who was mentioned, wherever they are in the app (the per-server stream only reaches a person who has that
- * server's page open). The server bus in
+ * The user-scoped half of the real-time bus: events that belong to people and not to a server. A message stored in an encrypted
+ * group goes to the people who have a device in it, wherever they are in the app (the per-server stream only reaches a person who
+ * has that server's page open), and a changed setting to the person who changed it. The server bus in
  * bus.ts is keyed by server and is left as it was; this one is keyed by user id, and the stream route
  * (GET /api/me/stream) is its only listener.
  *
@@ -10,59 +9,7 @@
  * subscribeUser are the two functions to reimplement; no route and no component changes.
  */
 
-import type { AttachmentWire } from "@/lib/attachments";
-
-import type { PublicUser } from "@/lib/public-user";
-/** A direct message as the clients see it (dates as ISO strings). No email address: the author is `{ id, name }`. */
-export interface DirectMessageWire {
-  id: string;
-  clientId: string;
-  content: string;
-  status: "SENT";
-  sentAt: string;
-  sequence: number;
-  conversationId: string;
-  createdAt: string;
-  /** When the author last edited it; null for a message never edited. */
-  editedAt: string | null;
-  /** The author in the public shape; null once their account is deleted (the message then reads "Deleted user"). */
-  author: PublicUser | null;
-  /** The files on the message, in the order they were attached. Their bytes are fetched from /api/attachments/[id]. */
-  attachments: AttachmentWire[];
-  /** Set to true, and only then present, in a read by a person who has blocked the author. A live event never carries it. */
-  authorBlocked?: true;
-}
-
-/**
- * A message in a server that is worth an alert to the person it is sent to: what a browser notification needs and no
- * more. `reason` says why they hear it: they are mentioned, it answers a message of theirs, or they chose "all
- * messages" for the channel. The text is plain (formatting removed, a mention written as @Name) and cut short; the
- * author is `{ id, name }`, no email.
- */
-export interface MentionWire {
-  reason: "mention" | "reply" | "message";
-  messageId: string;
-  serverId: string;
-  /** Empty for a server on end-to-end encryption: the notification says "Encrypted server" there. */
-  serverName: string;
-  channelId: string;
-  /** Empty for a channel of such a server. */
-  channelName: string;
-  author: { id: string; name: string };
-  text: string;
-}
-
 export type DirectEvent =
-  | { type: "dm.created"; message: DirectMessageWire }
-  | { type: "dm.updated"; message: DirectMessageWire }
-  | { type: "dm.deleted"; message: DirectMessageWire }
-  /** One participant read a conversation up to lastReadAt. It goes to that person's own connections only. */
-  | { type: "dm.read"; conversationId: string; lastReadAt: string }
-  /**
-   * A new message in a server is worth an alert to this person (see MentionWire.reason), as far as their notification
-   * settings for the channel allow: a muted channel sends nothing. Sent once, when the message is created; an edit sends nothing.
-   */
-  | { type: "mention.created"; mention: MentionWire }
   /** The person changed their notification settings for a server (on this device or another): their open pages ask again. */
   | { type: "notifications.changed"; serverId: string }
   /**

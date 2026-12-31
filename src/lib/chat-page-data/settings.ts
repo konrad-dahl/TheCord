@@ -6,7 +6,7 @@ import { loadAuditPage } from "@/lib/audit";
 import { PUBLIC_USER_SELECT, toPublicUser } from "@/lib/public-user";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import { sealedOnWire } from "@/lib/sealed-names";
-import { countLegacy, LEGACY_BACKUP_WINDOW_DAYS, toCutoverStatus } from "@/lib/legacy-cutover";
+import { LEGACY_BACKUP_WINDOW_DAYS, NO_HISTORY, toCutoverStatus } from "@/lib/legacy-cutover";
 import { bannedOutcome } from "./out";
 import type { ServerSettingsPage } from "./types";
 
@@ -55,10 +55,10 @@ export async function loadServerSettingsPage(user: User, params: ServerSettingsP
     }),
   ]);
 
-  // The owner's switch to end-to-end encryption, shown only while the encryption is on
+  // Where the server stands in its switch to end-to-end encryption, shown only while the encryption is on
   const cutover =
     member.role === "OWNER" && e2eeEnabled()
-      ? { status: toCutoverStatus(member.server), legacy: await countLegacy(serverId), backupWindowDays: LEGACY_BACKUP_WINDOW_DAYS }
+      ? { status: toCutoverStatus(member.server), legacy: NO_HISTORY, backupWindowDays: LEGACY_BACKUP_WINDOW_DAYS }
       : null;
 
   // The encrypted groups the owner can restart, the server's own first

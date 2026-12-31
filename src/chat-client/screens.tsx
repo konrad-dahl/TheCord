@@ -91,7 +91,7 @@ function AnotherServers() {
 
 /**
  * A server's settings: the body ServerSettingsPage draws, from the answer of /api/chat/servers/[id]/settings. This client runs the
- * encryption, so the owner's switch of a server gets the person's device (see DeviceEncryptionPanel) and can seal the names. `serverId` is
+ * encryption, so a new name is sealed and somebody is let in on the person's device. `serverId` is
  * the address's: what the page does, it does to the server the person went to.
  */
 export function ServerSettingsScreen({ data, serverId, openDevice }: { data: ServerSettingsOk; serverId: string; openDevice: OpenDevice }) {
@@ -185,11 +185,9 @@ export function ServerScreen({ data, serverId, openDevice }: { data: ServerPageO
     initialRoles: Object.fromEntries(data.members.map((m) => [m.userId, m.role])),
     initialUnread: data.unread,
     initialNotifications: data.notifications,
-    otherMentions: data.otherMentions,
     initialTimeout: data.ownTimeout,
     initialMessageId: data.linkedMessageId,
     voiceAvailable: data.voiceAvailable,
-    legacyFrozen: server.legacyFrozen,
   };
 
   return (

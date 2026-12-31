@@ -1,22 +1,11 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { publish, subscribe, type RealtimeEvent } from "@/lib/realtime/bus";
-import { toRealtimeMessage, type MessageWithAuthor } from "@/lib/realtime/message";
 
 function created(id: string): RealtimeEvent {
   return {
-    type: "message.created",
-    message: {
-      id,
-      clientId: "client-" + id,
-      content: "hello",
-      status: "SENT",
-      sentAt: "2026-12-14T10:00:00.000Z",
-      sequence: 1,
-      serverId: "server-a",
-      createdAt: "2026-12-14T10:00:00.100Z",
-      member: { id: "member-1", role: "GUEST", user: { id: "user-1", name: "Alice" } },
-    },
+    type: "channel.created",
+    channel: { id, name: "general", position: 0, topic: null, isPrivate: false, kind: "TEXT", serverId: "server-a", createdAt: "2026-12-14T10:00:00.100Z" },
     audience: null,
   };
 }
@@ -134,96 +123,5 @@ describe("Realtime bus", () => {
 
     stop();
     stopOther();
-  });
-});
-
-describe("Realtime event shape", () => {
-  const row: MessageWithAuthor = {
-    id: "msg-1",
-    clientId: "client-1",
-    content: "Hej",
-    status: "SENT",
-    sentAt: new Date("2026-12-14T10:00:00.000Z"),
-    sequence: 7,
-    memberId: "member-1",
-    serverId: "server-a",
-    createdAt: new Date("2026-12-14T10:00:00.250Z"),
-    member: {
-      id: "member-1",
-      role: "MODERATOR",
-      userId: "user-1",
-      serverId: "server-a",
-      createdAt: new Date("2026-01-01T00:00:00.000Z"),
-      user: { id: "user-1", name: "Alice", email: "alice@example.com" },
-    },
-  };
-
-  it("carries the message as the clients list it: author, role, content, status, sentAt, sequence", () => {
-    expect(toRealtimeMessage(row)).toEqual({
-      id: "msg-1",
-      clientId: "client-1",
-      content: "Hej",
-      status: "SENT",
-      sentAt: "2026-12-14T10:00:00.000Z",
-      sequence: 7,
-      serverId: "server-a",
-      createdAt: "2026-12-14T10:00:00.250Z",
-      member: {
-        id: "member-1",
-        role: "MODERATOR",
-        user: { id: "user-1", name: "Alice", avatarId: null },
-      },
-      author: { id: "user-1", name: "Alice", avatarId: null },
-      replyToId: null,
-      replyToDeleted: false,
-      replyTo: null,
-      editedAt: null,
-      pinnedAt: null,
-      reactions: [],
-      attachments: [],
-    });
-  });
-
-  it("never carries an email address, and falls back to the part before the @ when the author has no name", () => {
-    const message = toRealtimeMessage(row);
-    expect(JSON.stringify(message)).not.toContain("@");
-    expect(message.member?.user).not.toHaveProperty("email");
-    const unnamed = toRealtimeMessage({ ...row, member: { ...row.member, user: { id: "user-1", name: null, email: "alice@example.com" } } });
-    expect(unnamed.member?.user).toEqual({ id: "user-1", name: "alice", avatarId: null });
-    expect(JSON.stringify(unnamed)).not.toContain("example.com");
-  });
-
-  it("sends dates as ISO strings, so the event reads the same in process and after JSON", () => {
-    const message = toRealtimeMessage(row);
-    expect(typeof message.sentAt).toBe("string");
-    expect(typeof message.createdAt).toBe("string");
-    expect(JSON.parse(JSON.stringify(message))).toEqual(message);
-  });
-
-  it("has no author for a message whose account or membership is gone", () => {
-    const message = toRealtimeMessage({ ...row, memberId: null, member: null });
-    expect(message.member).toBeNull();
-  });
-
-  it("leaves out what the list does not show", () => {
-    const message = toRealtimeMessage(row);
-    expect(message).not.toHaveProperty("memberId");
-    expect(message.member).not.toHaveProperty("userId");
-    expect(message.member).not.toHaveProperty("serverId");
-  });
-
-  it("types every event the bus carries", () => {
-    const events: RealtimeEvent[] = [
-      { type: "message.created", message: toRealtimeMessage(row), audience: null },
-      { type: "message.updated", message: toRealtimeMessage(row), audience: null },
-      { type: "message.deleted", message: toRealtimeMessage(row), audience: null },
-      { type: "member.removed", userId: "user-1", memberId: "member-1" },
-    ];
-    expect(events.map((e) => e.type)).toEqual([
-      "message.created",
-      "message.updated",
-      "message.deleted",
-      "member.removed",
-    ]);
   });
 });

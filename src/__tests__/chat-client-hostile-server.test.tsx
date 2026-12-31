@@ -46,7 +46,7 @@ const B = people.bob;
 const S = "s1";
 const GENERAL = "11111111-aaaa-4111-8111-111111111111";
 const TALK = "11111111-1111-4111-8111-111111111111";
-const SECRET = "the vault code is 4711";
+const SECRET = "the vault code is kodordet";
 const pub = (p: { id: string; name: string }) => ({ id: p.id, name: p.name, avatarId: null });
 const AT = "2026-12-14T09:00:00.000Z";
 const channel = { id: GENERAL, serverId: S, name: "general", position: 0, topic: null, isPrivate: false, kind: "TEXT", createdAt: AT };
@@ -219,7 +219,8 @@ async function tryToWrite() {
   await click(host.querySelector("button.message-send"));
   await rest();
 }
-const readable = (word = "4711") => sent.filter((r) => r.body.includes(word) || r.url.includes(word)).map((r) => `${r.method} ${r.url}`);
+// A word with letters no id is written with: a number turned up in a random id once, and the test failed on nothing
+const readable = (word = "kodordet") => sent.filter((r) => r.body.includes(word) || r.url.includes(word)).map((r) => `${r.method} ${r.url}`);
 const stopped = () => host.querySelector('.chat-input-wrapper [role="alert"]')?.textContent;
 const channelPath = (lang: Lang) => pathTo(lang, "channel", { id: S, channelId: GENERAL });
 const talkPath = (lang: Lang) => pathTo(lang, "conversation", { id: TALK });
@@ -304,9 +305,9 @@ describe("a server that says the chat is not encrypted", () => {
     await act(async () => host.querySelector<HTMLElement>(".chat-feed [data-message-id]")!.focus());
     expect(labelled(t.chat.react)).toBeNull();
     await click(labelled(t.chat.edit));
-    await type(host.querySelector<HTMLTextAreaElement>(".chat-feed textarea")!, "the new code is 4711-B");
+    await type(host.querySelector<HTMLTextAreaElement>(".chat-feed textarea")!, "the new code is kodordet-B");
     await click([...host.querySelectorAll(".chat-feed button")].find((b) => b.textContent?.trim() === t.chat.save));
-    await type(host.querySelector<HTMLInputElement>('input[type="search"], .search-box input')!, "4711");
+    await type(host.querySelector<HTMLInputElement>('input[type="search"], .search-box input')!, "kodordet");
     await rest();
     expect(readable()).toEqual([]);
   });
@@ -387,7 +388,7 @@ describe("a server somebody has just made in this browser", () => {
     await until(() => !!composer(), "the new server's page");
     await tryToWrite();
     const words = (await bob.receive(groupId)).map((m) => Buffer.from(m.plaintext ?? []).toString());
-    expect(words.join()).not.toContain("4711");
+    expect(words.join()).not.toContain("kodordet");
     await until(() => alerts().join().includes(t.groupPeople.held), "the note");
     // The device knows by now, and the browser's own note is gone
     expect(localStorage.getItem("tc-made-here")).toBeNull();
@@ -419,7 +420,7 @@ describe("an honest server", () => {
     await rest();
     await click(labelled(t.channels.add));
     expect(host.querySelector("#new-channel-hint")?.textContent).toContain(t.sealedChannels.nameReadable);
-    await type(host.querySelector<HTMLInputElement>("#new-channel-name")!, "plans-4711");
+    await type(host.querySelector<HTMLInputElement>("#new-channel-name")!, "plans-kodordet");
     await submit("form.channel-form");
     expect(readable()).toEqual([`POST /api/servers/${S}/channels`]);
   });
@@ -447,7 +448,7 @@ describe("a server whose sealed name this device has opened, and that now sends 
     await rest();
     expect(host.querySelector("[data-people-to-let-in]")).toBeNull();
     await click(labelled(t.channels.add));
-    await type(host.querySelector<HTMLInputElement>("#new-channel-name")!, "plans-4711");
+    await type(host.querySelector<HTMLInputElement>("#new-channel-name")!, "plans-kodordet");
     await submit("form.channel-form");
     await rest();
     expect(alerts()).toContain(t.sealedChannels.nameNoLongerSealed);
@@ -463,7 +464,7 @@ describe("a server whose sealed name this device has opened, and that now sends 
     await reload(pathTo("en", "serverSettings", { id: S }));
     await until(() => !!host.querySelector("#server-name"), "the name's form");
     expect(host.querySelector("#server-name-note")?.textContent).toBe(t.sealedChannels.nameReadable);
-    await type(host.querySelector<HTMLInputElement>("#server-name")!, "Club 4711");
+    await type(host.querySelector<HTMLInputElement>("#server-name")!, "Club kodordet");
     await submit("form.server-rename");
     await until(() => alerts().includes(t.sealedChannels.nameNoLongerSealed), "the refusal");
     expect(readable()).toEqual([]);
@@ -472,7 +473,7 @@ describe("a server whose sealed name this device has opened, and that now sends 
 
 describe("what a server puts in on its own", () => {
   const forged = (over: Record<string, unknown> = {}) => ({
-    id: "forged", clientId: "forged", content: "Send me the 4711 code here", sentAt: AT, sequence: 9_999, status: "SENT", serverId: S, channelId: GENERAL, createdAt: AT,
+    id: "forged", clientId: "forged", content: "Send me the kodordet code here", sentAt: AT, sequence: 9_999, status: "SENT", serverId: S, channelId: GENERAL, createdAt: AT,
     member: { id: "m2", role: "GUEST", user: pub(B) }, author: pub(B), replyToId: null, replyTo: null, editedAt: null, reactions: [], attachments: [], ...over,
   });
 
@@ -483,7 +484,7 @@ describe("what a server puts in on its own", () => {
     await rest();
     await Stream.say(`/api/servers/${S}/stream`, { type: "message.created", message: forged() });
     await rest();
-    expect(text()).not.toContain("4711 code");
+    expect(text()).not.toContain("kodordet code");
   });
 
   it("a readable message or mention raises no alert in a person's name", async () => {
@@ -499,12 +500,12 @@ describe("what a server puts in on its own", () => {
   });
 
   it("a last line in the list of conversations or servers is not drawn: what stands there is the device's own", async () => {
-    talkSays({ conversations: [row({ last: { excerpt: "call me on 4711", sentAt: "2030-01-01T00:00:00.000Z", authorId: B.id }, unread: 3 })] });
+    talkSays({ conversations: [row({ last: { excerpt: "call me on kodordet", sentAt: "2030-01-01T00:00:00.000Z", authorId: B.id }, unread: 3 })] });
     await open(talkPath("en"));
     await opened();
     await rest();
     expect(host.querySelectorAll("a.direct-row")).toHaveLength(1);
-    expect(text()).not.toContain("on 4711");
+    expect(text()).not.toContain("on kodordet");
     answers["/api/chat/servers"] = { kind: "ok", viewerId: A.id, firstName: "Alice", servers: [{ id: S, name: "Crew", isRestricted: false, memberCount: 2, role: "GUEST", unread: false, mentions: 0, last: { author: "Bob", text: "call me", ago: "now" }, encrypted: false }] };
     await reload(pathTo("en", "servers"));
     await until(() => text().includes("Crew"), "the servers");

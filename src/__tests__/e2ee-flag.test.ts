@@ -217,6 +217,8 @@ describe("nothing visible changes", () => {
       // The two frames mount the watch that makes an owed removal from any page; it opens a device only when told to
       path.join("chat-client", "frame.tsx"),
       path.join("chat-client", "screens.tsx"),
+      // Asks the device the page has already opened for the key of an invite's card, and opens none
+      path.join("components", "InviteControls.tsx"),
       path.join("components", "chat", "EncryptedServerWorkspace.tsx"),
       // One row of a person to let in, which opens nothing
       path.join("components", "chat", "GroupPeople.tsx"),

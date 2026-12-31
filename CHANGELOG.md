@@ -59,6 +59,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- Whoever deletes their account lands on the start page, signed out. For up to a minute they got a page that said a server error had occurred, although the account was gone.
 - Somebody who opens the chat from a link and sets up their second step on the way has an hour for it. After ten minutes the last step was refused.
 - A direct message that a block refused is dropped by the device that wrote it, as the screen said. Before, it waited there: the conversation could not be read any more, and the message went out if the block was taken away.
 - A direct conversation can be read again after the two people stopped sharing a server. The page said it could be, and showed nothing but grey lines.

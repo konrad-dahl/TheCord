@@ -30,6 +30,8 @@ const world = vi.hoisted(() => ({
   /** What Clerk's Backend API says per Clerk user id; a missing id is a 404. */
   clerk: new Map<string, Record<string, unknown>>(),
   getUserCalls: 0,
+  /** The HTTP status Clerk refuses the profile with, when it does. */
+  profileError: null as number | null,
   next: 1,
 }));
 
@@ -48,11 +50,14 @@ vi.mock("@konrad-dahl/clerk-kit/next", async () => {
         const profile = world.clerk.get(world.userId);
         const result = await core.resolveAppUser(
           world.userId,
-          async () => ({
-            email: (profile?.email as string | null) ?? null,
-            emailVerified: profile?.emailVerified === true,
-            name: (profile?.name as string | null) ?? null,
-          }),
+          async () => {
+            if (world.profileError) throw Object.assign(new Error("Clerk"), { clerkError: true, status: world.profileError });
+            return {
+              email: (profile?.email as string | null) ?? null,
+              emailVerified: profile?.emailVerified === true,
+              name: (profile?.name as string | null) ?? null,
+            };
+          },
           options.store,
           async (clerkId) => world.clerk.has(clerkId),
         );
@@ -135,6 +140,7 @@ beforeEach(() => {
   world.events.length = 0;
   world.clerk.clear();
   world.getUserCalls = 0;
+  world.profileError = null;
   world.next = 1;
   world.sessionId = "sess_1";
   world.userId = "user_b";
@@ -206,6 +212,19 @@ describe("a recycled email address", () => {
     expect(await getAuthenticatedUser(headers())).toBeNull();
     expect(world.rows).toHaveLength(1);
     expect(world.rows[0].orphanedAt).toBeNull();
+  });
+});
+
+describe("a session token that outlives its account", () => {
+  it("is nobody's once Clerk says the user is gone, and makes no row", async () => {
+    world.profileError = 404;
+    expect(await getAuthenticatedUser(headers())).toBeNull();
+    expect(world.rows).toHaveLength(0);
+  });
+
+  it("is not taken for signed out when Clerk itself fails", async () => {
+    world.profileError = 500;
+    await expect(getAuthenticatedUser(headers())).rejects.toThrow("Clerk");
   });
 });
 

@@ -185,6 +185,13 @@ export async function getSessionState(headers: Headers, options: SessionOptions 
   return resolveUser(headers, options);
 }
 
+/**
+ * Clerk's "no such user" (404) while the person behind a session is looked up. A session token outlives its user by up to a
+ * minute, so whoever just deleted their account still sends one: they are signed out, and the page they land on is shown.
+ */
+const isGoneAtClerk = (error: unknown): boolean =>
+  error instanceof Error && (error as { clerkError?: unknown }).clerkError === true && (error as { status?: unknown }).status === 404;
+
 async function resolveUser(headers: Headers, options: SessionOptions): Promise<SessionState> {
   let user: User | null;
   try {
@@ -192,6 +199,7 @@ async function resolveUser(headers: Headers, options: SessionOptions): Promise<S
   } catch (error) {
     // The store refused to make an account for a stranger: nothing was written
     if (error instanceof BetaClosedError) return { user: null, betaClosed: true };
+    if (isGoneAtClerk(error)) return { user: null, betaClosed: false };
     throw error;
   }
   // An account that exists (a tester's from before, or one made while the beta was open) is held to the list as well, by the

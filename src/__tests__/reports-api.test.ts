@@ -12,7 +12,7 @@ const { db, session } = await vi.hoisted(async () => {
   const { createRateCounters, withRateCounters } = await import("./fake-rate-counters");
   const safety = createFakeSafetyTables();
   type Row = Record<string, unknown>;
-  const users: { id: string; name: string; email: string; clerkId: string; orphanedAt?: Date | null }[] = [];
+  const users: { id: string; name: string; email: string; sealedEmail: string; emailHash: string; clerkId: string; orphanedAt?: Date | null }[] = [];
   const members: { id: string; userId: string; serverId: string; role: string }[] = [];
   const conversations: { id: string; userOneId: string; userTwoId: string }[] = [];
   const user = (id: unknown) => users.find((u) => u.id === id) ?? null;
@@ -66,6 +66,7 @@ vi.mock("@/lib/auth", () => ({
   },
 }));
 
+import { sealedColumns } from "@/lib/address";
 import { GET as READ, POST as FILE } from "@/app/api/reports/route";
 import { PATCH as HANDLE } from "@/app/api/reports/[id]/route";
 import { loadQueue, markHandled, openReportCount } from "@/lib/reports";
@@ -102,10 +103,11 @@ const reportOutside = (userId: string, extra: Record<string, unknown> = {}) => (
 const SITE_OWNER = "user_sam";
 
 beforeEach(() => {
+  vi.stubEnv("TWO_FACTOR_KEY", Buffer.alloc(32, 7).toString("base64"));
   vi.stubEnv("SITE_OWNER_CLERK_IDS", ` ${SITE_OWNER} , user_other`);
   for (const rows of [db.users, db.members, db.conversations, db.reports, db.blocks]) rows.length = 0;
   for (const [id, name] of [["olga", "Olga"], ["mo", "Mo"], ["gus", "Gus"], ["bad", "Bad"], ["gina", "Gina"], ["sam", "Sam"], ["zed", "Zed"]]) {
-    db.users.push({ id, name, email: `${id}@example.test`, clerkId: `user_${id}` });
+    db.users.push({ id, name, email: `${id}@example.test`, ...sealedColumns(id, `${id}@example.test`), clerkId: `user_${id}` });
   }
   // Server s1: Olga owns it, Mo moderates, Gus, Bad and Gina are guests. Server s2 is Zed's own.
   const join = (userId: string, serverId: string, role: MemberRole) => db.members.push({ id: `m-${userId}-${serverId}`, userId, serverId, role });
@@ -437,7 +439,7 @@ describe("reading a queue through GET /api/reports", () => {
     expect((await handle("sam", about.id as string)).status).toBe(404);
     // Another site owner reads it
     vi.stubEnv("SITE_OWNER_CLERK_IDS", `${SITE_OWNER},user_other`);
-    db.users.push({ id: "other", name: "Other", email: "other@example.test", clerkId: "user_other" });
+    db.users.push({ id: "other", name: "Other", email: "other@example.test", ...sealedColumns("other", "other@example.test"), clerkId: "user_other" });
     expect(ids((await read("other")).body)).toContain(about.id);
   });
 

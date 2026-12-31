@@ -21,6 +21,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
+import { sealedColumns } from "@/lib/address";
 import { setClerkApi } from "@/lib/clerk-api";
 import { brevoClient, setMailClient, type MailMessage } from "@/lib/mail";
 import { recordSecurityChanges, resetSessionSync, syncSession } from "@/lib/session-sync";
@@ -46,10 +47,11 @@ let sent: MailMessage[];
 let failures: number;
 
 beforeEach(() => {
+  vi.stubEnv("TWO_FACTOR_KEY", Buffer.alloc(32, 7).toString("base64"));
   db.events.length = 0;
   db.users.clear();
   db.seq = 0;
-  db.users.set("u1", { id: "u1", clerkId: "user_1", email: "a@example.test", name: "A", orphanedAt: null, securityState: null });
+  db.users.set("u1", { id: "u1", clerkId: "user_1", email: "a@example.test", ...sealedColumns("u1", "a@example.test"), name: "A", orphanedAt: null, securityState: null });
   resetSessionSync();
   sent = [];
   failures = 0;
@@ -197,7 +199,7 @@ describe("one mail for what was done together", () => {
   });
 
   it("does not take what was seen at Clerk into a set-up, and the window is one person's", async () => {
-    db.users.set("u2", { id: "u2", email: "b@example.test", orphanedAt: null });
+    db.users.set("u2", { id: "u2", ...sealedColumns("u2", "b@example.test"), orphanedAt: null });
     setSetupWindow(40);
     queueSecurityAlert("u1", "SECOND_FACTOR_ADDED", origin, { setup: true });
     queueSecurityAlert("u1", "PASSKEY_ADDED", origin, { atClerk: true });
@@ -250,7 +252,7 @@ describe("what sends nothing", () => {
   });
 
   it("an account with no address, and an environment with no mail client", async () => {
-    db.users.set("u2", { id: "u2", email: null, orphanedAt: null });
+    db.users.set("u2", { id: "u2", sealedEmail: null, orphanedAt: null });
     await recordSecurityEvent("u2", "PASSKEY_ADDED");
     await settleMail();
     expect(sent).toHaveLength(0);

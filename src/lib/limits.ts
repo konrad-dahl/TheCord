@@ -13,8 +13,11 @@ export interface RateRule {
   windowMs: number;
 }
 
-/** What a device sends to an encrypted group: a message, an edit, a delete, a reaction or a read marker. */
-export const MESSAGE_RATE: RateRule = { max: 10, windowMs: 10_000 };
+/**
+ * What a device sends to an encrypted group: a message, an edit, a delete, a reaction or a read marker, and what it sends by itself when a
+ * server or a channel is made (the names, their key, its build). The server cannot tell these apart, so there is room for both.
+ */
+export const MESSAGE_RATE: RateRule = { max: 30, windowMs: 10_000 };
 /** Looks at an invite before joining (the invite card): a person guessing tokens meets this long before one is found. */
 export const PREVIEW_RATE: RateRule = { max: 30, windowMs: 60_000 };
 /** Uploaded files, in a channel or a conversation. */

@@ -2,7 +2,7 @@
 // conversations share: a stopped upload, and the server's words in a refusal.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toClientMessage, type Conversation } from "@/components/direct/EncryptedDirectWorkspace";
-import { fileRefs, sealedUpload, serverWords } from "@/components/chat/sealedAttachments";
+import { fileRefs, sealedUpload, serverWords, shownError } from "@/components/chat/sealedAttachments";
 import { UploadAborted } from "@/components/chat/useAttachments";
 import { ApiError } from "@/lib/e2ee/api";
 import type { MessageView } from "@/lib/e2ee/dm";
@@ -92,5 +92,14 @@ describe("an encrypted upload", () => {
     await expect(sealedUpload(file(), () => {}, () => Promise.reject(refusal)).promise).rejects.toThrow(/^The file is larger than 25 MB$/);
     expect(serverWords(new ApiError(500, {}, "POST attachments"))).toBeNull();
     expect(serverWords(new Error("POST attachments: 413 no"))).toBeNull();
+  });
+
+  it("shows a person the server's words or nothing, never the request, a number or the browser's own error", () => {
+    const words = "You are doing that too fast. Try again in a moment";
+    expect(shownError(new ApiError(429, { error: words }, "POST /groups/g1/messages"))).toBe(words);
+    expect(shownError(new ApiError(500, {}, "POST /groups/g1/messages"))).toBeNull();
+    expect(shownError(new TypeError("Failed to fetch"))).toBeNull();
+    expect(shownError(new Error("The message could not be sent. Try again."))).toBe("The message could not be sent. Try again.");
+    expect(shownError(undefined)).toBeNull();
   });
 });

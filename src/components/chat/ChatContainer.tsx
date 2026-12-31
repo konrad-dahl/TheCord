@@ -16,6 +16,7 @@ import type { AttachmentWire } from "@/lib/attachments";
 import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 import type { SealedChannels } from "./sealed";
 import { SealedFilesProvider } from "./SealedFiles";
+import { shownError } from "./sealedAttachments";
 import type { Upload } from "./useAttachments";
 
 /** `WAITING`: an encrypted channel's message the device holds and has not been able to send yet (see sealed.ts). */
@@ -235,7 +236,7 @@ export default function ChatContainer({
               ? {
                   ...m,
                   status: "FAILED" as const,
-                  error: error instanceof Error ? error.message : "Unknown error",
+                  error: shownError(error) ?? undefined,
                 }
               : m
           )
@@ -274,8 +275,7 @@ export default function ChatContainer({
               ? {
                   ...m,
                   status: "FAILED" as const,
-                  error:
-                    error instanceof Error ? error.message : "Unknown error",
+                  error: shownError(error) ?? undefined,
                 }
               : m
           )

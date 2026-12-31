@@ -23,6 +23,17 @@ export const isGroupFull = (error: unknown): boolean => error instanceof ApiErro
 /** The server has no room for it: this person's day is used up, or the database or the disk is nearly full. Trying again at once is of no use. */
 export const isStorageRefusal = (error: unknown): boolean => error instanceof ApiError && (error.body.code === "storage_budget" || error.body.code === "storage_full");
 
+/** How often a message the server asked to wait with is sent again, and the longest wait for it: beyond that the person is told. */
+const MESSAGE_RETRIES = 2;
+const LONGEST_WAIT_S = 10;
+
+/** The seconds after which the same message may go, when it was only sent too fast; null for every other refusal (a used-up day has a code). */
+function shortWait(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.status !== 429 || error.body.code !== undefined) return null;
+  const seconds = error.body.retryAfter;
+  return typeof seconds === "number" && seconds > 0 && seconds <= LONGEST_WAIT_S ? seconds : null;
+}
+
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface KeyPackageUpload {
@@ -231,9 +242,21 @@ export class E2eeApi {
   async messagesAfter(groupId: string, seq: number, limit = 100): Promise<{ epoch: number; messages: StoredMessage[]; hasMore: boolean }> {
     return (await this.call<{ epoch: number; messages: StoredMessage[]; hasMore: boolean }>("GET", `/groups/${groupId}/messages?after=${seq}&limit=${limit}`)).data;
   }
+  /** A message sent too fast waits as long as the server asks and goes again by itself; its `clientId` keeps it from being stored twice. */
   async postMessage(groupId: string, body: { deviceId: string; epoch: number; clientId: string; ciphertext: string; notify?: string[] }): Promise<{ ok: true; seq: number; epoch: number; createdAt: string } | { ok: false; epoch: number }> {
     const where = `/groups/${groupId}/messages`;
-    const { status, data } = await this.call<{ seq: number; epoch: number; createdAt: string; code?: string }>("POST", where, body, [409]);
+    const post = () => this.call<{ seq: number; epoch: number; createdAt: string; code?: string }>("POST", where, body, [409]);
+    let answer: Awaited<ReturnType<typeof post>> | undefined;
+    for (let tries = 0; !answer; tries++) {
+      try {
+        answer = await post();
+      } catch (error) {
+        const seconds = shortWait(error);
+        if (seconds === null || tries >= MESSAGE_RETRIES) throw error;
+        await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+      }
+    }
+    const { status, data } = answer;
     if (data.code === "group_closed") throw new ApiError(status, data, `POST ${where}`);
     return status === 409 ? { ok: false, epoch: data.epoch } : { ok: true, seq: data.seq, epoch: data.epoch, createdAt: data.createdAt };
   }

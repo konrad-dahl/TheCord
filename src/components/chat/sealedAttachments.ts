@@ -36,6 +36,17 @@ export function serverWords(error: unknown): string | null {
 }
 
 /**
+ * What a person may read of an error: the server's words for a refusal, never the request it answered; null when nothing in it was
+ * written for a reader (a refusal without words, a lost connection), and the caller says what did not work.
+ */
+export function shownError(error: unknown): string | null {
+  const { name, message } = (error ?? {}) as { name?: string; message?: string };
+  if (name === "ApiError") return serverWords(error);
+  if (name === "TypeError") return null;
+  return error instanceof Error && message ? message : null;
+}
+
+/**
  * Hands a picked file to the device, which seals it and uploads the ciphertext (`attach`). A file stopped before the device has it
  * goes nowhere; one stopped while its ciphertext was on the way is deleted from the server as soon as it is there.
  */

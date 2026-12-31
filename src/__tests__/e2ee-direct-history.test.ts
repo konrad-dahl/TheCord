@@ -85,7 +85,7 @@ async function withHistory() {
   await b.dm.react(CONVERSATION, reply.id, "👍");
   await a.dm.receive(CONVERSATION);
   await a.dm.markRead(CONVERSATION);
-  // The routes allow ten messages in ten seconds; the history was made in a burst, and what the tests do next is a fresh window
+  // The routes hold back a person who sends too fast (MESSAGE_RATE); the history was made in a burst, and what the tests do next is a fresh window
   resetLimits();
   return { a, b, recoveryKey: first.recoveryKey!, hello, reply, typo };
 }

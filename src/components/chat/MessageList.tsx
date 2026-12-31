@@ -16,6 +16,7 @@ import MessageRow, { type MessageRowApi } from "./MessageRow";
 import NewMessageAnnouncer from "./NewMessageAnnouncer";
 import EmojiPicker from "./EmojiPicker";
 import ImageViewer from "./ImageViewer";
+import { shownError } from "./sealedAttachments";
 import { isImageAttachment } from "@/lib/attachments";
 import { messageAuthor } from "@/lib/message-author";
 import { useBlocks } from "@/components/safety/BlocksProvider";
@@ -301,7 +302,7 @@ export default function MessageList({
       else await direct?.sealed.react(message.id, emoji, !mine);
     } catch (error) {
       setMessages((prev) => withOwnReaction(prev, message.id, emoji, viewer, mine));
-      alert(err(error instanceof Error ? error.message : "Failed to add reaction"));
+      alert(err(shownError(error) ?? "Failed to add reaction"));
     }
   };
 
@@ -347,7 +348,7 @@ export default function MessageList({
     } catch (error) {
       console.error("Failed to delete message:", error);
       alert(
-        err(error instanceof Error ? error.message : "Failed to delete message")
+        err(shownError(error) ?? "Failed to delete message")
       );
     } finally {
       setDeletingMessageId(null);
@@ -369,7 +370,7 @@ export default function MessageList({
       setEditContent("");
     } catch (error) {
       console.error("Failed to edit message:", error);
-      alert(err(error instanceof Error ? error.message : "Failed to edit message"));
+      alert(err(shownError(error) ?? "Failed to edit message"));
     }
   };
 

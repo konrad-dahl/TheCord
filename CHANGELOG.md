@@ -60,6 +60,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- Somebody who just made a server or a channel can write at once. What the device sends by itself for a new server counted towards the same limit, so their second message could be refused as sent too fast. There is room for both now, and a message that still comes too fast waits a moment and goes by itself. An error in the chat shows a reason or nothing, and no longer an address of the code.
 - Whoever deletes their account lands on the start page, signed out. For up to a minute they got a page that said a server error had occurred, although the account was gone.
 - Somebody who opens the chat from a link and sets up their second step on the way has an hour for it. After ten minutes the last step was refused.
 - A direct message that a block refused is dropped by the device that wrote it, as the screen said. Before, it waited there: the conversation could not be read any more, and the message went out if the block was taken away.

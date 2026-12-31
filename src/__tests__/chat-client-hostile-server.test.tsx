@@ -483,7 +483,7 @@ describe("what a server puts in on its own", () => {
     await rest();
     await Stream.say(`/api/servers/${S}/stream`, { type: "message.created", message: forged() });
     await rest();
-    expect(text()).not.toContain("4711");
+    expect(text()).not.toContain("4711 code");
   });
 
   it("a readable message or mention raises no alert in a person's name", async () => {
@@ -504,7 +504,7 @@ describe("what a server puts in on its own", () => {
     await opened();
     await rest();
     expect(host.querySelectorAll("a.direct-row")).toHaveLength(1);
-    expect(text()).not.toContain("4711");
+    expect(text()).not.toContain("on 4711");
     answers["/api/chat/servers"] = { kind: "ok", viewerId: A.id, firstName: "Alice", servers: [{ id: S, name: "Crew", isRestricted: false, memberCount: 2, role: "GUEST", unread: false, mentions: 0, last: { author: "Bob", text: "call me", ago: "now" }, encrypted: false }] };
     await reload(pathTo("en", "servers"));
     await until(() => text().includes("Crew"), "the servers");

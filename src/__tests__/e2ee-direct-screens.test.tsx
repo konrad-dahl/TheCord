@@ -12,6 +12,7 @@ import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { people, session, type Who } from "./e2ee-helpers";
 import { loadModule, newBrowser, type Browser } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
+import { PHONE_QUERY } from "@/lib/panels";
 import { PanelTrack } from "@/components/chat/Panels";
 import DirectProvider from "@/components/direct/DirectProvider";
 import EncryptedDirectWorkspace from "@/components/direct/EncryptedDirectWorkspace";
@@ -310,6 +311,29 @@ describe("two people exchange direct messages through the mounted screens", () =
     for (const row of stored) expect(Buffer.isBuffer(row.ciphertext) || row.ciphertext instanceof Uint8Array).toBe(true);
     // and no plaintext route was used to send them
     expect(plaintext.requests.filter((r) => r.startsWith("POST /api/conversations/") && r.includes("/messages"))).toEqual([]);
+  });
+
+  it("on a phone the list's page goes to the recovery key of a new person, and stays on the list once the device is ready", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === PHONE_QUERY, media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.panel === "chat" ? 334 : 0;
+    });
+    const scrollTo = vi.fn();
+    window.HTMLElement.prototype.scrollTo = scrollTo as unknown as typeof HTMLElement.prototype.scrollTo;
+    const toChat = () => scrollTo.mock.calls.some(([to]) => (to as ScrollToOptions)?.left === 334);
+
+    const first = await mount("alice", { active: false });
+    await settle(() => !!document.querySelector(".e2ee-recovery code"), "the recovery key");
+    expect(toChat()).toBe(true);
+    await first.unmount();
+
+    await setUp("alice");
+    scrollTo.mockClear();
+    const again = await mount("alice", { active: false });
+    await settle(() => !!document.querySelector(".direct-encryption"), "a ready device on the list");
+    expect(toChat()).toBe(false);
+    await again.unmount();
+    vi.restoreAllMocks();
   });
 
   it("reads a message that arrives while the screen is open, from the stream's event", async () => {

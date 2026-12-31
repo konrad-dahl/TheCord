@@ -123,6 +123,13 @@ export default function EncryptedDirectWorkspace({
     if (client) setReady(client.state === "ready");
   }, [client]);
 
+  // On a phone the list's own page starts on the list. A device that must be set up asks in the chat's place, so the row goes there
+  const asksPerson = client !== null && client.state !== "ready" && !ready;
+  const showPanel = panels.show;
+  useEffect(() => {
+    if (asksPerson) showPanel("chat");
+  }, [asksPerson, showPanel]);
+
   // Counts up each time this device read the group of the person's own devices: the history block looks again then (no timer)
   const [historyRead, setHistoryRead] = useState(0);
   const markHistoryRead = useCallback(() => setHistoryRead((n) => n + 1), []);

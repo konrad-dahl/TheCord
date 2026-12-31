@@ -148,7 +148,7 @@ async function meta(p: Person, change?: (m: Record<string, any>) => void): Promi
 const asBefore = (m: Record<string, any>) => { // eslint-disable-line @typescript-eslint/no-explicit-any
   delete m.known;
   delete m.reads;
-  for (const g of Object.values(m.groups) as Record<string, unknown>[]) for (const field of ["people", "named", "claimed", "own", "spoke", "direct", "removing", "last", "welcomed", "fresh", "untold", "unmet", "vetted", "clearedEpoch"]) delete g[field];
+  for (const g of Object.values(m.groups) as Record<string, unknown>[]) for (const field of ["people", "named", "claimed", "own", "spoke", "direct", "removing", "last", "welcomed", "fresh", "untold", "unmet", "vetted", "clearedEpoch", "placed", "marks", "dropped"]) delete g[field];
 };
 const identityOf = async (p: Person) => identityFromSeed(fromB64u((await meta(p)).identitySeed));
 
@@ -445,8 +445,8 @@ describe("a decision carried out by another", () => {
     says("dave");
     const dave = await person("dave");
     const key = (await dave.engine.ownIdentity()).key;
-    const epoch = (await carol.engine.groups()).find((g) => g.groupId === groupId())!.epoch;
-    const body = encodeBody({ k: "admit", server: S, epoch, people: [{ user: D, key }], ts: Date.now() });
+    const { epoch, mark } = await carol.engine.untold(groupId());
+    const body = encodeBody({ k: "admit", server: S, epoch, mark, people: [{ user: D, key }], ts: Date.now() });
     const { signature } = await carol.engine.attest(groupId(), body);
     await carol.engine.send(groupId(), sealEnvelope(C, body, signature));
     await carol.engine.send(groupId(), sealEnvelope(A, body, signature));
@@ -484,8 +484,8 @@ describe("a decision carried out by another", () => {
     await open(dave);
     const { key } = await dave.engine.ownIdentity();
     const decides = async () => {
-      const epoch = (await bob.engine.groups()).find((g) => g.groupId === groupId())!.epoch;
-      const body = encodeBody({ k: "admit", server: S, epoch, people: [{ user: D, key }], ts: Date.now() });
+      const { epoch, mark } = await bob.engine.untold(groupId());
+      const body = encodeBody({ k: "admit", server: S, epoch, mark, people: [{ user: D, key }], ts: Date.now() });
       const { signature } = await bob.engine.attest(groupId(), body);
       await bob.engine.send(groupId(), sealEnvelope(B, body, signature));
       await alice.engine.channels.receive(S);
@@ -519,10 +519,10 @@ describe("a decision carried out by another", () => {
     says("dave");
     const dave = await person("dave");
     const key = (await dave.engine.ownIdentity()).key;
-    const epoch = (await bob.engine.groups()).find((g) => g.groupId === groupId())!.epoch;
+    const { epoch, mark } = await bob.engine.untold(groupId());
     // Bob was let in on Alice's device, so his word counts there: the same one for this server does
     for (const [server, carried] of [[S2, false], [S, true]] as const) {
-      const body = encodeBody({ k: "admit", server, epoch, people: [{ user: D, key }], ts: Date.now() });
+      const body = encodeBody({ k: "admit", server, epoch, mark, people: [{ user: D, key }], ts: Date.now() });
       const { signature } = await bob.engine.attest(groupId(), body);
       await bob.engine.send(groupId(), sealEnvelope(B, body, signature));
       await alice.engine.channels.receive(S);
@@ -550,8 +550,8 @@ describe("a decision carried out by another", () => {
     await press(bob, A, S2);
     await open(alice, undefined, S2);
     await bob.engine.channels.receive(S);
-    const words = (await alice.engine.untold(groupId())).epoch;
-    const body = encodeBody({ k: "admit", server: S, epoch: words, people: [{ user: D, key }], ts: Date.now() });
+    const { epoch, mark } = await alice.engine.untold(groupId());
+    const body = encodeBody({ k: "admit", server: S, epoch, mark, people: [{ user: D, key }], ts: Date.now() });
     const { signature } = await alice.engine.attest(groupId(), body);
     await alice.engine.send(groupId(S2), sealEnvelope(A, body, signature));
     await bob.engine.channels.receive(S2);
@@ -596,6 +596,38 @@ describe("somebody who is in", () => {
     await open(tablet);
     expect((await bob.engine.channels.admit(S)).added).toEqual([tablet.deviceId]);
     expect((await alice.engine.people.inside(S)).people.find((p) => p.userId === C)?.devices).toBe(2);
+  });
+
+  it.each([true, false])("enters with a further device from the owner's device too, where a moderator's brought them in and said which device is theirs: %s", async (said) => {
+    const { alice, bob } = await world();
+    says("dave");
+    const dave = await person("dave");
+    await press(bob, D);
+    if (!said) {
+      // The word that followed the commit is kept from the owner's device: it has a decision, and a device that only Dave's own list calls his
+      const epoch = Number(rows().e2eeGroup.rows.find((g) => g.id === groupId())!.epoch);
+      const kept = rows().e2eeMessage.rows.filter((m) => m.groupId === groupId() && Number(m.epoch) === epoch);
+      expect(kept.length).toBeGreaterThan(0);
+      rows().e2eeMessage.rows = rows().e2eeMessage.rows.filter((m) => !kept.includes(m));
+    }
+    await alice.engine.channels.receive(S);
+    expect((await alice.engine.people.inside(S)).people.find((p) => p.userId === D)).toMatchObject({ state: "known" });
+    // The device he came in with goes, and with it whatever kept him in on a device that was not told
+    const laptop = await further(dave);
+    await open(laptop);
+    expect((await bob.engine.channels.admit(S)).added).toEqual([laptop.deviceId]);
+    if (!said) rows().e2eeMessage.rows = rows().e2eeMessage.rows.filter((m) => m.groupId !== groupId() || Number(m.epoch) < Number(rows().e2eeGroup.rows.find((g) => g.id === groupId())!.epoch));
+    await laptop.engine.revokeDevice(dave.deviceId);
+    await bob.engine.applyRemovals(groupId());
+    await alice.engine.channels.receive(S);
+    const tablet = await further(laptop);
+    await open(tablet);
+    expect((await alice.engine.channels.admit(S)).added).toEqual(said ? [tablet.deviceId] : []);
+    if (said) return;
+    // It costs a press, and no more than that
+    expect((await alice.engine.people.waiting(S, { members: [D] })).map((a) => a.userId)).toEqual([D]);
+    await press(alice, D);
+    expect((await open(tablet)).joined).toBe(true);
   });
 
   it("does not bring a stranger in by a claim on one of their devices", async () => {
@@ -970,8 +1002,8 @@ describe("a group that is not the server's, named as the server's", () => {
     await dave.engine.receive(made);
     // The server calls the group the server's and Dave its owner, and he signs that it is
     lies = (_, path, method, answer) => (method === "GET" && path === `/groups/${made}` && answer.status === 200 ? { status: 200, data: { ...(answer.data as object), serverId: S, admins: [D] } } : undefined);
-    const epoch = (await dave.engine.groups()).find((g) => g.groupId === made)!.epoch;
-    const body = encodeBody({ k: "admit", server: S, epoch, people: [{ user: D, key: (await dave.engine.ownIdentity()).key }], ts: Date.now() });
+    const { epoch, mark } = await dave.engine.untold(made);
+    const body = encodeBody({ k: "admit", server: S, epoch, mark, people: [{ user: D, key: (await dave.engine.ownIdentity()).key }], ts: Date.now() });
     const { signature } = await dave.engine.attest(made, body);
     await dave.engine.send(made, sealEnvelope(D, body, signature));
     expect((await alice.engine.receive(made)).some((m) => str(m.plaintext)?.includes('"k":"admit"'))).toBe(true);
@@ -1247,8 +1279,8 @@ describe("a restart of the group", () => {
 
   /** `by` says that somebody was let in, in signed words that go out whatever their device makes of the group. */
   async function vouch(by: Person, user: string, key: string) {
-    const epoch = (await by.engine.groups()).find((g) => g.groupId === groupId())!.epoch;
-    const body = encodeBody({ k: "admit", server: S, epoch, people: [{ user, key }], ts: Date.now() });
+    const { epoch, mark } = await by.engine.untold(groupId());
+    const body = encodeBody({ k: "admit", server: S, epoch, mark, people: [{ user, key }], ts: Date.now() });
     const { signature } = await by.engine.attest(groupId(), body);
     const spy = vi.spyOn(by.engine as unknown as { unverifiedMembers: () => Promise<string[]> }, "unverifiedMembers").mockResolvedValue([]);
     expect(await by.engine.send(groupId(), sealEnvelope(by.id, body, signature))).not.toHaveProperty("queued");
@@ -1471,8 +1503,8 @@ describe("what a device remembers of a server, and what a server says a group is
     expect((await open(bob)).joined).toBe(true);
     const fake = groupId();
     // Dave says in signed words that he is in, as the owner the server calls him there
-    const epoch = (await mallory.engine.groups()).find((g) => g.groupId === fake)!.epoch;
-    const body = encodeBody({ k: "admit", server: S, epoch, people: [{ user: D, key: (await mallory.engine.ownIdentity()).key }], ts: Date.now() });
+    const { epoch, mark } = await mallory.engine.untold(fake);
+    const body = encodeBody({ k: "admit", server: S, epoch, mark, people: [{ user: D, key: (await mallory.engine.ownIdentity()).key }], ts: Date.now() });
     const { signature } = await mallory.engine.attest(fake, body);
     await mallory.engine.send(fake, sealEnvelope(D, body, signature));
     await bob.engine.channels.receive(S);
@@ -1577,8 +1609,8 @@ describe("what a device remembers of a server, and what a server says a group is
     const { alice, bob, carol } = await world();
     expect(await bob.engine.boundTo(groupId())).toBe(true);
     roleOf("carol", "MODERATOR");
-    const epoch = (await carol.engine.groups()).find((g) => g.groupId === groupId())!.epoch;
-    const body = encodeBody({ k: "admit", server: S2, epoch, people: [{ user: C, key: (await carol.engine.ownIdentity()).key }], ts: Date.now() });
+    const { epoch, mark } = await carol.engine.untold(groupId());
+    const body = encodeBody({ k: "admit", server: S2, epoch, mark, people: [{ user: C, key: (await carol.engine.ownIdentity()).key }], ts: Date.now() });
     const { signature } = await carol.engine.attest(groupId(), body);
     await carol.engine.send(groupId(), sealEnvelope(C, body, signature));
     for (const p of [alice, bob]) {
@@ -1604,8 +1636,8 @@ describe("what a device remembers of a server, and what a server says a group is
     expect(await open(carol, undefined, S2)).toMatchObject({ joined: true, unnamed: true });
     await expect(carol.engine.send(theirs, bytes("for Dave's server"))).resolves.not.toHaveProperty("queued");
     // Then he signs that it is the other server's, whose people her device knows, and he is none of them
-    const epoch = (await dave.engine.groups()).find((g) => g.groupId === theirs)!.epoch;
-    const body = encodeBody({ k: "admit", server: S, epoch, people: [{ user: D, key: (await dave.engine.ownIdentity()).key }], ts: Date.now() });
+    const { epoch, mark } = await dave.engine.untold(theirs);
+    const body = encodeBody({ k: "admit", server: S, epoch, mark, people: [{ user: D, key: (await dave.engine.ownIdentity()).key }], ts: Date.now() });
     const { signature } = await dave.engine.attest(theirs, body);
     await dave.engine.send(theirs, sealEnvelope(D, body, signature));
     await carol.engine.receive(theirs);
@@ -1810,8 +1842,8 @@ describe("the owner, on the device of a moderator who came after them", () => {
     roleOf("alice", "GUEST");
     roleOf("carol", "OWNER");
     const eve = await stranger();
-    const epoch = (await carol.engine.groups()).find((g) => g.groupId === groupId())!.epoch;
-    const body = encodeBody({ k: "admit", server: S, epoch, people: [{ user: C, key: (await carol.engine.ownIdentity()).key }, { user: eve.id, key: (await eve.engine.ownIdentity()).key }], ts: Date.now() });
+    const { epoch, mark } = await carol.engine.untold(groupId());
+    const body = encodeBody({ k: "admit", server: S, epoch, mark, people: [{ user: C, key: (await carol.engine.ownIdentity()).key }, { user: eve.id, key: (await eve.engine.ownIdentity()).key }], ts: Date.now() });
     const { signature } = await carol.engine.attest(groupId(), body);
     await carol.engine.send(groupId(), sealEnvelope(C, body, signature));
     await bob.engine.channels.receive(S);
@@ -1914,8 +1946,8 @@ describe("a guest's word for somebody a moderator's device added without a decis
     expect((await bob.engine.addDevices(groupId(), D, [dave.deviceId])).added).toEqual([dave.deviceId]);
     const vouches = async (by: Person) => {
       await by.engine.receive(groupId());
-      const epoch = (await by.engine.groups()).find((g) => g.groupId === groupId())!.epoch;
-      const body = encodeBody({ k: "admit", server: S, epoch, people: [{ user: D, key: (await dave.engine.ownIdentity()).key }], ts: Date.now() });
+      const { epoch, mark } = await by.engine.untold(groupId());
+      const body = encodeBody({ k: "admit", server: S, epoch, mark, people: [{ user: D, key: (await dave.engine.ownIdentity()).key }], ts: Date.now() });
       const { signature } = await by.engine.attest(groupId(), body);
       await by.engine.send(groupId(), sealEnvelope(by.id, body, signature));
       await alice.engine.receive(groupId());
@@ -2088,8 +2120,8 @@ describe("a direct conversation the server names", () => {
     await alice.engine.dm.open("conv1", D);
     // The server calls the group the server's and Dave its owner, and he signs that it is
     lies = (_, path, method, answer) => (method === "GET" && path === `/groups/${made}` ? { status: 200, data: { ...(answer.data as object), serverId: S, admins: [D] } } : undefined);
-    const epoch = (await dave.engine.groups()).find((g) => g.groupId === made)!.epoch;
-    const body = encodeBody({ k: "admit", server: S, epoch, people: [{ user: D, key: (await dave.engine.ownIdentity()).key }], ts: Date.now() });
+    const { epoch, mark } = await dave.engine.untold(made);
+    const body = encodeBody({ k: "admit", server: S, epoch, mark, people: [{ user: D, key: (await dave.engine.ownIdentity()).key }], ts: Date.now() });
     const { signature } = await dave.engine.attest(made, body);
     await dave.engine.send(made, sealEnvelope(D, body, signature));
     await alice.engine.receive(made);

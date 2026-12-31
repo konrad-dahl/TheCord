@@ -171,12 +171,12 @@ export class ServerPeople {
 
   /** Says to the group who was let in, where that is still to be said: signed, and only by an owner's or a moderator's device. */
   async tell(serverId: string, groupId: string): Promise<void> {
-    const { epoch, channelId, people } = await this.engine.untold(groupId);
+    const { epoch, mark, channelId, people } = await this.engine.untold(groupId);
     // This person is always among them: with nobody else to name it still says whose group it is
     if (people.length === 0) return;
     try {
       for (let i = 0; i < people.length; i += MAX_ADMITTED) {
-        const body = encodeBody(parseBody({ k: "admit", server: serverId, ...(channelId ? { channel: channelId } : {}), epoch, people: people.slice(i, i + MAX_ADMITTED), ts: this.engine.clock() }));
+        const body = encodeBody(parseBody({ k: "admit", server: serverId, ...(channelId ? { channel: channelId } : {}), epoch, mark, people: people.slice(i, i + MAX_ADMITTED), ts: this.engine.clock() }));
         const { userId, signature } = await this.engine.attest(groupId, body);
         await this.engine.send(groupId, sealEnvelope(userId, body, signature), [], undefined, serverId);
       }

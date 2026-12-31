@@ -68,16 +68,18 @@ export type Body =
   // signed it, sent into a server's group so the other members' clients can compare it with their own.
   | { k: "build"; seq: number; hash: string; key: string; ts: number }
   // Who an owner or a moderator has let into a server's group (admission.ts): each person with the identity key it was decided for,
-  // and the epoch of the group it was decided in.
-  | { k: "admit"; server: string; channel?: string; epoch: number; people: AdmittedPerson[]; ts: number };
+  // the epoch of the group it was decided in, and the mark of the group in that epoch, which no other group has (`mark` in engine.ts).
+  | { k: "admit"; server: string; channel?: string; epoch: number; mark: string; people: AdmittedPerson[]; ts: number };
 
-/** A person and the identity key (base64url, 32 bytes) they were let in with. */
+/** A person, the identity key (base64url, 32 bytes) they were let in with, and the devices in the group that are theirs. */
 export interface AdmittedPerson {
   user: string;
   key: string;
+  devices?: string[];
 }
-/** The people one `admit` message names; more go in further messages. */
-export const MAX_ADMITTED = 150;
+/** The people one `admit` message names; more go in further messages. With the devices of each it stays inside one envelope. */
+export const MAX_ADMITTED = 80;
+export const MAX_NAMED_DEVICES = 8;
 
 /** One encrypted piece of a history bundle: the id of the blob that holds it and its size. */
 export interface HistoryPiece {
@@ -236,9 +238,12 @@ export function parseBody(value: unknown): Body {
         if (!isObject(person)) return fail("a person is not an object");
         const key = person.key;
         if (typeof key !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(key)) return fail("an identity key is not 32 bytes");
-        return { user: rowId(person.user, "a person's id"), key };
+        if (person.devices === undefined) return { user: rowId(person.user, "a person's id"), key };
+        if (!Array.isArray(person.devices) || person.devices.length > MAX_NAMED_DEVICES) return fail("too many devices of one person");
+        return { user: rowId(person.user, "a person's id"), key, devices: person.devices.map((id: unknown) => uuid(id, "a device id")) };
       });
-      return { k: "admit", server: rowId(value.server, "a server id"), ...(value.channel === undefined ? {} : { channel: rowId(value.channel, "a channel id") }), epoch, people, ts: time(value.ts) };
+      const mark = typeof value.mark === "string" && /^[A-Za-z0-9_-]{22}$/.test(value.mark) ? value.mark : fail("a group's mark is not 16 bytes");
+      return { k: "admit", server: rowId(value.server, "a server id"), ...(value.channel === undefined ? {} : { channel: rowId(value.channel, "a channel id") }), epoch, mark, people, ts: time(value.ts) };
     }
     default:
       return fail("an unknown kind of message");

@@ -1,4 +1,4 @@
-import { accounted, decide, mayEnter, stillStands, type KnownPeople } from "./admission";
+import { decide, mayEnter, saidBy, stillStands, type KnownPeople } from "./admission";
 import { ApiError, isGroupClosed, isGroupFull, type CommitBody, type E2eeApi, type GroupState, type StoredCommit } from "./api";
 import { equalBytes, fromB64u, putFrames, readFrames, text, toB64u, utf8 } from "./bytes";
 import { readChange, refusalOf, type Leaf, type Listing } from "./changes";
@@ -43,7 +43,7 @@ import { ChannelMessages } from "./channels";
 import { ServerBuilds } from "./builds";
 import { ServerNames } from "./names";
 import { ServerPeople } from "./people";
-import { decodeBody, DM_DOMAIN, openEnvelope, ProtocolError, signedBytes, type AdmittedPerson, type Body } from "./dm-protocol";
+import { decodeBody, DM_DOMAIN, MAX_NAMED_DEVICES, openEnvelope, ProtocolError, signedBytes, type AdmittedPerson, type Body } from "./dm-protocol";
 import type { StateStore } from "./store";
 import type { Vault } from "./vault";
 import { exportVoiceKey } from "./voice-keys";
@@ -78,6 +78,10 @@ const KEY_PACKAGE_DAYS = 79;
 const TRIES = 4;
 /** The words the message route refuses a guest of a read-only server with. */
 const NO_POSTING = "You do not have permission to post in this server";
+
+/** The exporter label of a group's mark (`E2eeEngine.mark`), and how many epochs of them a device keeps. */
+const MARK_LABEL = "thecord-admit-v1";
+const MARKS_KEPT = 64;
 
 /** A time the server gave, in milliseconds; undefined when it gave none. */
 function serverTime(createdAt: string | undefined): number | undefined {
@@ -137,6 +141,14 @@ interface GroupMeta {
   direct?: string;
   /** People this person removed, whose removal has not gone through in the group: nothing is sent in front of their devices. */
   removing?: string[];
+  /**
+   * Whose a device in the tree is, by more than its person's own list and the server's word: this device added it for them, or somebody
+   * it can account for named it in an `admit` message. A list can name somebody else's device, so only one that stands here keeps its
+   * person let in (`stands`).
+   */
+  placed?: Record<string, string>;
+  /** What tells this group from any other of the same id, by epoch (`mark`): the epoch an `admit` message was made in can be a past one. */
+  marks?: Record<string, string>;
   /** The epoch the device had come to when it was taken out: a welcome to that one or to an earlier one is an old one. */
   last?: number;
   /** Devices that were in the group then and could not be checked: whose they are is taken as it is once they can. */
@@ -1234,6 +1246,8 @@ export class E2eeEngine {
         }
         throw error;
       }
+      // The id tells groups apart: one that this device did not choose, or that it has a group under already, can be an old group's
+      if ((chosen && made.groupId !== chosen.groupId) || s.meta.groups[made.groupId]) throw new Error("The server gave the new group another group's id");
       s.mls.create_group(utf8(made.groupId));
       if (serverId) this.knowsNow(s, serverId);
       // Which server it is for is what was asked, not what is answered: a group of no server takes in people on other rules
@@ -1285,8 +1299,10 @@ export class E2eeEngine {
    * it. A device that somebody else's commit adds is checked before anything is sent; one that this device added (`own`) it checked then.
    */
   private async applyCommit(s: Session, groupId: string, own: boolean, apply: () => void): Promise<void> {
+    const gm = this.group(s, groupId);
     const before = this.leaves(s, groupId);
     const looked = this.looked(s, groupId);
+    if (!gm.own && !gm.direct) this.mark(s, groupId);
     apply();
     // A commit that removed this device leaves it no tree to read
     let after: Leaf[];
@@ -1297,14 +1313,18 @@ export class E2eeEngine {
     }
     const without = (from: Leaf[], other: Leaf[]) => from.filter((l) => !other.some((o) => o.deviceId === l.deviceId && o.key === l.key));
     const removed = without(before, after);
+    const placed = (gm.placed ??= {});
     for (const { deviceId } of without(after, before)) {
       if (own) looked.add(deviceId);
       else looked.delete(deviceId);
+      // This device checked whose it is when it made the commit; whoever else made one says it in an `admit` message (`hear`)
+      if (own && s.meta.verified[deviceId]) placed[deviceId] = s.meta.verified[deviceId].userId;
     }
-    this.group(s, groupId).vetted = [...looked];
-    if (removed.length > 0) this.group(s, groupId).removalEpoch = Number(s.mls.epoch(utf8(groupId)));
+    gm.vetted = [...looked];
+    if (removed.length > 0) gm.removalEpoch = Number(s.mls.epoch(utf8(groupId)));
     const added = without(after, before);
     await this.noteChange(s, groupId, added, removed);
+    for (const { deviceId } of removed) if (!after.some((l) => l.deviceId === deviceId)) delete placed[deviceId];
     this.noteRemoved(s, groupId, removed, added.length === 0 && removed.length === 0);
   }
 
@@ -1752,6 +1772,9 @@ export class E2eeEngine {
     if (unknown.length === 0) return bad;
     const { api } = this.deps;
     const owners = new Map((await api.group(groupId)).devices.map((d) => [d.deviceId, d.userId]));
+    // This person's own devices are theirs by their own list, whoever else claims one
+    const me = this.userId(s);
+    for (const leaf of unknown) if (s.meta.logs[me]?.devices.some((d) => d.deviceId === leaf.deviceId && d.deviceKey === leaf.key)) owners.set(leaf.deviceId, me);
     const byUser = new Map<string | undefined, Leaf[]>();
     for (const leaf of unknown) byUser.set(owners.get(leaf.deviceId), [...(byUser.get(owners.get(leaf.deviceId)) ?? []), leaf]);
     for (const [userId, leaves] of byUser) {
@@ -1865,6 +1888,59 @@ export class E2eeEngine {
     });
   }
 
+  /**
+   * What tells this group in this epoch from any other: a value that only devices in it can work out (RFC 9420, section 8.5). An id does
+   * not do that, since the server can have another group made under the id of an old one, and what was signed in the old one would count.
+   */
+  private mark(s: Session, groupId: string): string {
+    const marks = (this.group(s, groupId).marks ??= {});
+    const epoch = String(s.mls.epoch(utf8(groupId)));
+    marks[epoch] ??= toB64u(s.mls.export_secret(utf8(groupId), MARK_LABEL, utf8(epoch), 16));
+    const kept = Object.keys(marks).sort((a, b) => Number(b) - Number(a));
+    for (const old of kept.slice(MARKS_KEPT)) delete marks[old];
+    return marks[epoch];
+  }
+
+  /** Whether a person has a device in the group that is theirs by more than their own list and the server's word (`GroupMeta.placed`). */
+  private stands(s: Session, groupId: string, userId: string): boolean {
+    const placed = this.group(s, groupId).placed ?? {};
+    return this.leaves(s, groupId).some(({ deviceId, key }) => {
+      const checked = s.meta.verified[deviceId];
+      return placed[deviceId] === userId && checked?.userId === userId && checked.deviceKey === key;
+    });
+  }
+
+  /**
+   * Somebody this device can account for named these as a person's devices. The first word on a device stands. Where the server had said
+   * that it is somebody else's, who claims it on a list of their own, the word and the person's list decide.
+   */
+  private async place(s: Session, groupId: string, userId: string, key: string, devices: readonly string[]): Promise<void> {
+    const gm = this.group(s, groupId);
+    const placed = (gm.placed ??= {});
+    for (const leaf of this.leaves(s, groupId)) {
+      if (!devices.includes(leaf.deviceId) || leaf.deviceId === s.meta.deviceId || placed[leaf.deviceId]) continue;
+      placed[leaf.deviceId] = userId;
+      const checked = s.meta.verified[leaf.deviceId];
+      if (checked?.userId === userId && checked.deviceKey === leaf.key) continue;
+      if ((s.meta.pins[userId]?.identityKey ?? key) !== key || (await this.listing(s, userId, leaf)) !== "now" || s.meta.logs[userId]?.identityKey !== key) continue;
+      s.meta.pins[userId] ??= { identityKey: key, verified: false, firstSeen: this.clock() };
+      s.meta.verified[leaf.deviceId] = { userId, deviceKey: leaf.key };
+      gm.vetted = [...new Set([...(gm.vetted ?? []), leaf.deviceId])];
+    }
+  }
+
+  /** The devices a person is in the group with, as this device has them, that nobody else is said to have or claims: for a press. */
+  private uncontested(s: Session, groupId: string, userId: string): string[] {
+    const { people = {} } = this.group(s, groupId);
+    return this.leaves(s, groupId)
+      .filter(({ deviceId, key }) => {
+        if (s.meta.verified[deviceId]?.userId !== userId) return false;
+        const said = Object.entries(people).some(([id, k]) => id !== userId && Object.values(k.said ?? {}).some((word) => word.devices.includes(deviceId)));
+        return !said && !Object.entries(s.meta.logs).some(([id, log]) => id !== userId && log.devices.some((d) => d.deviceId === deviceId && d.deviceKey === key));
+      })
+      .map((l) => l.deviceId);
+  }
+
   /** This device has met somebody in a group of the server (`Meta.known`). */
   private meet(s: Session, gm: GroupMeta, userId: string, key: string): void {
     if (gm.serverId && userId !== s.meta.userId) this.knowsNow(s, gm.serverId)[userId] = key;
@@ -1904,6 +1980,11 @@ export class E2eeEngine {
       this.meet(s, gm, userId, key);
     }
     gm.people = people;
+    // Who was let in before this was kept has the devices this device had checked for them; in a group it came into, nobody vouches yet
+    gm.placed = Object.fromEntries(this.leaves(s, groupId).flatMap(({ deviceId, key }) => {
+      const v = s.meta.verified[deviceId];
+      return v?.deviceKey === key && people[v.userId]?.how === "in" ? [[deviceId, v.userId] as const] : [];
+    }));
     if (fresh) gm.fresh = true;
     else gm.unmet = this.leaves(s, groupId).filter((l) => l.deviceId !== s.meta.deviceId && !s.meta.verified[l.deviceId]).map((l) => l.deviceId);
     // The others in a group from before this was kept hear from an owner's or a moderator's device whose group it is, and who is in
@@ -1961,7 +2042,7 @@ export class E2eeEngine {
     const by = known.how === "approved" && known.by !== s.meta.userId ? known.by : undefined;
     const admins = by ? ((await this.deps.api.group(groupId)).admins ?? []) : [];
     if (by && !(await this.holdsStill(s, by, known.byKey))) seats.delete(by);
-    if (!mayEnter(userId, known, keys.identityKey, { me: this.userId(s), now: this.deps.now?.() ?? Date.now(), admins, seated: (id) => seats.get(id) })) throw new NotApprovedError(userId);
+    if (!mayEnter(userId, known, keys.identityKey, { me: this.userId(s), now: this.deps.now?.() ?? Date.now(), admins, seated: (id) => (id === s.meta.userId || this.stands(s, groupId, id) ? seats.get(id) : undefined) })) throw new NotApprovedError(userId);
     return keys;
   }
 
@@ -1988,14 +2069,16 @@ export class E2eeEngine {
       // who, and a word beside it could be kept back, so every decision that was not carried out goes
       gm.clearedEpoch = Number(s.mls.epoch(utf8(groupId)));
       const seats = new Set(this.leaves(s, groupId).map((l) => s.meta.verified[l.deviceId]?.userId ?? gm.owners?.[l.deviceId] ?? gm.seen?.devices[l.deviceId]));
-      for (const id of Object.keys(people)) if (people[id].how === "approved" || !seats.has(id)) delete people[id];
+      for (const id of Object.keys(people)) if (people[id].how === "approved" || !(people[id].how === "in" ? this.stands(s, groupId, id) : seats.has(id))) delete people[id];
       return;
     }
+    // Whoever was approved is in with a device this one added for them. When another's commit brought it, that person's signed word says
+    // whose it is (`hear`), and the decision is left as it is until then: a list alone can name somebody else's device
     for (const leaf of added) {
       const checked = s.meta.verified[leaf.deviceId];
       if (checked?.deviceKey === leaf.key) {
         const known = people[checked.userId];
-        if (known?.how === "approved" && known.key === s.meta.pins[checked.userId]?.identityKey) people[checked.userId] = { key: known.key, how: "in" };
+        if (known?.how === "approved" && gm.placed?.[leaf.deviceId] === checked.userId && known.key === s.meta.pins[checked.userId]?.identityKey) people[checked.userId] = { key: known.key, how: "in" };
         if (known && known.key === s.meta.pins[checked.userId]?.identityKey) this.meet(s, gm, checked.userId, known.key);
         continue;
       }
@@ -2006,7 +2089,6 @@ export class E2eeEngine {
         if (!userId || !people[userId]) continue;
         const listed = await this.listing(s, userId, leaf);
         if ((listed !== "now" && listed !== "before") || s.meta.logs[userId]?.identityKey !== people[userId].key) continue;
-        people[userId] = { key: people[userId].key, how: people[userId].how === "told" ? "told" : "in" };
         this.meet(s, gm, userId, people[userId].key);
         // The identity somebody was let in with is the one to know them by from here on
         s.meta.pins[userId] ??= { identityKey: people[userId].key, verified: false, firstSeen: this.clock() };
@@ -2018,12 +2100,17 @@ export class E2eeEngine {
     const signedOwner = (id: string) => s.meta.verified[id]?.userId ?? gm.owners?.[id];
     const still = new Set(this.leaves(s, groupId).map((l) => signedOwner(l.deviceId)));
     for (const leaf of removed) {
-      const owner = signedOwner(leaf.deviceId) ?? gm.seen?.devices[leaf.deviceId];
+      const owners = new Set([signedOwner(leaf.deviceId) ?? gm.seen?.devices[leaf.deviceId], gm.placed?.[leaf.deviceId]]);
       delete gm.owners?.[leaf.deviceId];
-      if (!owner || still.has(owner)) continue;
-      delete people[owner];
-      // Off a private channel's list they may be in the server still
-      if (!gm.channelId) delete s.meta.known?.[gm.serverId!]?.[owner];
+      for (const owner of owners) {
+        if (!owner) continue;
+        // Whoever was let in is out with the last device that is surely theirs: one that only their own list claims keeps nobody in
+        const decided = !!people[owner] && people[owner].how !== "told";
+        if (decided ? this.stands(s, groupId, owner) : still.has(owner)) continue;
+        delete people[owner];
+        // Off a private channel's list they may be in the server still
+        if (!gm.channelId) delete s.meta.known?.[gm.serverId!]?.[owner];
+      }
     }
   }
 
@@ -2095,7 +2182,10 @@ export class E2eeEngine {
       return;
     }
     if (gm.own || gm.direct || !stillStands(body.epoch, epoch, gm)) return;
-    const seats = await this.seated(s, groupId);
+    // Said in this very group, and not in another that had its id
+    const mark = this.mark(s, groupId);
+    if (body.mark !== (body.epoch === epoch ? mark : gm.marks?.[body.epoch])) return;
+    let seats = await this.seated(s, groupId);
     const key = seats.get(by);
     if (!key) return;
     if (by !== s.meta.userId) {
@@ -2122,14 +2212,18 @@ export class E2eeEngine {
     const how = by === s.meta.userId ? "in" : people[by]?.key === key ? people[by].how : gm.channelId && met?.[by] === key ? "told" : null;
     if (how !== "in" && how !== "told") return;
     const at = Math.min(body.ts, this.deps.now?.() ?? Date.now());
-    for (const person of body.people) {
-      if (person.user === s.meta.userId || gm.removing?.includes(person.user)) continue;
+    const named = body.people.filter((person) => person.user !== s.meta.userId && !gm.removing?.includes(person.user));
+    if (how === "in") {
+      for (const person of named) await this.place(s, groupId, person.user, person.key, person.devices ?? []);
+      seats = await this.seated(s, groupId);
+    }
+    for (const person of named) {
       const seat = seats.get(person.user);
-      if (how === "in") people[person.user] = decide({ key: person.key, by, byKey: key, at }, seat);
+      if (how === "in") people[person.user] = decide({ key: person.key, by, byKey: key, at }, this.stands(s, groupId, person.user) ? seat : undefined);
       else if (!people[person.user] || people[person.user].how === "told") {
         // Who said it is kept: it counts for more once this person has let them in here
         const known = people[person.user]?.key === person.key ? people[person.user] : { key: person.key, how: "told" as const };
-        people[person.user] = { ...known, said: { ...known.said, [by]: { key, at } } };
+        people[person.user] = { ...known, said: { ...known.said, [by]: { key, at, devices: person.devices ?? [] } } };
       }
       if (seat === person.key && people[person.user].key === seat) this.meet(s, gm, person.user, seat);
     }
@@ -2149,11 +2243,18 @@ export class E2eeEngine {
       // The person decided for the server on their screen, and the group may be another's
       if (!this.bound(gm)) throw new NotApprovedError(userId);
       await this.pinShown(s, userId, identityKey);
-      const seats = await this.seated(s, groupId);
-      people[userId] = decide({ key: identityKey, by: this.userId(s), byKey: toB64u((await this.identity(s)).publicKey), at: this.deps.now?.() ?? Date.now() }, seats.get(userId));
+      let seats = await this.seated(s, groupId);
+      // Into a group that holds a stranger nobody new is let in. The stranger can be: that is what the group waits for
+      if (gm.fresh && seats.get(userId) !== identityKey && (await this.unverifiedMembers(s, groupId)).length > 0) throw new NotApprovedError(userId);
+      const now = (id: string) => (this.stands(s, groupId, id) ? seats.get(id) : undefined);
+      if (seats.get(userId) === identityKey) await this.place(s, groupId, userId, identityKey, this.uncontested(s, groupId, userId));
+      people[userId] = decide({ key: identityKey, by: this.userId(s), byKey: toB64u((await this.identity(s)).publicKey), at: this.deps.now?.() ?? Date.now() }, now(userId));
       if (seats.get(userId) === identityKey) {
         this.meet(s, gm, userId, identityKey);
-        accounted(people, userId, identityKey, (id) => seats.get(id));
+        const words = saidBy(people, userId, identityKey);
+        for (const [id, word] of words) await this.place(s, groupId, id, word.key, word.devices);
+        seats = await this.seated(s, groupId);
+        for (const [id, { key, at }] of words) people[id] = decide({ key, by: userId, byKey: identityKey, at }, now(id));
       }
       gm.removing = gm.removing?.filter((id) => id !== userId);
       if (gm.untold !== "everyone") gm.untold = [...new Set([...(gm.untold ?? []), userId])];
@@ -2276,18 +2377,21 @@ export class E2eeEngine {
   }
 
   /** What an owner's or a moderator's device still has to tell the group about who is in it, and the epoch it is said in. */
-  untold(groupId: string): Promise<{ epoch: number; channelId: string | null; people: AdmittedPerson[] }> {
+  untold(groupId: string): Promise<{ epoch: number; mark: string; channelId: string | null; people: AdmittedPerson[] }> {
     return this.txn("exclusive", async (s) => {
       const gm = this.group(s, groupId);
       const epoch = Number(s.mls.epoch(utf8(groupId)));
       const people = gm.untold && this.bound(gm) ? await this.peopleOf(s, groupId) : null;
-      if (!people) return { epoch, channelId: gm.channelId ?? null, people: [] };
+      const mark = this.mark(s, groupId);
+      if (!people) return { epoch, mark, channelId: gm.channelId ?? null, people: [] };
       const me = this.userId(s);
       const seats = await this.seated(s, groupId);
       // Only what this device could act on itself: who is in now, and this person's own decisions
       const holds = (id: string, k: KnownPeople[string]) => (k.how === "in" && seats.get(id) === k.key) || (k.how === "approved" && k.by === me);
       const said = Object.entries(people).filter(([id, k]) => holds(id, k) && (gm.untold === "everyone" || gm.untold!.includes(id)));
-      return { epoch, channelId: gm.channelId ?? null, people: [[me, seats.get(me)!] as const, ...said.map(([id, k]) => [id, k.key] as const)].map(([user, key]) => ({ user, key })) };
+      // Whose each device is, too: the others have only the person's own list and the server's word for that
+      const devices = (user: string) => this.leaves(s, groupId).map((l) => l.deviceId).filter((id) => (user === me ? id === s.meta.deviceId || s.meta.verified[id]?.userId === me : gm.placed?.[id] === user));
+      return { epoch, mark, channelId: gm.channelId ?? null, people: [[me, seats.get(me)!] as const, ...said.map(([id, k]) => [id, k.key] as const)].map(([user, key]) => ({ user, key, devices: devices(user).slice(0, MAX_NAMED_DEVICES) })) };
     });
   }
 

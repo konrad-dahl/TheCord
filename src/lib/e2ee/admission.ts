@@ -9,7 +9,8 @@
  *  - A decision is looked at again at every try to make the commit that carries it out: the group may have moved on in between.
  *  - Somebody who is in enters with further devices on the word of their own signed device list, for as long as this device's own tree
  *    has them in the group with the same identity key. Whoever has no device left in it needs a new decision, whoever took the last
- *    one out.
+ *    one out. A person's list can name somebody else's device, so what keeps them in is a device that this one added for them, or that
+ *    somebody it can account for has said is theirs.
  *  - What a device remembers from another group, or from before it was welcomed again, adds nobody. It can suggest people on the
  *    screen, and hold back what this device sends.
  *  - A signed word counts as far as this device can account for who signed it: a person who was in the group before it, on the
@@ -37,9 +38,9 @@ export interface Known {
   how: "approved" | "in" | "told";
   /**
    * For one who is told of: the owners and moderators who let them in, by words this device could not account for. When its person lets
-   * one of these in here, theirs count (`accounted`).
+   * one of these in here, theirs count (`saidBy`).
    */
-  said?: Record<string, { key: string; at: number }>;
+  said?: Record<string, { key: string; at: number; devices: string[] }>;
   /** For one who is approved: who decided, and the identity key they decided with. */
   by?: string;
   byKey?: string;
@@ -58,7 +59,10 @@ export interface EntryFacts {
   now: number;
   /** The owners and moderators in the group now, as the server lists them. */
   admins: readonly string[];
-  /** The identity key a person is in the group with, as this device's own tree has it. None for one who has replaced that identity since. */
+  /**
+   * The identity key a person is in the group with, as this device's own tree has it, on a device that is surely theirs. None for one who
+   * has replaced that identity since.
+   */
   seated(userId: string): string | undefined;
 }
 
@@ -73,20 +77,23 @@ export function mayEnter(userId: string, known: Known | undefined, key: string, 
   return !!known.by && !!known.byKey && (known.by === facts.me || facts.admins.includes(known.by)) && facts.seated(known.by) === known.byKey;
 }
 
-/** Takes in a decision of somebody this device can account for. `seat` is the key the person is in the group with, if they are. */
+/**
+ * Takes in a decision of somebody this device can account for. `seat` is the key the person is in the group with, if they are, on a
+ * device that is theirs by more than their own list (`stands` in engine.ts).
+ */
 export function decide(decision: { key: string; by: string; byKey: string; at: number }, seat: string | undefined): Known {
   return seat === decision.key ? { key: decision.key, how: "in" } : { ...decision, how: "approved" };
 }
 
 /**
- * This person has let `by` in, who was only told of before: what `by` had decided with that same identity key counts from now on as if it
+ * This person has let `by` in, who was only told of before: what `by` had decided with that same identity key, to be taken in as if it
  * had been heard now. A decision that a removal or its age has ended is not among them, or is too old to be carried out (`mayEnter`).
  */
-export function accounted(people: KnownPeople, by: string, byKey: string, seated: (userId: string) => string | undefined): void {
-  for (const [userId, known] of Object.entries(people)) {
+export function saidBy(people: KnownPeople, by: string, byKey: string): [string, { key: string; at: number; devices: string[] }][] {
+  return Object.entries(people).flatMap(([userId, known]) => {
     const word = known.how === "told" ? known.said?.[by] : undefined;
-    if (word?.key === byKey) people[userId] = decide({ key: known.key, by, byKey, at: word.at }, seated(userId));
-  }
+    return word?.key === byKey ? [[userId, { key: known.key, at: word.at, devices: word.devices }] as [string, { key: string; at: number; devices: string[] }]] : [];
+  });
 }
 
 /**

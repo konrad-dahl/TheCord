@@ -71,11 +71,15 @@ export type Body =
   // the epoch of the group it was decided in, and the mark of the group in that epoch, which no other group has (`mark` in engine.ts).
   | { k: "admit"; server: string; channel?: string; epoch: number; mark: string; people: AdmittedPerson[]; ts: number };
 
-/** A person, the identity key (base64url, 32 bytes) they were let in with, and the devices in the group that are theirs. */
+/**
+ * A person, the identity key (base64url, 32 bytes) they were let in with, and the devices in the group that are theirs. `at` is when the
+ * sender pressed for them on the device that says it, and is absent for whoever it only passes on: a word said again is no new press.
+ */
 export interface AdmittedPerson {
   user: string;
   key: string;
   devices?: string[];
+  at?: number;
 }
 /** The people one `admit` message names; more go in further messages. With the devices of each it stays inside one envelope. */
 export const MAX_ADMITTED = 80;
@@ -238,9 +242,10 @@ export function parseBody(value: unknown): Body {
         if (!isObject(person)) return fail("a person is not an object");
         const key = person.key;
         if (typeof key !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(key)) return fail("an identity key is not 32 bytes");
-        if (person.devices === undefined) return { user: rowId(person.user, "a person's id"), key };
+        const pressed = person.at === undefined ? {} : { at: time(person.at) };
+        if (person.devices === undefined) return { user: rowId(person.user, "a person's id"), key, ...pressed };
         if (!Array.isArray(person.devices) || person.devices.length > MAX_NAMED_DEVICES) return fail("too many devices of one person");
-        return { user: rowId(person.user, "a person's id"), key, devices: person.devices.map((id: unknown) => uuid(id, "a device id")) };
+        return { user: rowId(person.user, "a person's id"), key, devices: person.devices.map((id: unknown) => uuid(id, "a device id")), ...pressed };
       });
       const mark = typeof value.mark === "string" && /^[A-Za-z0-9_-]{22}$/.test(value.mark) ? value.mark : fail("a group's mark is not 16 bytes");
       return { k: "admit", server: rowId(value.server, "a server id"), ...(value.channel === undefined ? {} : { channel: rowId(value.channel, "a channel id") }), epoch, mark, people, ts: time(value.ts) };

@@ -1141,7 +1141,7 @@ describe("a removal that does not follow the person", () => {
 });
 
 describe("a call in one tab while something is removed in another", () => {
-  // The call has a key and asks again when it is told to (lib/voice/key-follower.ts, lib/e2ee/tabs.ts)
+  // The call has a key and asks again when it is told to (lib/voice/key-follower.ts, lib/removal-word.ts)
   it.each(["a device of one's own", "a member"])("is told as soon as the removal is kept, and finds its key blocked: %s", async (what) => {
     const { alice } = await world();
     const G = groupId();
@@ -1205,27 +1205,149 @@ const pressFails = async (alice: Person) => {
   await expect(letPersonIn({ people: alice.engine.people, serverId: S, applicant, accept: async () => fail500() })).rejects.toThrow();
 };
 
+/** Bob, a moderator, has let the owner in, and her press for Dave failed: the decision is on her device only. */
+async function failedPress() {
+  const w = await world();
+  await w.bob.engine.people.approve(S, A, (await w.alice.engine.ownIdentity()).key);
+  const dave = await person("dave");
+  says("dave");
+  await pressFails(w.alice);
+  resetLimits();
+  return { ...w, dave, G: groupId() };
+}
+/** Bob's device, which would carry out a decision of the owner's, does not add Dave, and he reads nothing she writes. */
+async function daveIsOut({ alice, bob, dave, G }: { alice: Person; bob: Person; dave: Person; G: string }) {
+  await alice.engine.channels.receive(S);
+  await bob.engine.channels.receive(S);
+  await dave.engine.requestJoin(G);
+  resetLimits();
+  expect((await bob.engine.channels.admit(S)).added).toEqual([]);
+  await say(alice, "a secret");
+  expect(await opens(bob, "a secret")).toBe(true);
+  expect(await opens(dave, "a secret")).toBe(false);
+}
+/** The owner removed Dave and the server refused her commit, and then started the group over. */
+async function refusedRemoval() {
+  const { alice, bob } = await world();
+  says("dave");
+  const dave = await person("dave");
+  await press(alice, D);
+  await dave.engine.joinWelcomesNow();
+  await bob.engine.channels.receive(S);
+  const old = groupId();
+  gate = refusesAlice;
+  await alice.engine.people.putOut(S, D).catch(() => undefined);
+  gate = null;
+  return { alice, bob, dave, old };
+}
+/**
+ * The server fails to give the owner's device a group whenever it reads it for a removal (`finishRemovals`). It gives it otherwise: a page
+ * that cannot read what a replaced group still holds does not open at all.
+ */
+function failsForRemovals(engine: E2eeEngine, group: string): { count: number } {
+  const seen = { count: 0 };
+  const inner = engine as unknown as { finishRemovals(s: unknown, except?: string): Promise<void> };
+  const real = inner.finishRemovals.bind(engine);
+  let reading = false;
+  vi.spyOn(inner, "finishRemovals").mockImplementation(async (s, except) => {
+    reading = true;
+    await real(s, except).finally(() => (reading = false));
+  });
+  gate = async (who, path, method) => (reading && who === "alice" && method === "GET" && path.startsWith(`/groups/${group}`) ? (seen.count++, fail500()) : undefined);
+  return seen;
+}
+
 describe("a removal or a refusal, by the roads beside the first ones", () => {
   it("takes back the word of a decision that still lies in the outbox when the person is refused", async () => {
-    const { alice, bob } = await world();
-    await bob.engine.people.approve(S, A, (await alice.engine.ownIdentity()).key);
-    const G = groupId();
-    const dave = await person("dave");
-    says("dave");
-    await pressFails(alice);
+    const w = await failedPress();
     // The next open tells the group; the server answers 500 to that message
-    gate = async (who, path, method) => (who === "alice" && method === "POST" && path === `/groups/${G}/messages` ? fail500() : undefined);
-    resetLimits();
-    await alice.engine.people.tell(S, G);
+    gate = async (who, path, method) => (who === "alice" && method === "POST" && path === `/groups/${w.G}/messages` ? fail500() : undefined);
+    await w.alice.engine.people.tell(S, w.G);
     gate = null;
-    await alice.engine.people.refuse(S, D);
-    expect((await meta(alice)).groups[G].people[D]).toBeUndefined();
-    await alice.engine.channels.receive(S);
-    await bob.engine.channels.receive(S);
-    await dave.engine.requestJoin(G);
+    await w.alice.engine.people.refuse(S, D);
+    expect((await meta(w.alice)).groups[w.G].people[D]).toBeUndefined();
+    await daveIsOut(w);
+  });
+
+  it("takes a decision for told when the page closed after the server had stored the word of it", async () => {
+    const w = await failedPress();
+    vi.spyOn(w.alice.engine, "told").mockImplementation(() => new Promise(() => {}));
+    const before = stored(w.G);
+    void w.alice.engine.people.tell(S, w.G);
+    await vi.waitFor(async () => {
+      expect(stored(w.G)).toBe(before + 1);
+      expect((await meta(w.alice)).outbox).toEqual([]);
+    });
+    const again = await tab("alice", w.alice.browser);
+    await again.open();
+    await again.people.refuse(S, D);
+    await again.people.refused(S, D);
+    await daveIsOut({ ...w, alice: { ...w.alice, engine: again } });
+  });
+
+  it("does not remove somebody let in again since, when the server fails once to give the old group", async () => {
+    const { alice, bob, dave, old } = await refusedRemoval();
+    // Bob's device took Dave out in the old group, and Bob lets everybody into the new one
+    await bob.engine.removeDevices(old, [dave.deviceId]);
+    close();
     resetLimits();
+    await open(bob, [A, B, C, D]);
+    for (const id of [A, C, D]) await press(bob, id);
+    const G = groupId();
+    let failed = 0;
+    gate = async (who, path, method) => (who === "alice" && method === "GET" && path.startsWith(`/groups/${old}`) && !failed++ ? fail500() : undefined);
+    const engine = await tab("alice", alice.browser);
+    await engine.open();
+    const back = { ...alice, engine };
+    expect(failed).toBe(1);
+    expect((await meta(back)).groups[G].removing).toEqual([D]);
+    await open(back, [A, B, C, D]);
+    expect((await meta(back)).groups[G].removing).toEqual([]);
+    await engine.channels.receive(S);
+    await bob.engine.channels.receive(S);
+    expect(await holds(bob)).toEqual([A, B, C, D]);
+  });
+
+  it("carries a removal out once the old group is given and shows that it had not gone through", async () => {
+    const { alice, bob, dave, old } = await refusedRemoval();
+    close();
+    resetLimits();
+    await open(bob, [A, B, C, D]);
+    for (const id of [A, C, D]) await press(bob, id);
+    const G = groupId();
+    const failed = failsForRemovals(alice.engine, old);
+    await open(alice, [A, B, C, D]);
     await alice.engine.channels.receive(S);
-    expect(await opens(dave, "a secret")).toBe(false);
+    await say(alice, "a secret").catch(() => undefined);
+    expect(await opens(dave, "a secret", G)).toBe(false);
+    expect(await holds(alice)).toContain(D);
+    expect(failed.count).toBeGreaterThan(1);
+    gate = null;
+    await alice.engine.voiceKey(G, LOUNGE, S);
+    expect(await holds(alice)).toEqual([A, B, C]);
+    await alice.engine.channels.receive(S);
+    expect(await opens(dave, "a secret", G)).toBe(false);
+  });
+
+  it.each(["after", "before"])("ends with a press of the same person's on another device, made %s it", async (when) => {
+    const { alice, bob, dave } = await refusedRemoval();
+    close();
+    const laptop = await further(alice);
+    resetLimits();
+    await open(bob, [A, B, C]);
+    for (const id of [A, C]) await press(bob, id);
+    await open(alice, [A, B, C]);
+    await alice.engine.channels.receive(S);
+    await open(laptop, [A, B, C]);
+    await laptop.engine.channels.receive(S);
+    if (when === "before") clock = -3_600_000;
+    expect(await press(laptop, D)).toEqual({ inside: true });
+    clock = 0;
+    await dave.engine.joinWelcomesNow();
+    await alice.engine.channels.receive(S);
+    await laptop.engine.channels.receive(S);
+    if (when === "after") expect(await holds(laptop)).toContain(D);
+    else expect(await holds(laptop)).not.toContain(D);
   });
 
   it("takes out somebody refused whom a press that seemed to fail had brought in already", async () => {

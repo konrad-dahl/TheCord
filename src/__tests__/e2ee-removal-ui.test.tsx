@@ -8,7 +8,7 @@ import type { DirectSignal } from "@/components/direct/DirectProvider";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary } from "@/i18n/dictionary";
 import type { E2eeClient } from "@/lib/e2ee/client";
-import { removalTeller } from "@/lib/e2ee/tabs";
+import { removalTeller } from "@/lib/removal-word";
 import { KeyFollower } from "@/lib/voice/key-follower";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

@@ -1760,6 +1760,7 @@ input[type="radio"] {
   &:hover:not(:disabled),
   &:focus-visible {
     background: var(--color-bg-tertiary);
+    color: var(--color-text-primary); // the global button rule turns the text dark on hover, for its amber fill
   }
 
   &:disabled {
@@ -9372,6 +9373,12 @@ input.sf-backup-input {
 
   svg {
     transition: transform 180ms var(--ease-out);
+  }
+
+  // A tap leaves the hover behind on a phone, and the global button rule fills it with amber
+  &:hover {
+    background: transparent;
+    color: var(--color-text-tertiary);
   }
 
   @media (hover: hover) and (pointer: fine) {

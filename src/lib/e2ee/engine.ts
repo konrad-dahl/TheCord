@@ -82,6 +82,8 @@ const NO_POSTING = "You do not have permission to post in this server";
 /** The exporter label of a group's mark (`E2eeEngine.mark`), and how many epochs of them a device keeps. */
 const MARK_LABEL = "thecord-admit-v1";
 const MARKS_KEPT = 64;
+/** How far ahead the clock of another device of the same person may be, in milliseconds, for the time of a press on it to count. */
+const CLOCKS_APART = 5 * 60_000;
 
 /** A time the server gave, in milliseconds; undefined when it gave none. */
 function serverTime(createdAt: string | undefined): number | undefined {
@@ -146,6 +148,15 @@ interface GroupMeta {
    * their removal ends only when their devices are taken out, or when this person lets them in again.
    */
   carried?: string[];
+  /**
+   * The server failed to give the rest of this group when it was last read for a removal in `removing` (`finishRemovals`). Whether another
+   * device carried that out is not known: in the group that takes this one's place it holds back what is sent, and takes nobody out.
+   */
+  behind?: boolean;
+  /** The people named in a word this device made for the group. It may have arrived although nothing here says so (`withdrawPerson`). */
+  spokenOf?: string[];
+  /** When the person at this device pressed for somebody in this group. Said with them, so their other devices know it from a word said again. */
+  pressed?: Record<string, number>;
   /**
    * Devices of this person's own that they removed, in a group where this device may make that commit: nothing is sent in front of one
    * that is in the tree still. An id stays here, since the server could have an old list bring the device back.
@@ -257,6 +268,8 @@ interface Meta {
   known?: Record<string, Record<string, string>>;
   /** The group this device reads each server from (`moveTo`). */
   reads?: Record<string, string>;
+  /** By server: when this person removed somebody on this device. Only a press of theirs from after it lets that person in again (`hear`). */
+  putOut?: Record<string, Record<string, number>>;
   registered: boolean;
   groups: Record<string, GroupMeta>;
   /** The ids chosen for server groups that are being made, by server and channel: written before the server is asked, gone once the group is stored. */
@@ -285,7 +298,7 @@ export interface EngineDeps {
   api: E2eeApi;
   /** Where the ciphertext of a file goes and comes from (the page's own routes); a test gives its own. */
   files?: FileTransport;
-  /** Called when a removal of this person's is kept, and when it is done with: the other pages of the browser look again (tabs.ts). */
+  /** Called when a removal of this person's is kept, and when it is done with: the other pages of the browser look again (lib/removal-word.ts). */
   removing?: () => void;
   randomUUID?: () => string;
   now?: () => number;
@@ -1203,6 +1216,8 @@ export class E2eeEngine {
     if (welcomes.length > 0) await this.finishRemovals(s);
     for (const w of welcomes) {
       const held = s.meta.groups[w.groupId];
+      // Once it is taken there is no reading the rest of the group before: it waits until that has been read
+      if (held?.behind && held.removing?.length) continue;
       // The server welcomes only a device it does not list: one it still holds was taken out and let in again, whether or not
       // it has heard of the removal yet (then the welcome is for a later epoch than the one it is in)
       const reached = !held ? -1 : held.removed ? (held.last ?? -1) : Number(s.mls.epoch(utf8(w.groupId)));
@@ -1231,6 +1246,7 @@ export class E2eeEngine {
             ...(held?.own && { own: true }),
             ...(held?.removing && { removing: held.removing }),
             ...(held?.carried && { carried: held.carried }),
+            ...(held?.spokenOf && { spokenOf: held.spokenOf }),
             ...(held?.dropped && { dropped: held.dropped }),
           };
           if (state) this.remember(s.meta.groups[id], state);
@@ -1554,7 +1570,7 @@ export class E2eeEngine {
     const state = await this.deps.api.group(groupId);
     this.remember(this.group(s, groupId), state);
     const roster = new Set(state.devices.map((d) => d.deviceId));
-    const pending = [...new Set([...(state.pendingRemovals ?? []).map((r) => r.deviceId), ...this.unremoved(s, groupId)])].filter((id) => id !== s.meta.deviceId);
+    const pending = [...new Set([...(state.pendingRemovals ?? []).map((r) => r.deviceId), ...this.unremoved(s, groupId, { sure: true })])].filter((id) => id !== s.meta.deviceId);
     const owed = new Set(pending);
     for (const id of readFrames(s.mls.members(utf8(groupId))).map(text)) if (!roster.has(id)) owed.add(id);
     owed.delete(s.meta.deviceId);
@@ -1645,6 +1661,10 @@ export class E2eeEngine {
         if (!(error instanceof ApiError)) throw error;
       });
       return { listed: this.unremoved(s, groupId), gone: [] };
+    }
+    if (this.doubtful(s, groupId).size > 0) {
+      await this.finishRemovals(s, groupId);
+      await this.save(s);
     }
     const { owed, pending } = await this.owedRemovals(s, groupId);
     let left = owed;
@@ -2072,7 +2092,8 @@ export class E2eeEngine {
         await this.finishRemovals(s, groupId);
         this.carryRemovals(s, groupId);
         // From here on the removal is this group's to carry out, and is not brought back from the other one when it has been
-        for (const [id, g] of Object.entries(s.meta.groups)) if (id !== groupId && g.serverId === gm.serverId && !g.channelId && !gm.channelId) delete g.removing;
+        // (one that could not be read to its end keeps it until then: `settleDoubt`)
+        if (!gm.channelId) for (const [, g] of this.besides(s, groupId)) if (!g.behind) delete g.removing;
         // What this device made just now holds nobody but itself
         if (gm.welcomed || this.leaves(s, groupId).length > 1) {
           if (this.bound(gm)) gm.named = this.placeOf(gm.serverId, gm.channelId);
@@ -2104,8 +2125,9 @@ export class E2eeEngine {
       return this.contactKeys(s, userId);
     }
     const known = people[userId];
-    // Nobody is looked up, and no key of theirs taken for good, on the server's word alone
-    if (!known) throw new NotApprovedError(userId);
+    // Nobody is looked up, and no key of theirs taken for good, on the server's word alone. Whom this person removed is let in by nobody
+    // else's word while that has not gone through
+    if (!known || gm.removing?.includes(userId)) throw new NotApprovedError(userId);
     const keys = await this.contactKeys(s, userId);
     const seats = await this.seated(s, groupId);
     const by = known.how === "approved" && known.by !== s.meta.userId ? known.by : undefined;
@@ -2137,6 +2159,7 @@ export class E2eeEngine {
       // What an owner's or a moderator's device makes when it removed somebody who had no device here (`putOutPerson`). It cannot say
       // who, and a word beside it could be kept back, so every decision that was not carried out goes
       gm.clearedEpoch = Number(s.mls.epoch(utf8(groupId)));
+      delete gm.spokenOf;
       const seats = new Set(this.leaves(s, groupId).map((l) => s.meta.verified[l.deviceId]?.userId ?? gm.owners?.[l.deviceId] ?? gm.seen?.devices[l.deviceId]));
       for (const id of Object.keys(people)) if (people[id].how === "approved" || !(people[id].how === "in" ? this.stands(s, groupId, id) : seats.has(id))) delete people[id];
       return;
@@ -2190,12 +2213,31 @@ export class E2eeEngine {
     }
   }
 
-  /** The devices in the group of people this person removed (`putOutPerson`), and those of their own they removed: that has not gone through. */
-  private unremoved(s: Session, groupId: string): string[] {
+  /** The other groups this device has had for the same whole server. */
+  private besides(s: Session, groupId: string): [string, GroupMeta][] {
+    const { serverId } = this.group(s, groupId);
+    return Object.entries(s.meta.groups).filter(([id, g]) => id !== groupId && !!serverId && g.serverId === serverId && !g.channelId);
+  }
+
+  /** Those of `carried` whose removal may have gone through in the group before, which could not be read to its end (`behind`). */
+  private doubtful(s: Session, groupId: string): Set<string> {
+    const { carried } = this.group(s, groupId);
+    if (!carried?.length) return new Set();
+    const unread = this.besides(s, groupId).filter(([, g]) => g.behind);
+    return new Set(carried.filter((id) => unread.some(([, g]) => g.removing?.includes(id))));
+  }
+
+  /**
+   * The devices in the group of people this person removed (`putOutPerson`), and those of their own they removed: that has not gone
+   * through. With `sure`, without those of people whose removal may have gone through before (`doubtful`): what may be taken out.
+   */
+  private unremoved(s: Session, groupId: string, { sure = false } = {}): string[] {
     const gm = this.group(s, groupId);
     if (!gm.removing?.length && !gm.dropped?.length) return [];
     const owner = (id: string) => s.meta.verified[id]?.userId ?? gm.owners?.[id] ?? gm.seen?.devices[id];
-    return this.leaves(s, groupId).map((l) => l.deviceId).filter((id) => gm.dropped?.includes(id) || gm.removing?.includes(owner(id) ?? ""));
+    const doubted = sure ? this.doubtful(s, groupId) : new Set<string>();
+    const going = new Set(gm.removing?.filter((id) => !doubted.has(id)));
+    return this.leaves(s, groupId).map((l) => l.deviceId).filter((id) => gm.dropped?.includes(id) || going.has(owner(id) ?? ""));
   }
 
   /** After a commit: whose removal by this person has gone through, with a commit that took them out or one that changes nobody. */
@@ -2205,8 +2247,18 @@ export class E2eeEngine {
     const owner = (id: string) => s.meta.verified[id]?.userId ?? gm.owners?.[id] ?? gm.seen?.devices[id];
     const still = new Set(this.leaves(s, groupId).map((l) => owner(l.deviceId)));
     const out = new Set(removed.map((l) => owner(l.deviceId)));
-    gm.removing = gm.removing.filter((id) => still.has(id) || !((nobody && !gm.carried?.includes(id)) || out.has(id)));
+    const done = gm.removing.filter((id) => !still.has(id) && ((nobody && !gm.carried?.includes(id)) || out.has(id)));
+    gm.removing = gm.removing.filter((id) => !done.includes(id));
     gm.carried = gm.carried?.filter((id) => gm.removing!.includes(id));
+    if (gm.channelId || done.length === 0) return;
+    for (const [, g] of this.besides(s, groupId)) {
+      // It is done with in the group before as well, which may not have been read to its end
+      if (g.behind) g.removing = g.removing?.filter((id) => !done.includes(id));
+      // This one was `behind`, and whatever read it now shows that nothing was left to carry into the group after it
+      if (!gm.behind || !g.carried) continue;
+      g.removing = g.removing?.filter((id) => !(done.includes(id) && g.carried!.includes(id)));
+      g.carried = g.carried.filter((id) => !done.includes(id));
+    }
   }
 
   /** The commit that changes nobody, for people this person removed who have no device in the group: tried again until the group has it. */
@@ -2290,8 +2342,20 @@ export class E2eeEngine {
     // The readers of a private channel are people of its server
     const how = by === s.meta.userId ? "in" : people[by]?.key === key ? people[by].how : gm.channelId && met?.[by] === key ? "told" : null;
     if (how !== "in" && how !== "told") return;
-    const at = Math.min(body.ts, this.deps.now?.() ?? Date.now());
-    const named = body.people.filter((person) => person.user !== s.meta.userId && !gm.removing?.includes(person.user));
+    const now = this.deps.now?.() ?? Date.now();
+    const at = Math.min(body.ts, now);
+    if (by === s.meta.userId) {
+      // This person let them in again on another device of theirs, after they had removed them here. A word that only says once more who is
+      // in has no press with it, or an older one: that device has not heard of the removal
+      const out = s.meta.putOut?.[gm.serverId];
+      for (const { user, at: press } of body.people) {
+        const since = out?.[user];
+        if (gm.carried?.includes(user) && since !== undefined && press !== undefined && press > since && press <= now + CLOCKS_APART) this.letBack(s, gm.serverId, user);
+      }
+    }
+    // While it is not known whether a removal went through, what is said of the person is kept, and nobody is added on it (`entering`)
+    const doubted = this.doubtful(s, groupId);
+    const named = body.people.filter((person) => person.user !== s.meta.userId && (!gm.removing?.includes(person.user) || doubted.has(person.user)));
     if (how === "in") {
       for (const person of named) await this.place(s, groupId, person.user, person.key, person.devices ?? []);
       seats = await this.seated(s, groupId);
@@ -2335,14 +2399,26 @@ export class E2eeEngine {
         seats = await this.seated(s, groupId);
         for (const [id, { key, at }] of words) people[id] = decide({ key, by: userId, byKey: identityKey, at }, now(id));
       }
-      // This person lets them in again: no removal of theirs from before is carried on, in a group that takes this one's place either
-      for (const g of Object.values(s.meta.groups)) if (g.serverId === gm.serverId) {
-        g.removing = g.removing?.filter((id) => id !== userId);
-        g.carried = g.carried?.filter((id) => id !== userId);
-      }
+      this.letBack(s, gm.serverId!, userId);
+      (gm.pressed ??= bare())[userId] = this.deps.now?.() ?? Date.now();
       if (gm.untold !== "everyone") gm.untold = [...new Set([...(gm.untold ?? []), userId])];
       await this.save(s);
     });
+  }
+
+  /** This person lets somebody in again: no removal of theirs from before is carried on, in a group that takes this one's place either. */
+  private letBack(s: Session, serverId: string, userId: string): void {
+    delete s.meta.putOut?.[serverId]?.[userId];
+    for (const g of Object.values(s.meta.groups)) if (g.serverId === serverId) {
+      g.removing = g.removing?.filter((id) => id !== userId);
+      g.carried = g.carried?.filter((id) => id !== userId);
+    }
+  }
+
+  /** This person removes somebody: when, and no press of theirs from before is said again. */
+  private notePutOut(s: Session, serverId: string, userId: string): void {
+    ((s.meta.putOut ??= bare())[serverId] ??= bare())[userId] = this.deps.now?.() ?? Date.now();
+    for (const g of Object.values(s.meta.groups)) if (g.serverId === serverId) delete g.pressed?.[userId];
   }
 
   /**
@@ -2373,16 +2449,23 @@ export class E2eeEngine {
 
   /**
    * Takes back a decision of this device that the server would not carry out, before anybody is told of it. Answers whether the group has
-   * been told of one: then the others hold it as well, and only a removal ends it there (`putOutPerson`).
+   * been told of one, or may have been (a page can close between the server's taking the word and the device's noting it): then the
+   * others hold it as well, and only a removal ends it there (`putOutPerson`).
    */
   withdrawPerson(groupId: string, userId: string, { refused = false } = {}): Promise<boolean> {
     return this.txn("exclusive", async (s) => {
       const gm = this.group(s, groupId);
       const people = await this.peopleOf(s, groupId);
       const untold = Array.isArray(gm.untold) && gm.untold.includes(userId);
-      const told = this.unsay(s, groupId, userId) || (people?.[userId]?.how === "approved" && !untold);
+      const how = people?.[userId]?.how;
+      const told = this.unsay(s, groupId, userId) || (how === "approved" && !untold) || (how !== "in" && !!gm.spokenOf?.includes(userId));
+      delete gm.pressed?.[userId];
       // Kept in the same step, so that a page that closes now does not leave the others with it
-      if (told && refused && people) gm.removing = [...new Set([...(gm.removing ?? []), userId])];
+      if (told && refused && people) {
+        gm.removing = [...new Set([...(gm.removing ?? []), userId])];
+        gm.spokenOf = gm.spokenOf?.filter((id) => id !== userId);
+        this.notePutOut(s, gm.serverId!, userId);
+      }
       if (people?.[userId]?.how === "approved") delete people[userId];
       if (Array.isArray(gm.untold)) gm.untold = gm.untold.filter((id) => id !== userId);
       await this.save(s);
@@ -2397,8 +2480,7 @@ export class E2eeEngine {
   private carryRemovals(s: Session, groupId: string): void {
     const gm = this.group(s, groupId);
     if (!gm.serverId || gm.channelId) return;
-    const before = Object.entries(s.meta.groups).filter(([id, g]) => id !== groupId && g.serverId === gm.serverId && !g.channelId);
-    const going = before.flatMap(([, g]) => g.removing ?? []);
+    const going = this.besides(s, groupId).flatMap(([, g]) => g.removing ?? []);
     if (going.length === 0) return;
     gm.removing = [...new Set([...(gm.removing ?? []), ...going])];
     gm.carried = [...new Set([...(gm.carried ?? []), ...going])];
@@ -2406,15 +2488,39 @@ export class E2eeEngine {
 
   /**
    * Reads the groups of servers in which a removal of this person's is still to go through, before it is carried anywhere: another device
-   * may have carried it out since, and whoever was let in again after that is not to be removed once more.
+   * may have carried it out since, and whoever was let in again after that is not to be removed once more. A group the server fails to
+   * give is noted (`behind`) and read again before each message and each look of a call at its key; the removal holds those back
+   * until then, so a server that never gives it gains nothing by that. A change this device refuses is the end of what it can read.
    */
   private async finishRemovals(s: Session, except?: string): Promise<void> {
     for (const [id, gm] of Object.entries(s.meta.groups)) {
-      if (id === except || !gm.serverId || gm.channelId || gm.removed || !gm.removing?.length) continue;
-      await this.pull(s, id).catch((error) => {
+      if (id === except || !gm.serverId || gm.channelId || !gm.removing?.length) continue;
+      const doubted = gm.behind;
+      let behind = false;
+      try {
+        if (!gm.removed) await this.pull(s, id);
+      } catch (error) {
         if (!(error instanceof ApiError || error instanceof RefusedChangeError)) throw error;
-      });
+        behind = error instanceof ApiError && !isGroupClosed(error);
+      }
+      if (behind) gm.behind = true;
+      else delete gm.behind;
+      if (doubted && !behind) this.settleDoubt(s, id);
     }
+  }
+
+  /**
+   * A group that was `behind` has been read to its end. A removal that had gone through there is dropped as it is read (`noteRemoved`);
+   * one that is left did not, and what others said of the person meanwhile makes them nobody in the groups after it.
+   */
+  private settleDoubt(s: Session, groupId: string): void {
+    const gm = this.group(s, groupId);
+    for (const [id, g] of this.besides(s, groupId)) {
+      const still = this.doubtful(s, id);
+      for (const x of g.carried ?? []) if (gm.removing?.includes(x) && !still.has(x)) delete g.people?.[x];
+    }
+    const reads = s.meta.reads?.[gm.serverId!];
+    if (reads && reads !== groupId) delete gm.removing;
   }
 
   /**
@@ -2449,9 +2555,11 @@ export class E2eeEngine {
     return this.txn("exclusive", async (s) => {
       const read = s.meta.reads?.[serverId];
       delete s.meta.known?.[serverId]?.[userId];
+      this.notePutOut(s, serverId, userId);
       for (const [id, g] of Object.entries(s.meta.groups)) {
         if (g.serverId !== serverId || g.removed) continue;
         this.unsay(s, id, userId);
+        g.spokenOf = g.spokenOf?.filter((x) => x !== userId);
         delete g.people?.[userId];
         if (Array.isArray(g.untold)) g.untold = g.untold.filter((x) => x !== userId);
         if (g.channelId || (read && read !== id)) continue;
@@ -2557,7 +2665,11 @@ export class E2eeEngine {
       const said = Object.entries(people).filter(([id, k]) => holds(id, k) && (gm.untold === "everyone" || gm.untold!.includes(id)));
       // Whose each device is, too: the others have only the person's own list and the server's word for that
       const devices = (user: string) => this.leaves(s, groupId).map((l) => l.deviceId).filter((id) => (user === me ? id === s.meta.deviceId || s.meta.verified[id]?.userId === me : gm.placed?.[id] === user));
-      return { epoch, mark, channelId: gm.channelId ?? null, people: [[me, seats.get(me)!] as const, ...said.map(([id, k]) => [id, k.key] as const)].map(([user, key]) => ({ user, key, devices: devices(user).slice(0, MAX_NAMED_DEVICES) })) };
+      // Noted before the word leaves, since the page can close before its arrival is (`told`)
+      gm.spokenOf = [...new Set([...(gm.spokenOf ?? []), ...said.map(([id]) => id)])];
+      await this.save(s);
+      const pressed = (user: string) => (gm.pressed?.[user] === undefined ? {} : { at: gm.pressed[user] });
+      return { epoch, mark, channelId: gm.channelId ?? null, people: [[me, seats.get(me)!] as const, ...said.map(([id, k]) => [id, k.key] as const)].map(([user, key]) => ({ user, key, devices: devices(user).slice(0, MAX_NAMED_DEVICES), ...pressed(user) })) };
     });
   }
 

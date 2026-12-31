@@ -5,9 +5,9 @@ import { createHandler } from "./handler";
 import { IdbKeyStore, IdbStateStore, openDatabase } from "./idb";
 import { webLocks } from "./locks";
 import type { Reply, Request } from "./rpc";
-import { removalTeller } from "./tabs";
 import { Vault } from "./vault";
 import { loadMls } from "./wasm";
+import { removalTeller } from "@/lib/removal-word";
 
 /**
  * The worker: OpenMLS, the encrypted state and the requests to the routes all live here, off the page's thread. The page asks

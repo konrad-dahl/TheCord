@@ -20,13 +20,13 @@ import type { AttachmentWire } from "@/lib/attachments";
 import { useBuildPin } from "@/lib/build-pin";
 import { isInlineImage, UNKNOWN_TYPE } from "@/lib/file-type";
 import type { ChannelMessageView } from "@/lib/e2ee/channels";
-import { onRemoval } from "@/lib/e2ee/tabs";
 import type { Delivered } from "@/lib/e2ee/engine";
 import type { FileRef } from "@/lib/e2ee/dm-protocol";
 import type { Applicant, ShownPerson } from "@/lib/e2ee/people";
 import { letPersonIn } from "@/lib/let-in";
 import { madeHere, toldMadeHere } from "@/lib/made-here";
 import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
+import { onRemoval } from "@/lib/removal-word";
 import { renewServerNames, sealNewServer } from "@/lib/server-names";
 import { readServerGroup } from "@/lib/server-read";
 import type { PublicUser } from "@/lib/public-user";
@@ -578,7 +578,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     // The device came into the group, or left it for the one that takes its place
     tellVoice({ type: "changed" });
   }, [client, voiceEntry, tellVoice]);
-  // A removal made on another page of this browser: a device of the person's own, or a member (tabs.ts)
+  // A removal made on another page of this browser: a device of the person's own, or a member (lib/removal-word.ts)
   useEffect(() => onRemoval(viewerId, () => tellVoice({ type: "removal" })), [viewerId, tellVoice]);
 
   const voice = useMemo<VoiceKeySource>(

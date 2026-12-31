@@ -128,7 +128,7 @@ const en: CodeCheckText = {
     {
       title: "What this cannot do",
       paragraphs: [
-        "Someone who has full control of our server can switch off the server's own stop. Then only the check at GitHub is left, and GitHub starts it when it has room: a few times a day, with hours in between.",
+        "Someone who has full control of our server can switch off the server's own stop. Then only the check at GitHub is left. Our server asks GitHub for it twice an hour, and whoever controls the server can stop asking. After that GitHub starts it by its own schedule, a few times a day with hours in between.",
         "Someone who has full control of the server can also send one person altered code between two checks, or send it only to visitors who are not GitHub's computer. The check asks the way different browsers do, but it cannot copy everything a real person's browser shows, so a server that works hard to hide can stay out of sight.",
         "The check shows that the code you get is the code the owner signed, and that this code is in a public log. It does not show that the code is free of mistakes. The code is open at GitHub so that others can read it.",
         "Your browser trusts our server the first time it opens the chat. The checks here protect the visits after that.",
@@ -237,7 +237,7 @@ const sv: CodeCheckText = {
     {
       title: "Vad det här inte kan göra",
       paragraphs: [
-        "Den som har full kontroll över vår server kan stänga av serverns egen stoppfunktion. Då återstår kontrollen hos GitHub, och GitHub startar den när det finns plats: några gånger om dagen, med timmar emellan.",
+        "Den som har full kontroll över vår server kan stänga av serverns egen stoppfunktion. Då återstår kontrollen hos GitHub. Vår server ber GitHub om den två gånger i timmen, och den som styr servern kan sluta be. Då startar GitHub den enligt sitt eget schema, några gånger om dagen med timmar emellan.",
         "Den som har full kontroll över servern kan också skicka ändrad kod till en enda person mellan två kontroller, eller skicka den bara till besökare som inte är GitHubs dator. Kontrollen frågar på olika webbläsares sätt men kan inte kopiera allt en riktig webbläsare visar, så en server som anstränger sig för att gömma sig kan förbli osynlig.",
         "Kontrollen visar att koden du får är den ägaren har signerat och att koden finns i en öppen logg. Den visar inte att koden är fri från fel. Koden är öppen hos GitHub så att andra kan läsa den.",
         "Din webbläsare litar på vår server första gången den öppnar chatten. Kontrollerna här skyddar besöken efter det.",

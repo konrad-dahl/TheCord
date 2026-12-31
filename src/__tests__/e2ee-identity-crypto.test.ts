@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { equalBytes, putFrames, toB64u, utf8 } from "@/lib/e2ee/bytes";
 import { crockfordDecode, crockfordEncode } from "@/lib/e2ee/crockford";
-import { decodeRequest, encodeRequest, newEphemeral, normalizeCode, openAnswer, requestCode, sealAnswer, EnrolmentError } from "@/lib/e2ee/enrol";
+import { decodeRequest, encodeRequest, madeWith, newCode, newEphemeral, normalizeCode, openAnswer, sealAnswer, EnrolmentAnswerError, EnrolmentError } from "@/lib/e2ee/enrol";
 import {
   foldKeyLog,
   identityFromSeed,
@@ -250,36 +250,42 @@ describe("Crockford base32", () => {
 describe("the enrolment of a new device", () => {
   const make = async () => {
     const ephemeral = await newEphemeral();
-    const request = encodeRequest({ deviceId: "d9", deviceKey: new Uint8Array(32).fill(4), ephemeralKey: ephemeral.publicKey, nonce: crypto.getRandomValues(new Uint8Array(16)), issuedAt: 1_000_000 });
-    return { ephemeral, request };
+    const code = newCode();
+    const request = await encodeRequest({ deviceId: "d9", deviceKey: new Uint8Array(32).fill(4), ephemeralKey: ephemeral.publicKey, nonce: crypto.getRandomValues(new Uint8Array(16)), issuedAt: 1_000_000 }, code);
+    return { ephemeral, request, code };
   };
 
-  it("names a request by sixteen characters that change with any byte of it", async () => {
-    const { request } = await make();
-    const code = await requestCode(request);
+  it("is made with a code of sixteen random characters that is not in it, and checks with no other once any byte is changed", async () => {
+    const { request, code } = await make();
     expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$/);
-    expect(await requestCode(request)).toBe(code);
+    expect(newCode()).not.toBe(code);
+    expect(await madeWith(request, code)).toBe(true);
+    expect(await madeWith(request, newCode())).toBe(false);
     expect(normalizeCode(code.toLowerCase().replaceAll("-", " "))).toBe(code);
+    for (const form of [code, code.replaceAll("-", "")]) expect(Buffer.from(request).includes(Buffer.from(form))).toBe(false);
     for (let at = 0; at < request.length; at += 5) {
       const swapped = request.slice();
       swapped[at] ^= 1;
-      expect(await requestCode(swapped), `byte ${at}`).not.toBe(code);
+      expect(await madeWith(swapped, code), `byte ${at}`).toBe(false);
     }
   });
 
   it("answers with the seed and the certificate, sealed so that only the requesting device opens them", async () => {
-    const { ephemeral, request } = await make();
+    const { ephemeral, request, code } = await make();
     const seed = crypto.getRandomValues(new Uint8Array(32));
     const certificate = crypto.getRandomValues(new Uint8Array(200));
-    const answer = await sealAnswer(request, seed, certificate);
+    const answer = await sealAnswer(request, code, seed, certificate);
     expect(Buffer.from(answer).includes(Buffer.from(seed))).toBe(false);
-    const opened = await openAnswer(request, ephemeral.privateKey, answer);
+    const opened = await openAnswer(request, code, ephemeral.privateKey, answer);
     expect(opened.seed).toEqual(seed);
     expect(opened.certificate).toEqual(certificate);
     // another device's private key, and an answer made for another request
-    await expect(openAnswer(request, (await newEphemeral()).privateKey, answer)).rejects.toBeInstanceOf(EnrolmentError);
+    await expect(openAnswer(request, code, (await newEphemeral()).privateKey, answer)).rejects.toBeInstanceOf(EnrolmentError);
     const second = await make();
-    await expect(openAnswer(second.request, second.ephemeral.privateKey, answer)).rejects.toBeInstanceOf(EnrolmentError);
+    await expect(openAnswer(second.request, second.code, second.ephemeral.privateKey, answer)).rejects.toBeInstanceOf(EnrolmentError);
+    // whoever has the request and not the code can seal an answer, and the device takes none of it
+    const guessed = await sealAnswer(request, newCode(), seed, certificate);
+    await expect(openAnswer(request, code, ephemeral.privateKey, guessed)).rejects.toBeInstanceOf(EnrolmentAnswerError);
     expect(decodeRequest(request).deviceId).toBe("d9");
     expect(decodeRequest(request).issuedAt).toBe(1_000_000);
     expect(() => decodeRequest(putFrames([utf8("x")]))).toThrow(EnrolmentError);

@@ -159,6 +159,21 @@ describe("a new device", () => {
     expect(document.querySelector(".e2ee-digits")?.textContent).toBe("ABCD-EFGH-JKMN-PQRS");
   });
 
+  it.each(["en", "sv"] as const)("says when the answer is not from a device the code was typed on, and what to do (%s)", async (lang) => {
+    const s = dictionary[lang].e2ee;
+    const client = fakeClient("enrol", { completeEnrolment: vi.fn().mockRejectedValue(Object.assign(new Error("not told"), { name: "EnrolmentAnswerError" })) });
+    const handlers: ((e: IdentityEvent) => void)[] = [];
+    const onReady = vi.fn();
+    show(<NewDevice client={client} subscribe={(h) => (handlers.push(h), () => {})} onReady={onReady} />, lang);
+    await click(button(s.enrolAsk));
+    await act(async () => handlers.forEach((h) => h({ type: "e2ee.enrolment.approved", id: "e1" })));
+    expect(document.querySelector("[role=alert]")?.textContent).toBe(s.enrolNotAnswered);
+    expect(onReady).not.toHaveBeenCalled();
+    // A new code can be asked for, and the recovery key is still there
+    expect(button(s.enrolAgain)).toBeTruthy();
+    expect(button(s.restoreButton)).toBeTruthy();
+  });
+
   it("restores with the recovery key, removing the other devices by default, and says what went wrong", async () => {
     const restore = vi.fn().mockRejectedValueOnce(Object.assign(new Error("typing mistake"), { name: "RecoveryError" })).mockResolvedValue({ deviceId: "d" });
     const client = fakeClient("enrol", { restoreWithRecoveryKey: restore });
@@ -196,7 +211,7 @@ describe("a new device", () => {
 
 describe("the device that approves", () => {
   it("counts the waiting devices when it opens and when the stream says one arrived, and approves the code that is typed", async () => {
-    const waiting = vi.fn().mockResolvedValueOnce([]).mockResolvedValue([{ id: "e1", deviceId: "d", code: "ABCD-EFGH-JKMN-PQRS", expiresAt: "" }]);
+    const waiting = vi.fn().mockResolvedValueOnce([]).mockResolvedValue([{ id: "e1", deviceId: "d", expiresAt: "" }]);
     const client = fakeClient("ready", { waitingEnrolments: waiting });
     const handlers: ((e: IdentityEvent) => void)[] = [];
     show(<ApproveDevice client={client} subscribe={(h) => (handlers.push(h), () => {})} />);

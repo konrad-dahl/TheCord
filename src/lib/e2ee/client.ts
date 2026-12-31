@@ -268,7 +268,7 @@ export class E2eeClient {
   }
   /** On a certified device: the requests of the person's new devices (shown when `e2ee.enrolment.requested` arrives). */
   waitingEnrolments() {
-    return this.call({ method: "waitingEnrolments", args: [] }) as Promise<{ id: string; deviceId: string; code: string; expiresAt: string }[]>;
+    return this.call({ method: "waitingEnrolments", args: [] }) as Promise<{ id: string; deviceId: string; expiresAt: string }[]>;
   }
   /** The person typed the short code the new device shows. */
   approveEnrolment(code: string) {

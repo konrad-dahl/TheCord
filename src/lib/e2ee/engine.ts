@@ -2,7 +2,7 @@ import { accounted, decide, mayEnter, stillStands, type KnownPeople } from "./ad
 import { ApiError, isGroupClosed, isGroupFull, type CommitBody, type E2eeApi, type GroupState, type StoredCommit } from "./api";
 import { equalBytes, fromB64u, putFrames, readFrames, text, toB64u, utf8 } from "./bytes";
 import { readChange, refusalOf, type Leaf, type Listing } from "./changes";
-import { decodeRequest, encodeRequest, EnrolmentError, newEphemeral, normalizeCode, openAnswer, REQUEST_NONCE_BYTES, requestCode, requireFresh, sealAnswer } from "./enrol";
+import { decodeRequest, encodeRequest, EnrolmentError, madeWith, newCode, newEphemeral, normalizeCode, openAnswer, REQUEST_NONCE_BYTES, requireFresh, sealAnswer } from "./enrol";
 import {
   DeviceNotCertifiedError,
   IdentityReplacedError,
@@ -202,6 +202,8 @@ interface SetupMeta {
 interface EnrolmentMeta {
   id: string;
   request: string;
+  /** The code on this device's screen. The server never has it; only who was told it can answer. */
+  code: string;
   privateKey: string;
   expiresAt: string;
 }
@@ -849,23 +851,25 @@ export class E2eeEngine {
       if (!(await this.personKeys(s, this.userId(s)))) throw new SetupRequiredError("The person has no identity to be certified by: set one up");
       if (s.meta.enrolment) await this.deps.api.deleteEnrolment(s.meta.enrolment.id).catch(() => undefined);
       const ephemeral = await newEphemeral();
-      const request = encodeRequest({
+      const code = newCode();
+      const request = await encodeRequest({
         deviceId: s.meta.deviceId,
         deviceKey: this.deviceKey(s),
         ephemeralKey: ephemeral.publicKey,
         nonce: crypto.getRandomValues(new Uint8Array(REQUEST_NONCE_BYTES)),
         issuedAt: this.deps.now?.() ?? Date.now(),
-      });
+      }, code);
       const posted = await this.deps.api.requestEnrolment(toB64u(request));
-      s.meta.enrolment = { id: posted.id, request: toB64u(request), privateKey: toB64u(ephemeral.privateKey), expiresAt: posted.expiresAt };
+      s.meta.enrolment = { id: posted.id, request: toB64u(request), code, privateKey: toB64u(ephemeral.privateKey), expiresAt: posted.expiresAt };
       s.meta.setup = undefined;
       await this.save(s);
-      return { id: posted.id, code: await requestCode(request), expiresAt: posted.expiresAt };
+      return { id: posted.id, code, expiresAt: posted.expiresAt };
     });
   }
 
   /**
-   * Takes the answer to this device's request, when there is one: opens it with the private half kept here, checks that the
+   * Takes the answer to this device's request, when there is one: opens it with the private half kept here and the code that was on the
+   * screen, so that it can only be from a device the code was typed on (`EnrolmentAnswerError` for any other), checks that the
    * identity in it is the one the key log names and that the certificate is for this device and listed, then registers the device.
    * `{ done: false }` while no device has answered.
    */
@@ -877,7 +881,7 @@ export class E2eeEngine {
       const userId = this.userId(s);
       const status = await api.enrolment(pending.id);
       if (!status.approved || !status.answer) return { done: false, deviceId: s.meta.deviceId };
-      const { seed, certificate } = await openAnswer(fromB64u(pending.request), fromB64u(pending.privateKey), fromB64u(status.answer));
+      const { seed, certificate } = await openAnswer(fromB64u(pending.request), pending.code, fromB64u(pending.privateKey), fromB64u(status.answer));
       const identity = await identityFromSeed(seed);
       const keys = await this.personKeys(s, userId);
       if (!keys || keys.identityKey !== toB64u(identity.publicKey)) throw new RestoreMismatchError();
@@ -907,15 +911,15 @@ export class E2eeEngine {
     });
   }
 
-  /** The requests of the person's new devices that wait for an answer, each with the short code it should be answered with. */
-  waitingEnrolments(): Promise<{ id: string; deviceId: string; code: string; expiresAt: string }[]> {
+  /** The requests of the person's new devices that wait for an answer. Their codes are on those devices' screens and nowhere else. */
+  waitingEnrolments(): Promise<{ id: string; deviceId: string; expiresAt: string }[]> {
     return this.txn("shared", async (s) => {
       await this.identity(s);
       const out = [];
       for (const p of await this.deps.api.pendingEnrolments()) {
         const request = fromB64u(p.request);
         try {
-          out.push({ id: p.id, deviceId: decodeRequest(request).deviceId, code: await requestCode(request), expiresAt: p.expiresAt });
+          out.push({ id: p.id, deviceId: decodeRequest(request).deviceId, expiresAt: p.expiresAt });
         } catch {
           // A request that is not one is not shown.
         }
@@ -925,9 +929,9 @@ export class E2eeEngine {
   }
 
   /**
-   * The person typed a short code on this device (one that holds the identity): the request whose own code it is gets a certificate,
-   * the signed device list gains the new device, and the identity seed and the certificate go to it sealed to its ephemeral key.
-   * A server that changed anything in a request made its code differ, so nothing matches and nothing is approved. A request more
+   * The person typed a short code on this device (one that holds the identity): the request that was made with that code gets a
+   * certificate, the signed device list gains the new device, and the identity seed and the certificate go to it sealed to its
+   * ephemeral key and the code. A request the server changed anything in checks with no code, so nothing is approved. A request more
    * than ten minutes old by this device's clock is refused (`EnrolmentExpiredError`), whatever the server says of it.
    */
   approveEnrolment(typedCode: string): Promise<{ deviceId: string }> {
@@ -939,14 +943,14 @@ export class E2eeEngine {
       let target: { id: string; bytes: Uint8Array } | null = null;
       for (const p of await this.deps.api.pendingEnrolments()) {
         const bytes = fromB64u(p.request);
-        if ((await requestCode(bytes)) === want) target = { id: p.id, bytes };
+        if (await madeWith(bytes, want)) target = { id: p.id, bytes };
       }
       if (!target) throw new EnrolmentError("No waiting device has that code");
       const request = decodeRequest(target.bytes);
       requireFresh(request, this.deps.now?.() ?? Date.now());
       const certificate = await issueCertificate(identity, { userId, deviceId: request.deviceId, deviceKey: request.deviceKey, issuedAt: this.deps.now?.() ?? Date.now() });
       await this.publishList(s, identity, (current) => [...current.filter((d) => d.deviceId !== request.deviceId), { deviceId: request.deviceId, deviceKey: request.deviceKey }]);
-      await this.deps.api.approveEnrolment(target.id, toB64u(await sealAnswer(target.bytes, identity.seed, certificate)));
+      await this.deps.api.approveEnrolment(target.id, toB64u(await sealAnswer(target.bytes, want, identity.seed, certificate)));
       return { deviceId: request.deviceId };
     });
   }

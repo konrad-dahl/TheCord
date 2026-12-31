@@ -324,14 +324,15 @@ describe("a new device certified by a device the person has", () => {
   it("is asked for with a short code, typed on the device that has the identity, and the new device takes the answer", async () => {
     const { a1, a2, first } = await twoDevices();
     const asked = await a2.requestEnrolment();
-    // 80 bits: a server has no way to find another request with the same code
+    // 80 bits: a server has no way to find the code from the request
     expect(asked.code).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$/);
     expect((await a2.open()).state).toBe("pending");
     expect(await a2.completeEnrolment()).toMatchObject({ done: false });
 
     const waiting = await a1.waitingEnrolments();
     expect(waiting).toHaveLength(1);
-    expect(waiting[0].code).toBe(asked.code);
+    // the server lists the request, and nobody but the new device's screen has the code
+    expect(JSON.stringify(waiting)).not.toContain(asked.code);
     await expect(a1.approveEnrolment("AAAA-AAAA-AAAA-AAAA")).rejects.toMatchObject({ name: "EnrolmentError" });
     expect(db.current.tables.e2eeEnrolment.rows[0].answer).toBeNull();
     // typed any way a person types it
@@ -409,7 +410,7 @@ describe("a new device certified by a device the person has", () => {
     const evil = await (await import("@/lib/e2ee/enrol")).newEphemeral();
     const row = db.current.tables.e2eeEnrolment.rows[0];
     const request = (await import("@/lib/e2ee/enrol")).decodeRequest(row.request);
-    row.request = Buffer.from((await import("@/lib/e2ee/enrol")).encodeRequest({ ...request, ephemeralKey: evil.publicKey }));
+    row.request = Buffer.from(await (await import("@/lib/e2ee/enrol")).encodeRequest({ ...request, ephemeralKey: evil.publicKey }, "AAAA-AAAA-AAAA-AAAA"));
     await expect(a1.approveEnrolment(asked.code)).rejects.toMatchObject({ name: "EnrolmentError" });
     expect(row.answer).toBeNull();
     expect((await logOf(A)).devices).toHaveLength(1);
@@ -419,14 +420,21 @@ describe("a new device certified by a device the person has", () => {
     const { a1, a2 } = await twoDevices();
     const asked = await a2.requestEnrolment();
     await a1.approveEnrolment(asked.code);
+    const honest = db.current.tables.e2eeEnrolment.rows[0].answer;
     // the server swaps the answer for one that carries an identity of the attacker's
     const { sealAnswer } = await import("@/lib/e2ee/enrol");
     const attacker = await newIdentity();
     const row = db.current.tables.e2eeEnrolment.rows[0];
     const cert = await issueCertificate(attacker, { userId: A, deviceId: "x", deviceKey: new Uint8Array(32), issuedAt: 1 });
-    row.answer = Buffer.from(await sealAnswer(row.request, attacker.seed, cert));
-    await expect(a2.completeEnrolment()).rejects.toMatchObject({ name: "RestoreMismatchError" });
+    row.answer = Buffer.from(await sealAnswer(row.request, "AAAA-AAAA-AAAA-AAAA", attacker.seed, cert));
+    await expect(a2.completeEnrolment()).rejects.toMatchObject({ name: "EnrolmentAnswerError" });
     expect((await a2.open()).state).toBe("pending");
+    // and one from somebody who had the code all the same, for an identity that the key log does not name
+    row.answer = Buffer.from(await sealAnswer(row.request, asked.code, attacker.seed, cert));
+    await expect(a2.completeEnrolment()).rejects.toMatchObject({ name: "RestoreMismatchError" });
+    // the answer that was given is good still
+    row.answer = honest;
+    expect(await a2.completeEnrolment()).toMatchObject({ done: true });
   });
 });
 

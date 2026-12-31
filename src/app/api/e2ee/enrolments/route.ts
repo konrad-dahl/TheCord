@@ -16,8 +16,8 @@ import { invalid, limited, refuse, serverError, unauthorized } from "@/lib/e2ee-
  * GET /api/e2ee/enrolments
  * The requests of the caller's own new devices that are still waiting for a certificate (not approved, not expired):
  * { enrolments: [{ id, request, createdAt, expiresAt }] }. A device that holds the person's identity reads them to approve one;
- * it answers only the one whose short code the person typed (the code is computed from `request`, which the server cannot change
- * without the code changing).
+ * it answers only the one that was made with the short code the person typed. The server is never sent the code, and a request it changed
+ * checks with none.
  */
 export async function GET() {
   try {

@@ -169,7 +169,7 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
                 {" · "}
               </>
             )}
-            {t.servers.inviteUsed(state.inviteUses, state.inviteMaxUses)}
+            <span className="invite-used">{t.servers.inviteUsed(state.inviteUses, state.inviteMaxUses)}</span>
           </p>
           {nameless && <p className="invite-terms">{nameless}</p>}
         </>

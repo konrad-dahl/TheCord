@@ -14,6 +14,7 @@ import { excerpt as excerptOf, type ReplyQuote } from "@/lib/reply";
 import MessageRow, { type MessageRowApi } from "./MessageRow";
 import NewMessageAnnouncer from "./NewMessageAnnouncer";
 import EmojiPicker from "./EmojiPicker";
+import { usePanels } from "./Panels";
 import ImageViewer from "./ImageViewer";
 import { shownError } from "./sealedAttachments";
 import { isImageAttachment } from "@/lib/attachments";
@@ -183,6 +184,7 @@ export default function MessageList({
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const wasAtBottomRef = useRef(anchor === null);
   const { t, err, lang } = useI18n();
+  const { askMenu } = usePanels();
 
   // Scrolls the message list itself. scrollIntoView would also scroll the page on a phone, past the server header.
   // The first time the list holds the channel's own messages it lands on the newest at once: a smooth scroll from the top
@@ -538,6 +540,8 @@ export default function MessageList({
 
   // Show empty state only after initial load completes
   if (messages.length === 0) {
+    // An owner nobody has joined yet has nobody to write to: the way to the invite link comes first
+    const alone = !direct && currentMember.role === "OWNER" && names.size === 1;
     return (
       <div className="relative h-full">
         {announcer}
@@ -546,10 +550,16 @@ export default function MessageList({
           <span className="state-icon">
             <Icon name="message" size={28} />
           </span>
-          <h3 className="state-title">{direct ? direct.empty.title : t.chat.emptyTitle}</h3>
+          <h3 className="state-title">{direct ? direct.empty.title : alone ? t.chat.aloneTitle : t.chat.emptyTitle}</h3>
           <p className="state-text">
-            {direct ? direct.empty.text : t.chat.emptyText}
+            {direct ? direct.empty.text : alone ? t.chat.aloneText : t.chat.emptyText}
           </p>
+          {alone && (
+            <button type="button" className="btn" onClick={askMenu}>
+              <Icon name="link" />
+              {t.chat.aloneInvite}
+            </button>
+          )}
           {!direct && (
             <p className="message-list-start">
               <Icon name="lock" size={14} />

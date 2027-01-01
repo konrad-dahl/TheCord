@@ -120,6 +120,8 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - Email addresses are stored sealed, with a keyed hash to find an account by, so a copy of the database or its log shows none. The server itself still opens them, to send security mail and to show you your own. What describes another member no longer reads their address.
 - The app signs in to the database with an account of its own, which can read and change rows and cannot touch the tables themselves, and what it does for a visitor is no longer written to the database log. Reads by hand still are. The privacy policy says so.
 - TheCord has a new look. Every person and every server has a colour of its own, taken from the id and stored nowhere, and a message sits in a bubble in its author's colour. Names are no longer coloured by role: the member list shows who is online first, and says Owner or Moderator under the ones who are.
+- An owner who is alone in a new server is met by a button that opens the invite link. Before, the page only asked for a first message, and the link was behind the server's name. Setting up an authenticator app also says which ones are free to get.
+- Whoever opens an invite without being signed in reads what TheCord is and that an account can be made right there. Before, the page only said to sign in.
 - A conversation says which day it is where a new one begins, and a message of one, two or three emoji is drawn large.
 - What an owner or a moderator can do about a member, and blocking and reporting, open from one button on the member's row.
 - The details of the signed build moved from a line over every chat page to a button in the header. A warning about a build still stands over the page.

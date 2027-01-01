@@ -6764,6 +6764,11 @@ a.attachment-file {
   margin: 0;
   font-size: 0.875rem;
   color: var(--color-text-secondary);
+
+  // The count stays in one piece when the line breaks
+  .invite-used {
+    white-space: nowrap;
+  }
 }
 
 // The two choices for a new link: how long it works and how many people it admits

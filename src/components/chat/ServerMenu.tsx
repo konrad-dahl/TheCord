@@ -2,6 +2,7 @@
 
 import { Children, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Icon from "@/components/Icon";
+import { usePanels } from "@/components/chat/Panels";
 import { useI18n } from "@/i18n/I18nProvider";
 
 /**
@@ -19,6 +20,18 @@ export default function ServerMenu({ children }: { children: ReactNode }) {
   const panelId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
+
+  // A button elsewhere on the page asks for the menu (the empty chat of an owner who is alone, for the invite link)
+  const { menuAsked } = usePanels();
+  const [answered, setAnswered] = useState(menuAsked);
+  if (answered !== menuAsked) {
+    setAnswered(menuAsked);
+    setOpen(true);
+  }
+  // The keyboard goes on from the top of the menu that opened. On a phone the drawer takes the focus as it slides in.
+  useEffect(() => {
+    if (menuAsked > 0) toggleRef.current?.focus({ preventScroll: true });
+  }, [menuAsked]);
 
   useEffect(() => {
     if (!open) return;

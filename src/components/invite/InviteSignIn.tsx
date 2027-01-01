@@ -59,11 +59,12 @@ export default function InviteSignIn({ closed = false }: { closed?: boolean }) {
         <span className="state-icon">
           <Icon name="users" size={24} />
         </span>
+        <h1 className="state-title">{t.invite.signInTitle}</h1>
         <p className="state-text">{t.invite.signInLead}</p>
         {process.env.NODE_ENV !== "production" && isDemoAuth ? (
           <LoginButton />
         ) : (
-          signIn("btn", t.header.signIn)
+          signIn("btn", t.landing.start)
         )}
       </div>
     </div>

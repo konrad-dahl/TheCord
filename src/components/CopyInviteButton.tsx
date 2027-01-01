@@ -35,7 +35,10 @@ export default function CopyInviteButton({ inviteCode, disabled }: { inviteCode:
           <Icon name="check" /> {t.servers.linkCopied}
         </>
       ) : (
-        t.servers.copyLink
+        <>
+          <Icon name="copy" />
+          {t.servers.copyLink}
+        </>
       )}
     </button>
   );

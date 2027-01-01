@@ -27,9 +27,21 @@ interface PanelsValue {
   membersOpen: boolean;
   /** Hide or show the member column of a wider screen. Does nothing on a phone, where the members are a panel to slide to. */
   toggleMembers: () => void;
+  /** Open the server's menu, which holds the invite link; on a phone the drawer it is in slides in first. */
+  askMenu: () => void;
+  /** How many times the menu has been asked for: the menu opens when it changes. */
+  menuAsked: number;
 }
 
-const idle: PanelsValue = { view: "chat", phone: false, show: () => {}, membersOpen: true, toggleMembers: () => {} };
+const idle: PanelsValue = {
+  view: "chat",
+  phone: false,
+  show: () => {},
+  membersOpen: true,
+  toggleMembers: () => {},
+  askMenu: () => {},
+  menuAsked: 0,
+};
 
 const PanelsContext = createContext<PanelsValue>(idle);
 
@@ -139,6 +151,12 @@ export function PanelTrack({
     [phone],
   );
 
+  const [menuAsked, setMenuAsked] = useState(0);
+  const askMenu = useCallback(() => {
+    setMenuAsked((times) => times + 1);
+    show("drawer");
+  }, [show]);
+
   const onScroll = () => {
     const track = trackRef.current;
     if (track) setScrolledTo(nearestPanel(track.scrollLeft, offsetsOf(track)));
@@ -156,7 +174,10 @@ export function PanelTrack({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [away, show]);
 
-  const value = useMemo(() => ({ view, phone, show, membersOpen, toggleMembers }), [view, phone, show, membersOpen, toggleMembers]);
+  const value = useMemo(
+    () => ({ view, phone, show, membersOpen, toggleMembers, askMenu, menuAsked }),
+    [view, phone, show, membersOpen, toggleMembers, askMenu, menuAsked],
+  );
 
   return (
     <PanelsContext.Provider value={value}>

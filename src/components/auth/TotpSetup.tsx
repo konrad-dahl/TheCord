@@ -55,6 +55,7 @@ export default function TotpSetup({ onDone, onCancel, onStarted }: { onDone: () 
     return (
       <div className="sf-stack">
         <p className="sf-lead">{s.totpIntro}</p>
+        <p className="sf-hint">{s.totpNone}</p>
         {error && (
           <p className="inline-error" role="alert">
             {error}

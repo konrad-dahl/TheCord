@@ -179,6 +179,29 @@ describe("a new device", () => {
     expect(complete).toHaveBeenCalledTimes(3);
   });
 
+  it("tries again by itself when the news came before the network, also for an answer it had taken halfway", async () => {
+    vi.useFakeTimers();
+    const handlers: ((e: IdentityEvent) => void)[] = [];
+    const complete = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockRejectedValueOnce(Object.assign(new Error("Bad gateway"), { status: 502 }))
+      .mockRejectedValue(Object.assign(new Error("No request is waiting"), { name: "SetupRequiredError" }));
+    const onReady = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue(undefined);
+    show(<NewDevice client={fakeClient("enrol", { completeEnrolment: complete })} subscribe={(h) => (handlers.push(h), () => {})} onReady={onReady} />);
+    await click(button("Ask a device I already use"));
+    await act(async () => handlers.forEach((h) => h({ type: "e2ee.enrolment.approved", id: "e1" })));
+    expect(document.querySelector("[role=alert]")).toBeNull();
+    for (const [ms, asked, opened] of [[2000, 2, 0], [4000, 3, 1], [8000, 4, 2]]) {
+      await act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+      expect([complete.mock.calls.length, onReady.mock.calls.length]).toEqual([asked, opened]);
+    }
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10 * 60_000)));
+    expect(complete).toHaveBeenCalledTimes(4);
+    expect(document.querySelector("[role=alert]")).toBeNull();
+    vi.useRealTimers();
+  });
+
   it("offers to ask again when the waiting request has run out", async () => {
     const client = fakeClient("pending", { completeEnrolment: vi.fn().mockRejectedValue(Object.assign(new Error("Enrolment not found"), { status: 404 })) });
     show(<NewDevice client={client} onReady={() => {}} />);

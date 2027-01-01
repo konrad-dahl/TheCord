@@ -70,5 +70,5 @@ export default function IdentitySetup({ client, subscribe, onReady }: { client: 
     );
   }
 
-  return <NewDevice client={client} subscribe={subscribe} onReady={() => void refresh()} onStartOver={() => void begin()} />;
+  return <NewDevice client={client} subscribe={subscribe} onReady={refresh} onStartOver={() => void begin()} />;
 }

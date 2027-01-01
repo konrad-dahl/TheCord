@@ -118,7 +118,7 @@ Every address TheCord answers: the pages, in both languages, and the HTTP routes
 | GET | `/api/servers/[id]/channels` | List the channels of a server in the order they are shown (requires membership). |
 | POST | `/api/servers/[id]/channels` | Create a channel at the end of the list. |
 | PATCH | `/api/servers/[id]/channels/[channelId]` | Rename a channel (name), set or clear its topic (plain text of up to 120 characters, "" clears it) and move it in the list (position, counted from 0). |
-| DELETE | `/api/servers/[id]/channels/[channelId]` | Delete a channel, its messages and their files. |
+| DELETE | `/api/servers/[id]/channels/[channelId]` | Delete a channel and its files. |
 | POST | `/api/servers/[id]/channels/[channelId]/attachments` | Upload one encrypted file for a message in this channel. |
 | GET | `/api/servers/[id]/channels/[channelId]/members` | Who is listed on the channel: `{ isPrivate, userIds }`. |
 | POST | `/api/servers/[id]/channels/[channelId]/typing` | Tell the server's members that the caller is typing in this channel (requires the permission to post there). |

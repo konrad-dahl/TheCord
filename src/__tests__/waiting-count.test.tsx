@@ -13,7 +13,8 @@ import { dictionary, type Lang } from "@/i18n/dictionary";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
+const router = vi.hoisted(() => ({ push: () => {}, replace: () => {}, refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
 type Listener = (signal: unknown) => void;
 const stream = vi.hoisted(() => {
   const listeners = new Set<(signal: unknown) => void>();
@@ -95,5 +96,20 @@ describe("the page of somebody who waits, with the encryption set up", () => {
     await act(async () => [...stream.listeners].forEach((l) => l({ type: "e2ee.join.approved", serverId: "s7" })));
     expect(container.querySelector("h3")!.textContent).toBe(t.letInTitle);
     expect(container.querySelector("a.btn")!.getAttribute("href")).toBe(`${lang === "en" ? "/en" : ""}/servers/s7`);
+  });
+
+  it("reads the page again when the stream comes back, and leads to the server that let them in meanwhile", async () => {
+    const wait = (letInto: string | null) => <JoinWait client={client as never} subscribe={stream.value.subscribe as never} letInto={letInto} />;
+    await show("en", wait(null));
+    router.refresh.mockClear();
+    await act(async () => [...stream.listeners].forEach((l) => l({ type: "connected" })));
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(router.refresh).toHaveBeenCalledTimes(2);
+    await show("en", wait("s8"));
+    expect(container.querySelector("h3")!.textContent).toBe(dictionary.en.invite.letInTitle);
+    expect(container.querySelector("a.btn")!.getAttribute("href")).toBe("/en/servers/s8");
+    await act(async () => [...stream.listeners].forEach((l) => l({ type: "connected" })));
+    expect(router.refresh).toHaveBeenCalledTimes(2);
   });
 });

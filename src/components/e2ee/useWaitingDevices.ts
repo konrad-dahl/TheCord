@@ -5,7 +5,7 @@ import type { IdentityClient, Subscribe } from "./types";
 
 /**
  * How many devices of the person's own ask to be added. It is read when the page opens and again when the stream says that a request
- * arrived or was answered, and once more when the first of them runs out, which no event tells. Without a client (a device that is not ready) it is 0 and asks nothing.
+ * arrived or was answered or has come back after a break, and once more when the first of them runs out, which no event tells. Without a client (a device that is not ready) it is 0 and asks nothing.
  */
 export function useWaitingDevices(client: Pick<IdentityClient, "waitingEnrolments"> | null, subscribe?: Subscribe): number {
   const [waiting, setWaiting] = useState(0);
@@ -24,7 +24,7 @@ export function useWaitingDevices(client: Pick<IdentityClient, "waitingEnrolment
     };
     void count();
     const stop = subscribe?.((event) => {
-      if (event.type === "e2ee.enrolment.requested" || event.type === "e2ee.enrolment.approved") void count();
+      if (event.type === "e2ee.enrolment.requested" || event.type === "e2ee.enrolment.approved" || event.type === "connected") void count();
     });
     return () => {
       live = false;

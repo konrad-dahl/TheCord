@@ -101,6 +101,8 @@ function mergeViews(prev: ClientMessage[], next: ClientMessage[]): ClientMessage
   return [...next, ...prev.filter((m) => m.status !== "SENT")];
 }
 
+const NO_SERVERS: readonly string[] = [];
+
 /**
  * The list of conversations beside the open one, while the server's switch for end-to-end encryption is on. The conversation is made
  * and read on this device (`E2eeClient.dm`): the page shows the identity screens until the device is ready, then lists the
@@ -115,6 +117,7 @@ export default function EncryptedDirectWorkspace({
   initialNow,
   active,
   waitingToJoin = 0,
+  memberOf = NO_SERVERS,
   rail,
   saysOpen = false,
 }: {
@@ -124,6 +127,8 @@ export default function EncryptedDirectWorkspace({
   active: ActiveConversation | null;
   /** How many servers this person has asked to join and waits for: with the encryption set up, that is what the page says. */
   waitingToJoin?: number;
+  /** The ids of the servers this person is in: one that was not there while they waited is the one that let them in. */
+  memberOf?: readonly string[];
   rail?: ReactNode;
   /** The server's answer calls these conversations unencrypted, on a page that is only ever drawn for encrypted ones: nothing is written, and the person is told. */
   saysOpen?: boolean;
@@ -150,10 +155,15 @@ export default function EncryptedDirectWorkspace({
     if (client) setReady(client.state === "ready");
   }, [client]);
 
+  // Somebody let in while this device slept finds out as the page is read again: a server has come that was not there when they waited
+  const [waitedWith] = useState(() => (waitingToJoin > 0 ? memberOf : null));
+  const letInto = waitedWith ? (memberOf.find((id) => !waitedWith.includes(id)) ?? null) : null;
+  const joining = waitingToJoin > 0 || letInto !== null;
+
   // On a phone the list's own page starts on the list. A device that must be set up asks in the chat's place, so the row goes there
   const asksPerson = client !== null && client.state !== "ready" && !ready;
   // Nor does somebody who waits to be let into a server and has no conversation: the list has nothing to say to them, and the note has
-  const readsNote = ready && !active && waitingToJoin > 0 && initialConversations.length === 0;
+  const readsNote = ready && !active && joining && initialConversations.length === 0;
   const showPanel = panels.show;
   useEffect(() => {
     if (asksPerson || readsNote) showPanel("chat");
@@ -274,7 +284,7 @@ export default function EncryptedDirectWorkspace({
     );
   } else if (!active) {
     // Whoever was sent here from an invite to set up their encryption reads that it is done, and what is left
-    body = waitingToJoin > 0 ? <JoinWait client={client} subscribe={direct.subscribe} /> : pick;
+    body = joining ? <JoinWait client={client} subscribe={direct.subscribe} letInto={letInto} /> : pick;
   } else {
     body = (
       <ConversationPane

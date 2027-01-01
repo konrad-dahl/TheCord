@@ -229,6 +229,7 @@ export function MessagesScreen({ data, openDevice }: { data: MessagesPageOk; ope
     initialConversations: data.conversations,
     initialNow: data.now,
     waitingToJoin: data.waitingToJoin,
+    memberOf: data.rail.map((server) => server.id),
     active,
     rail: <ServerRail servers={data.rail} activeId={null} messagesActive />,
   };

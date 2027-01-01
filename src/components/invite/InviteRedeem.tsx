@@ -119,7 +119,7 @@ export default function InviteRedeem() {
       if (document.visibilityState === "visible") again();
     };
     const stop = subscribe((signal) => {
-      if (signal.type === "e2ee.join.approved") again();
+      if (signal.type === "e2ee.join.approved" || signal.type === "connected") again();
     });
     document.addEventListener("visibilitychange", back);
     window.addEventListener("pageshow", back);

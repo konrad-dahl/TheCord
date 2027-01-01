@@ -70,7 +70,9 @@ const realFetch = globalThis.fetch;
 const vapid = (() => {
   const ecdh = createECDH("prime256v1");
   ecdh.generateKeys();
-  return { VAPID_PUBLIC_KEY: ecdh.getPublicKey().toString("base64url"), VAPID_PRIVATE_KEY: ecdh.getPrivateKey().toString("base64url"), VAPID_SUBJECT: "mailto:ops@thecord.example" };
+  // Node leaves out a leading zero byte, which one key in 256 has, and a key of 31 bytes is refused
+  const privateKey = Buffer.concat([Buffer.alloc(32), ecdh.getPrivateKey()]).subarray(-32);
+  return { VAPID_PUBLIC_KEY: ecdh.getPublicKey().toString("base64url"), VAPID_PRIVATE_KEY: privateKey.toString("base64url"), VAPID_SUBJECT: "mailto:ops@thecord.example" };
 })();
 
 beforeEach(() => {

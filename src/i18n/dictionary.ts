@@ -309,7 +309,7 @@ const en = {
     profileLead: "Your picture shows next to your messages, in member lists and in direct messages, for people who share a server or a conversation with you. Without one, the first letter of your name is shown.",
     serverCount: (joined: number, owned: number) => `${joined} ${joined === 1 ? "server" : "servers"}, ${owned} owned`,
     securityTitle: "Security log",
-    securityLead: "What happened to your account in the last 12 months: a sign-in from a new browser, a second step or a passkey added or removed, backup codes made or used, the second step locked after wrong codes, a sign-in that ended, the account suspended or the suspension lifted. Only you read it, and it is in your data download. If something here is not you, change the password of the Google account you sign in with and remove any second step you did not add.",
+    securityLead: "What happened to your account in the last 12 months: a sign-in from a new browser, a second step or a passkey added or removed, backup codes made or used, the second step locked after wrong codes, a sign-in that ended, the account suspended or the suspension lifted. Only you read it, and it is in your data download. If something here is not you, change the password you sign in with (your Google account's, or the one you chose here, in the account menu) and remove any second step you did not add.",
     securityEmpty: "Nothing has been recorded yet.",
     securityListLabel: "Security events, newest first",
     securityKinds: {
@@ -1542,7 +1542,7 @@ const sv: Dict = {
     profileLead: "Din bild visas bredvid dina meddelanden, i medlemslistor och i direktmeddelanden för dem som delar en server eller en konversation med dig. Utan bild visas första bokstaven i ditt namn.",
     serverCount: (joined, owned) => `${joined} ${joined === 1 ? "server" : "servrar"}, ${owned} ${owned === 1 ? "ägd" : "ägda"}`,
     securityTitle: "Säkerhetslogg",
-    securityLead: "Vad som hänt med ditt konto de senaste 12 månaderna: en inloggning från en ny webbläsare, ett andra steg eller en passkey som lagts till eller tagits bort, reservkoder som skapats eller använts, andra steget som låsts efter felaktiga koder, en inloggning som avslutats, att kontot stängts av eller att avstängningen hävts. Bara du läser den, och den finns med när du laddar ned dina uppgifter. Är något här inte du, byt lösenord på Google-kontot du loggar in med och ta bort de andra steg du inte lagt till.",
+    securityLead: "Vad som hänt med ditt konto de senaste 12 månaderna: en inloggning från en ny webbläsare, ett andra steg eller en passkey som lagts till eller tagits bort, reservkoder som skapats eller använts, andra steget som låsts efter felaktiga koder, en inloggning som avslutats, att kontot stängts av eller att avstängningen hävts. Bara du läser den, och den finns med när du laddar ned dina uppgifter. Är något här inte du, byt lösenordet du loggar in med (Google-kontots, eller det du valde här, i kontomenyn) och ta bort de andra steg du inte lagt till.",
     securityEmpty: "Inget har registrerats ännu.",
     securityListLabel: "Säkerhetshändelser, nyaste först",
     securityKinds: {

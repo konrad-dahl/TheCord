@@ -61,6 +61,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- A new device that slept or was closed while its code was typed on another device finds the answer when it is opened again. Before, it went on waiting until a new code was asked for.
 - The start page and the sign-in page say that you can join with an email address as well as a Google account. The button named only Google, although the box behind it always took both. The privacy policy and the terms say so too, and that Clerk keeps the password of somebody who signs in with one.
 - The security log and the mail about a change to your security tell you to change the password you sign in with, whichever it is. They named only the Google account's, which did not help somebody who joined with an email address.
 - An owner can add or rename a channel right after making a server. For a moment the page did not know yet that the names had been encrypted, so it sent a readable one and showed the code of the refusal. It now waits for the encryption, and the readable name is not sent.

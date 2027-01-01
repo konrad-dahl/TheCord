@@ -21,7 +21,7 @@ export type IdentityClient = Pick<
   | "acceptKeyChange"
 >;
 
-/** The events of the person's own stream that these screens react to (`e2ee.enrolment.requested`, `e2ee.enrolment.approved`). */
+/** The events of the person's own stream that these screens react to (`e2ee.enrolment.requested`, `e2ee.enrolment.approved`), and `connected` each time the stream opens. */
 export type IdentityEvent = { type: string; id?: string };
 export type Subscribe = (handler: (event: IdentityEvent) => void) => () => void;
 

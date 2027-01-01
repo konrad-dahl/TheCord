@@ -150,6 +150,44 @@ describe("a new device", () => {
     vi.useRealTimers();
   });
 
+  it("takes an answer that came while nobody listened: as the page opens, and when the stream comes back", async () => {
+    const opened = fakeClient("pending");
+    const ready = vi.fn();
+    show(<NewDevice client={opened} onReady={ready} />);
+    await flush();
+    expect(opened.completeEnrolment).toHaveBeenCalledTimes(1);
+    expect(ready).toHaveBeenCalledTimes(1);
+    act(() => root.render(null));
+
+    const handlers: ((e: IdentityEvent) => void)[] = [];
+    const subscribe = (h: (e: IdentityEvent) => void) => (handlers.push(h), () => {});
+    const back = async () => act(async () => handlers.forEach((h) => h({ type: "connected" })));
+    const complete = vi.fn().mockRejectedValueOnce(new TypeError("no network")).mockResolvedValueOnce({ done: false, deviceId: "d" }).mockResolvedValue({ done: true, deviceId: "d" });
+    const client = fakeClient("enrol", { completeEnrolment: complete });
+    const onReady = vi.fn();
+    show(<NewDevice client={client} subscribe={subscribe} onReady={onReady} />);
+    await back();
+    expect(complete).not.toHaveBeenCalled(); // nothing was asked for yet
+    await click(button("Ask a device I already use"));
+    await back();
+    expect(document.querySelector("[role=alert]")).toBeNull();
+    await back();
+    expect(onReady).not.toHaveBeenCalled();
+    await back();
+    expect(onReady).toHaveBeenCalledTimes(1);
+    await back();
+    expect(complete).toHaveBeenCalledTimes(3);
+  });
+
+  it("offers to ask again when the waiting request has run out", async () => {
+    const client = fakeClient("pending", { completeEnrolment: vi.fn().mockRejectedValue(Object.assign(new Error("Enrolment not found"), { status: 404 })) });
+    show(<NewDevice client={client} onReady={() => {}} />);
+    await flush();
+    expect(button(dictionary.en.e2ee.enrolAsk)).toBeTruthy();
+    expect(document.body.textContent).not.toContain(dictionary.en.e2ee.enrolWaiting);
+    expect(document.querySelector("[role=alert]")).toBeNull();
+  });
+
   it("asks again for a new code, also on a page opened while a request waits and so without the code", async () => {
     const client = fakeClient("pending");
     show(<NewDevice client={client} onReady={() => {}} />);

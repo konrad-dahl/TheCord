@@ -49,15 +49,15 @@ const flush = () => act(async () => void (await Promise.resolve()));
 const KEY = "ABCDE-FGHJK-MNPQR-STVWX-YZ012-34567-89ABC-DEFGH-JKMNP-QRSTV-WXYZ0";
 
 describe("the recovery key at enrolment", () => {
-  it("shows the key and says, in the words the tests hold it to, that losing every device and the key loses the history", async () => {
+  it("shows the key and says, in the words the tests hold it to, that losing every device loses the history, with or without the key", async () => {
     for (const lang of ["en", "sv"] as const) {
       show(<RecoveryKeySetup recoveryKey={KEY} onConfirm={async () => {}} />, lang);
       expect(document.body.textContent).toContain(KEY);
       expect(document.querySelector(".e2ee-warning")?.textContent).toBe(RECOVERY_LOSS_WARNING[lang]);
       expect(document.querySelector(".e2ee-ack")?.textContent).toBe(dictionary[lang].e2ee.recoveryAck);
     }
-    expect(dictionary.en.e2ee.recoveryAck).toMatch(/lose every device and this key.*gone/);
-    expect(dictionary.sv.e2ee.recoveryAck).toMatch(/förlorar alla enheter och den här nyckeln.*borta/);
+    expect(dictionary.en.e2ee.recoveryAck).toMatch(/lose every device, my message history is gone even if I have this key, .*without the key my identity is gone too/);
+    expect(dictionary.sv.e2ee.recoveryAck).toMatch(/förlorar alla enheter är min meddelandehistorik borta även om jag har kvar nyckeln, .*utan nyckeln är även min identitet borta/);
   });
 
   it("does not finish without the box ticked: the button asks for the confirmation and calls nothing", async () => {

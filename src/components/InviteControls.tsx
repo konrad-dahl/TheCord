@@ -33,6 +33,8 @@ interface InviteControlsProps {
   nameSealed?: string | null;
   /** The server is on end-to-end encryption: with no `nameSealed` its name is about to be sealed, on the owner's device. */
   encrypted?: boolean;
+  /** This page is the one that seals the name (the owner has the server open), so the link is worth waiting for: see SEALING_WAIT. */
+  sealing?: boolean;
   /** Called with the new link once the server has replaced it, so a list that holds the link can keep it. */
   onChange?: (state: InviteState) => void;
   disabled?: boolean;
@@ -40,6 +42,9 @@ interface InviteControlsProps {
 
 const EXPIRIES = ["1h", "1d", "7d", "30d"] as const;
 type Expiry = (typeof EXPIRIES)[number];
+
+/** How long the copy button of a new server waits for the name to be sealed. After that the link is given as it is, with the line that says what it lacks. */
+const SEALING_WAIT = 10_000;
 
 /**
  * The copy button of an owner or a moderator, what the link allows (until when, how many have used it), and a New link
@@ -53,7 +58,7 @@ type Expiry = (typeof EXPIRIES)[number];
  * reads a placeholder. A card is never replaced, so a link made before the server was renamed, or before this device had the name key
  * of the time, is copied without a key too, and a line under it says that a new link shows the name.
  */
-export default function InviteControls({ serverId, inviteCode, expiresAt = null, maxUses = null, uses = 0, preview, nameSealed = null, encrypted = false, onChange, disabled }: InviteControlsProps) {
+export default function InviteControls({ serverId, inviteCode, expiresAt = null, maxUses = null, uses = 0, preview, nameSealed = null, encrypted = false, sealing = false, onChange, disabled }: InviteControlsProps) {
   const { lang, t, err } = useI18n();
   const [state, setState] = useState<InviteState>({ inviteCode, inviteExpiresAt: expiresAt, inviteMaxUses: maxUses, inviteUses: uses, invitePreview: preview });
   const [confirming, setConfirming] = useState(false);
@@ -109,9 +114,17 @@ export default function InviteControls({ serverId, inviteCode, expiresAt = null,
   const found = linkKey?.code === code ? linkKey : null;
   const secret = code && found?.key ? `${code}.${found.key}` : code;
   // A link that will not show the guest the server's name says so where it is copied
-  const nameless = encrypted && !nameSealed ? t.servers.inviteBeforeName : nameSealed && found?.named && !found.key ? t.servers.inviteNoName : null;
+  const beforeName = encrypted && !nameSealed;
+  const [waited, setWaited] = useState(false);
+  const waitsForName = beforeName && sealing && !waited;
+  useEffect(() => {
+    if (!waitsForName) return;
+    const timer = setTimeout(() => setWaited(true), SEALING_WAIT);
+    return () => clearTimeout(timer);
+  }, [waitsForName]);
+  const nameless = waitsForName ? null : beforeName ? t.servers.inviteBeforeName : nameSealed && found?.named && !found.key ? t.servers.inviteNoName : null;
   // The link is not handed out half made: the button waits for the device, and only for as long as it is at work
-  const making = !!nameSealed && !!code && (phase?.kind === "starting" || (!!names && linkKey?.code !== code));
+  const making = waitsForName || (!!nameSealed && !!code && (phase?.kind === "starting" || (!!names && linkKey?.code !== code)));
 
   const limitNumber = limit.trim() === "" ? null : Number(limit);
   const limitValid = limitNumber === null || (Number.isInteger(limitNumber) && limitNumber >= 1 && limitNumber <= 1000);

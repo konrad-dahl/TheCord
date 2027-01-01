@@ -122,6 +122,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - TheCord has a new look. Every person and every server has a colour of its own, taken from the id and stored nowhere, and a message sits in a bubble in its author's colour. Names are no longer coloured by role: the member list shows who is online first, and says Owner or Moderator under the ones who are.
 - An owner who is alone in a new server is met by a button that opens the invite link. Before, the page only asked for a first message, and the link was behind the server's name. Setting up an authenticator app also says which ones are free to get.
 - Whoever opens an invite without being signed in reads what TheCord is and that an account can be made right there. Before, the page only said to sign in.
+- The owner of a server made a moment ago can copy its invite link once the link shows the server's name. Before, a quick press copied one that called it "Encrypted server".
 - A conversation says which day it is where a new one begins, and a message of one, two or three emoji is drawn large.
 - What an owner or a moderator can do about a member, and blocking and reporting, open from one button on the member's row.
 - The details of the signed build moved from a line over every chat page to a button in the header. A warning about a build still stands over the page.

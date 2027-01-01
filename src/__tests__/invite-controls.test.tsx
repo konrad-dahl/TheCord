@@ -256,6 +256,24 @@ describe("the link of a server whose name is sealed", () => {
     expect(container.textContent).toContain(dictionary.en.servers.inviteBeforeName);
   });
 
+  it("waits for the name of a server the owner has just made, and not for ever", async () => {
+    vi.useFakeTimers();
+    try {
+      device.phase = null;
+      const fresh = (nameSealed: string | null) => act(async () => root.render(<I18nProvider lang="en"><InviteControls serverId="srv-1" inviteCode="code4" encrypted sealing nameSealed={nameSealed} /></I18nProvider>));
+      await fresh(null);
+      expect(button("Copy invite link").disabled).toBe(true);
+      expect(container.textContent).not.toContain(dictionary.en.servers.inviteBeforeName);
+      await act(async () => void vi.advanceTimersByTime(10_000));
+      expect(button("Copy invite link").disabled).toBe(false);
+      expect(container.textContent).toContain(dictionary.en.servers.inviteBeforeName);
+      await fresh("sealed");
+      expect(container.textContent).not.toContain(dictionary.en.servers.inviteBeforeName);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("makes a new link with a card, and shows and copies it whole", async () => {
     names.inviteKey.mockResolvedValue({ key: KEY, named: true });
     names.inviteCard.mockResolvedValue({ preview: "made", key: KEY });

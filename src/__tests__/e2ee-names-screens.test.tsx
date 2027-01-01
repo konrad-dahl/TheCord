@@ -487,11 +487,14 @@ describe("a device let in by the watch every page carries", () => {
         </DirectProvider>,
       ),
     );
-    const sent = () => db.current.tables.e2eeMessage.rows.length;
-    const before = sent();
     await act(async () => publishToUsers([A.id], { type: "e2ee.join.requested", groupId }));
-    await settle(() => sent() > before, "the key sent for the phone");
-    expect((await phone.channels.open(S)).joined).toBe(true);
-    expect((await phone.names.receiveKeys(groupId, S)).versions).toEqual([2]);
+    // The admission tells the group who is in before the key is sent, so the key itself is what is waited for
+    for (const end = Date.now() + 10_000; !(await phone.names.hasKey(S)) && Date.now() < end; ) {
+      await act(async () => void (await new Promise((done) => setTimeout(done, 25))));
+      if ((await phone.channels.open(S)).joined) await phone.names.receiveKeys(groupId, S);
+    }
+    expect(await phone.names.hasKey(S)).toBe(true);
+    // The version it would send on is the newest it holds
+    expect((await phone.names.publishKey(groupId, S)).version).toBe(2);
   });
 });

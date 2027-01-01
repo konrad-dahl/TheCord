@@ -426,6 +426,7 @@ describe("an honest server", () => {
     expect(host.querySelector("#new-channel-hint")?.textContent).toContain(t.sealedChannels.nameReadable);
     await type(host.querySelector<HTMLInputElement>("#new-channel-name")!, "plans-kodordet");
     await submit("form.channel-form");
+    await rest();
     expect(readable()).toEqual([`POST /api/servers/${S}/channels`]);
   });
 

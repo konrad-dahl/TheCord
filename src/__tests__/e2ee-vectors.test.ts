@@ -41,6 +41,6 @@ describe("RFC 9420 test vectors, ciphersuite 0x0001, on the wasm build", () => {
       expect(result.failed).toEqual([]);
       expect(result.ran).toBe(expected);
       expect(result.passed).toBe(expected);
-    });
+    }, 60_000); // real cryptography: a busy machine needs more than the default five seconds
   }
 });

@@ -61,6 +61,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- The start page and the sign-in page say that you can join with an email address as well as a Google account. The button named only Google, although the box behind it always took both. The privacy policy and the terms say so too, and that Clerk keeps the password of somebody who signs in with one.
 - An owner can add or rename a channel right after making a server. For a moment the page did not know yet that the names had been encrypted, so it sent a readable one and showed the code of the refusal. It now waits for the encryption, and the readable name is not sent.
 - Somebody who just made a server or a channel can write at once. What the device sends by itself for a new server counted towards the same limit, so their second message could be refused as sent too fast. There is room for both now, and a message that still comes too fast waits a moment and goes by itself. An error in the chat shows a reason or nothing, and no longer an address of the code.
 - Whoever deletes their account lands on the start page, signed out. For up to a minute they got a page that said a server error had occurred, although the account was gone.

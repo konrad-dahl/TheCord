@@ -93,7 +93,7 @@ describe("the start page for a visitor while the beta is closed", () => {
   it.each(langs)("shows no other sign-in or sign-up button in %s", async (lang) => {
     const html = markup(lang, await HomePage({ lang }));
     expect(html).not.toContain("login-button");
-    expect(html).not.toContain(dictionary[lang].landing.google);
+    expect(html).not.toContain(dictionary[lang].landing.start);
     expect(html).not.toContain(dictionary[lang].landing.openDemo);
     expect(count(html, /class="tester-signin"/g)).toBe(1);
   });

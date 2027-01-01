@@ -48,7 +48,7 @@ describe("the legal texts", () => {
 
   it("apply from the date of the terms, which is the version a person is asked to accept", () => {
     for (const lang of langs) {
-      for (const key of LEGAL_KEYS) expect(legalTexts[lang][key].applies).toContain(key === "privacy" ? "2026-12-31" : TERMS_VERSION);
+      for (const key of LEGAL_KEYS) expect(legalTexts[lang][key].applies).toContain(key === "privacy" ? "2027-01-01" : TERMS_VERSION);
     }
   });
 

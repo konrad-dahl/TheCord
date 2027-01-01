@@ -6,7 +6,7 @@ import type { LegalDoc } from "../dictionary";
  */
 export const APPLIES = "Applies from 2026-12-29";
 /** The privacy policy has a date of its own: a change to it alone asks nobody to accept again. */
-export const PRIVACY_APPLIES = "Applies from 2026-12-31";
+export const PRIVACY_APPLIES = "Applies from 2027-01-01";
 
 /** Beside every invitation to send us something: holding or viewing such a picture is itself a crime. */
 const CHILD_ABUSE_WARNING = "Never send us a picture, video or file that shows sexual abuse of a child, not even as a screenshot for proof. Tell us where it is. You can also tip off the police (114 14) or ECPAT's hotline (ecpat.se/hotline).";
@@ -62,7 +62,7 @@ export const privacy: LegalDoc = {
           "If you turn on notifications to a closed browser, we keep your browser's push address, its two keys and your language until you turn them off or delete your account. When a message arrives we send an encrypted signal with no sender and no text through your browser maker's push service (for example Google, Mozilla, Apple or Microsoft), which sees that a signal went to your browser and when, and may process that outside the EU.",
           "**Limits:** so that nobody can flood the service, we count how many times you have opened a conversation, set a profile picture, exported your data and used an invite to join a server within the current window (an hour, ten minutes for joining). For each kind there is one row with your account, the time the window opened and the number of times. How fast you send messages, react, search and open live connections is counted in the memory of the running server and is not stored. So that nobody can fill the disk, we also count how much encrypted data you have stored in each of the last 24 hours, as a number of bytes, and how many times your list of devices and keys has changed in a day. A row says how much you stored in an hour, and neither what nor in which conversation.",
         ],
-        "We store no password. The app and its database hold no location data and no readable IP addresses. So that nobody could flood the newsletter sign-up while it took addresses, we counted the sign-ups of each caller under a hash of the caller's network address, made with a secret key. We treat that hash as personal data, and it is removed once a day has passed since its hour ended; the clean-up runs when someone next does one of the things we count under Limits, so on a quiet day it can take longer. The security log keeps a one-way hash of each browser's own id. The web server's log and the voice server do see addresses, as described under Hosting and logs and Voice and LiveKit. What the server can still see of how you use TheCord is listed under What the server still sees.",
+        "TheCord stores no password. If you sign in with an email address and a password, Clerk keeps the password for us (see Clerk and shared responsibility). The app and its database hold no location data and no readable IP addresses. So that nobody could flood the newsletter sign-up while it took addresses, we counted the sign-ups of each caller under a hash of the caller's network address, made with a secret key. We treat that hash as personal data, and it is removed once a day has passed since its hour ended; the clean-up runs when someone next does one of the things we count under Limits, so on a quiet day it can take longer. The security log keeps a one-way hash of each browser's own id. The web server's log and the voice server do see addresses, as described under Hosting and logs and Voice and LiveKit. What the server can still see of how you use TheCord is listed under What the server still sees.",
       ],
     },
     {
@@ -223,7 +223,7 @@ export const privacy: LegalDoc = {
       blocks: [
         "Clerk (USA) handles sign-in for us as a processor, under a data processing agreement. The responsibility is shared:",
         [
-          "**Clerk holds the sign-in:** email address, name, Google sign-in and your sessions. TheCord's own second step is not at Clerk.",
+          "**Clerk holds the sign-in:** email address, name, your password if you chose one, the link to your Google account if you sign in with Google, and your sessions. TheCord's own second step is not at Clerk.",
           "**We hold the app data:** servers, memberships and ciphertext, and the link to your person at Clerk: Clerk's id, which we store with the email address and name we copied when your account was created.",
           "**When you delete the shared sign-in too** we delete you at Clerk. If you delete only your data on TheCord, Clerk keeps your sign-in. More about how Clerk handles data is in [Clerk's privacy policy](clerk).",
         ],
@@ -285,6 +285,7 @@ export const privacy: LegalDoc = {
         "29 December 2026: we corrected this policy to match what the app does. If you lose every device, your message history is gone, even if you have your recovery key. The data export does not contain your encrypted messages, and no button saves them to a file yet. The app cannot yet send us a signed copy of an encrypted message. We also added facts that were missing about notifications to a closed browser, cookies, files, old direct messages, mail to us and requests from authorities.",
         "30 December 2026: calls are now end-to-end encrypted, and this policy says so. It also says what the server still sees of a call, and that every member of a server has the keys to the calls held there.",
         "31 December 2026: the messages and files that were stored readably before encryption are deleted, and the app can no longer store any. This policy now says when the last backup of them runs out, and the data export and the reports no longer mention them. When you sign in from an invite link, the link waits in your own tab, and Clerk no longer gets it. This policy now also says that the names of servers and channels are encrypted; before, it said that they never were. A report about the owner of a server now also reaches the person who runs TheCord. We now count how much encrypted data each person stores in a day. TheCord is open to everyone, so the newsletter sign-up takes no new addresses, and this policy says what happens to the ones we have. We can now suspend an account, and this policy says what we store when we do, and what we keep if you delete the account meanwhile.",
+        "1 January 2027: this policy now says that Clerk keeps your password if you sign in with an email address and a password. Before, it only said that we store none.",
       ],
     },
   ],
@@ -304,7 +305,7 @@ export const terms: LegalDoc = {
     {
       title: "Account and sign-in",
       blocks: [
-        "To use TheCord you sign in through Clerk, with Google. Your account in TheCord is created at the first thing you save, when you start setting up your second step. The account is personal, and you are responsible for the details being your own and for your sign-in. You must be at least 13 years old to use TheCord. If you are under 18, your parent or guardian must have agreed to these terms before you accept them.",
+        "To use TheCord you sign in through Clerk, with a Google account or with an email address and a password. Your account in TheCord is created at the first thing you save, when you start setting up your second step. The account is personal, and you are responsible for the details being your own and for your sign-in. You must be at least 13 years old to use TheCord. If you are under 18, your parent or guardian must have agreed to these terms before you accept them.",
         "After Clerk has signed you in, TheCord asks for its own second step, an authenticator app or a passkey, before the app opens. It protects your account in TheCord alone, and you are responsible for keeping it, and your backup codes, to yourself.",
         "TheCord is end-to-end encrypted: your devices hold the keys to your conversations, and we hold none. You are responsible for your devices and for your recovery key. If you lose every device, your history is lost and we cannot restore it, even with the recovery key.",
         "You accept these terms on the screen that comes after your first sign-in: you tick the box for the terms, confirm your age and press Accept and continue. We ask you again when the terms change in a way that matters. How we handle personal data is described in the [privacy policy](privacy).",
@@ -358,6 +359,7 @@ export const terms: LegalDoc = {
         "We can change these terms when the service, the law or our practice changes. When a change is significant, TheCord tells you on the screen that comes before you continue, and you accept the new terms to keep using the service. If you do not accept, you can export your data and delete your account from the same screen. The latest version is always on this page, and the date at the top says when it applies from.",
         "29 December 2026: we corrected these terms to match what the app does. If you lose every device, your history is lost, even if you have the recovery key. There is no export of encrypted messages to a file yet, and a report does not yet carry a signed copy of the message. The community guidelines, which are part of these terms, now say how we act on a report without one.",
         "30 December 2026: these terms now say that calls are end-to-end encrypted, as messages and files are. Nothing you agreed to has changed, so nobody is asked to accept them again.",
+        "1 January 2027: these terms now say that you can also sign in with an email address and a password. Nothing you agreed to has changed, so nobody is asked to accept them again.",
       ],
     },
     {

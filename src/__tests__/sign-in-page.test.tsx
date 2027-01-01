@@ -51,7 +51,7 @@ describe("the sign-in button", () => {
   it.each(langs)("is a plain link to the sign-in page where Clerk is not mounted, in %s", (lang) => {
     const html = renderToStaticMarkup(wrap(lang, <LoginButton />, false));
     expect(html).toContain(`<a href="${pathTo(lang, "signIn")}" class="btn btn-signin">`);
-    expect(html).toContain(dictionary[lang].landing.google);
+    expect(html).toContain(dictionary[lang].landing.start);
     expect(html).not.toContain("data-clerk");
   });
 

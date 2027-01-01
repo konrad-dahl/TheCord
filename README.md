@@ -90,7 +90,7 @@ The chat shows its fingerprint under "Signed build": `sha384-M9fklluSFmYzUybVGMf
 [![Deploy](https://github.com/konrad-dahl/TheCord/actions/workflows/deploy.yml/badge.svg)](https://github.com/konrad-dahl/TheCord/actions/workflows/deploy.yml)
 [![License: PolyForm Shield 1.0.0](https://img.shields.io/badge/license-PolyForm%20Shield%201.0.0-e0a106.svg)](LICENSE)
 
-TheCord is open to everyone. Sign in on [the site](https://thecord.konradsystems.se/en) with a Google account, then start a server or join one with an invite.
+TheCord is open to everyone. Sign in on [the site](https://thecord.konradsystems.se/en) with a Google account or an email address, then start a server or join one with an invite.
 
 Questions, or a group you would like to bring: [contact@konradsystems.se](mailto:contact@konradsystems.se). Found a security problem? [SECURITY.md](SECURITY.md) says how to report it privately. Want to contribute? Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 

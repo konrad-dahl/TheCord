@@ -214,6 +214,25 @@ export class ServerNames {
     });
   }
 
+  /**
+   * A key for a server whose names this device cannot open because it was never sent one: the owner lost every device that held it. It
+   * takes the version after the highest any listed name is sealed under, so that it is the newest to whoever still holds an older one.
+   * Those names stay closed here until they are given again. Makes none when the device holds a key; answers the version.
+   */
+  async replaceLostKey(serverId: string, sealed: SealedList): Promise<number> {
+    let used = 0;
+    for (const name of [sealed.server, ...sealed.channels.map((c) => c.nameSealed)]) {
+      if (name) used = Math.max(used, versionOf(fromB64u(name)));
+    }
+    // What the group takes as a version (dm-protocol.ts): past it the key would reach nobody
+    if (used >= 1_000_000) throw new NameError("The names carry a key version out of range");
+    return this.update(serverId, (r) => {
+      if (r.latest > 0) return r.latest;
+      r.latest = used;
+      return replaceKey(r);
+    });
+  }
+
   /** A new key for a server (after a member left): the version it takes. The old ones stay, to open what was sealed under them. */
   async rotateKey(serverId: string): Promise<number> {
     return this.update(serverId, replaceKey);

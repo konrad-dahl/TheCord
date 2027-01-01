@@ -6,7 +6,7 @@ import { rememberServerName, useServerName } from "@/components/chat/SealedNames
 import { useE2ee } from "@/components/e2ee/E2eeProvider";
 import { useI18n } from "@/i18n/I18nProvider";
 import { ENCRYPTED_ONLY } from "@/lib/encrypted-only";
-import { renewServerNames } from "@/lib/server-names";
+import { readyToName } from "@/lib/server-names";
 import { SERVER_NAME_MAX, serverNameSchema } from "@/lib/validations/server";
 
 interface ServerRenameFormProps {
@@ -43,12 +43,12 @@ export default function ServerRenameForm({ serverId, serverName, sealed = false,
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
-  /** The name sealed under the newest key: the device takes it, and replaces it first if someone has left since it was made. */
+  /** The name sealed under the newest key: the device takes it, replaces it first if someone has left since it was made, and makes one if it was lost. */
   const seal = async (value: string): Promise<string> => {
     if (!client || client.state !== "ready") throw new Error("The device is not ready");
     const group = await client.channels.open(serverId);
     if (!group.groupId || !group.joined) throw new Error("This device is not in the server's group");
-    await renewServerNames({ serverId, groupId: group.groupId, names: client.names });
+    await readyToName({ serverId, groupId: group.groupId, names: client.names });
     return client.names.seal(serverId, "server", serverId, value);
   };
 

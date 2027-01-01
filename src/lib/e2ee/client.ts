@@ -131,6 +131,7 @@ export class E2eeClient {
     /** Whether this device has opened a sealed name of this server: what a server that sends a readable one is held against. */
     wasSealed: (serverId: string) => this.callNames("wasSealed", serverId) as Promise<boolean>,
     createKey: (serverId: string) => this.callNames("createKey", serverId) as Promise<number>,
+    replaceLostKey: (serverId: string, sealed: SealedList) => this.callNames("replaceLostKey", serverId, sealed) as Promise<number>,
     rotateKey: (serverId: string) => this.callNames("rotateKey", serverId) as Promise<number>,
     rotateIfDue: (groupId: string, serverId: string) => this.callNames("rotateIfDue", groupId, serverId) as Promise<boolean>,
     resealDue: (serverId: string) => this.callNames("resealDue", serverId) as Promise<boolean>,

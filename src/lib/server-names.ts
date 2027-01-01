@@ -42,6 +42,22 @@ export async function renewServerNames({ serverId, groupId, names, held, fetch: 
   await names.markResealed(serverId, next.version);
 }
 
+/**
+ * Before the owner gives the server or a channel a name: the keys are brought up to date (`renewServerNames`), and a device that holds
+ * none and is sent none makes a new one, or nothing could ever be named again once the devices that held it are lost. The key goes into
+ * the group before a name is sealed under it. Should another device still hold the old key, it takes this one as the newer.
+ */
+export async function readyToName({ serverId, groupId, names, fetch: request = (input, init) => fetch(input, init) }: { serverId: string; groupId: string; names: NamesDevice & { hasKey(serverId: string): Promise<boolean>; replaceLostKey(serverId: string, sealed: SealedList): Promise<number> }; fetch?: Fetch }): Promise<void> {
+  await renewServerNames({ serverId, groupId, names, fetch: request });
+  if (await names.hasKey(serverId)) return;
+  const read = await request(`/api/servers/${serverId}/e2ee`, { credentials: "include", cache: "no-store" });
+  if (!read.ok) throw new Error(`The sealed names could not be read: ${read.status}`);
+  const { sealed } = (await read.json()) as { sealed?: SealedList };
+  if (!sealed) throw new Error("The names of this server are not sealed");
+  await names.replaceLostKey(serverId, sealed);
+  await names.publishKey(groupId, serverId);
+}
+
 /** Opens the person's device to ask it one thing, whether it has opened a sealed name of this server, and closes it again. */
 export async function namesWereSealed(open: () => Promise<{ names: { wasSealed(serverId: string): Promise<boolean> }; close(): void }>, serverId: string): Promise<boolean> {
   const client = await open();

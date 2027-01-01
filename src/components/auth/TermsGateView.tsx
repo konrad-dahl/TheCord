@@ -27,10 +27,11 @@ export default function TermsGateView({ lang, acceptedVersion, currentVersion }:
           <TermsAcceptance version={currentVersion} />
         </div>
 
-        <div className="terms-data">
-          <p className="terms-data-lead">{t.termsGate.dataLead}</p>
+        {/* Within reach of somebody who does not accept, and folded, so that it never looks like the next step for somebody on the way in */}
+        <details className="terms-data">
+          <summary className="terms-data-lead">{t.termsGate.dataLead}</summary>
           <GdprActions />
-        </div>
+        </details>
       </div>
     </div>
   );

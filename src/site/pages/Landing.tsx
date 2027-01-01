@@ -81,9 +81,6 @@ export default function Landing({
                 </p>
               </div>
             )}
-            <p className="landing-note">
-              {t.landing.note}
-            </p>
           </div>
         </div>
 
@@ -152,6 +149,7 @@ export default function Landing({
           <p className="landing-where">
             <RichText lang={lang} text={t.landing.where} />
           </p>
+          <p className="landing-where">{t.landing.note}</p>
         </div>
       </section>
     </div>

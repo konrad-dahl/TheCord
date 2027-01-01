@@ -10,6 +10,7 @@ import ThemeChoice from "@/components/settings/ThemeChoice";
 import PictureControl from "@/components/settings/PictureControl";
 import { displayName } from "@/lib/display-name";
 import NotificationSettings from "@/components/settings/NotificationSettings";
+import { ENCRYPTION_SECTION } from "@/site/anchors";
 import { e2eeEnabled } from "@/lib/e2ee-server/flag";
 import BlockedPeople from "@/components/settings/BlockedPeople";
 import SecurityLog from "@/components/settings/SecurityLog";
@@ -78,6 +79,7 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
     { id: "settings-account", label: t.settings.account },
     { id: "settings-profile", label: t.settings.profileTitle },
     { id: "settings-look", label: t.settings.lookTitle },
+    ...(e2eeEnabled() ? [{ id: "settings-devices", label: t.e2ee.devicesTitle }] : []),
     { id: "settings-two-step", label: t.secondFactor.settingsTitle },
     { id: "settings-blocked", label: t.safety.settingsTitle },
     { id: "settings-security", label: t.settings.securityTitle },
@@ -150,6 +152,19 @@ export default async function SettingsPage({ lang }: { lang: Lang }) {
               <ThemeChoice initial={themeOf(headersList.get("cookie"))} />
             </div>
           </section>
+
+          {/* The devices hold the keys, so they are managed where the keys are: on the messages page */}
+          {e2eeEnabled() && (
+            <section className="settings-section" aria-labelledby="settings-devices">
+              <h2 id="settings-devices" className="settings-heading">{t.e2ee.devicesTitle}</h2>
+              <div className="settings-body">
+                <p className="settings-lead">{t.settings.devicesLead}</p>
+                <a className="btn btn-secondary btn-sm" href={`${pathTo(lang, "messages")}#${ENCRYPTION_SECTION}`}>
+                  {t.settings.devicesOpen}
+                </a>
+              </div>
+            </section>
+          )}
 
           <TwoStepSettings
             totp={factors.totp}

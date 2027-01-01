@@ -21,7 +21,7 @@ import E2eeProvider from "@/components/e2ee/E2eeProvider";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, translateError, type Lang } from "@/i18n/dictionary";
-import { PRIVATE_CHANNEL_CLOSED, PRIVATE_CHANNELS_UNAVAILABLE } from "@/lib/private-channel-block";
+import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 import RemovalWatch from "@/components/e2ee/RemovalWatch";
 import { missedJoins } from "@/lib/e2ee-server/missed-joins";
 import { ApiError, E2eeApi } from "@/lib/e2ee/api";
@@ -1073,14 +1073,13 @@ describe("a private channel on an encrypted server, while the server's group is 
     await back.unmount();
   });
 
-  it("cannot be made on the owner's screen: the switch is off and says why", async () => {
+  it("is not offered in the form for a new channel, which has nothing to choose there", async () => {
     await provisionBoth();
     const alice = await mount("alice");
     await settle(() => !!composer(), "Alice's composer");
     await click(document.querySelector(`button[aria-label="${dictionary.en.channels.add}"]`));
-    const toggle = document.querySelector<HTMLButtonElement>('.channel-form button[role="switch"]')!;
-    expect(toggle.disabled).toBe(true);
-    expect(document.getElementById(toggle.getAttribute("aria-describedby")!)!.textContent).toBe(PRIVATE_CHANNELS_UNAVAILABLE);
+    expect(document.querySelector("#new-channel-name")).not.toBeNull();
+    expect(document.querySelector('.channel-form button[role="switch"]')).toBeNull();
     await alice.unmount();
   });
 });

@@ -60,6 +60,23 @@ describe("the recovery key at enrolment", () => {
     expect(dictionary.sv.e2ee.recoveryAck).toMatch(/förlorar alla enheter är min meddelandehistorik borta även om jag har kvar nyckeln, .*utan nyckeln är även min identitet borta/);
   });
 
+  it("saves the key as a text file made on the device, in both languages", async () => {
+    const made: Blob[] = [];
+    const create = vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => (made.push(blob as Blob), "blob:key"));
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const press = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    for (const lang of ["en", "sv"] as const) {
+      show(<RecoveryKeySetup recoveryKey={KEY} onConfirm={async () => {}} />, lang);
+      await click(button(dictionary[lang].e2ee.recoverySave));
+    }
+    expect(press).toHaveBeenCalledTimes(2);
+    expect((press.mock.instances[0] as unknown as HTMLAnchorElement).download).toBe("thecord-recovery-key.txt");
+    for (const blob of made) expect(await blob.text()).toContain(`\n${KEY}\n`);
+    create.mockRestore();
+    revoke.mockRestore();
+    press.mockRestore();
+  });
+
   it("does not finish without the box ticked: the button asks for the confirmation and calls nothing", async () => {
     const onConfirm = vi.fn(async () => {});
     show(<RecoveryKeySetup recoveryKey={KEY} onConfirm={onConfirm} />);

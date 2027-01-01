@@ -61,6 +61,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- The buttons on a very short message are no longer squeezed into the width of its bubble, and the one that deletes is a bin. A row in a channel's menu that cannot be used looks faded; before, it looked chosen.
 - A new device of yours that asks to be added is announced on the device you already use, on a server's page and on the closed Encryption block under Messages. Before, you saw it only after opening that block.
 - A new device that slept or was closed while its code was typed on another device finds the answer when it is opened again. Before, it went on waiting until a new code was asked for.
 - Somebody who was let into a server while their page slept is led there when they come back to it, and a new device that asked while the connection of your other one was gone is announced there when it returns. Before, both showed only after the page was loaded again.
@@ -127,6 +128,10 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 - Email addresses are stored sealed, with a keyed hash to find an account by, so a copy of the database or its log shows none. The server itself still opens them, to send security mail and to show you your own. What describes another member no longer reads their address.
 - The app signs in to the database with an account of its own, which can read and change rows and cannot touch the tables themselves, and what it does for a visitor is no longer written to the database log. Reads by hand still are. The privacy policy says so.
 - TheCord has a new look. Every person and every server has a colour of its own, taken from the id and stored nowhere, and a message sits in a bubble in its author's colour. Names are no longer coloured by role: the member list shows who is online first, and says Owner or Moderator under the ones who are.
+- A first direct conversation asks in one line whether the two want to compare a number, and shows the digits and the code when asked. Before, they filled a phone's screen and the messages lay behind them.
+- The recovery key can be saved as a text file, made on the device, and the page says what the key is for.
+- Settings lead to your devices, where one is added or a lost one removed. The download and the deletion on the terms page are folded under one line.
+- The front page opens with what TheCord is, a private chat for your group, and an invite says why the group's name shows only after you have signed in.
 - An owner who is alone in a new server is met by a button that opens the invite link. Before, the page only asked for a first message, and the link was behind the server's name. Setting up an authenticator app also says which ones are free to get.
 - Whoever opens an invite without being signed in reads what TheCord is and that an account can be made right there. Before, the page only said to sign in.
 - Whoever lets a person into a server reads first what to do: ask for the 20 digits and compare them. Before, the reason came first and the instruction last.

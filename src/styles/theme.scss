@@ -1462,13 +1462,6 @@ input[type="radio"] {
   color: var(--color-text-secondary);
 }
 
-.landing-note {
-  max-width: 24rem;
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
-  color: var(--color-text-tertiary);
-}
-
 // The sign-in button with the line about the terms under it
 .landing-signin {
   display: flex;
@@ -9603,8 +9596,7 @@ input.sf-backup-input {
   gap: var(--space-md);
 }
 
-.landing-consent,
-.landing-note {
+.landing-consent {
   max-width: 28rem;
   margin: 0;
   font-family: var(--font-sans);
@@ -9613,9 +9605,8 @@ input.sf-backup-input {
   color: var(--color-text-tertiary);
 }
 
-.landing-note {
-  padding-top: var(--space-md);
-  border-top: 1px solid var(--color-border);
+.landing-where + .landing-where {
+  margin-top: var(--space-md);
 }
 
 .roles-card {
@@ -9999,6 +9990,11 @@ input.sf-backup-input {
   font-size: var(--font-size-lg);
   font-weight: var(--font-weight-bold);
   letter-spacing: -0.015em;
+  scroll-margin-top: 5.5rem; // a link to a part of the page stops below the sticky header
+
+  @media (max-width: 768px) {
+    scroll-margin-top: calc(8rem + env(safe-area-inset-top, 0px));
+  }
 }
 
 // The refused-change note links straight here: the heading stops below the sticky header, which is two rows on a phone
@@ -10197,9 +10193,14 @@ input.sf-backup-input {
   gap: var(--space-md);
 }
 
+.terms-data[open] .terms-data-lead {
+  margin-bottom: var(--space-md);
+}
+
 .terms-data-lead {
   max-width: none;
   margin: 0;
+  cursor: pointer;
   font-size: var(--font-size-sm);
   text-align: center;
   color: var(--color-text-secondary);
@@ -10993,6 +10994,12 @@ input[type="radio"] {
 
 .channel-menu-item {
   min-height: 40px;
+
+  // Out of reach reads as faded; a filled row would read as the chosen one
+  &:disabled {
+    background: transparent;
+    opacity: 0.55;
+  }
 }
 
 .mention-option {
@@ -11426,6 +11433,11 @@ input[type="search"].search-input {
 .mention-badge,
 .count {
   font-variant-numeric: normal;
+}
+
+// The bubble holds its parts to its own width; the buttons stand beside it and keep theirs, however short the message is
+.message-item .message-actions {
+  max-width: none;
 }
 
 .message-actions {
@@ -12505,8 +12517,15 @@ a.attachment-file {
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
 }
 
+.recovery-key-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .recovery-key-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;

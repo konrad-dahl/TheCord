@@ -528,7 +528,7 @@ function MessageRowView({
                     title={t.chat.delete}
                     aria-label={t.chat.delete}
                   >
-                    <Icon name="x" />
+                    <Icon name="trash" />
                   </button>
                 )}
                 {/* Hung from the buttons, so it is where the press was, however long the message is */}

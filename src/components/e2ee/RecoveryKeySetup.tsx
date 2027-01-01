@@ -26,6 +26,15 @@ export default function RecoveryKeySetup({ recoveryKey, onConfirm, error }: { re
       // The key is on screen to be written down; a refused clipboard is no loss.
     }
   };
+  // Made and handed over on the device: the key goes into a text file and nowhere else
+  const save = () => {
+    const url = URL.createObjectURL(new Blob([s.recoveryFile(recoveryKey)], { type: "text/plain" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "thecord-recovery-key.txt";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const confirm = async () => {
     if (!acknowledged) return setAsked(true);
     setBusy(true);
@@ -46,10 +55,15 @@ export default function RecoveryKeySetup({ recoveryKey, onConfirm, error }: { re
       <div className="recovery-key">
         <div className="recovery-key-head">
           <span id={`${id}-label`}>{s.recoveryKeyLabel}</span>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={copy}>
-            {copied && <Icon name="check" />}
-            {copied ? s.recoveryCopied : s.recoveryCopy}
-          </button>
+          <div className="recovery-key-ways">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={copy}>
+              {copied && <Icon name="check" />}
+              {copied ? s.recoveryCopied : s.recoveryCopy}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={save}>
+              {s.recoverySave}
+            </button>
+          </div>
         </div>
         {/* In its groups of five, so that nobody loses the place when it is written down; as text it is the key and nothing else */}
         <code aria-labelledby={`${id}-label`}>

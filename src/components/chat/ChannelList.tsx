@@ -464,7 +464,8 @@ export default function ChannelList({
               ))}
             </fieldset>
           )}
-          <ChannelAccessFields
+          {/* A new channel starts out open, so where none can be private there is nothing to choose */}
+          {!privateUnavailable && <ChannelAccessFields
             idPrefix="new-channel"
             isPrivate={addPrivate}
             onPrivateChange={setAddPrivate}
@@ -472,9 +473,8 @@ export default function ChannelList({
             onPickedChange={setAddPicked}
             members={members}
             roles={roles}
-            unavailable={privateUnavailable}
             disabled={busy}
-          />
+          />}
 
           <div className="channel-form-actions">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAdding(false)}>

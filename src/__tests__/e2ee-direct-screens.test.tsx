@@ -840,11 +840,15 @@ describe("the identity screens are reachable from the page", () => {
     await setUp("alice");
     await setUp("bob");
     const alice = await mount("alice");
-    // Without a click: the number, the code to scan and the first-conversation lead are on screen beside a composer that works
-    await settle(() => !!document.querySelector(".e2ee-safety"), "the safety number");
+    // Without a click: one line that asks for the comparison, beside a composer that works; the digits never stand in front of the messages
+    await settle(() => !!document.querySelector(".e2ee-safety"), "the ask");
+    expect(document.querySelector(".e2ee-safety .settings-lead")?.textContent).toBe(dictionary.en.e2ee.safetyFirstLead(B.name));
+    expect(document.querySelector(".e2ee-safety code")).toBeNull();
+    expect(button(dictionary.en.e2ee.safetyMarkVerified)).toBeFalsy();
+    await click(button(dictionary.en.e2ee.safetyCompare));
     expect(document.querySelector(".e2ee-safety code")?.textContent).toMatch(/^(\d{5} ?){12}$/);
     expect(document.querySelector(".e2ee-safety .factor-qr svg")).not.toBeNull();
-    expect(document.querySelector(".e2ee-safety .settings-lead")?.textContent).toBe(dictionary.en.e2ee.safetyFirstLead(B.name));
+    expect(document.querySelector(".e2ee-safety .settings-lead")?.textContent).toBe(dictionary.en.e2ee.safetyLead);
     expect(button(dictionary.en.e2ee.safetyMarkVerified)).toBeTruthy();
     // The region that holds the compare step is the roomy one, so its buttons are not left below a small scrolling box
     expect(document.querySelector(".direct-sealed-top-room .e2ee-safety")).not.toBeNull();
@@ -869,7 +873,7 @@ describe("the identity screens are reachable from the page", () => {
     const alice = await mount("alice", { lang: "sv" });
     await settle(() => !!document.querySelector(".e2ee-safety"), "the safety number");
     expect(document.querySelector(".e2ee-safety .settings-lead")?.textContent).toBe(dictionary.sv.e2ee.safetyFirstLead(B.name));
-    expect(dictionary.sv.e2ee.safetyFirstLead(B.name)).toMatch(/första konversation/);
+    await click(button(dictionary.sv.e2ee.safetyCompare));
     await click(button(dictionary.sv.e2ee.safetyMarkVerified));
     await settle(() => document.querySelector(".e2ee-safety [role=status]")?.textContent === dictionary.sv.e2ee.safetyVerified, "the verified note");
     await alice.unmount();
@@ -885,6 +889,7 @@ describe("the identity screens are reachable from the page", () => {
     await setUp("bob");
     const first = await mount("alice");
     await settle(() => !!composer(), "the composer");
+    await click(button(dictionary.en.e2ee.safetyCompare));
     await click(button(dictionary.en.e2ee.safetyMarkVerified));
     await settle(() => !!document.querySelector(".e2ee-safety [role=status]"), "the first key verified");
     await first.unmount();

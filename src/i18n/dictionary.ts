@@ -167,7 +167,7 @@ const en = {
   // What the chat client draws while a screen's data is read from /api/chat, and when the read fails
   chatClient: { loading: "Loading…", failed: "The page could not be loaded. Check your connection and try again.", retry: "Try again", anotherServerTitle: "This is another server's page", anotherServerText: "The app was given the page of another server than the one you went to, so nothing on it is shown. Go to the server from your list again. If this comes back, do not let anybody in, and tell the others some other way than here." },
   landing: {
-    title: "Chat servers for closed groups",
+    title: "Private chat for your group",
     lead: "Start a server, send the invite link to the people who belong there, and talk.",
     sample: {
       label: "A conversation in TheCord between three people who plan a weekend",
@@ -240,7 +240,7 @@ const en = {
     ],
     whereTitle: "Where we run it",
     where:
-      "TheCord runs on one server in Germany (hosted by Hetzner), with its own database (PostgreSQL). Three outside services touch it: Clerk handles signing in, Brevo sends security emails and Cloudflare holds the domain's name records. The [privacy policy](privacy) says what each of them receives."
+      "TheCord runs on one server in Germany (hosted by Hetzner), with its own database. Three outside services touch it: Clerk handles signing in, Brevo sends security emails and Cloudflare holds the domain's name records. The [privacy policy](privacy) says what each of them receives."
   },
   servers: {
     title: "Servers",
@@ -311,6 +311,8 @@ const en = {
     memberSince: "Member since",
     servers: "Servers",
     lookTitle: "Light or dark",
+    devicesLead: "Add a phone or a computer, remove one you have lost, or bring your history over.",
+    devicesOpen: "Manage your devices",
     lookLead: "The choice is kept in this browser.",
     looks: { device: "As this device", light: "Light", dark: "Dark" },
     profileTitle: "Profile picture",
@@ -427,7 +429,7 @@ const en = {
     badText: "The link is wrong, it has expired or been used up, it was replaced by a new one, or the server it pointed to is gone. Ask the owner or a moderator of the server for a new link.",
     reading: "Reading the invite…",
     signInTitle: "An invite to a group on TheCord",
-    signInLead: "TheCord is a private, end-to-end encrypted group chat. Sign in with Google or an email address, and you come back to the invite.",
+    signInLead: "TheCord is a private, end-to-end encrypted group chat. Somebody sent you this link to let you into theirs. The group's name is encrypted too, so you see it once you have signed in. Use Google or an email address, and you come straight back here.",
     needsApprovalText: "This server lets an owner or a moderator accept each person first. After you press the button you wait for their answer.",
     pendingTitle: "Waiting for approval",
     pendingText: (server: string) => `An owner or a moderator of ${server} reads your request. You are let in when they accept it, and you do not need to press anything again.`,
@@ -523,11 +525,13 @@ const en = {
   },
   e2ee: {
     recoveryTitle: "Save your recovery key",
-    recoveryLead: "This key brings your identity back if you lose every device. Write it down and keep it somewhere safe. TheCord never sees it and cannot show it again.",
+    recoveryLead: "This key proves that you are you. If you lose every device, it is how you come back as the same person to the people you write with. Save it somewhere safe. TheCord never sees it and cannot show it again.",
     recoveryWarning: RECOVERY_LOSS_WARNING.en,
     recoveryKeyLabel: "Recovery key",
     recoveryCopy: "Copy the key",
     recoveryCopied: "Copied",
+    recoverySave: "Save as a file",
+    recoveryFile: (key: string) => `TheCord recovery key\n\n${key}\n\nAnybody who has this key can come back as you. Keep it where only you can reach it.\n`,
     recoveryAck: "I have saved my recovery key. I understand that if I lose every device, my message history is gone even if I have this key, and that without the key my identity is gone too.",
     recoveryAckRequired: "Confirm that you have saved the key to go on.",
     recoveryConfirm: "Finish set-up",
@@ -605,10 +609,11 @@ const en = {
     contactAcceptVerified: "The numbers match: accept the new key",
     contactKeep: "Keep waiting",
     contactCompare: (name: string) => `Ask ${name} to read you the number their phone shows. Do it in person or in a call, since a message in this chat could come from someone else. If it is the same as the number now, accept the new key. If it differs, do not accept it: someone may stand between you.`,
-    safetyFirstLead: (name: string) => `This is your first conversation with ${name}. Compare these sixty digits with ${name}, in person or in a call, so you know that no other device has been added between you. A different number on their phone means someone stands between you.`,
+    safetyFirstLead: (name: string) => `To be sure that nobody else can read along, you and ${name} can compare a number, in person or in a call. Do it whenever it suits you.`,
+    safetyCompare: "Show the number",
     safetyLater: "Not now",
     safetyTitle: (name: string) => `Safety number with ${name}`,
-    safetyLead: "If these sixty digits are the same on both phones, no one stands between you. You can also scan each other's code.",
+    safetyLead: "If these sixty digits are the same on both phones, no one stands between you. If they differ, write nothing private here. You can also scan each other's code.",
     safetyQrLabel: "Code to scan to compare the safety number",
     safetyVerified: "You have compared these numbers.",
     safetyMarkVerified: "The numbers match",
@@ -656,7 +661,7 @@ const en = {
     signOut: "Sign out",
     failed: "Your acceptance was not saved. Try again.",
     stale: "The terms changed while you were reading. The page reloads with the current version.",
-    dataLead: "Your data is yours whatever you decide. Download it or delete your account from here.",
+    dataLead: "Download your data or delete your account",
   },
   server: {
     noAccessTitle: "No access",
@@ -804,7 +809,7 @@ const en = {
     lookAgain: "Look again",
     changed: "This is a new identity. It is not the one this device first saw for this person.",
     kinds: {
-      member: "On the server's member list, but this device has seen nobody let them in to read messages.",
+      member: "Has joined the server. Nobody has let them in to read messages yet, as far as this device knows.",
       before: "Was in this server's encrypted group before, with the same identity.",
       device: "Asks to add a device. This device cannot confirm that it belongs to the member.",
       inside: "Can already read new messages, but this device has seen no approval. If they should not be here, remove them in the member list.",
@@ -1194,7 +1199,7 @@ const en = {
     add: "Add a channel",
     nameLabel: "Channel name",
     namePlaceholder: "new-channel",
-    nameHint: "Lowercase letters, digits and dashes. A space becomes a dash.",
+    nameHint: "Short and in small letters, like board-games.",
     create: "Create",
     creating: "Creating...",
     menu: (name: string) => `Options for #${name}`,
@@ -1398,7 +1403,7 @@ const sv: Dict = {
   },
   chatClient: { loading: "Laddar…", failed: "Sidan kunde inte laddas. Kontrollera anslutningen och försök igen.", retry: "Försök igen", anotherServerTitle: "Det här är en annan servers sida", anotherServerText: "Appen fick en annan servers sida än den du gick till, så inget av den visas. Gå till servern från din lista igen. Händer det igen, släpp inte in någon, och berätta det för de andra på något annat sätt än här." },
   landing: {
-    title: "Chattservrar för slutna grupper",
+    title: "Privat chatt för din grupp",
     lead: "Starta en server, skicka inbjudningslänken till dem som hör dit, och prata.",
     sample: {
       label: "En konversation i TheCord mellan tre personer som planerar en helg",
@@ -1471,7 +1476,7 @@ const sv: Dict = {
     ],
     whereTitle: "Var vi kör tjänsten",
     where:
-      "TheCord körs på en egen server i Tyskland (hos Hetzner), med en egen databas (PostgreSQL). Tre externa tjänster är med: Clerk sköter inloggningen, Brevo skickar säkerhetsmejl och Cloudflare håller domänens namnposter. [Integritetspolicyn](privacy) säger vad var och en får."
+      "TheCord körs på en egen server i Tyskland (hos Hetzner), med en egen databas. Tre externa tjänster är med: Clerk sköter inloggningen, Brevo skickar säkerhetsmejl och Cloudflare håller domänens namnposter. [Integritetspolicyn](privacy) säger vad var och en får."
   },
   servers: {
     title: "Servrar",
@@ -1542,6 +1547,8 @@ const sv: Dict = {
     memberSince: "Medlem sedan",
     servers: "Servrar",
     lookTitle: "Ljust eller mörkt",
+    devicesLead: "Lägg till en telefon eller dator, ta bort en du har förlorat eller hämta över din historik.",
+    devicesOpen: "Hantera dina enheter",
     lookLead: "Valet sparas i den här webbläsaren.",
     looks: { device: "Som enheten", light: "Ljust", dark: "Mörkt" },
     profileTitle: "Profilbild",
@@ -1657,7 +1664,7 @@ const sv: Dict = {
     badText: "Länken är fel, den har gått ut eller är förbrukad, den ersattes av en ny, eller så finns servern den pekade på inte längre. Be serverns ägare eller en moderator om en ny länk.",
     reading: "Läser inbjudan…",
     signInTitle: "En inbjudan till en grupp på TheCord",
-    signInLead: "TheCord är en privat, end-to-end-krypterad gruppchatt. Logga in med Google eller e-post, så kommer du tillbaka till inbjudan.",
+    signInLead: "TheCord är en privat, end-to-end-krypterad gruppchatt. Någon har skickat länken för att släppa in dig i sin grupp. Även gruppens namn är krypterat, så du ser det när du har loggat in. Använd Google eller e-post, så kommer du direkt tillbaka hit.",
     needsApprovalText: "Den här servern låter en ägare eller en moderator godkänna var och en först. När du trycker på knappen väntar du på deras svar.",
     pendingTitle: "Väntar på godkännande",
     pendingText: (server) => `En ägare eller en moderator i ${server} läser din förfrågan. Du släpps in när de godkänner den, och du behöver inte trycka på något igen.`,
@@ -1753,11 +1760,13 @@ const sv: Dict = {
   },
   e2ee: {
     recoveryTitle: "Spara din återställningsnyckel",
-    recoveryLead: "Nyckeln ger dig tillbaka din identitet om du förlorar alla dina enheter. Skriv ner den och förvara den säkert. TheCord ser den aldrig och kan inte visa den igen.",
+    recoveryLead: "Nyckeln visar att du är du. Förlorar du alla dina enheter är det med den du kommer tillbaka som samma person för dem du skriver med. Förvara den säkert. TheCord ser den aldrig och kan inte visa den igen.",
     recoveryWarning: RECOVERY_LOSS_WARNING.sv,
     recoveryKeyLabel: "Återställningsnyckel",
     recoveryCopy: "Kopiera nyckeln",
     recoveryCopied: "Kopierad",
+    recoverySave: "Spara som fil",
+    recoveryFile: (key: string) => `Återställningsnyckel till TheCord\n\n${key}\n\nDen som har nyckeln kan komma tillbaka som du. Förvara den där bara du kommer åt den.\n`,
     recoveryAck: "Jag har sparat min återställningsnyckel. Jag förstår att om jag förlorar alla enheter är min meddelandehistorik borta även om jag har kvar nyckeln, och att utan nyckeln är även min identitet borta.",
     recoveryAckRequired: "Bekräfta att du har sparat nyckeln för att gå vidare.",
     recoveryConfirm: "Slutför inställningen",
@@ -1835,10 +1844,11 @@ const sv: Dict = {
     contactAcceptVerified: "Numren stämmer: godta den nya nyckeln",
     contactKeep: "Fortsätt vänta",
     contactCompare: (name: string) => `Be ${name} läsa upp numret som deras telefon visar. Gör det personligen eller i ett samtal, eftersom ett meddelande i den här chatten kan komma från någon annan. Är det samma som numret nu, godta den nya nyckeln. Skiljer det sig, godta den inte: någon kan stå mellan er.`,
-    safetyFirstLead: (name: string) => `Det här är din första konversation med ${name}. Jämför de här sextio siffrorna med ${name}, personligen eller i ett samtal, så att du vet att ingen annan enhet har lagts till mellan er. Ett annat nummer på deras telefon betyder att någon står mellan er.`,
+    safetyFirstLead: (name: string) => `Du och ${name} kan jämföra ett nummer, när ni ses eller i ett samtal, för att vara säkra på att ingen annan kan läsa med. Gör det när det passar.`,
+    safetyCompare: "Visa numret",
     safetyLater: "Inte nu",
     safetyTitle: (name: string) => `Säkerhetsnummer med ${name}`,
-    safetyLead: "Om de här sextio siffrorna är desamma på båda telefonerna står ingen mellan er. Ni kan också skanna varandras kod.",
+    safetyLead: "Om de här sextio siffrorna är desamma på båda telefonerna står ingen mellan er. Skiljer de sig, skriv inget privat här. Ni kan också skanna varandras kod.",
     safetyQrLabel: "Kod att skanna för att jämföra säkerhetsnumret",
     safetyVerified: "Du har jämfört de här numren.",
     safetyMarkVerified: "Numren stämmer",
@@ -1886,7 +1896,7 @@ const sv: Dict = {
     signOut: "Logga ut",
     failed: "Ditt godkännande sparades inte. Försök igen.",
     stale: "Villkoren ändrades medan du läste. Sidan laddas om med den nya versionen.",
-    dataLead: "Dina uppgifter är dina oavsett vad du väljer. Härifrån kan du hämta dem eller radera kontot.",
+    dataLead: "Hämta dina uppgifter eller radera kontot",
   },
   server: {
     noAccessTitle: "Ingen åtkomst",
@@ -2034,7 +2044,7 @@ const sv: Dict = {
     lookAgain: "Titta igen",
     changed: "Det här är en ny identitet. Det är inte den som den här enheten först såg för personen.",
     kinds: {
-      member: "Står på serverns medlemslista, men den här enheten har inte sett att någon har släppt in dem så att de kan läsa meddelanden.",
+      member: "Har gått med i servern. Ingen har släppt in personen till meddelandena än, så vitt den här enheten vet.",
       before: "Var med i serverns krypterade grupp förut, med samma identitet.",
       device: "Vill lägga till en enhet. Den här enheten kan inte bekräfta att den är medlemmens.",
       inside: "Kan redan läsa nya meddelanden, men den här enheten har inte sett något godkännande. Ta bort personen i medlemslistan om den inte ska vara här.",
@@ -2426,7 +2436,7 @@ const sv: Dict = {
     add: "Lägg till en kanal",
     nameLabel: "Kanalnamn",
     namePlaceholder: "ny-kanal",
-    nameHint: "Små bokstäver, siffror och bindestreck. Ett mellanslag blir ett bindestreck.",
+    nameHint: "Kort och med små bokstäver, som brädspel-tisdag.",
     create: "Skapa",
     creating: "Skapar...",
     menu: (name) => `Alternativ för #${name}`,

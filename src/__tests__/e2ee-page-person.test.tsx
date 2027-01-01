@@ -34,6 +34,7 @@ const openDevice = async (profile: string) => {
     state: "ready",
     close: () => {},
     forgetKeys: async () => {},
+    waitingEnrolments: async () => [],
     dm: { syncDevices: async () => ({ added: [] }), receiveMarkers: async () => ({ markers: {} }) },
     names: { receiveKeys: async () => ({ versions: [] }), hasKey: async () => false, wasSealed: async () => false },
     builds: { publish: async () => {}, warnings: async () => [] },

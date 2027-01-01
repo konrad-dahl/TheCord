@@ -51,6 +51,7 @@ const device = () =>
     },
     voiceKey,
     forgetKeys: async () => {},
+    waitingEnrolments: async () => [],
     applyRemovals: async () => ({ epoch: 1, removed: [] }),
     requestJoinServer: async () => [],
     deliver: async () => true,

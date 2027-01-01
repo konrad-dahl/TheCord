@@ -24,6 +24,7 @@ import type { ConversationView, MessageView } from "@/lib/e2ee/dm";
 import type { ContactStatus } from "@/lib/e2ee/engine";
 import type { PublicUser } from "@/lib/public-user";
 import { sortConversations } from "@/lib/realtime/direct-client";
+import { ENCRYPTION_SECTION } from "@/site/anchors";
 import ConversationList from "./ConversationList";
 import { useDirect, type DirectSignal } from "./DirectProvider";
 
@@ -163,7 +164,13 @@ export default function EncryptedDirectWorkspace({
   const markHistoryRead = useCallback(() => setHistoryRead((n) => n + 1), []);
   // Counts up when the list of the person's devices should be read again: the block was opened, or a device was just added
   const [devicesRead, setDevicesRead] = useState(0);
+  // Devices of the person's own that ask to be added: said on the folded block's line, or nobody would know to open it
+  const [devicesWaiting, setDevicesWaiting] = useState(0);
   const markDevicesRead = useCallback(() => setDevicesRead((n) => n + 1), []);
+  // A server's page leads here when a new device waits (DeviceWaitingNote). The block is drawn after the page, so it opens itself.
+  const openIfLedHere = useCallback((block: HTMLDetailsElement | null) => {
+    if (block && window.location.hash === `#${ENCRYPTION_SECTION}`) block.open = true;
+  }, []);
 
   const latestList = useRef(0);
   const refreshList = useCallback(async () => {
@@ -303,11 +310,17 @@ export default function EncryptedDirectWorkspace({
           <ConversationList conversations={conversations} activeId={activeId} viewer={{ id: viewer.id, name: viewer.name }} now={now} />
           {/* A device that holds the identity approves a new device of the person's here: the code the new one shows is typed in */}
           {client && ready && (
-            <details className="direct-encryption" onToggle={(event) => event.currentTarget.open && markDevicesRead()}>
-              <summary className="direct-encryption-summary">{t.direct.encryptionTitle}</summary>
+            <details id={ENCRYPTION_SECTION} ref={openIfLedHere} className="direct-encryption" onToggle={(event) => event.currentTarget.open && markDevicesRead()}>
+              <summary className="direct-encryption-summary">
+                {t.direct.encryptionTitle}
+                <span className="direct-encryption-waiting" role="status">
+                  {devicesWaiting > 0 && t.e2ee.approveWaiting(devicesWaiting)}
+                </span>
+              </summary>
               <ApproveDevice
                 client={client}
                 subscribe={subscribe}
+                onWaiting={setDevicesWaiting}
                 onApproved={() => {
                   markDevicesRead();
                   void client.dm.syncDevices().catch(() => undefined).then(refreshList);

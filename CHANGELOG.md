@@ -61,6 +61,10 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- A new device of yours that asks to be added is announced on the device you already use, on a server's page and on the closed Encryption block under Messages. Before, you saw it only after opening that block.
+- A new device of an owner or a moderator, or of somebody they have let in, comes into a server while they have any page of TheCord open. Before, it waited until they opened that very server.
+- An owner whose device waits outside their own server is told what opens it, and is led to restarting the encryption if nobody can. Before, they were told to wait for an owner.
+- An empty channel says that a device shows what was written after it was added. Before, a device that had just come into a busy channel read that nobody had written anything.
 - The dialogs for creating and joining a server keep the keyboard and a screen reader inside them while they are open, and closing one puts you back on the button that opened it.
 - Text follows the size you have set in your browser. Before, the pages kept a fixed size of their own and only zooming helped.
 - The guidelines say exactly what a moderator can do. The sentence could be read as if a moderator could delete a server, which only its owner can.

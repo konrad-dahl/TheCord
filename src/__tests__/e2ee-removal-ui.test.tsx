@@ -62,6 +62,7 @@ const device = () =>
       return { groupId, epoch, key: {}, devices: [], ...(owed && { blocked: "owed_removal" }) };
     },
     forgetKeys: async () => {},
+    waitingEnrolments: async () => [],
     applyRemovals: async () => ({ epoch: 1, removed: [] }),
     dm: { syncDevices: async () => ({ added: [] }), receiveMarkers: async () => ({ markers: {} }), deliverMarkers: async () => false },
     names: { receiveKeys: async () => ({ versions: [] }), hasKey: async () => false, wasSealed: async () => false },

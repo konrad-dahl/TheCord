@@ -533,6 +533,91 @@ describe("a departure that has not been committed", () => {
   });
 });
 
+describe("a device that asks into a server while the owner is on another page", () => {
+  const serverGroup = () => db.current.tables.e2eeGroup.rows.find((g) => g.serverId === S)!.id as string;
+  const inGroup = () => db.current.tables.e2eeGroupMember.rows.filter((r) => r.groupId === serverGroup()).map((r) => r.userId).sort();
+
+  /** A page of the owner's that is not the server's: only the watch every page carries. */
+  async function ownerElsewhere() {
+    BusEventSource.user = A.id;
+    who = "alice";
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    mounted.push({ root, container });
+    await act(async () =>
+      root.render(
+        <DirectProvider>
+          <RemovalWatch profile={A.id} open={openDevice("alice", browsers.get("alice")!)} />
+        </DirectProvider>,
+      ),
+    );
+    await act(async () => new Promise((r) => setTimeout(r, 50)));
+  }
+
+  it("is let in by the watch when it is the owner's own new device", async () => {
+    browsers.set("alice", newBrowser());
+    const first = await engineFor("alice", browsers.get("alice")!);
+    await provision(first);
+    await openApproved(first, S, [A.id]);
+    const second = await engineFor("alice", newBrowser());
+    await second.open();
+    const { code } = await second.requestEnrolment();
+    await first.approveEnrolment(code);
+    await second.completeEnrolment();
+    await ownerElsewhere();
+    expect((await second.channels.open(S)).joined).toBe(false);
+    await settle(() => inGroup().length === 2, "the owner's second device in the group");
+    expect(inGroup()).toEqual([A.id, A.id]);
+    expect((await second.channels.open(S)).joined).toBe(true);
+  });
+
+  it("tells the owner on the new device what opens the page, with the restart to hand, and the first device's page says that one waits", async () => {
+    const old = newBrowser();
+    browsers.set("alice", old);
+    const first = await engineFor("alice", old);
+    await provision(first);
+    await openApproved(first, S, [A.id]);
+    const fresh = newBrowser();
+    const second = await engineFor("alice", fresh);
+    await second.open();
+    const { code } = await second.requestEnrolment();
+
+    const page = await mount("alice");
+    await settle(() => !!document.querySelector("[data-device-waiting]"), "the line about the waiting device");
+    expect(document.querySelector("[data-device-waiting]")!.textContent).toContain(dictionary.en.e2ee.approveElsewhere);
+    expect(document.querySelector("[data-device-waiting] a")!.getAttribute("href")).toBe("/en/messages#encryption");
+    await act(async () => void (await first.approveEnrolment(code)));
+    await settle(() => !document.querySelector("[data-device-waiting]"), "the line gone once it was answered");
+    await page.unmount();
+    await second.completeEnrolment();
+
+    browsers.set("alice", fresh);
+    const waiting = await mount("alice");
+    await settle(() => text().includes(dictionary.en.sealedChannels.joiningAdmin), "what opens the page");
+    expect(text()).toContain(dictionary.en.sealedChannels.joiningAlone);
+    expect(document.querySelector('.chat-state a[href$="/settings#restart-heading"]')).toBeTruthy();
+    await waiting.unmount();
+  });
+
+  it("stays out when nobody has let its person in", async () => {
+    browsers.set("alice", newBrowser());
+    const first = await engineFor("alice", browsers.get("alice")!);
+    await provision(first);
+    await openApproved(first, S, [A.id]);
+    browsers.set("bob", newBrowser());
+    const bob = await engineFor("bob", browsers.get("bob")!);
+    await provision(bob);
+    await ownerElsewhere();
+    const asked = vi.spyOn(E2eeApi.prototype, "pendingJoins");
+    expect((await bob.channels.open(S)).joined).toBe(false);
+    await settle(() => asked.mock.calls.length > 0, "the watch looking at who asks");
+    await act(async () => new Promise((r) => setTimeout(r, 300)));
+    expect(inGroup()).toEqual([A.id]);
+    asked.mockRestore();
+  });
+});
+
 describe("search, mentions and unread from the decrypted text", () => {
   it("counts a mention in another channel in the channel list, clears it when the channel is read, and searches the decrypted text on the device", async () => {
     await provisionBoth();

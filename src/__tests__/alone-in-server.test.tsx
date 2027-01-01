@@ -124,6 +124,6 @@ describe("everybody else", () => {
   ] as const)("%s reads the ordinary empty chat", async (_, role, people) => {
     await show(role, [...people]);
     expect(invite()).toBeUndefined();
-    expect(container.querySelector(".chat-state")?.textContent).toContain("It is quiet here so far");
+    expect(container.querySelector(".chat-state")?.textContent).toContain("Nothing to read here yet");
   });
 });

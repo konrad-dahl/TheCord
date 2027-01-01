@@ -1,10 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import ServerWorkspace, { type ServerWorkspaceProps } from "./ServerWorkspace";
 import BuildWarnings, { type NamedBuildWarning } from "./BuildWarnings";
 import { ConfirmOwner, GroupPeopleNote, PeopleToLetIn, useShowGroup, type GroupView } from "./GroupPeople";
+import DeviceWaitingNote from "./DeviceWaitingNote";
 import RefusedChangeNote from "./RefusedChangeNote";
 import RestartNotes, { type Restarted } from "./RestartNotes";
 import { rememberServerName, SealedServerName } from "./SealedNames";
@@ -16,6 +18,7 @@ import { useE2ee } from "@/components/e2ee/E2eeProvider";
 import Icon from "@/components/Icon";
 import IdentitySetup from "@/components/e2ee/IdentitySetup";
 import type { IdentityEvent, Subscribe } from "@/components/e2ee/types";
+import { useWaitingDevices } from "@/components/e2ee/useWaitingDevices";
 import { useI18n } from "@/i18n/I18nProvider";
 import { useBuildPin } from "@/lib/build-pin";
 import type { ChannelMessageView } from "@/lib/e2ee/channels";
@@ -27,6 +30,7 @@ import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 import { onRemoval } from "@/lib/removal-word";
 import { renewServerNames, sealNewServer } from "@/lib/server-names";
 import { readServerGroup } from "@/lib/server-read";
+import { pathTo } from "@/site/routes";
 import type { PublicUser } from "@/lib/public-user";
 import type { ReplyQuote } from "@/lib/reply";
 import { MIN_QUERY_LENGTH, SNIPPET_ELLIPSIS, snippetSource, type SnippetPart } from "@/lib/search";
@@ -132,7 +136,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
   saysOpen?: boolean;
 }) {
   const { serverId, currentMember, initialMembers, initialRoles = {}, initialChannels } = props;
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const router = useRouter();
   const direct = useDirect();
   const phase = useE2ee();
@@ -781,6 +785,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
   }, [client, serverId, serial, toClient, rolesNow, t, sawRefusal, stopped, openFile]);
 
   const subscribeIdentity = useCallback<Subscribe>((handler) => direct.subscribe((signal) => handler(signal as IdentityEvent)), [direct]);
+  const devicesWaiting = useWaitingDevices(ready ? client : null, subscribeIdentity);
 
   // Of the group this page reads; none while the device moves to another
   const view = useMemo<GroupView | null>(
@@ -832,7 +837,18 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
           <Icon name={standing === "joining" ? "users" : "lock"} size={28} />
         </span>
         <h3 className="state-title">{standing === "joining" ? t.sealedChannels.joiningTitle : t.sealedChannels.waitingTitle}</h3>
-        <p className="state-text">{standing === "joining" ? t.sealedChannels.joining : t.sealedChannels.waitingForAdmin}</p>
+        <p className="state-text">
+          {standing !== "joining" ? t.sealedChannels.waitingForAdmin : currentMember.role === "GUEST" ? t.sealedChannels.joining : t.sealedChannels.joiningAdmin}
+        </p>
+        {/* An owner with no other device and nobody beside them would wait for good */}
+        {standing === "joining" && currentMember.role === "OWNER" && (
+          <>
+            <p className="state-text">{t.sealedChannels.joiningAlone}</p>
+            <Link className="btn btn-secondary btn-sm" href={`${pathTo(lang, "serverSettings", { id: serverId })}#restart-heading`}>
+              {t.encryptionRestart.title}
+            </Link>
+          </>
+        )}
       </div>
     );
   } else if (standing !== "ready") {
@@ -854,6 +870,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
       stopped,
       notice: (
         <>
+          <DeviceWaitingNote waiting={devicesWaiting} />
           {refused && <RefusedChangeNote serverId={serverId} owner={currentMember.role === "OWNER"} />}
           {inside && standing === "ready" && <GroupPeopleNote view={{ viewerId, ...inside }} owner={currentMember.role === "OWNER"} />}
           {/* Which server this is, by its name on this device, comes before who is let into it */}
@@ -926,7 +943,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     };
     // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels, client, serverId, serverNameSealed, sealedNow, sealChannelName, sealNamesFirst, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice, stopped, wasSealed, inside, viewerId, toLetIn, ownerToConfirm, confirmOwner, userOf, letIn, nameHolds]);
+  }, [channels, client, serverId, serverNameSealed, sealedNow, sealChannelName, sealNamesFirst, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice, stopped, wasSealed, inside, viewerId, toLetIn, ownerToConfirm, confirmOwner, userOf, letIn, nameHolds, devicesWaiting]);
 
   return (
     <SealedServerName name={serverName}>

@@ -5316,6 +5316,14 @@ input[type="search"].emoji-picker-search {
   font-weight: var(--font-weight-medium);
 }
 
+.direct-encryption-waiting {
+  color: var(--color-accent-text);
+
+  &:not(:empty) {
+    margin-left: var(--space-sm);
+  }
+}
+
 .device-list {
   width: 100%;
   margin: 0;

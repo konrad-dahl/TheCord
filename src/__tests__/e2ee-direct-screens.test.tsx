@@ -747,9 +747,12 @@ describe("the identity screens are reachable from the page", () => {
     // On the first device the person types the code under Encryption
     const approve = first.container.querySelector<HTMLInputElement>(".direct-encryption input[type=text]")!;
     await settle(() => /1 device is waiting/.test(first.container.textContent ?? ""), "the waiting request on the first device");
+    // The block is folded: its own line says it
+    expect(first.container.querySelector(".direct-encryption-summary")?.textContent).toContain("1 device is waiting");
     await typeInto(approve, code);
     await click([...first.container.querySelectorAll("button")].find((b) => b.textContent === dictionary.en.e2ee.approveButton));
     await settle(() => /The device was added/.test(first.container.textContent ?? ""), "the approval");
+    await settle(() => first.container.querySelector(".direct-encryption-summary")?.textContent === "Encryption", "the folded line without the count");
     // The new device is told on its stream and becomes ready: no identity screen is left on it
     await settle(() => !second.container.querySelector(".e2ee-new-device"), "the new device ready");
     expect(db.current.tables.e2eeDevice.rows.filter((d) => d.userId === A.id && !d.revokedAt)).toHaveLength(2);

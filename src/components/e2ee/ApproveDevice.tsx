@@ -5,38 +5,24 @@ import { useI18n } from "@/i18n/I18nProvider";
 import { withStepUp } from "@/lib/reverify-client";
 import { identityMessage } from "./identity-errors";
 import type { IdentityClient, Subscribe } from "./types";
+import { useWaitingDevices } from "./useWaitingDevices";
 
 /**
- * On a device that holds the identity: the person types the code the new device shows. How many devices wait is read when the page opens
- * and again when the stream says a request arrived (`e2ee.enrolment.requested`): nothing here asks on a timer. `onApproved` runs once a
- * device was certified, so the page can add it to the conversations this device holds.
+ * On a device that holds the identity: the person types the code the new device shows. How many devices wait is `useWaitingDevices`.
+ * `onApproved` runs once a device was certified, so the page can add it to the conversations this device holds. `onWaiting` is told the count, for a page that keeps
+ * this form folded and has to say that somebody waits.
  */
-export default function ApproveDevice({ client, subscribe, onApproved }: { client: IdentityClient; subscribe?: Subscribe; onApproved?: () => void }) {
+export default function ApproveDevice({ client, subscribe, onApproved, onWaiting }: { client: IdentityClient; subscribe?: Subscribe; onApproved?: () => void; onWaiting?: (waiting: number) => void }) {
   const { t } = useI18n();
   const s = t.e2ee;
   const id = useId();
-  const [waiting, setWaiting] = useState(0);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
-  useEffect(() => {
-    let live = true;
-    const count = () =>
-      client.waitingEnrolments().then(
-        (list) => live && setWaiting(list.length),
-        () => live && setWaiting(0),
-      );
-    void count();
-    const stop = subscribe?.((event) => {
-      if (event.type === "e2ee.enrolment.requested") void count();
-    });
-    return () => {
-      live = false;
-      stop?.();
-    };
-  }, [client, subscribe]);
+  const waiting = useWaitingDevices(client, subscribe);
+  useEffect(() => onWaiting?.(waiting), [onWaiting, waiting]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -48,7 +34,6 @@ export default function ApproveDevice({ client, subscribe, onApproved }: { clien
       await withStepUp(() => client.approveEnrolment(code));
       setDone(true);
       setCode("");
-      setWaiting((n) => Math.max(0, n - 1));
       onApproved?.();
     } catch (failure) {
       setError(identityMessage(t, failure, s.approveFailed));

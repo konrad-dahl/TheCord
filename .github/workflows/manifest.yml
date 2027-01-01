@@ -60,7 +60,7 @@ jobs:
           mkdir -p rebuilt
           cp "$RUNNER_TEMP/rebuild/out/build-manifest.json" rebuilt/build-manifest.json
           node scripts/check-served-build.mjs same --rebuilt rebuilt/build-manifest.json --served served/build-manifest.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rebuilt-manifest
           path: rebuilt/build-manifest.json
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rebuilt-manifest
           path: rebuilt
@@ -104,7 +104,7 @@ jobs:
         run: node scripts/log-manifest.mjs --manifest build-manifest/build-manifest.json
       - name: Push the tag signed-<sequence>
         run: node scripts/release-tag.mjs push --tag signed --manifest build-manifest/build-manifest.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-manifest
           path: build-manifest/

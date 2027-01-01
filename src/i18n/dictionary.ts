@@ -796,7 +796,7 @@ const en = {
   // Letting somebody into a server on end-to-end encryption: the one press, on the page that holds the person's device
   letIn: {
     lead: "An owner or a moderator lets each person into this server, on their own device. Somebody who left and comes back has to be let in again. That includes everybody after the encryption has been restarted.",
-    compare: "Letting somebody in gives that identity, and no other, what is written here from then on. TheCord passes on the name and cannot vouch for it. Before you press, ask the person, in a call or face to face, to read out their 20 digits. They are under Messages, in the Encryption block. They must be the same as the digits here. If they are not, do not let the person in.",
+    compare: "Ask the person, in a call or face to face, to read out their 20 digits. They must be the same as the digits here. If they are not, do not let the person in. They find their digits under Messages, in the Encryption block. The digits matter because TheCord passes on the name and cannot vouch for it, and whoever you let in reads what is written here from then on.",
     identity: "Identity",
     noIdentity: "Has not set up encryption yet, so there is no identity to let in. They do it by opening Messages. Look again once they have.",
     lookAgain: "Look again",
@@ -2021,7 +2021,7 @@ const sv: Dict = {
   // Att släppa in någon på en server med end-to-end-kryptering: ett enda tryck, på sidan som har personens enhet
   letIn: {
     lead: "En ägare eller en moderator släpper in varje person på servern, på sin egen enhet. Den som har lämnat och kommer tillbaka måste släppas in igen. Det gäller alla när krypteringen har startats om.",
-    compare: "När du släpper in någon får just den identiteten läsa det som skrivs från och med nu, och ingen annan. Namnet kommer från TheCord, som inte kan gå i god för det. Be personen läsa upp sina 20 siffror innan du trycker, i ett samtal eller när ni ses. De står under Meddelanden, i rutan Kryptering. De ska vara desamma som siffrorna här. Släpp inte in personen om de skiljer sig.",
+    compare: "Be personen läsa upp sina 20 siffror, i ett samtal eller när ni ses. De ska vara desamma som siffrorna här. Släpp inte in personen om de skiljer sig. Personen hittar sina siffror under Meddelanden, i rutan Kryptering. Siffrorna behövs för att namnet kommer från TheCord, som inte kan gå i god för det, och den du släpper in läser det som skrivs här från och med då.",
     identity: "Identitet",
     noIdentity: "Har inte ställt in krypteringen än, så det finns ingen identitet att släppa in. Det görs genom att öppna Meddelanden. Titta igen när det är gjort.",
     lookAgain: "Titta igen",

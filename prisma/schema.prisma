@@ -518,8 +518,8 @@ model ChannelRead {
 // membership, so it goes with the member, the channel and the account, and a person who is removed from the server takes it
 // along. A setting only turns things down or up for a channel the person already reads: it never grants access
 // (canReadChannel in src/lib/channel-access.ts is asked first, everywhere). The partial unique index for the server default
-// (one row per member where channelId is null) is listed below; Prisma cannot write it here. The unread counts
-// (src/lib/unread.ts) and the notices (announceMentions) apply a setting after the access rule.
+// (one row per member where channelId is null) is listed below; Prisma cannot write it here. The push to a
+// closed browser (src/lib/e2ee-server/push.ts) and the person's own device apply a setting after the access rule.
 model NotificationSetting {
   id String @id @default(uuid())
 

@@ -323,7 +323,8 @@ export const PATCH = guardMutation(withStorableParams(async function PATCH(reque
 
 /**
  * DELETE /api/servers/[id]/channels/[channelId]
- * Delete a channel, its messages and their files. A server always keeps at least one channel, and at least one public
+ * Delete a channel and its files. A private channel's messages go with its group; a public channel's ciphertext stays in the
+ * server's one group until the 30-day rule removes it. A server always keeps at least one channel, and at least one public
  * channel, so the last one of either kind is refused (409).
  * Authorization: Owner only
  */

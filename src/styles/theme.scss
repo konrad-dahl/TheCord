@@ -9707,11 +9707,14 @@ input.sf-backup-input {
   max-width: 40rem;
   font-size: var(--font-size-base);
   line-height: var(--line-height-relaxed);
+}
 
-  a {
-    color: var(--color-accent-text);
-    text-underline-offset: 0.2em;
-  }
+// A link inside a sentence is told apart by more than its colour (WCAG 1.4.1)
+.landing-lead a,
+.landing-where a {
+  color: var(--color-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 // ---- Pages of one message: sign-in, a missing page, no access, an invite, the closed beta ----

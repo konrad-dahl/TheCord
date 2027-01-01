@@ -409,7 +409,7 @@ export const guidelines: LegalDoc = {
     {
       title: "Vad ägare och moderatorer gör",
       blocks: [
-        "Servrarna modereras av sina ägare och moderatorer, som [villkoren](terms) säger. En ägare kan ta bort, bannlysa och tysta medlemmar, godkänna vem som går med och radera servern. En moderator kan göra detsamma mot gäster. De läser bara det de är medlemmar i, som alla andra: ingen roll har ett sätt att läsa det som inte är deras. Vi förväntar oss att de:",
+        "Servrarna modereras av sina ägare och moderatorer, som [villkoren](terms) säger. En ägare kan ta bort, bannlysa och tysta medlemmar, godkänna vem som går med och radera servern. En moderator kan ta bort, bannlysa och tysta gäster och godkänna vem som går med. De läser bara det de är medlemmar i, som alla andra: ingen roll har ett sätt att läsa det som inte är deras. Vi förväntar oss att de:",
         [
           "agerar mot innehåll som bryter mot riktlinjerna genom att ta bort den som lade ut det ur servern, och anmäler det till oss när det är olagligt",
           "tillämpar reglerna lika för alla medlemmar och aldrig använder verktygen för att trakassera någon",

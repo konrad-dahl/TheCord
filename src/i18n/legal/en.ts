@@ -409,7 +409,7 @@ export const guidelines: LegalDoc = {
     {
       title: "What owners and moderators do",
       blocks: [
-        "Servers are moderated by their owners and moderators, as the [terms](terms) say. An owner can remove, ban and time out members, approve who joins, and delete the server. A moderator can do the same to guests. They read only what they are members of, like everyone else: no role has a way to read what is not theirs. We expect them to:",
+        "Servers are moderated by their owners and moderators, as the [terms](terms) say. An owner can remove, ban and time out members, approve who joins, and delete the server. A moderator can remove, ban and time out guests, and approve who joins. They read only what they are members of, like everyone else: no role has a way to read what is not theirs. We expect them to:",
         [
           "act on content that breaks these guidelines by removing the person who posted it from the server, and report it to us when it is illegal",
           "apply the rules in the same way to every member, and never use the tools to harass anyone",

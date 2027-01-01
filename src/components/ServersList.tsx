@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createServerSchema } from "@/lib/validations/server";
@@ -43,15 +43,21 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
   const [createError, setCreateError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
 
-  // Escape closes a dialog
+  // A native dialog: the page behind it is inert, Escape closes it, and closing gives the focus back to the button that opened it
+  const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (!dialog) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setDialog(null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const node = dialogRef.current;
+    if (!node || !dialog || node.open) return;
+    if (typeof node.showModal === "function") node.showModal();
+    else node.setAttribute("open", "");
   }, [dialog]);
+
+  const closeDialog = () => {
+    const node = dialogRef.current;
+    if (node?.open && typeof node.close === "function") node.close();
+    else node?.removeAttribute("open");
+    setDialog(null);
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -287,15 +293,10 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
         </>
       )}
 
-      {dialog && (
-        <div className="modal-backdrop" onClick={() => setDialog(null)}>
-          <div
-            className="modal modal-form"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="dialog-title"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <dialog ref={dialogRef} className="modal-dialog" aria-labelledby="dialog-title" onClose={() => setDialog(null)}>
+        {dialog && (
+        <div className="modal-backdrop" onClick={closeDialog}>
+          <div className="modal modal-form" onClick={(e) => e.stopPropagation()}>
             {dialog === "create" ? (
               <>
                 <h2 id="dialog-title" className="modal-title">{t.servers.createTitle}</h2>
@@ -351,7 +352,7 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                   </fieldset>
 
                   <div className="modal-actions">
-                    <button type="button" className="btn btn-secondary" onClick={() => setDialog(null)} disabled={working}>
+                    <button type="button" className="btn btn-secondary" onClick={closeDialog} disabled={working}>
                       {t.common.cancel}
                     </button>
                     <button type="submit" className="btn" disabled={working}>
@@ -366,7 +367,7 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
                 <p className="modal-text">{t.servers.joinText}</p>
                 <JoinInvite autoFocus />
                 <div className="modal-actions">
-                  <button type="button" className="btn btn-secondary" onClick={() => setDialog(null)}>
+                  <button type="button" className="btn btn-secondary" onClick={closeDialog}>
                     {t.common.cancel}
                   </button>
                 </div>
@@ -374,7 +375,8 @@ export default function ServersList({ initialServers, firstName }: ServersListPr
             )}
           </div>
         </div>
-      )}
+        )}
+      </dialog>
     </>
   );
 }

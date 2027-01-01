@@ -212,7 +212,7 @@
 }
 
 html {
-  font-size: 16px;
+  font-size: 100%; // 16px, or what the reader set in the browser
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -1107,6 +1107,22 @@ input[type="radio"] {
 }
 
 // Modal/Dialog
+// The native dialog round the veil and its card: it only brings the top layer and the focus, the veil inside it is what shows
+.modal-dialog {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+
+  &::backdrop {
+    background: transparent;
+  }
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -2850,7 +2866,7 @@ input[type="radio"] {
 
 @media (max-width: 768px) {
   :root {
-    font-size: 14px;
+    font-size: 87.5%; // 14px, or the same share of what the reader set
   }
 
   .container {

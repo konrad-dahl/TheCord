@@ -29,11 +29,11 @@ const accessibilityEn: LegalDoc = {
       title: "What TheCord supports",
       blocks: [
         [
-          "**Keyboard:** the pages are built from links, buttons and form fields, so Tab reaches them. In a channel or a conversation, the up and down arrows move between messages and Tab reaches the buttons of the message you are on. Escape closes the dialogs for creating and joining a server and cancels the editing of a message. The first Tab on a page reaches a link that skips to the main content.",
+          "**Keyboard:** the pages are built from links, buttons and form fields, so Tab reaches them. In a channel or a conversation, the up and down arrows move between messages and Tab reaches the buttons of the message you are on. The dialogs for creating and joining a server start in their first field and keep the rest of the page out of reach while they are open; Escape closes them, and focus returns to the button that opened them. Escape also cancels the editing of a message. The first Tab on a page reaches a link that skips to the main content.",
           "**Visible focus:** links and buttons show a 2 px mustard outline when you reach them with the keyboard, darker in the light version; search results show a mustard border and another background instead. Text fields show a mustard border, most with a soft glow; for the message box it is the frame around it that turns mustard.",
           "**Light and dark:** TheCord follows your device, and in Settings you can choose one of the two.",
           "**The language of the page:** each page states its language in the html element, `sv` on the Swedish pages and `en` on the English ones. The language switch states the language of the page it leads to, and the combined 404 page marks each language section.",
-          "**Text that scales:** most type sizes and spacing are in rem, the pages can be zoomed in the browser, and the layout adapts to narrow screens.",
+          "**Text that scales:** most type sizes and spacing follow the text size you set in the browser, the pages can be zoomed in the browser, and the layout adapts to narrow screens.",
           "**Colour contrast:** in the dark version the main text has a contrast of 14:1 on the page, the secondary text 9:1, links 9:1 and error text 8:1. In the light version it is 13:1, 6:1, 5:1 and 5:1. The quietest text has at least 4.7:1 on every surface, and so do the names in people's own colours. The dark text on mustard buttons has 7.5:1. All of them are above the 4.5:1 that WCAG 2.2 level AA asks for text. A role or a state is never shown by colour alone.",
           "**Reduced motion:** when your system asks for less motion, animations and transitions are cut to almost nothing.",
           "**Structure and labels:** the pages have a header and a main area, and every page outside the chat screens has a footer. When you are signed in there is a labelled main navigation that marks the current page; on a narrow screen, such as a phone held upright, the chat screens leave out the header and that navigation. Form fields have labels. Buttons that show only an icon have a text label for screen readers, errors are announced as alerts and the connection note in a chat as a status. A message that arrives in the channel or conversation you have open is read out, with who wrote it.",
@@ -44,8 +44,6 @@ const accessibilityEn: LegalDoc = {
       title: "Known gaps",
       blocks: [
         [
-          "**Dialogs:** the dialogs for creating and joining a server mark themselves as dialogs and move focus to their first field. They do not keep focus inside while they are open, and focus does not return to the button that opened them.",
-          "**The browser's text size setting:** the base size is fixed at 16 px (14 px on a phone), so changing the default text size in the browser has no effect. Zooming works.",
           "**Weak borders:** the edges of text fields and cards have a contrast of about 1.3:1 against their surface, below the 3:1 that WCAG asks for the boundaries of controls.",
           "**Sign-in and the account menu:** the sign-in box and the account menu are Clerk's. We set their colours and language, and the rest of their accessibility is Clerk's. The two-step check after sign-in is our own.",
           "**Server messages:** an error from the server that has no Swedish text is shown in English on a Swedish page, without a language mark.",
@@ -77,11 +75,11 @@ const accessibilitySv: LegalDoc = {
       title: "Vad TheCord stöder",
       blocks: [
         [
-          "**Tangentbord:** sidorna är byggda av länkar, knappar och formulärfält, så Tab når dem. I en kanal eller en konversation går du mellan meddelanden med upp- och nedpil, och Tab når knapparna på det meddelande du står på. Escape stänger dialogerna för att skapa och gå med i en server och avbryter redigeringen av ett meddelande. Det första Tab på en sida når en länk som hoppar till huvudinnehållet.",
+          "**Tangentbord:** sidorna är byggda av länkar, knappar och formulärfält, så Tab når dem. I en kanal eller en konversation går du mellan meddelanden med upp- och nedpil, och Tab når knapparna på det meddelande du står på. Dialogerna för att skapa och gå med i en server börjar i sitt första fält och håller resten av sidan utom räckhåll medan de är öppna. Escape stänger dem, och fokus går tillbaka till knappen som öppnade dem. Escape avbryter också redigeringen av ett meddelande. Det första Tab på en sida når en länk som hoppar till huvudinnehållet.",
           "**Synlig fokusmarkering:** länkar och knappar får en senapsgul kontur på 2 px när du når dem med tangentbordet, mörkare i den ljusa versionen. Sökträffar får i stället en senapsgul kant och en annan bakgrund. Textfält får en senapsgul kant, de flesta också ett mjukt sken. För meddelanderutan är det ramen runt den som blir senapsgul.",
           "**Ljust och mörkt:** TheCord följer din enhet, och under Inställningar kan du välja det ena eller det andra.",
           "**Sidans språk:** varje sida anger sitt språk i html-elementet, `sv` på de svenska sidorna och `en` på de engelska. Språkknappen anger språket på sidan den leder till, och den gemensamma 404-sidan märker upp varje språkavsnitt.",
-          "**Text som skalar:** de flesta typstorlekar och avstånd anges i rem, sidorna går att zooma i webbläsaren och layouten anpassar sig till smala skärmar.",
+          "**Text som skalar:** de flesta typstorlekar och avstånd följer textstorleken du har ställt in i webbläsaren, sidorna går att zooma i webbläsaren och layouten anpassar sig till smala skärmar.",
           "**Färgkontrast:** i den mörka versionen har brödtexten kontrasten 14:1 mot sidan, den sekundära texten 9:1, länkar 9:1 och felmeddelanden 8:1. I den ljusa är det 13:1, 6:1, 5:1 och 5:1. Den tystaste texten har minst 4,7:1 på varje yta, och det har även namnen i människornas egna färger. Den mörka texten på senapsgula knappar har 7,5:1. Alla ligger över de 4,5:1 som WCAG 2.2 nivå AA kräver för text. En roll eller ett läge visas aldrig bara med färg.",
           "**Minskad rörelse:** när ditt system ber om mindre rörelse kortas animationer och övergångar till nästan ingenting.",
           "**Struktur och etiketter:** sidorna har sidhuvud och ett huvudområde, och alla sidor utom chattvyerna har en sidfot. När du är inloggad finns en namngiven huvudnavigering som markerar aktuell sida; på en smal skärm, till exempel en telefon i stående läge, visar chattvyerna varken sidhuvudet eller den navigationen. Formulärfält har etiketter. Knappar som bara visar en ikon har en text för skärmläsare, fel läses upp som varningar och anslutningsraden i en chatt som en status. Ett meddelande som kommer i den kanal eller konversation du har öppen läses upp, med vem som skrev det.",
@@ -92,8 +90,6 @@ const accessibilitySv: LegalDoc = {
       title: "Kända brister",
       blocks: [
         [
-          "**Dialoger:** dialogerna för att skapa och gå med i en server märker upp sig som dialoger och flyttar fokus till sitt första fält. De håller inte kvar fokus inuti medan de är öppna, och fokus går inte tillbaka till knappen som öppnade dem.",
-          "**Webbläsarens inställning för textstorlek:** grundstorleken är fast 16 px (14 px på mobil), så en ändrad standardtextstorlek i webbläsaren får ingen effekt. Zoom fungerar.",
           "**Svaga kanter:** kanterna på textfält och kort har en kontrast på ungefär 1,3:1 mot sin yta, under de 3:1 som WCAG kräver för kontrollernas avgränsning.",
           "**Inloggningen och kontomenyn:** inloggningsrutan och kontomenyn kommer från Clerk. Vi sätter deras färger och språk, och resten av deras tillgänglighet är Clerks. Tvåstegskontrollen efter inloggningen är vår egen.",
           "**Servermeddelanden:** ett fel från servern som saknar svensk text visas på engelska på en svensk sida, utan språkmarkering.",

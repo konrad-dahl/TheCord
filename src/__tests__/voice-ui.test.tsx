@@ -672,6 +672,28 @@ describe("voice in the browser", () => {
       expect(sent("POST")).toHaveLength(1);
     });
 
+    it("is over when the media server took the person out and the stream never says why", async () => {
+      vi.useFakeTimers();
+      await mount();
+      await join();
+      await act(async () => media.last().handlers.onDisconnected("removed"));
+      expect(seen.connection.status).toBe("joining");
+      await act(async () => void vi.advanceTimersByTime(5_000));
+      expect(seen.connection).toMatchObject({ channelId: null, status: "idle", problem: { kind: "lost" } });
+      expect(sent("POST")).toHaveLength(1);
+    });
+
+    it("goes to the room the person was moved to when the word of it comes after the end, and stays there", async () => {
+      vi.useFakeTimers();
+      await mount();
+      await join();
+      await act(async () => media.last().handlers.onDisconnected("removed"));
+      joinAnswer.body = { ...joinAnswer.body, participant: person("me", "booth") };
+      await act(async () => seen.connection.onServerEvent({ type: "voice.moved", userId: "me", channelId: "booth" }));
+      await act(async () => void vi.advanceTimersByTime(60_000));
+      expect(seen.connection).toMatchObject({ channelId: "booth", status: "connected", problem: null });
+    });
+
     it("ignores the end of a connection the person has already replaced", async () => {
       await mount();
       await join();

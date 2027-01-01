@@ -1656,6 +1656,7 @@ input[type="radio"] {
 
 .state-icon {
   display: inline-flex;
+  flex-shrink: 0; // it keeps its shape in a column that is short of room
   align-items: center;
   justify-content: center;
   width: 48px;
@@ -1692,9 +1693,10 @@ input[type="radio"] {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center; // with too little room it starts at the top and scrolls, so that nothing is cut off
   gap: var(--space-sm);
   height: 100%;
+  overflow-y: auto;
   padding: var(--space-xl);
   text-align: center;
 
@@ -12518,6 +12520,37 @@ a.attachment-file {
 .e2ee-safety {
   margin-bottom: 8px;
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+// On a phone the whole card and the messages under it share the screen: the code stands beside its button, and is still large enough to scan
+@media (max-width: 768px) {
+  .e2ee-safety {
+    display: grid;
+    grid-template-columns: 7.5rem minmax(0, 1fr);
+    align-items: center;
+    gap: 10px 14px;
+    padding: 14px;
+
+    > * {
+      grid-column: 1 / -1;
+    }
+
+    > .factor-qr {
+      grid-column: 1;
+      width: 100%;
+
+      + * {
+        grid-column: 2;
+      }
+    }
+
+    .e2ee-digits code {
+      padding: 10px 12px;
+      font-size: 15px;
+      letter-spacing: 0.04em;
+      line-height: 1.5;
+    }
+  }
 }
 
 .recovery-key-ways {

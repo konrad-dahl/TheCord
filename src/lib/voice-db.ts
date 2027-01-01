@@ -2,14 +2,14 @@ import { channelAudience } from "@/lib/channel-access";
 import type { MemberRole } from "@prisma/client";
 import { prisma } from "./prisma";
 import { publish, type RealtimeVoiceParticipant } from "./realtime/bus";
-import { readVoiceConfig } from "./voice/config";
+import { readVoiceConfig, type VoiceConfig } from "./voice/config";
 import { connectionOf, connectionsIn, deleteRoom, openRooms, removeParticipant } from "./voice/livekit";
 
 /**
  * What the voice routes share: how a row is sent to the clients, the list of a server, and the clean-up that follows a
  * member leaving a server or a voice channel going away. The clean-up runs after the write that caused it has
- * committed and never fails it: what it cannot do is logged, and the webhook (POST /api/voice/webhook) is the safety
- * net that removes a person whose connection ended.
+ * committed and never fails it: what it cannot do is logged, and the webhook (POST /api/voice/webhook) and the
+ * look of src/lib/voice-watch.ts are the safety net that removes a person whose connection ended.
  */
 
 interface VoiceRow {
@@ -75,6 +75,29 @@ export async function dropVoice(serverId: string, userIds: string[]): Promise<vo
   } catch (error) {
     logged("Taking people out of voice failed")(error);
   }
+}
+
+/**
+ * Take one person off the list of the room their connection to has ended. Only the exact row that was judged goes, by room and
+ * joinedAt too: a join or a move that landed meanwhile wrote a new one, which stays. `ended` is the connection that is over, when it
+ * is known: the media server may still have it for a moment.
+ */
+export async function takeOutOfVoice(
+  config: VoiceConfig,
+  row: { id: string; userId: string; channelId: string; joinedAt: Date; channel: { serverId: string } },
+  ended: string | null = null,
+): Promise<void> {
+  const { id, userId, channelId, joinedAt } = row;
+  const { count } = await prisma.voiceParticipant.deleteMany({ where: { id, channelId, joinedAt } });
+  // Somebody else took it out first, the other version of the app during a release included, and has told the clients
+  if (count === 0) return;
+  publish(row.channel.serverId, { type: "voice.left", channelId, userId, audience: await channelAudience(channelId) });
+  // Whoever connected between the question and the delete is not on the list any more, and must not be in the call either, unless
+  // they have joined again since: that row is written before its token is given out
+  const now = await connectionOf(config, channelId, userId);
+  if (!now || now.connection === ended) return;
+  const listed = await prisma.voiceParticipant.findFirst({ where: { userId, channelId }, select: { id: true } });
+  if (!listed) await removeParticipant(config, channelId, userId);
 }
 
 /**

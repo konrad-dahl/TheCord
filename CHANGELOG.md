@@ -63,6 +63,11 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Fixed
 
+- Somebody who is no longer in a call goes off its list within a minute and a half, also when the voice server was restarted or cut off and could not say that they had left. Before, they stood there until they joined a call again. Whoever is still in the call or on their way in keeps their place.
+- Somebody who was taken out of a call while their own connection was down is told that the call was lost. Before, the page could go on saying that it was joining.
+- On a phone the whole safety number card is in view at once, with the messages under it. Before, it left them a narrow strip.
+- The picture in an empty conversation keeps its shape when the safety number is open above it.
+- On the Swedish page about how the chat's code is checked, the line about the last check from outside starts with a capital letter.
 - The buttons on a very short message are no longer squeezed into the width of its bubble, and the one that deletes is a bin. A row in a channel's menu that cannot be used looks faded; before, it looked chosen.
 - A new device of yours that asks to be added is announced on the device you already use, on a server's page and on the closed Encryption block under Messages. Before, you saw it only after opening that block.
 - A new device that slept or was closed while its code was typed on another device finds the answer when it is opened again. Before, it went on waiting until a new code was asked for.

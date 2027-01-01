@@ -1,7 +1,6 @@
-import { channelAudience } from "@/lib/channel-access";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { publish } from "@/lib/realtime/bus";
+import { takeOutOfVoice } from "@/lib/voice-db";
 import { readVoiceConfig } from "@/lib/voice/config";
 import { connectionOf, readWebhook, removeParticipant } from "@/lib/voice/livekit";
 
@@ -58,7 +57,7 @@ export async function POST(request: NextRequest) {
 
     const row = await prisma.voiceParticipant.findFirst({
       where: { userId: identity, channelId: room },
-      select: { id: true, joinedAt: true, channel: { select: { serverId: true } } },
+      select: { id: true, userId: true, channelId: true, joinedAt: true, channel: { select: { serverId: true } } },
     });
     if (!row) return NextResponse.json({ ok: true });
 
@@ -67,19 +66,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    const connectedAgain = async () => {
-      const now = await connectionOf(config, room, identity);
-      return now !== null && now.connection !== event.connection;
-    };
-    if (await connectedAgain()) return NextResponse.json({ ok: true });
+    const now = await connectionOf(config, room, identity);
+    if (now && now.connection !== event.connection) return NextResponse.json({ ok: true });
 
-    // By id and by joinedAt: a join that landed in between made a new row state, which stays
-    const removed = await prisma.voiceParticipant.deleteMany({ where: { id: row.id, joinedAt: row.joinedAt } });
-    if (removed.count > 0) {
-      publish(row.channel.serverId, { type: "voice.left", channelId: room, userId: identity, audience: await channelAudience(room) });
-      // Whoever connected between the question and the delete is not on the list any more, and must not be in the call either
-      if (await connectedAgain()) await removeParticipant(config, room, identity);
-    }
+    await takeOutOfVoice(config, row, event.connection);
 
     return NextResponse.json({ ok: true });
   } catch (error) {

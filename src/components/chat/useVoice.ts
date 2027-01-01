@@ -84,6 +84,9 @@ const RETRY_MIN_MS = 2_000;
 const RETRY_MAX_MS = 20_000;
 const RETRY_LIMIT = 5;
 
+/** How long the stream has to say why the media server took the person out, before the call is given up as lost. */
+const REASON_WAIT_MS = 5_000;
+
 const roomPath = (serverId: string, channelId: string) => `/api/servers/${serverId}/channels/${channelId}/voice`;
 
 /**
@@ -319,6 +322,15 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
           } else if (reason === "removed") {
             // The server took the person out of this room: it says why (a move, a kick, a closed room) on the stream
             setStatus("joining");
+            // It was said while the stream was down, and is not said again: the person is in no call, and is told so
+            setTimeout(() => {
+              if (attempt.current !== mine || room.current !== target) return;
+              room.current = null;
+              setChannelId(null);
+              setStatus("idle");
+              setCanSpeak(false);
+              setProblem({ kind: "lost" });
+            }, REASON_WAIT_MS);
           } else {
             retryLater(target, retry.current.tries);
           }

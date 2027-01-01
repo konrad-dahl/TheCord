@@ -192,7 +192,7 @@ const sv: CodeCheckText = {
     unreadable: "Din webbläsare kunde inte läsa GitHub just nu. Öppna länken för att se kontrollerna själv.",
     link: "Alla kontroller utifrån, på GitHub",
     how: "Den här raden läser din egen webbläsare direkt från GitHub. Vår server skriver den inte.",
-    ago: (minutes) => (minutes === 1 ? "för 1 minut sedan" : minutes < 120 ? `för ${minutes} minuter sedan` : `för ${Math.round(minutes / 60)} timmar sedan`),
+    ago: (minutes) => (minutes === 1 ? "För 1 minut sedan" : minutes < 120 ? `För ${minutes} minuter sedan` : `För ${Math.round(minutes / 60)} timmar sedan`),
     justNow: "Alldeles nyss",
   },
   sections: [

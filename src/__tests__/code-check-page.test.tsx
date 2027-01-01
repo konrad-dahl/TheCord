@@ -178,7 +178,7 @@ describe("the line read from GitHub", () => {
     await show("sv");
     const line = container.querySelector("[data-code-check-result]")!;
     expect(line.getAttribute("data-code-check-result")).toBe("failed");
-    expect(line.textContent).toContain("för 1 minut sedan: kontrollen misslyckades.");
+    expect(line.textContent).toContain("För 1 minut sedan: kontrollen misslyckades.");
   });
 
   it("says plainly when GitHub cannot be read, and still gives the link", async () => {

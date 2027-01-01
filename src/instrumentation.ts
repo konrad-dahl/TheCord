@@ -28,6 +28,9 @@ export async function register() {
     // Calls from before calls were encrypted end when the version that encrypts them starts
     const { startUnencryptedCallsEnd } = await import("@/lib/voice-db");
     startUnencryptedCallsEnd();
+    // Somebody the media server no longer has in their call goes off its list, also when nothing said that they left
+    const { startVoiceWatch } = await import("@/lib/voice-watch");
+    startVoiceWatch();
     // The streams and the call of somebody whose account is suspended end within half a minute
     const { startSuspensionWatch } = await import("@/lib/suspension-watch");
     startSuspensionWatch();

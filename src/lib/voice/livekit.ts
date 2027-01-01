@@ -243,6 +243,17 @@ export async function connectionsIn(config: VoiceConfig, room: string): Promise<
   return (participants ?? []).map(toConnection);
 }
 
+/**
+ * The identities of everyone connected to a room, for taking people off the list on the strength of it: only an answer that holds a
+ * list counts. LiveKit answers an empty one for a room that is not open, so a 404 here is a wrong address and says nothing of anybody.
+ */
+export async function peopleIn(config: VoiceConfig, room: string): Promise<Set<string>> {
+  const answer = await askRoomService(config, room, "ListParticipants", { room });
+  const body = (await answer?.json().catch(() => null)) as { participants?: unknown } | null | undefined;
+  if (!Array.isArray(body?.participants)) throw new MediaServerError("ListParticipants", answer?.status ?? 404);
+  return new Set(body.participants.map((participant) => toConnection(participant).identity));
+}
+
 /** Which of these rooms are open on the media server now. */
 export async function openRooms(config: VoiceConfig, names: string[]): Promise<string[]> {
   const answer = await askRoomService(config, null, "ListRooms", { names });

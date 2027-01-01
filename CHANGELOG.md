@@ -62,6 +62,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 ### Fixed
 
 - A new device of yours that asks to be added is announced on the device you already use, on a server's page and on the closed Encryption block under Messages. Before, you saw it only after opening that block.
+- A new device that slept or was closed while its code was typed on another device finds the answer when it is opened again. Before, it went on waiting until a new code was asked for.
 - A new device of an owner or a moderator, or of somebody they have let in, comes into a server while they have any page of the chat open, also when it asked before the page was opened. Before, it waited until they opened that very server.
 - An owner whose device waits outside their own server is told what opens it, and is led to restarting the encryption if nobody can. Before, they were told to wait for an owner.
 - An owner who lost every device that could open the names of their server can give the server and its channels new ones, and a line over the messages says so. Before, no name in that server could be changed again.

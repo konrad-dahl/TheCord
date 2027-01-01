@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useI18n } from "@/i18n/I18nProvider";
 import { prfSalt } from "@/lib/e2ee/recovery";
 import { withStepUp } from "@/lib/reverify-client";
@@ -22,16 +22,45 @@ export default function NewDevice({ client, subscribe, onReady, onStartOver }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const take = useCallback(async () => {
-    try {
-      if ((await client.completeEnrolment()).done) onReady();
-    } catch (failure) {
-      setError(identityMessage(t, failure, s.enrolFailed));
-    }
-  }, [client, onReady, s.enrolFailed, t]);
+  // The latest of what a look at the answer uses, so that the listening below is set up once
+  const waiting = code !== null;
+  const answered = useRef(false);
+  const look = useRef<(told: boolean) => Promise<void>>(async () => {});
+  useEffect(() => {
+    look.current = async (told) => {
+      if (!waiting || answered.current) return;
+      try {
+        if (!(await client.completeEnrolment()).done) return;
+        answered.current = true;
+        onReady();
+      } catch (failure) {
+        const { name, status } = failure as { name?: string; status?: number };
+        // Run out or withdrawn: nothing waits any more, and the button that asks is shown again
+        if (status === 404) setCode(null);
+        // A look nobody was told to take may fail for want of a network: the next connection looks again
+        else if (told || name === "EnrolmentAnswerError") setError(identityMessage(t, failure, s.enrolFailed));
+      }
+    };
+  });
 
-  // The answer arrives on the person's own stream: the page is told, and takes it once.
-  useEffect(() => subscribe?.((event) => event.type === "e2ee.enrolment.approved" && void take()), [subscribe, take]);
+  // The answer is announced once, on the person's own stream. It is also looked for as the page opens and each time the stream does,
+  // for an answer that came while this device was asleep or its page closed. One look at a time.
+  useEffect(() => {
+    let live = true;
+    let queue: Promise<void> = Promise.resolve();
+    const next = (told: boolean) => {
+      queue = queue.then(() => (live ? look.current(told) : undefined));
+    };
+    next(false);
+    const stop = subscribe?.((event) => {
+      if (event.type === "e2ee.enrolment.approved") next(true);
+      else if (event.type === "connected") next(false);
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [subscribe]);
 
   const run = async (action: () => Promise<unknown>, fallback: string) => {
     setBusy(true);

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import ServerWorkspace, { type ServerWorkspaceProps } from "./ServerWorkspace";
 import BuildWarnings, { type NamedBuildWarning } from "./BuildWarnings";
 import { ConfirmOwner, GroupPeopleNote, PeopleToLetIn, useShowGroup, type GroupView } from "./GroupPeople";
+import ClosedNamesNote from "./ClosedNamesNote";
 import DeviceWaitingNote from "./DeviceWaitingNote";
 import RefusedChangeNote from "./RefusedChangeNote";
 import RestartNotes, { type Restarted } from "./RestartNotes";
@@ -28,7 +29,7 @@ import { letPersonIn } from "@/lib/let-in";
 import { madeHere, toldMadeHere } from "@/lib/made-here";
 import { PRIVATE_CHANNEL_CLOSED } from "@/lib/private-channel-block";
 import { onRemoval } from "@/lib/removal-word";
-import { renewServerNames, sealNewServer } from "@/lib/server-names";
+import { readyToName, renewServerNames, sealNewServer } from "@/lib/server-names";
 import { readServerGroup } from "@/lib/server-read";
 import { pathTo } from "@/site/routes";
 import type { PublicUser } from "@/lib/public-user";
@@ -281,6 +282,24 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     }
   }, [client, serverId, serverNameSealed]);
 
+  /** The sealed channels the page last asked the names of. */
+  const sealedList = useRef<SealedListed[]>([]);
+  const [namesClosed, setNamesClosed] = useState(false);
+  /**
+   * Whether a name of this server stays closed on the owner's device, which the page then says. Asked once the group has been read:
+   * before that, the key may be among what is not read yet.
+   */
+  const checkNames = useCallback(async () => {
+    if (!client || !serverNameSealed || currentMember.role !== "OWNER") return;
+    try {
+      const server = await client.names.serverName(serverId, serverNameSealed);
+      const channels = await client.names.channelNames(serverId, sealedList.current);
+      setNamesClosed(server === null || channels.some(({ name }) => name === null));
+    } catch (error) {
+      if ((error as Error)?.message !== "closed") console.error("Failed to check the server's names:", error);
+    }
+  }, [client, serverId, serverNameSealed, currentMember.role]);
+
   const takeNames = useCallback(async (held = false) => {
     const taken = await takeKey(held);
     await showName();
@@ -338,13 +357,17 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
       try {
         if (!client) throw new Error("The device is not ready");
         // A key another device of the owner made since the last read is the one to seal with
-        await serial(takeKey);
+        await serial(async () => {
+          await takeKey();
+          // The owner's devices that held the key are lost: a new one, or no channel could ever be named again
+          if (groupId.current && currentMember.role === "OWNER" && !(await client.names.hasKey(serverId))) await readyToName({ serverId, groupId: groupId.current, names: client.names });
+        });
         return await client.names.seal(serverId, "channel", channelId, name);
       } catch {
         throw new Error(t.sealedChannels.cannotSealName);
       }
     },
-    [client, serverId, serial, takeKey, t],
+    [client, serverId, serial, takeKey, currentMember.role, t],
   );
   const sealNamesFirst = useCallback(async () => {
     await serial(sealNames);
@@ -493,13 +516,14 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
       await serial(() => inTurn(groupReads, () => readServerGroup({ device: client, serverId, delivered, takeNames, privateChannels, closedChannels, renewNames, checkBuilds, roles: rolesNow })));
       notify();
       await serial(checkInside);
+      await serial(checkNames);
     } catch (error) {
       // What came before a refused change was read, and is drawn
       if (sawRefusal(error)) notify();
       // A page that was left while it read closed the device under it; any other failure is read again with the next event
       else if ((error as Error)?.message !== "closed") console.error("Failed to read the server's encrypted channels:", error);
     }
-  }, [client, serverId, serial, notify, takeNames, checkBuilds, privateChannels, closedChannels, renewNames, rolesNow, sawRefusal, checkInside]);
+  }, [client, serverId, serial, notify, takeNames, checkBuilds, privateChannels, closedChannels, renewNames, rolesNow, sawRefusal, checkInside, checkNames]);
 
   /** Admits the devices that asked into the group: an owner's or a moderator's page. */
   const admit = useCallback(() => {
@@ -876,6 +900,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
           {/* Which server this is, by its name on this device, comes before who is let into it */}
           {nameHolds && <ConfirmOwner applicant={ownerToConfirm} nameOf={userOf} onConfirm={confirmOwner} />}
           {nameHolds && <PeopleToLetIn applicants={toLetIn} nameOf={userOf} onLetIn={letIn} />}
+          {namesClosed && standing === "ready" && <ClosedNamesNote serverId={serverId} />}
           <RestartNotes serverId={serverId} restarts={restarts} />
           {buildWarnings.length > 0 && <BuildWarnings warnings={buildWarnings} />}
         </>
@@ -884,9 +909,12 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
         ? {
             channels: async (list: SealedListed[]) => {
               const sealedOnes = list.filter((c) => c.nameSealed);
+              sealedList.current = sealedOnes;
               const opened: Record<string, string | null> = {};
               if (sealedOnes.length === 0) return opened;
               for (const { channel, name } of await client!.names.channelNames(serverId, sealedOnes)) opened[channel.id] = name;
+              // The note over the messages goes with the last name that is given again
+              if (namesClosed) void checkNames();
               return opened;
             },
             search: async (list: SealedListed[], query: string) => (await client!.names.searchChannels(serverId, list, query)).map((c) => c.id),
@@ -943,7 +971,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
     };
     // `gate` is rebuilt each render; what it shows only changes with the standing, the device and the phase
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channels, client, serverId, serverNameSealed, sealedNow, sealChannelName, sealNamesFirst, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice, stopped, wasSealed, inside, viewerId, toLetIn, ownerToConfirm, confirmOwner, userOf, letIn, nameHolds, devicesWaiting]);
+  }, [channels, client, serverId, serverNameSealed, sealedNow, sealChannelName, sealNamesFirst, toClient, serial, ready, standing, phase?.kind, buildWarnings, restarts, refused, currentMember.role, voice, stopped, wasSealed, inside, viewerId, toLetIn, ownerToConfirm, confirmOwner, userOf, letIn, nameHolds, devicesWaiting, namesClosed, checkNames]);
 
   return (
     <SealedServerName name={serverName}>

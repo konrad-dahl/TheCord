@@ -8,14 +8,14 @@ import ChannelList from "@/components/chat/ChannelList";
 import ServerRenameForm from "@/components/settings/ServerRenameForm";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
-import { renewServerNames } from "@/lib/server-names";
+import { readyToName } from "@/lib/server-names";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const phase = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/components/e2ee/E2eeProvider", () => ({ useE2ee: () => phase.current }));
-vi.mock("@/lib/server-names", () => ({ renewServerNames: vi.fn(async () => undefined) }));
+vi.mock("@/lib/server-names", () => ({ readyToName: vi.fn(async () => undefined) }));
 
 const channel = (id: string, name: string, position: number): RealtimeChannel => ({ id, name, nameSealed: `old-${id}`, position, isPrivate: false, serverId: "s1", createdAt: "2026-12-14T09:00:00.000Z" });
 /** The list as the page draws it: the opened names over the sealed rows. */
@@ -136,7 +136,7 @@ describe("the server's name in its settings, encrypted", () => {
     await form();
     await type(input(), "  The hidden   club ");
     await submit("form.server-rename");
-    expect(renewServerNames).toHaveBeenCalledWith(expect.objectContaining({ serverId: "s1", groupId: "g1" }));
+    expect(readyToName).toHaveBeenCalledWith(expect.objectContaining({ serverId: "s1", groupId: "g1" }));
     expect(seal).toHaveBeenCalledWith("s1", "server", "s1", "The hidden club");
     expect(sent()).toEqual([["/api/servers/s1", "PATCH", { sealedName: "sealed:The hidden club" }]]);
     expect(input().value).toBe("The hidden club");

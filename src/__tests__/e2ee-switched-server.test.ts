@@ -16,9 +16,9 @@ import { E2eeApi, type Fetch } from "@/lib/e2ee/api";
 import { E2eeEngine as Engine, type E2eeEngine } from "@/lib/e2ee/engine";
 import { Vault } from "@/lib/e2ee/vault";
 import { HttpFileTransport } from "@/lib/e2ee/dm-http";
-import { fromB64u } from "@/lib/e2ee/bytes";
-import { versionOf } from "@/lib/e2ee/names";
-import { renewServerNames } from "@/lib/server-names";
+import { fromB64u, toB64u } from "@/lib/e2ee/bytes";
+import { sealName, versionOf } from "@/lib/e2ee/names";
+import { readyToName, renewServerNames } from "@/lib/server-names";
 
 import * as cutover from "@/app/api/servers/[id]/e2ee/route";
 import * as switching from "@/app/api/servers/[id]/e2ee/switch/route";
@@ -286,6 +286,63 @@ describe("a server switched to end-to-end encryption", () => {
     expect(versions()).toEqual([2, 2, 2]);
     await bob.names.receiveKeys(groupId, S);
     expect(await namesOn(bob)).toEqual({ server: "Konrad's secret club", channels: ["general", "weekend-plans"] });
+  });
+
+  describe("with the owner back on a device that was never sent the key", () => {
+    /** The owner's laptop is in the group; the key was sent before it came, so only the other devices hold it. */
+    async function back() {
+      const world = await switched();
+      const laptop = await secondDevice(world.alice);
+      await world.alice.admitPending(world.groupId);
+      await laptop.joinWelcomesNow();
+      return { ...world, laptop };
+    }
+    const ready = (engine: E2eeEngine, groupId: string) => readyToName({ serverId: S, groupId, names: engine.names, fetch: serverFetch("alice") });
+    const rename = async (engine: E2eeEngine, path: string, kind: "server" | "channel", id: string, name: string) =>
+      expect((await send("alice", "PATCH", path, { sealedName: await engine.names.seal(S, kind, id, name) })).status).toBe(200);
+
+    it("makes a key newer than the lost one, and the group opens what is named under it", async () => {
+      const { laptop, bob, groupId } = await back();
+      expect(await namesOn(laptop)).toEqual({ server: null, channels: [null, null] });
+      await expect(laptop.names.seal(S, "server", S, "Garden club again")).rejects.toThrow("holds no key");
+
+      await ready(laptop, groupId);
+      await rename(laptop, `/api/servers/${S}`, "server", S, "Garden club again");
+      expect(versions()).toEqual([2, 1, 1]);
+      expect(await namesOn(laptop)).toEqual({ server: "Garden club again", channels: [null, null] });
+      await bob.names.receiveKeys(groupId, S);
+      expect(await namesOn(bob)).toEqual({ server: "Garden club again", channels: ["general", "weekend-plans"] });
+
+      // The next name goes under the same key
+      const first = listed()[0].id;
+      await ready(laptop, groupId);
+      await rename(laptop, `/api/servers/${S}/channels/${first}`, "channel", first, "welcome");
+      expect(versions()).toEqual([2, 2, 1]);
+      expect((await namesOn(laptop)).channels).toEqual(["welcome", null]);
+    });
+
+    it("gets the old names too when a device that holds the old key turns up", async () => {
+      const { alice, laptop, groupId } = await back();
+      await ready(laptop, groupId);
+      await rename(laptop, `/api/servers/${S}`, "server", S, "Garden club again");
+      await renew(alice, groupId);
+      expect(versions()).toEqual([2, 2, 2]);
+      expect(await namesOn(laptop)).toEqual({ server: "Garden club again", channels: ["general", "weekend-plans"] });
+    });
+
+    it("takes a key that waits in the group, and the old names open", async () => {
+      const { alice, laptop, groupId } = await back();
+      await alice.names.publishKey(groupId, S);
+      await ready(laptop, groupId);
+      expect((await namesOn(laptop)).server).toBe("Konrad's secret club");
+    });
+
+    it("makes none after a name whose version is out of range", async () => {
+      const { laptop } = await back();
+      const name = toB64u(await sealName(new Uint8Array(32), 1_000_000, "server", S, "Too far"));
+      await expect(laptop.names.replaceLostKey(S, { server: name, channels: [] })).rejects.toThrow("out of range");
+      expect(await laptop.names.hasKey(S)).toBe(false);
+    });
   });
 
   it("ends with one key everybody opens when two devices of the owner change it at the same time", async () => {

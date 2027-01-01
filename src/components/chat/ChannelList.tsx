@@ -772,7 +772,8 @@ export default function ChannelList({
                                   closeMenu();
                                   setActionError(null);
                                   setRenamingId(channel.id);
-                                  setRenameName(channel.name);
+                                  // A name this device cannot open is given anew: the words in its place are no name to start from
+                                  setRenameName(channel.name === t.sealedChannels.channelNameLocked ? "" : channel.name);
                                 }}
                               >
                                 {t.channels.rename}

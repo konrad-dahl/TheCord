@@ -20,6 +20,8 @@ import { BlocksProvider } from "@/components/safety/BlocksProvider";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
 import { E2eeApi } from "@/lib/e2ee/api";
+import { toB64u } from "@/lib/e2ee/bytes";
+import { sealName } from "@/lib/e2ee/names";
 import { E2eeClient } from "@/lib/e2ee/client";
 import { HttpFileTransport } from "@/lib/e2ee/dm-http";
 import { E2eeEngine as Engine, type E2eeEngine } from "@/lib/e2ee/engine";
@@ -357,6 +359,31 @@ describe("a server on end-to-end encryption shows its own name and its channels'
     await settle(() => serverTitle() === SERVER_NAME && listedNames().join("|") === "general|weekend-plans|åre-trip", "the names after the key arrived");
     expect(document.querySelector("[data-name-locked]")).toBeNull();
     expect(drawsNoId()).toBe(true);
+    await bob.unmount();
+  });
+
+  it("tells the owner when a name stays closed on their device, with the way to new ones, and tells no member", async () => {
+    await provisionBoth();
+    await switched({ addBob: true, publish: true });
+    const note = () => document.querySelector("[data-closed-names]");
+
+    const open = await mount("alice");
+    await settle(() => serverTitle() === SERVER_NAME && !!composer(), "the owner's names");
+    expect(note()).toBeNull();
+    await open.unmount();
+
+    // One channel's name is under a key that only a lost device held
+    const lost = await sealName(webcrypto.getRandomValues(new Uint8Array(32)), 7, "channel", TRIP, NAMES[TRIP]);
+    CHANNELS = CHANNELS.map((c) => (c.id === TRIP ? { ...c, nameSealed: toB64u(lost) } : c));
+    const alice = await mount("alice");
+    await settle(() => !!note(), "the note over the messages");
+    expect(note()!.textContent).toContain(dictionary.en.sealedChannels.namesClosed);
+    expect(note()!.querySelector("a")?.getAttribute("href")).toContain(`${S}/settings`);
+    await alice.unmount();
+
+    const bob = await mount("bob");
+    await settle(() => listedNames().join("|") === `general|weekend-plans|${dictionary.en.sealedChannels.channelNameLocked}`, "the member's names");
+    expect(note()).toBeNull();
     await bob.unmount();
   });
 

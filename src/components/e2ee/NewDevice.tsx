@@ -8,11 +8,15 @@ import { passkeysSupported, unlockWithPasskey } from "@/lib/second-factor-client
 import { identityMessage } from "./identity-errors";
 import type { IdentityClient, Subscribe } from "./types";
 
+// A look at the answer that the network refused is made again after this long, doubling to the cap
+const RETRY_MIN_MS = 2_000;
+const RETRY_MAX_MS = 30_000;
+
 /**
  * A device that is new to a person who already has an identity: ask a device they use (a short code, answered on the user stream),
  * restore with the recovery key, restore with a passkey, or, with nothing left, start over. `onReady` runs when the device is certified.
  */
-export default function NewDevice({ client, subscribe, onReady, onStartOver }: { client: IdentityClient; subscribe?: Subscribe; onReady: () => void; onStartOver?: () => void }) {
+export default function NewDevice({ client, subscribe, onReady, onStartOver }: { client: IdentityClient; subscribe?: Subscribe; onReady: () => void | Promise<void>; onStartOver?: () => void }) {
   const { t } = useI18n();
   const s = t.e2ee;
   const id = useId();
@@ -22,24 +26,34 @@ export default function NewDevice({ client, subscribe, onReady, onStartOver }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // The latest of what a look at the answer uses, so that the listening below is set up once
+  // The latest of what a look at the answer uses, so that the listening below is set up once. It says whether to look again shortly
   const waiting = code !== null;
   const answered = useRef(false);
-  const look = useRef<(told: boolean) => Promise<void>>(async () => {});
+  const look = useRef<() => Promise<boolean>>(async () => false);
   useEffect(() => {
-    look.current = async (told) => {
-      if (!waiting || answered.current) return;
+    look.current = async () => {
+      if (!waiting || answered.current) return false;
       try {
-        if (!(await client.completeEnrolment()).done) return;
+        if (!(await client.completeEnrolment()).done) return false;
+        await onReady();
         answered.current = true;
-        onReady();
       } catch (failure) {
         const { name, status } = failure as { name?: string; status?: number };
+        // A device that wakes hears the news before its network is back
+        if (name === "TypeError" || (status ?? 0) >= 500) return true;
         // Run out or withdrawn: nothing waits any more, and the button that asks is shown again
         if (status === 404) setCode(null);
-        // A look nobody was told to take may fail for want of a network: the next connection looks again
-        else if (told || name === "EnrolmentAnswerError") setError(identityMessage(t, failure, s.enrolFailed));
+        // Taken by an earlier look that the network left halfway: opening the device does the rest
+        else if (name === "SetupRequiredError") {
+          try {
+            await onReady();
+            answered.current = true;
+          } catch {
+            return true;
+          }
+        } else setError(identityMessage(t, failure, s.enrolFailed));
       }
+      return false;
     };
   });
 
@@ -48,16 +62,26 @@ export default function NewDevice({ client, subscribe, onReady, onStartOver }: {
   useEffect(() => {
     let live = true;
     let queue: Promise<void> = Promise.resolve();
-    const next = (told: boolean) => {
-      queue = queue.then(() => (live ? look.current(told) : undefined));
+    let again: ReturnType<typeof setTimeout> | undefined;
+    let wait = RETRY_MIN_MS;
+    const next = () => {
+      clearTimeout(again);
+      queue = queue.then(async () => {
+        if (!live) return;
+        const failed = await look.current();
+        clearTimeout(again);
+        if (!live || !failed) return void (wait = RETRY_MIN_MS);
+        again = setTimeout(next, wait);
+        wait = Math.min(wait * 2, RETRY_MAX_MS);
+      });
     };
-    next(false);
+    next();
     const stop = subscribe?.((event) => {
-      if (event.type === "e2ee.enrolment.approved") next(true);
-      else if (event.type === "connected") next(false);
+      if (event.type === "e2ee.enrolment.approved" || event.type === "connected") next();
     });
     return () => {
       live = false;
+      clearTimeout(again);
       stop?.();
     };
   }, [subscribe]);
@@ -67,7 +91,7 @@ export default function NewDevice({ client, subscribe, onReady, onStartOver }: {
     setError(null);
     try {
       await action();
-      onReady();
+      void onReady();
     } catch (failure) {
       setError(identityMessage(t, failure, fallback));
     } finally {
@@ -80,6 +104,7 @@ export default function NewDevice({ client, subscribe, onReady, onStartOver }: {
     setError(null);
     try {
       setCode((await withStepUp(() => client.requestEnrolment())).code);
+      answered.current = false;
     } catch (failure) {
       setError(identityMessage(t, failure, s.enrolFailed));
     } finally {

@@ -337,6 +337,19 @@ describe("a server switched to end-to-end encryption", () => {
       expect((await namesOn(laptop)).server).toBe("Konrad's secret club");
     });
 
+    it("sends the new key at the next try when the first could not", async () => {
+      const { laptop, bob, groupId } = await back();
+      const refused = vi.spyOn(laptop.names, "publishKey").mockRejectedValueOnce(new Error("the network went"));
+      await expect(ready(laptop, groupId)).rejects.toThrow("the network went");
+      await ready(laptop, groupId);
+      expect(refused).toHaveBeenCalledTimes(2);
+      await ready(laptop, groupId);
+      expect(refused).toHaveBeenCalledTimes(2);
+      await rename(laptop, `/api/servers/${S}`, "server", S, "Garden club again");
+      await bob.names.receiveKeys(groupId, S);
+      expect((await namesOn(bob)).server).toBe("Garden club again");
+    });
+
     it("makes none after a name whose version is out of range", async () => {
       const { laptop } = await back();
       const name = toB64u(await sealName(new Uint8Array(32), 1_000_000, "server", S, "Too far"));

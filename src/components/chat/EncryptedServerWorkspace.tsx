@@ -360,7 +360,7 @@ export default function EncryptedServerWorkspace({ serverNameSealed = null, says
         await serial(async () => {
           await takeKey();
           // The owner's devices that held the key are lost: a new one, or no channel could ever be named again
-          if (groupId.current && currentMember.role === "OWNER" && !(await client.names.hasKey(serverId))) await readyToName({ serverId, groupId: groupId.current, names: client.names });
+          if (groupId.current && currentMember.role === "OWNER" && (!(await client.names.hasKey(serverId)) || (await client.names.keyUnsent(serverId)))) await readyToName({ serverId, groupId: groupId.current, names: client.names });
         });
         return await client.names.seal(serverId, "channel", channelId, name);
       } catch {

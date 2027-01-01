@@ -225,6 +225,22 @@ describe("the device that approves", () => {
     expect(document.querySelector("[role=status]")?.textContent).toBe(dictionary.en.e2ee.approveDone);
   });
 
+  it("stops counting a request that ran out, which no event tells", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const expiresAt = new Date(Date.now() + 600_000).toISOString();
+      const waiting = vi.fn().mockResolvedValueOnce([{ id: "e1", deviceId: "d", expiresAt }]).mockResolvedValue([]);
+      show(<ApproveDevice client={fakeClient("ready", { waitingEnrolments: waiting })} />);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10)));
+      expect(document.body.textContent).toContain("1 device is waiting");
+      await act(async () => void (await vi.advanceTimersByTimeAsync(602_000)));
+      expect(document.body.textContent).not.toContain("is waiting");
+      expect(waiting).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says the code is too old when the request has outlived its ten minutes", async () => {
     const approve = vi.fn().mockRejectedValue(Object.assign(new Error("too old"), { name: "EnrolmentExpiredError" }));
     show(<ApproveDevice client={fakeClient("ready", { approveEnrolment: approve })} />);

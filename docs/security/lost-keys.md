@@ -13,7 +13,7 @@ A recovery path that lets the server help (a copy of the key, a reset the operat
 | Message history | Gone. It was stored on the lost devices, sealed, and no copy exists anywhere else | Kept on the devices that remain. With the recovery key and no device left it is gone too: the key restores your identity, not your messages |
 | Identity (the key that proves who you are to your contacts) | Gone. You can start over with a new one; every contact is warned that your key changed and has to accept it | Restored with the recovery key: same identity, same safety numbers, no warning to contacts |
 | Your place in a server's encrypted group | An owner or a moderator lets your new identity in | If a device of yours is still in it, a new one is added without a press. If none is, an owner or a moderator lets you in again, with the same digits as before. An owner whom nobody else can let in restarts the server's encryption, and that device does not show what was written before |
-| The names of a server and its channels | Open again once a device of an owner or a moderator that shows them has the server open. If nobody has one, the owner gives new names | The same |
+| The names of a server and its channels | Open again when a device of an owner or a moderator that can open them lets yours in. If nobody has one, the owner gives new names | The same. A device of your own that shows them also sends the key when it opens the server, if you own it |
 | Account, memberships, roles | Kept. They belong to your sign-in, not to the keys | Kept |
 | Messages others sent you | Others still have theirs; yours cannot be re-sent to you | Kept on the devices that remain |
 

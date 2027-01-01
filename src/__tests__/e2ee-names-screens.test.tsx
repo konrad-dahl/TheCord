@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeE2eeDb } from "./fake-e2ee-db";
 import { people, session, type Who } from "./e2ee-helpers";
-import { loadModule, newBrowser, provision, type Browser, approve, letIn } from "./e2ee-browser-fakes";
+import { loadModule, newBrowser, openApproved, provision, type Browser, approve, letIn } from "./e2ee-browser-fakes";
 import { routeFetch } from "./e2ee-route-fetch";
 import EncryptedServerWorkspace from "@/components/chat/EncryptedServerWorkspace";
 import { ServerNameText } from "@/components/chat/SealedNames";
@@ -16,6 +16,7 @@ import { PanelTrack } from "@/components/chat/Panels";
 import { PresenceProvider } from "@/components/chat/PresenceContext";
 import DirectProvider from "@/components/direct/DirectProvider";
 import E2eeProvider from "@/components/e2ee/E2eeProvider";
+import RemovalWatch from "@/components/e2ee/RemovalWatch";
 import { BlocksProvider } from "@/components/safety/BlocksProvider";
 import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, type Lang } from "@/i18n/dictionary";
@@ -28,7 +29,7 @@ import { E2eeEngine as Engine, type E2eeEngine } from "@/lib/e2ee/engine";
 import { createHandler } from "@/lib/e2ee/handler";
 import type { Reply, Request } from "@/lib/e2ee/rpc";
 import { Vault } from "@/lib/e2ee/vault";
-import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
+import { publishToUsers, subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
 import type { RealtimeChannel } from "@/lib/realtime/bus";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -443,5 +444,54 @@ describe("a server on end-to-end encryption shows its own name and its channels'
     // The plain columns hold the rows' own ids, the sealed ones bytes
     for (const row of db.current.tables.channel.rows) expect(row.name).toBe(row.id);
     expect(db.current.tables.e2eeMessage.rows.length).toBeGreaterThan(0);
+  });
+});
+
+describe("a device let in by the watch every page carries", () => {
+  it("is sent the newest key to the names, also by a device that had not read it yet", async () => {
+    /** Another device of the owner's, certified by the first. */
+    const another = async (first: E2eeEngine) => {
+      const engine = await engineFor("alice", newBrowser());
+      await engine.open();
+      const { code } = await engine.requestEnrolment();
+      await first.approveEnrolment(code);
+      await engine.completeEnrolment();
+      return engine;
+    };
+    browsers.set("alice", newBrowser());
+    const first = await engineFor("alice", browsers.get("alice")!);
+    await provision(first);
+    const groupId = (await openApproved(first, S, [A.id])).groupId!;
+    await first.names.createKey(S);
+    const laptop = await another(first);
+    await laptop.channels.open(S);
+    await first.channels.admit(S);
+    expect((await laptop.channels.open(S)).joined).toBe(true);
+    await first.names.publishKey(groupId, S);
+    await laptop.names.receiveKeys(groupId, S);
+    expect(await laptop.names.rotateKey(S)).toBe(2);
+    await laptop.names.publishKey(groupId, S);
+
+    const phone = await another(first);
+    expect((await phone.channels.open(S)).joined).toBe(false);
+    who = "alice";
+    BusEventSource.user = A.id;
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    mounted.push({ root, container });
+    await act(async () =>
+      root.render(
+        <DirectProvider>
+          <RemovalWatch profile={A.id} open={openDevice("alice", browsers.get("alice")!)} />
+        </DirectProvider>,
+      ),
+    );
+    const sent = () => db.current.tables.e2eeMessage.rows.length;
+    const before = sent();
+    await act(async () => publishToUsers([A.id], { type: "e2ee.join.requested", groupId }));
+    await settle(() => sent() > before, "the key sent for the phone");
+    expect((await phone.channels.open(S)).joined).toBe(true);
+    expect((await phone.names.receiveKeys(groupId, S)).versions).toEqual([2]);
   });
 });

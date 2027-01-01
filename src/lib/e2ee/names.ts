@@ -185,6 +185,12 @@ export class ServerNames {
     });
   }
 
+  /** Whether the newest key was made on this device and has not gone into the group: a name sealed under it would open nowhere else. */
+  async keyUnsent(serverId: string): Promise<boolean> {
+    const r = await this.read(serverId);
+    return r.latest > 0 && r.made === true && r.sent !== r.keys[String(r.latest)];
+  }
+
   /** Whether this device holds a key for the server's names. */
   async hasKey(serverId: string): Promise<boolean> {
     return (await this.read(serverId)).latest > 0;

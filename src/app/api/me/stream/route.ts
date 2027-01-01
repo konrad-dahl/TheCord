@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { getAcceptedUser } from "@/lib/auth";
 import { subscribeUser, type DirectEvent } from "@/lib/realtime/direct";
+import { missedJoins } from "@/lib/e2ee-server/missed-joins";
 import { waitingEvents } from "@/lib/join-waiting";
 import { oncePerEvent } from "@/lib/realtime/frame";
 import { registerGuardedStream } from "@/lib/realtime/stream-guard";
@@ -33,7 +34,7 @@ const frame = oncePerEvent((event: DirectEvent) => `event: ${event.type}\ndata: 
  * message as ciphertext with its number and epoch, a new epoch, somebody asking to join, a removal that is owed) and
  * notifications.changed when the caller changed a setting on another device. Nothing in it is readable text, and it holds no email
  * address. An owner or a moderator is also told how many people wait to be let into each of their servers, first when the stream opens and
- * then at each change. The stream has no history: a client reads what it missed whenever it (re)connects. The per-server stream is a separate route and is not
+ * then at each change, and as the stream opens of a device that asked into a group while no page was there to hear it. The stream has no history: a client reads what it missed whenever it (re)connects. The per-server stream is a separate route and is not
  * touched by this one. The connection does not count as presence. It ends within a minute of the person's Clerk session ending or
  * their Clerk user being deleted or banned, and at 12 hours (lib/realtime/stream-guard.ts).
  */
@@ -108,6 +109,10 @@ export async function GET(req: NextRequest) {
           waitingEvents(user.id).then(
             (events) => events.forEach((event) => send(frame(event))),
             (error: unknown) => console.error("Failed to read who waits to be let in:", error),
+          );
+          missedJoins(user.id).then(
+            (events) => events.forEach((event) => send(frame(event))),
+            (error: unknown) => console.error("Failed to read which devices wait to be added:", error),
           );
         }
       },

@@ -23,6 +23,7 @@ import { I18nProvider } from "@/i18n/I18nProvider";
 import { dictionary, translateError, type Lang } from "@/i18n/dictionary";
 import { PRIVATE_CHANNEL_CLOSED, PRIVATE_CHANNELS_UNAVAILABLE } from "@/lib/private-channel-block";
 import RemovalWatch from "@/components/e2ee/RemovalWatch";
+import { missedJoins } from "@/lib/e2ee-server/missed-joins";
 import { ApiError, E2eeApi } from "@/lib/e2ee/api";
 import { E2eeClient } from "@/lib/e2ee/client";
 import { HttpFileTransport } from "@/lib/e2ee/dm-http";
@@ -598,6 +599,40 @@ describe("a device that asks into a server while the owner is on another page", 
     expect(text()).toContain(dictionary.en.sealedChannels.joiningAlone);
     expect(document.querySelector('.chat-state a[href$="/settings#restart-heading"]')).toBeTruthy();
     await waiting.unmount();
+  });
+
+  /** Another device of the owner's, certified by the first. */
+  async function another(first: E2eeEngine) {
+    const engine = await engineFor("alice", newBrowser());
+    await engine.open();
+    const { code } = await engine.requestEnrolment();
+    await first.approveEnrolment(code);
+    await engine.completeEnrolment();
+    return engine;
+  }
+
+  it("is let in also when it asked before any page was open: the stream tells it again as it opens, and only to who can act", async () => {
+    browsers.set("alice", newBrowser());
+    const first = await engineFor("alice", browsers.get("alice")!);
+    await provision(first);
+    await openApproved(first, S, [A.id]);
+    browsers.set("bob", newBrowser());
+    const bob = await engineFor("bob", browsers.get("bob")!);
+    await provision(bob);
+    expect((await bob.channels.open(S)).joined).toBe(false);
+    // Somebody nobody has let in is no reason to wake a page
+    expect(await missedJoins(A.id)).toEqual([]);
+
+    const second = await another(first);
+    expect((await second.channels.open(S)).joined).toBe(false);
+    const missed = await missedJoins(A.id);
+    expect(missed).toEqual([{ type: "e2ee.join.requested", groupId: serverGroup() }]);
+    expect(await missedJoins(B.id)).toEqual([]);
+    await ownerElsewhere();
+    await act(async () => publishToUsers([A.id], missed[0]));
+    await settle(() => inGroup().length === 2, "the owner's second device in the group");
+    expect(inGroup()).toEqual([A.id, A.id]);
+    expect(await missedJoins(A.id)).toEqual([]);
   });
 
   it("stays out when nobody has let its person in", async () => {

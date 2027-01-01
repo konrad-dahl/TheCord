@@ -128,6 +128,7 @@ export class E2eeClient {
   /** The sealed names of a server on end-to-end encryption (D-0423): every call is answered by the worker, where the name key is. See src/lib/e2ee/names.ts. */
   readonly names = {
     hasKey: (serverId: string) => this.callNames("hasKey", serverId) as Promise<boolean>,
+    keyUnsent: (serverId: string) => this.callNames("keyUnsent", serverId) as Promise<boolean>,
     /** Whether this device has opened a sealed name of this server: what a server that sends a readable one is held against. */
     wasSealed: (serverId: string) => this.callNames("wasSealed", serverId) as Promise<boolean>,
     createKey: (serverId: string) => this.callNames("createKey", serverId) as Promise<number>,

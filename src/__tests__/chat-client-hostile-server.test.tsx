@@ -383,8 +383,8 @@ describe("a server somebody has just made in this browser", () => {
     await open(pathTo("en", "servers"));
     await until(() => !!host.querySelector(".start-card .btn"), "the first screen");
     await click(host.querySelector(".start-card .btn"));
-    await type(host.querySelector<HTMLInputElement>("[role=dialog] #server-name")!, "Crew");
-    await submit("[role=dialog] form");
+    await type(host.querySelector<HTMLInputElement>("dialog[open] #server-name")!, "Crew");
+    await submit("dialog[open] form");
     await until(() => !!composer(), "the new server's page");
     await tryToWrite();
     const words = (await bob.receive(groupId)).map((m) => Buffer.from(m.plaintext ?? []).toString());

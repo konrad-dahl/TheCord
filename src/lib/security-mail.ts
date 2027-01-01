@@ -75,16 +75,16 @@ const CHANGED_HEADLINE: Words = { en: "Your sign-in was changed in several ways"
 /** What to do when it was not the person: what was added is taken away, what was removed is put back, and the sign-in itself is secured. */
 const ADVICE: Record<"added" | "removed" | "access", Words> = {
   added: {
-    en: "If this was you, nothing more is needed. If it was not, someone else has your sign-in: open the security log, remove the authenticator app or passkey you did not add under Two-step sign-in, make new backup codes, and change the password of the Google account you sign in with.",
-    sv: "Var det du behöver du inte göra något. Var det inte du har någon annan din inloggning: öppna säkerhetsloggen, ta bort autentiseringsappen eller passkeyn du inte lagt till under Tvåstegsinloggning, skapa nya reservkoder och byt lösenord på Google-kontot du loggar in med.",
+    en: "If this was you, nothing more is needed. If it was not, someone else has your sign-in: open the security log, remove the authenticator app or passkey you did not add under Two-step sign-in, make new backup codes, and change the password you sign in with (your Google account's, or the one you chose here, in the account menu).",
+    sv: "Var det du behöver du inte göra något. Var det inte du har någon annan din inloggning: öppna säkerhetsloggen, ta bort autentiseringsappen eller passkeyn du inte lagt till under Tvåstegsinloggning, skapa nya reservkoder och byt lösenordet du loggar in med (Google-kontots, eller det du valde här, i kontomenyn).",
   },
   removed: {
-    en: "If this was you, nothing more is needed. If it was not, someone else has your sign-in: open the security log, check what is left under Two-step sign-in and add your own again, and change the password of the Google account you sign in with.",
-    sv: "Var det du behöver du inte göra något. Var det inte du har någon annan din inloggning: öppna säkerhetsloggen, se efter vad som finns kvar under Tvåstegsinloggning och lägg till dina egna igen, och byt lösenord på Google-kontot du loggar in med.",
+    en: "If this was you, nothing more is needed. If it was not, someone else has your sign-in: open the security log, check what is left under Two-step sign-in and add your own again, and change the password you sign in with (your Google account's, or the one you chose here, in the account menu).",
+    sv: "Var det du behöver du inte göra något. Var det inte du har någon annan din inloggning: öppna säkerhetsloggen, se efter vad som finns kvar under Tvåstegsinloggning och lägg till dina egna igen, och byt lösenordet du loggar in med (Google-kontots, eller det du valde här, i kontomenyn).",
   },
   access: {
-    en: "If this was you, nothing more is needed. If it was not, someone else may have your sign-in: change the password of the Google account you sign in with, then open the security log and remove any authenticator app or passkey you did not add under Two-step sign-in.",
-    sv: "Var det du behöver du inte göra något. Var det inte du kan någon annan ha din inloggning: byt lösenord på Google-kontot du loggar in med, öppna sedan säkerhetsloggen och ta bort autentiseringsappen eller passkeys du inte lagt till under Tvåstegsinloggning.",
+    en: "If this was you, nothing more is needed. If it was not, someone else may have your sign-in: change the password you sign in with (your Google account's, or the one you chose here, in the account menu), then open the security log and remove any authenticator app or passkey you did not add under Two-step sign-in.",
+    sv: "Var det du behöver du inte göra något. Var det inte du kan någon annan ha din inloggning: byt lösenordet du loggar in med (Google-kontots, eller det du valde här, i kontomenyn), öppna sedan säkerhetsloggen och ta bort autentiseringsappen eller passkeys du inte lagt till under Tvåstegsinloggning.",
   },
 };
 

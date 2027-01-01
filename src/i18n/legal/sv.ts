@@ -6,7 +6,7 @@ import type { LegalDoc } from "../dictionary";
  */
 export const APPLIES = "Gäller från 2026-12-29";
 /** The privacy policy has a date of its own: a change to it alone asks nobody to accept again. */
-export const PRIVACY_APPLIES = "Gäller från 2026-12-31";
+export const PRIVACY_APPLIES = "Gäller från 2027-01-01";
 
 /** Intill varje uppmaning att skicka oss något: att inneha eller titta på en sådan bild är i sig ett brott. */
 const CHILD_ABUSE_WARNING = "Skicka aldrig bilder, filmer eller filer som visar sexuella övergrepp mot barn, inte heller som skärmbild för att bevisa något. Skriv var de finns. Du kan också tipsa polisen (114 14) eller ECPAT:s hotline (ecpat.se/hotline).";
@@ -62,7 +62,7 @@ export const privacy: LegalDoc = {
           "Slår du på aviseringar till en stängd webbläsare sparar vi webbläsarens pushadress, dess två nycklar och ditt språk tills du stänger av dem eller raderar kontot. När ett meddelande kommer skickar vi en krypterad signal utan avsändare och utan text via webbläsartillverkarens pushtjänst (till exempel Google, Mozilla, Apple eller Microsoft), som ser att en signal gick till din webbläsare och när, och som kan behandla det utanför EU.",
           "**Gränser:** för att ingen ska kunna översvämma tjänsten räknar vi hur många gånger du har öppnat en konversation, valt en profilbild, exporterat dina uppgifter och använt en inbjudan för att gå med i en server under det pågående tidsfönstret (en timme, tio minuter för att gå med). För varje slag finns en rad med ditt konto, tidpunkten då fönstret öppnades och antalet gånger. Hur fort du skickar meddelanden, reagerar, söker och öppnar live-anslutningar räknas i den körande serverns minne och sparas inte. För att ingen ska kunna fylla disken räknar vi också hur mycket krypterad data du har sparat under var och en av de senaste 24 timmarna, som ett antal byte, och hur många gånger din lista över enheter och nycklar har ändrats på ett dygn. En rad säger hur mycket du sparade under en timme, och varken vad eller i vilken konversation.",
         ],
-        "Vi sparar inget lösenord. Appen och dess databas innehåller inga positionsuppgifter och inga läsbara IP-adresser. För att ingen skulle kunna översvämma nyhetsbrevsanmälan medan den tog emot adresser räknade vi varje anropares anmälningar under en hash av anroparens nätverksadress, gjord med en hemlig nyckel. Vi behandlar den hashen som en personuppgift, och den tas bort när ett dygn har gått sedan dess timme tog slut; städningen körs när någon nästa gång gör något av det vi räknar under Gränser, så en lugn dag kan det dröja längre. Säkerhetsloggen sparar en enkelriktad hash av varje webbläsares eget id. Webbserverns logg och röstservern ser adresser, som det beskrivs under Drift och loggar och Röst och LiveKit. Vad servern ändå kan se av hur du använder TheCord står under Vad servern fortfarande ser.",
+        "TheCord sparar inget lösenord. Loggar du in med e-postadress och lösenord är det Clerk som har lösenordet för vår räkning (se Clerk och delat ansvar). Appen och dess databas innehåller inga positionsuppgifter och inga läsbara IP-adresser. För att ingen skulle kunna översvämma nyhetsbrevsanmälan medan den tog emot adresser räknade vi varje anropares anmälningar under en hash av anroparens nätverksadress, gjord med en hemlig nyckel. Vi behandlar den hashen som en personuppgift, och den tas bort när ett dygn har gått sedan dess timme tog slut; städningen körs när någon nästa gång gör något av det vi räknar under Gränser, så en lugn dag kan det dröja längre. Säkerhetsloggen sparar en enkelriktad hash av varje webbläsares eget id. Webbserverns logg och röstservern ser adresser, som det beskrivs under Drift och loggar och Röst och LiveKit. Vad servern ändå kan se av hur du använder TheCord står under Vad servern fortfarande ser.",
       ],
     },
     {
@@ -223,7 +223,7 @@ export const privacy: LegalDoc = {
       blocks: [
         "Clerk (USA) sköter inloggningen åt oss som personuppgiftsbiträde, under ett personuppgiftsbiträdesavtal. Ansvaret är delat:",
         [
-          "**Clerk har inloggningen:** e-postadress, namn, inloggning med Google och dina sessioner. TheCords eget andra steg finns inte hos Clerk.",
+          "**Clerk har inloggningen:** e-postadress, namn, ditt lösenord om du har valt ett, kopplingen till ditt Google-konto om du loggar in med Google, och dina sessioner. TheCords eget andra steg finns inte hos Clerk.",
           "**Vi har appens uppgifter:** servrar, medlemskap och chiffertext, och kopplingen till din person hos Clerk: Clerks id, som vi sparar med e-postadressen och namnet vi kopierade när ditt konto skapades.",
           "**När du raderar även den gemensamma inloggningen** raderar vi dig hos Clerk. Raderar du bara dina uppgifter på TheCord har Clerk kvar din inloggning. Mer om hur Clerk hanterar uppgifter finns i [Clerks integritetspolicy](clerk).",
         ],
@@ -286,6 +286,7 @@ export const privacy: LegalDoc = {
         "29 december 2026: vi har rättat policyn så att den stämmer med vad appen gör. Förlorar du alla enheter är din meddelandehistorik borta, även om du har kvar återställningsnyckeln. Dataexporten innehåller inte dina krypterade meddelanden, och det finns ännu ingen knapp som sparar dem till en fil. Appen kan ännu inte skicka oss en signerad kopia av ett krypterat meddelande. Vi har också lagt till uppgifter som saknades om aviseringar till en stängd webbläsare, cookies, filer, gamla direktmeddelanden, mejl till oss och begäranden från myndigheter.",
         "30 december 2026: samtal är nu end-to-end-krypterade, och det står i policyn. Där står också vad servern fortfarande ser av ett samtal, och att alla medlemmar i en server har nycklarna till samtalen där.",
         "31 december 2026: meddelandena och filerna som sparades läsbart före krypteringen är raderade, och appen kan inte längre spara några sådana. Policyn säger nu när den sista säkerhetskopian av dem går ut, och dataexporten och rapporterna nämner dem inte längre. När du loggar in från en inbjudningslänk väntar länken i din egen flik, och Clerk får den inte längre. Policyn säger nu också att namnen på servrar och kanaler krypteras; tidigare stod det att de aldrig gjorde det. En rapport om en servers ägare når nu också den som driver TheCord. Vi räknar nu hur mycket krypterad data varje person sparar på ett dygn. TheCord är öppet för alla, så anmälan till nyhetsbrevet tar inte emot några nya adresser, och policyn säger vad som händer med dem vi har. Vi kan nu stänga av ett konto, och policyn säger vad vi sparar när vi gör det, och vad som blir kvar om du raderar kontot under tiden.",
+        "1 januari 2027: policyn säger nu att Clerk har ditt lösenord om du loggar in med e-postadress och lösenord. Tidigare stod det bara att vi inte sparar något.",
         "1 januari 2027: du kan välja ett ljust eller ett mörkt TheCord, och en cookie minns det i din webbläsare. Reglaget Visa blockerade åtgärder är borta, och det som det sparade i webbläsaren också.",
       ],
     },
@@ -306,7 +307,7 @@ export const terms: LegalDoc = {
     {
       title: "Konto och inloggning",
       blocks: [
-        "För att använda TheCord loggar du in via Clerk, med Google. Ditt konto i TheCord skapas vid det första du sparar, när du börjar lägga upp ditt andra steg. Kontot är personligt, och du ansvarar för att uppgifterna är dina egna och för din inloggning. Du måste ha fyllt 13 år för att använda TheCord. Är du under 18 år måste din vårdnadshavare ha godkänt de här villkoren innan du godkänner dem.",
+        "För att använda TheCord loggar du in via Clerk, med ett Google-konto eller med e-postadress och lösenord. Ditt konto i TheCord skapas vid det första du sparar, när du börjar lägga upp ditt andra steg. Kontot är personligt, och du ansvarar för att uppgifterna är dina egna och för din inloggning. Du måste ha fyllt 13 år för att använda TheCord. Är du under 18 år måste din vårdnadshavare ha godkänt de här villkoren innan du godkänner dem.",
         "När Clerk har loggat in dig ber TheCord om sitt eget andra steg, en autentiseringsapp eller en passkey, innan appen öppnas. Det skyddar ditt konto i TheCord och bara där, och du ansvarar för att hålla det, och dina reservkoder, för dig själv.",
         "TheCord är end-to-end-krypterat: dina enheter har nycklarna till dina konversationer, och vi har inga. Du ansvarar för dina enheter och för din återställningsnyckel. Förlorar du alla enheter går din historik förlorad och vi kan inte återställa den, även om du har återställningsnyckeln.",
         "Du godkänner de här villkoren på skärmen som kommer efter din första inloggning: du kryssar i rutan för villkoren, bekräftar din ålder och trycker på Godkänn och fortsätt. Vi frågar dig igen när villkoren ändras på ett sätt som spelar roll. Hur vi behandlar personuppgifter beskrivs i [integritetspolicyn](privacy).",
@@ -360,6 +361,7 @@ export const terms: LegalDoc = {
         "Vi kan ändra villkoren när tjänsten, lagen eller vår praxis ändras. När en ändring är väsentlig berättar TheCord det för dig på skärmen som kommer innan du fortsätter, och du godkänner de nya villkoren för att fortsätta använda tjänsten. Godkänner du inte kan du exportera dina uppgifter och radera ditt konto från samma skärm. Den senaste versionen finns alltid på den här sidan, och datumet överst anger från när den gäller.",
         "29 december 2026: vi har rättat villkoren så att de stämmer med vad appen gör. Förlorar du alla enheter går din historik förlorad, även om du har återställningsnyckeln. Det går ännu inte att exportera krypterade meddelanden till en fil, och en rapport innehåller ännu ingen signerad kopia av meddelandet. Riktlinjerna, som är en del av villkoren, säger nu hur vi agerar på en rapport utan en sådan.",
         "30 december 2026: villkoren säger nu att samtal är end-to-end-krypterade, precis som meddelanden och filer. Inget av det du har godkänt har ändrats, så ingen behöver godkänna villkoren igen.",
+        "1 januari 2027: villkoren säger nu att du också kan logga in med e-postadress och lösenord. Inget av det du har godkänt har ändrats, så ingen behöver godkänna villkoren igen.",
       ],
     },
     {

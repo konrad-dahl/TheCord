@@ -22,7 +22,7 @@ A new device starts empty. For direct messages you can ask it to fetch your hist
 
 ## How the product makes it plain
 
-- **Setting up refuses to finish until the person confirms it.** When the first device makes the recovery key, the screen (`RecoveryKeySetup`) shows that losing every device and the key loses the history, and keeps the button off until the box is ticked. The text is in `src/i18n/recovery-warning.ts`, in both languages.
+- **Setting up refuses to finish until the person confirms it.** When the first device makes the recovery key, the screen (`RecoveryKeySetup`) shows that losing every device loses the history, with or without the key, and that losing the key as well loses the identity. It keeps the button off until the box is ticked. The warning is in `src/i18n/recovery-warning.ts` and the sentence beside the box is `recoveryAck` in `src/i18n/dictionary.ts`, both in both languages.
 - **The server enforces the confirmation too.** `POST /api/e2ee/recovery` answers 400 `acknowledgement_required` without it, so nothing about a person's recovery exists on the server for someone who has not confirmed (`src/lib/e2ee-server/recovery.ts`).
 - **The recovery key is shown once**, as eleven groups of five characters with a check so a typing mistake is found at once. The server never sees it, only a sealed blob it cannot open and a hash of a value derived from the key.
 - **Two ways to unlock**: the recovery key, or a passkey registered with TheCord that supports the PRF extension and wraps the recovery key. A person who keeps a second device signed in has a third way: approving a new device through it.

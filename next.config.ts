@@ -34,6 +34,8 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // No `X-Powered-By`: what runs the server is nobody's to read off each answer
   poweredByHeader: false,
+  // The development server writes notes of its own into the project (AGENTS.md) unless it is told not to, here and under experimental
+  agentRules: false,
   // Next names a build with a random string, which is written into the names and the contents of the static files, so two builds
   // of one commit never matched. A build given its commit (SOURCE_COMMIT, as the image build and scripts/reproduce-build.mjs do)
   // is named by it, and rebuilding that commit gives the same files (docs/verify-build.md). Without it Next keeps its own name.
@@ -41,6 +43,7 @@ const nextConfig: NextConfig = {
   // One 404 page above the separate Swedish and English root layouts (see src/app/global-not-found.tsx).
   experimental: {
     globalNotFound: true,
+    agentUpgrade: false,
     // proxy.ts runs on nearly every request, and Next copies a request body for it into memory, up to this size (10 MB by
     // default), before anyone is asked who is calling; a body over it reaches the route cut off, without an error. So the
     // size is what any visitor can make us hold per request, and it is 1 MB (MAX_BODY_BYTES in src/lib/body-limit.ts,

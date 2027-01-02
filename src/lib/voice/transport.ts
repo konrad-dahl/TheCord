@@ -34,6 +34,8 @@ export interface VoiceTransportHandlers {
   onHeard(userId: string, speaking: boolean): void;
   /** The connection ended and the person did not ask for it. */
   onDisconnected(reason: VoiceDrop): void;
+  /** The connection had been gone and the media client mended it by itself. */
+  onReconnected?(): void;
   /**
    * Everyone else who is connected to the room now, by the media server's word. The list of the call is the app's, and
    * somebody here who is not on it is listening without being shown.

@@ -2,7 +2,7 @@
 // person's own choices and the moderators', who is speaking, what happens when the connection drops or the server
 // moves or removes the person, the room's list with the buttons an owner and a moderator get, and the channel list's
 // voice channels. No media server and no microphone are involved: the transport is a stand-in that records what it is told.
-import { act, useCallback, useState } from "react";
+import { act, useCallback, useLayoutEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemberRole } from "@prisma/client";
@@ -131,7 +131,9 @@ describe("voice in the browser", () => {
     const [voice, setVoice] = useState(() => voiceFromList(initial));
     const dispatch = useCallback((event: WireEvent | VoiceHeard) => setVoice((prev) => applyVoiceEvent(prev, event)), []);
     const connection = useVoice({ serverId: "s1", userId: "me", self: voice.participants.me, createTransport: factory, dispatch, encryption });
-    seen = { connection, voice, dispatch };
+    useLayoutEffect(() => {
+      seen = { connection, voice, dispatch };
+    });
     const room = connection.channelId ? channels.find((c) => c.id === connection.channelId) : undefined;
     return (
       <>
@@ -705,6 +707,94 @@ describe("voice in the browser", () => {
     it("says why when the stream never did: a timeout with its reason", async () => {
       await removedInSilence({ status: 403, body: { error: "timed_out", until: "2026-12-15T10:00:00.000Z", reason: "Shouting" } });
       expect(seen.connection).toMatchObject({ channelId: null, problem: { kind: "timedOut", reason: "Shouting" } });
+    });
+
+    it.each([
+      [403, "You are not a member of this server"],
+      [404, "Channel not found"],
+    ])("says the server's own words when it refuses the return for good (%i), and does not ask again", async (status, error) => {
+      await removedInSilence({ status, body: { error } });
+      await act(async () => void (await vi.advanceTimersByTimeAsync(120_000)));
+      expect(seen.connection).toMatchObject({ channelId: null, status: "idle", problem: { kind: "failed", message: error } });
+      expect(sent("POST")).toHaveLength(2);
+    });
+
+    /** The lid is closed: the clock goes on and nothing of the page runs. */
+    const sleep = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+    it.each([
+      ["hears of the drop when it wakes", async () => media.last().handlers.onDisconnected("dropped")],
+      ["was taken out meanwhile", async () => media.last().handlers.onDisconnected("removed")],
+      ["whose connection mends itself a while after it wakes", async () => {
+        await vi.advanceTimersByTimeAsync(20_000);
+        media.last().handlers.onReconnected!();
+      }],
+    ])("does not open the microphone of a computer that slept for an hour and %s", async (_what, wake) => {
+      vi.useFakeTimers();
+      await mount();
+      await join();
+      const before = media.last();
+      sleep(3_600_000);
+      await act(wake);
+      await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(300_000)));
+      expect(sent("POST")).toHaveLength(1);
+      expect(media.last()).toBe(before);
+      expect(seen.connection).toMatchObject({ channelId: null, status: "idle", problem: { kind: "lost" } });
+      expect(sent("DELETE")).toHaveLength(1);
+      // Pressing join is the person's own choice, and a new call
+      await join();
+      expect(seen.connection).toMatchObject({ channelId: "lounge", status: "connected", problem: null });
+    });
+
+    it("says that the call was lost when a computer that slept hears first that the server took it out", async () => {
+      vi.useFakeTimers();
+      await mount();
+      await join();
+      sleep(600_000);
+      await act(async () => seen.connection.onServerEvent({ type: "voice.left", userId: "me", channelId: "lounge" }));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)));
+      expect(text()).toContain(dictionary.en.voice.lost);
+      expect(sent("POST")).toHaveLength(1);
+      expect(sent("DELETE")).toHaveLength(0);
+    });
+
+    it("leaves a phone in its call when only the page's timers stood still, and knows a later drop from that gap", async () => {
+      vi.useFakeTimers();
+      await mount();
+      await join();
+      sleep(600_000);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(70_000)));
+      expect(seen.connection.status).toBe("connected");
+      await act(async () => media.last().handlers.onReconnected!());
+      expect(seen.connection.status).toBe("connected");
+      await act(async () => media.last().handlers.onDisconnected("dropped"));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2_100)));
+      expect(sent("POST")).toHaveLength(2);
+      expect(seen.connection.status).toBe("connected");
+    });
+
+    it("does not come back by itself when the computer fell asleep between two tries", async () => {
+      vi.useFakeTimers();
+      await mount();
+      await join();
+      await act(async () => media.last().handlers.onDisconnected("dropped"));
+      sleep(600_000);
+      await act(async () => void window.dispatchEvent(new Event("online")));
+      expect(sent("POST")).toHaveLength(1);
+      expect(seen.connection).toMatchObject({ channelId: null, problem: { kind: "lost" } });
+    });
+
+    it("counts from the drop and not from the join: an hour's call that drops comes back", async () => {
+      vi.useFakeTimers();
+      await mount();
+      await join();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(3_600_000)));
+      expect(seen.connection.status).toBe("connected");
+      await act(async () => media.last().handlers.onDisconnected("dropped"));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2_100)));
+      expect(sent("POST")).toHaveLength(2);
+      expect(seen.connection.status).toBe("connected");
     });
 
     it("goes where the person was moved while nothing reached this device", async () => {

@@ -87,6 +87,16 @@ const RETRY_LIMIT = 5;
 /** How long the stream has to say why the media server took the person out, before the call is given up as lost. */
 const REASON_WAIT_MS = 5_000;
 
+/**
+ * How long a call may have been gone before it no longer comes back by itself. A laptop that slept for an hour would open its
+ * microphone when the lid is lifted; the person presses join instead. A hidden tab's timers may run only once a minute, so the
+ * limit stays well above that.
+ */
+const AWAY_LIMIT_MS = 120_000;
+const ALIVE_EVERY_MS = 5_000;
+/** After a gap in the page's own time, how long the connection has to show that it was gone. One that stays up never was. */
+const DOUBT_MS = 60_000;
+
 /** Why a join comes back by itself: its connection dropped, it was taken out and nobody has said why, or a moderator moved the person. */
 type Again = "dropped" | "removed" | "moved";
 
@@ -134,6 +144,10 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
   useEffect(() => {
     if (self) Object.assign(seat.current, { muted: self.muted, deafened: self.deafened });
   }, [self]);
+  // When this device last knew its call to be alive. A computer that sleeps runs nothing, so the time of the drop is not it: the
+  // drop is heard of first when it wakes
+  const alive = useRef(0);
+  const doubt = useRef<number | null>(null);
   const latest = useRef({ dispatch, createTransport, serverId, encryption });
   useEffect(() => {
     latest.current = { dispatch, createTransport, serverId, encryption };
@@ -195,17 +209,36 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
     [giveBack, userId],
   );
 
+  const giveUp = useCallback(
+    (target: string) => {
+      attempt.current += 1;
+      room.current = null;
+      asking.current = false;
+      stopRetry();
+      void dropTransport();
+      setChannelId(null);
+      setStatus("idle");
+      setCanSpeak(false);
+      setAudioBlocked(false);
+      setProblem({ kind: "lost" });
+      tellLeft(target);
+    },
+    [dropTransport, stopRetry, tellLeft],
+  );
+
+  /** Ends the call when it has been gone for too long to come back by itself, and says whether it did. */
+  const goneTooLong = useCallback(
+    (target: string) => {
+      if (Date.now() - alive.current <= AWAY_LIMIT_MS) return false;
+      giveUp(target);
+      return true;
+    },
+    [giveUp],
+  );
+
   const retryLater = useCallback(
     (target: string, tries: number, again: Again = "dropped") => {
-      if (tries >= RETRY_LIMIT) {
-        room.current = null;
-        setChannelId(null);
-        setStatus("idle");
-        setProblem({ kind: "lost" });
-        stopRetry();
-        tellLeft(target);
-        return;
-      }
+      if (tries >= RETRY_LIMIT) return giveUp(target);
       setStatus("reconnecting");
       // A try again after a connection that failed: the wait grows with every try, and a leave cancels it
       const wait = Math.min(RETRY_MIN_MS * 2 ** tries, RETRY_MAX_MS);
@@ -218,11 +251,14 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
       };
       retry.current = { tries: tries + 1, timer: setTimeout(run, wait), run };
     },
-    [stopRetry, tellLeft],
+    [giveUp],
   );
 
   const join = useCallback(
     async (target: string, tries = 0, again: Again = "dropped") => {
+      doubt.current = null;
+      if (tries === 0) alive.current = Date.now();
+      else if (goneTooLong(target)) return;
       const make = latest.current.createTransport;
       const mine = ++attempt.current;
       room.current = target;
@@ -242,11 +278,11 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
       setStatus(tries > 0 && again === "dropped" ? "reconnecting" : "joining");
       await dropTransport();
 
-      const fail = (next: VoiceProblem) => {
+      const fail = (next: VoiceProblem, final = false) => {
         if (attempt.current !== mine) return;
         endCall();
         // A try after a drop that fails for a reason of the network is tried again, a few times
-        if (tries > 0 && PASSING.has(next.kind)) {
+        if (tries > 0 && !final && PASSING.has(next.kind)) {
           retryLater(target, tries, again);
           return;
         }
@@ -300,13 +336,16 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
           if (tries > 0 && res.status === 409 && data.code === "moved" && typeof data.channelId === "string") {
             return tries < RETRY_LIMIT ? void joinRef.current(data.channelId, tries + 1, "moved") : fail({ kind: "lost" });
           }
-          return fail({ kind: "failed", message: typeof data.error === "string" ? data.error : "Failed to join the voice channel" });
+          // Kicked, banned, or the room closed to them while nothing reached this device: another try would hear the same
+          const final = res.status === 403 || res.status === 404;
+          return fail({ kind: "failed", message: typeof data.error === "string" ? data.error : "Failed to join the voice channel" }, final);
         }
         answer = await res.json();
       } catch {
         return fail({ kind: "failed", message: "Failed to join the voice channel" });
       }
-      if (attempt.current !== mine) return;
+      // The computer may have slept while the server answered
+      if (attempt.current !== mine || goneTooLong(target)) return;
       asking.current = false;
       seat.current.since = answer.participant.joinedAt;
 
@@ -330,11 +369,15 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
         onAudioBlocked: (blocked) => {
           if (transport.current === next) setAudioBlocked(blocked);
         },
+        onReconnected: () => {
+          if (transport.current === next) goneTooLong(target);
+        },
         onDisconnected: (reason: VoiceDrop) => {
           if (transport.current !== next) return;
           transport.current = null;
           endCall();
           setAudioBlocked(false);
+          if ((reason === "removed" || reason === "dropped") && goneTooLong(target)) return;
           if (reason === "replaced") {
             // Another window took the place. Its join already moved the row; this one only lets go.
             room.current = null;
@@ -381,14 +424,34 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
         await next.disconnect().catch(() => {});
         return;
       }
+      if (goneTooLong(target)) return;
+      alive.current = Date.now();
       stopRetry();
       // A moderator's mute is the participant's own flag, which a later event lifts: only the server's other rule is held here
       setCanSpeak(answer.canSpeakIfUnmuted ?? answer.canSpeak);
       setEncrypted(true);
       setStatus("connected");
     },
-    [dropTransport, endCall, retryLater, stopRetry, tellLeft],
+    [dropTransport, endCall, goneTooLong, retryLater, stopRetry, tellLeft],
   );
+
+  useEffect(() => {
+    if (status !== "connected" && status !== "joining") return;
+    const timer = setInterval(() => {
+      // A first join may wait long for its key; a return may not
+      if (status === "joining" && seat.current.since) return;
+      const now = Date.now();
+      // The page stood still: the computer slept, or a phone in a pocket stopped its timers while the sound went on. The connection
+      // knows which, and until it has said so the old time stands
+      if (now - alive.current > AWAY_LIMIT_MS) {
+        doubt.current ??= now;
+        if (now - doubt.current < DOUBT_MS) return;
+      }
+      doubt.current = null;
+      alive.current = now;
+    }, ALIVE_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [status]);
 
   useEffect(() => {
     joinRef.current = join;
@@ -467,6 +530,8 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
         setStatus("idle");
         setCanSpeak(false);
         setAudioBlocked(false);
+        // To a computer that slept this is often the first word of its lost call, before the connection itself reports the drop
+        if (Date.now() - alive.current > AWAY_LIMIT_MS) setProblem({ kind: "lost" });
         void dropTransport();
       } else if (event.type === "channel.deleted" && event.channel.id === target) {
         attempt.current += 1;

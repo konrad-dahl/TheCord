@@ -293,6 +293,7 @@ export const createLiveKitTransport: VoiceTransportFactory = (handlers) => {
       next.on(RoomEvent.ParticipantMetadataChanged, (_before, participant) => seen(participant));
       next.on(RoomEvent.ParticipantDisconnected, (participant) => keys?.removePeer(participant.identity));
       next.on(RoomEvent.Reconnected, () => next.remoteParticipants.forEach(seen));
+      next.on(RoomEvent.Reconnected, () => handlers.onReconnected?.());
       // The library may have gone to another microphone by itself; the one that was chosen is taken again when it is there
       next.on(RoomEvent.MediaDevicesChanged, async () => {
         const chosen = capture.microphone?.id;

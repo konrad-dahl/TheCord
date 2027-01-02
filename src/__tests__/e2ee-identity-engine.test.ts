@@ -556,14 +556,15 @@ describe("a server that lies to a client", () => {
     expect(bobDevice).toBeTruthy();
   });
 
-  it("is caught when it lists a device for Bob that has no valid certificate, and nothing is committed", async () => {
-    const { a } = await pair();
+  it("is caught when it changes the certificate of a device that Bob's signed list names, and nothing is committed", async () => {
+    const { a, bobDevice } = await pair();
     const { groupId } = await a.createGroup("s1");
     await approve(a, groupId, B);
-    const invented = "00000000-0000-4000-8000-0000000000aa";
-    for (const certificate of [b64(randomBytes(120)), "AAAA"]) {
-      const lying = await tab(aliceBrowser, "alice", (path, method, response) => {
-        if (method === "GET" && path === `/users/${B}/devices`) return { status: 200, data: { devices: [...(response.data as { devices: unknown[] }).devices, { deviceId: invented, certificate }] } };
+    const attacker = await newIdentity();
+    const forged = await issueCertificate(attacker, { userId: B, deviceId: bobDevice, deviceKey: new Uint8Array(32).fill(3), issuedAt: Date.now() });
+    for (const certificate of [b64(randomBytes(120)), "AAAA", b64(forged)]) {
+      const lying = await tab(aliceBrowser, "alice", (path, method) => {
+        if (method === "GET" && path === `/users/${B}/devices`) return { status: 200, data: { devices: [{ deviceId: bobDevice, certificate }] } };
       });
       await expect(lying.addDevices(groupId, B)).rejects.toMatchObject({ name: "IdentityError" });
     }
@@ -571,30 +572,31 @@ describe("a server that lies to a client", () => {
     expect(db.current.tables.e2eeCommit.rows).toHaveLength(0);
   });
 
-  it("is caught when it lists a device with a certificate the attacker signed with a key of their own", async () => {
-    const { a } = await pair();
+  it("gets no device in that Bob's signed list does not name, whatever certificate it shows for it, and keeps Bob's own out with none", async () => {
+    const { a, bobDevice } = await pair();
     const { groupId } = await a.createGroup("s1");
     await approve(a, groupId, B);
-    const attacker = await newIdentity();
-    const invented = "00000000-0000-4000-8000-0000000000bb";
-    const forged = await issueCertificate(attacker, { userId: B, deviceId: invented, deviceKey: new Uint8Array(32).fill(3), issuedAt: Date.now() });
-    const lying = await tab(aliceBrowser, "alice", (path, method, response) => {
-      if (method === "GET" && path === `/users/${B}/devices`) return { status: 200, data: { devices: [...(response.data as { devices: unknown[] }).devices, { deviceId: invented, certificate: b64(forged) }] } };
+    const invented = "00000000-0000-4000-8000-0000000000aa";
+    const claimed: unknown[] = [];
+    const lying = await tab(aliceBrowser, "alice", (path, method, response, body) => {
+      if (method === "GET" && path === `/users/${B}/devices`) return { status: 200, data: { devices: [{ deviceId: invented, certificate: b64(randomBytes(120)) }, ...(response.data as { devices: unknown[] }).devices] } };
+      if (method === "POST" && path.endsWith(`/users/${B}/key-packages/claim`)) claimed.push(body);
     });
-    await expect(lying.addDevices(groupId, B)).rejects.toThrow(/not signed by the person's identity key/);
-    expect(db.current.tables.e2eeCommit.rows).toHaveLength(0);
+    expect(await lying.addDevices(groupId, B)).toMatchObject({ epoch: 1, added: [bobDevice] });
+    expect(JSON.stringify(claimed)).not.toContain(invented);
+    expect(db.current.tables.e2eeCommit.rows).toHaveLength(1);
   });
 
   it("is caught when it names a device in a request to add (a pending join) that the person's signed list does not name", async () => {
-    const { a } = await pair();
+    const { a, bobDevice } = await pair();
     const { groupId } = await a.createGroup("s1");
     await approve(a, groupId, B);
     const invented = "00000000-0000-4000-8000-0000000000cc";
     // a device Bob never had, registered by the server itself with a certificate Bob's identity did not sign
     db.current.tables.e2eeDevice.rows.push({ id: invented, userId: B, certificate: Buffer.from(randomBytes(100)), createdAt: new Date(), revokedAt: null });
-    await expect(a.addDevices(groupId, B, [invented])).rejects.toMatchObject({ name: "IdentityError" });
-    await expect(a.addDevices(groupId, B)).rejects.toMatchObject({ name: "IdentityError" });
+    await expect(a.addDevices(groupId, B, [invented])).rejects.toMatchObject({ name: "DeviceNotCertifiedError" });
     expect(db.current.tables.e2eeCommit.rows).toHaveLength(0);
+    expect((await a.addDevices(groupId, B)).added).toEqual([bobDevice]);
   });
 
   it("leaves out a device whose certificate is good but that the signed list no longer names (revoked, still listed by the server)", async () => {

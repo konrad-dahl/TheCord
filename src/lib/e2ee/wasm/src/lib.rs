@@ -128,6 +128,27 @@ impl Mls {
         })
     }
 
+    /// Reads a key package somebody else made and checks it: its signatures, its lifetime, its ciphersuite, and that a secret can be
+    /// sealed to both its keys. The signatures say nothing of the keys, and every later commit of a group seals to the one in the
+    /// leaf: a device let in with one nobody can seal to would stop them all.
+    fn read_key_package(&self, raw: &[u8]) -> Result<KeyPackage, JsError> {
+        let crypto = self.provider.crypto();
+        let kp = KeyPackageIn::tls_deserialize_exact_bytes(raw).map_err(err)?;
+        let kp = kp.validate(crypto, ProtocolVersion::Mls10).map_err(err)?;
+        if kp.ciphersuite() != SUITE {
+            return Err(JsError::new("a key package of another ciphersuite"));
+        }
+        // OpenMLS gives the leaf's key only in its encoding, which is that of a list of bytes
+        let leaf_key = kp.leaf_node().encryption_key().tls_serialize_detached().map_err(err)?;
+        let leaf_key = VLBytes::tls_deserialize_exact_bytes(&leaf_key).map_err(err)?;
+        for key in [kp.hpke_init_key().as_slice(), leaf_key.as_slice()] {
+            crypto
+                .hpke_seal(SUITE.hpke_config(), key, &[], &[], &[])
+                .map_err(|_| JsError::new("a key package with a key that nothing can be sealed to"))?;
+        }
+        Ok(kp)
+    }
+
     fn load(&self, group_id: &[u8]) -> Result<MlsGroup, JsError> {
         MlsGroup::load(self.provider.storage(), &GroupId::from_slice(group_id))
             .map_err(err)?
@@ -283,15 +304,11 @@ impl Mls {
         Ok(out)
     }
 
-    /// Checks a key package (its signature, its lifetime, its ciphersuite) and says whose it is. Answer: two
+    /// Checks a key package (see `read_key_package`) and says whose it is. Answer: two
     /// frames, the identity in its credential and its public signing key, so the caller can compare them with the
     /// device's certificate.
     pub fn inspect_key_package(&self, key_package: &[u8]) -> Result<Vec<u8>, JsError> {
-        let kp = KeyPackageIn::tls_deserialize_exact_bytes(key_package).map_err(err)?;
-        let kp = kp.validate(self.provider.crypto(), ProtocolVersion::Mls10).map_err(err)?;
-        if kp.ciphersuite() != SUITE {
-            return Err(JsError::new("a key package of another ciphersuite"));
-        }
+        let kp = self.read_key_package(key_package)?;
         let leaf = kp.leaf_node();
         let mut out = Vec::new();
         put_frame(&mut out, &identity_of(leaf.credential())?);
@@ -356,8 +373,7 @@ impl Mls {
         let mut group = self.load(group_id)?;
         let mut kps = Vec::new();
         for raw in frames(key_packages)? {
-            let kp = KeyPackageIn::tls_deserialize_exact_bytes(raw).map_err(err)?;
-            kps.push(kp.validate(self.provider.crypto(), ProtocolVersion::Mls10).map_err(err)?);
+            kps.push(self.read_key_package(raw)?);
         }
         let signer = self.signer()?;
         let (commit, welcome, _) = group.add_members(&self.provider, signer, &kps).map_err(err)?;

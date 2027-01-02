@@ -9,7 +9,7 @@ export class KeyChangedError extends Error {
   }
 }
 
-/** The server offered a device that its person's signed key log does not stand behind, or a certificate that does not check. */
+/** The server offered a device that its person's signed key log does not stand behind, or a certificate or a key package that does not check. */
 export class DeviceNotCertifiedError extends Error {
   constructor(message: string) {
     super(message);

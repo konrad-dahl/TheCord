@@ -28,7 +28,7 @@
             <p>Used by:</p>
             <ul>
                 {{#each used_by}}
-                <li><a href="https://crates.io/crates/{{crate.name}}/{{crate.version}}">{{crate.name}} {{crate.version}}</a></li>
+                <li><a href="{{#if crate.source}}https://crates.io/crates/{{crate.name}}/{{crate.version}}{{else}}https://github.com/konrad-dahl/TheCord/tree/main/src/lib/e2ee/wasm/vendor/{{crate.name}}{{/if}}">{{crate.name}} {{crate.version}}</a></li>
                 {{/each}}
             </ul>
             <pre>{{text}}</pre>

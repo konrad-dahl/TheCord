@@ -10,6 +10,8 @@ The MLS engine is OpenMLS 0.9.2 (MIT) with its libcrux back end (`openmls_libcru
 
 The WebAssembly module includes hpke-rs, hpke-rs-crypto and hpke-rs-libcrux 0.7.0, unmodified, under the Mozilla Public License 2.0. Their source code is at https://docs.rs/crate/hpke-rs/0.7.0/source/ and at the same address under each of the other two names.
 
+libcrux-kem is used in a changed copy: 0.0.9 with two fixes of 0.0.10, in [`src/lib/e2ee/wasm/vendor/libcrux-kem`](src/lib/e2ee/wasm/vendor/libcrux-kem), whose `CHANGELOG.md` names them.
+
 | Package | Version | License |
 | --- | --- | --- |
 | addr2line | 0.27.1 | Apache-2.0 OR MIT |
@@ -51,7 +53,7 @@ The WebAssembly module includes hpke-rs, hpke-rs-crypto and hpke-rs-libcrux 0.7.
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 |
 | ctr | 0.9.2 | MIT OR Apache-2.0 |
 | ctutils | 0.4.9 | Apache-2.0 OR MIT |
-| curve25519-dalek | 4.1.3 | BSD-3-Clause |
+| curve25519-dalek | 4.1.4 | BSD-3-Clause |
 | curve25519-dalek | 5.1.0 | BSD-3-Clause |
 | curve25519-dalek-derive | 0.1.1 | MIT/Apache-2.0 |
 | der | 0.7.10 | Apache-2.0 OR MIT |
@@ -108,7 +110,7 @@ The WebAssembly module includes hpke-rs, hpke-rs-crypto and hpke-rs-libcrux 0.7.
 | libcrux-hkdf | 0.0.8 | Apache-2.0 |
 | libcrux-hmac | 0.0.8 | Apache-2.0 |
 | libcrux-intrinsics | 0.0.8 | Apache-2.0 |
-| libcrux-kem | 0.0.9 | Apache-2.0 |
+| libcrux-kem | 0.0.9+thecord.1 | Apache-2.0 |
 | libcrux-macros | 0.0.3 | Apache-2.0 |
 | libcrux-ml-kem | 0.0.10 | Apache-2.0 |
 | libcrux-p256 | 0.0.8 | Apache-2.0 |

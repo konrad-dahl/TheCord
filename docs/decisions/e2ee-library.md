@@ -8,7 +8,7 @@ Status: built and live in production, where `E2EE_ENABLED=true`; with the switch
 
 | | |
 |---|---|
-| Library | **OpenMLS 0.9.2** (`openmls` on crates.io, Rust), with `openmls_libcrux_crypto` 0.4.0 as the crypto provider, compiled to WebAssembly with `wasm-bindgen` 0.2.130 |
+| Library | **OpenMLS 0.9.2** (`openmls` on crates.io, Rust), with `openmls_libcrux_crypto` 0.4.0 as the crypto provider, compiled to WebAssembly with `wasm-bindgen` 0.2.130. `libcrux-kem` 0.0.9 under it is a copy with two fixes ([below](#known-holes-in-the-crates)) |
 | Protocol | MLS, RFC 9420 |
 | Ciphersuite | **0x004F**, `MLS_128_MLKEM768X25519_AES128GCM_SHA256_Ed25519`, a hybrid of ML-KEM-768 and X25519 ([the design](../security/design.md#mls-one-group-per-set-of-readers)). The only one the module is built to use: key packages of another suite are refused (`inspect_key_package`) and groups are made in this one |
 | Fallback | **ts-mls** (a pure TypeScript implementation of RFC 9420 on the npm registry, 2.0.0 when this was written, with the ciphersuite 0x0001 among its suites), used only if the wasm build cannot be made or loaded. It is **not** in use and not added to `package.json`: OpenMLS built with the toolchain at hand, so the fallback stays a name and a reason, not code. Switching means replacing `src/lib/e2ee/wasm` and the thin `Mls` class `engine.ts` talks to (about twenty methods, listed in `wasm/src/lib.rs`); the engine, the store and the routes do not change |
@@ -64,6 +64,7 @@ Every operation runs inside `navigator.locks.request("thecord-e2ee:<profile>")`,
 
 - `e2ee-vectors.test.ts` RFC 9420 test vectors for ciphersuite 1 from `mlswg/mls-implementations` (`test-vectors/`, commit `df3aa1d` of `passive-client-welcome.json`): the three passive client files (`passive-client-welcome`, `-handling-commit`, `-random`; 22 vectors) run on the wasm build with the `vectors` feature. A passive client joins from the welcome and takes in every proposal and commit, and its epoch authenticator has to equal the vector's after each. These exercise the key schedule, the tree, TreeKEM, proposals, PSKs and the framing end to end. Other vector files (`crypto-basics`, `key-schedule`, `tree-math`, `message-protection`, ...) test internals that OpenMLS does not export; OpenMLS runs them in its own suite and they are not repeated here. The vectors' key packages have run out (made in 2024 and 2025), so the test sets the clock (`Date.now`, which `web-time` reads) to a day inside each file's lifetimes while it runs.
 - `e2ee-engine.test.ts` the engine on the real wasm module and the mock service: two and three people, adds, removes, commits, a lost race, a lost answer, a reload, a second tab, a swapped key package, and what the server and the sealed record can see.
+- `e2ee-short-keys.test.ts` key packages with a key of the wrong length, signed again by their own device, given to the module and to an owner's engine: each is refused with an error, and the next person gets in.
 - `e2ee-engine-routes.test.ts` the same flows on the **real routes** with the route tests' in-memory database, so the mock service is held to the routes' behaviour.
 - `e2e/e2ee-browsers.mjs` two headless browsers (Chrome) on the production build, exchanging messages through the mock service: both devices start in a worker, add / welcome / message / commit, the sealed record in IndexedDB (non-extractable AES key, no plaintext), a reload, a second tab, the lock (a write waits while another tab holds the profile's lock), writes from two tabs at once, and the switch off (no worker, no database, no request). Run it with `PLAYWRIGHT_CORE=<dir with node_modules/playwright-core> CHROME_PATH=<chrome> node e2e/e2ee-browsers.mjs`. It is not in `pnpm test`, because it needs a browser and `playwright-core`, neither of which is a dependency of the project.
 
@@ -73,7 +74,7 @@ Measured on the committed `pkg/mls_bg.wasm`, compressed with Node's `zlib` at it
 
 | File | Raw | gzip | brotli |
 |---|---:|---:|---:|
-| `mls_bg.wasm` (OpenMLS, ciphersuite 0x004F and what it pulls in) | 1,503,420 | 516,930 | 386,913 |
+| `mls_bg.wasm` (OpenMLS, ciphersuite 0x004F and what it pulls in) | 1,504,784 | 517,465 | 387,481 |
 
 The wasm module is fetched by the worker, not by the page, when a person first has a reason to use encryption, and can be cached for good: it changes only when `wasm/build.sh` is run again. `wasm-opt -Oz` was tried and gave 8 % raw and no gain after compression, so the build does not need `binaryen`. The module needs WebAssembly bulk memory, sign extension and non-trapping float-to-int conversion (checked with `wasm-opt --mvp-features`); no SIMD and no threads. That is Firefox 79, Safari 15 and Chrome 75 and later.
 
@@ -85,6 +86,24 @@ These are changes the flag-off build must not make; they were made when the swit
 - Next has to be told to emit the worker and the wasm file (`new Worker(new URL("./worker.ts", import.meta.url))` and the glue's `new URL("mls_bg.wasm", import.meta.url)` are the forms Next and Vite both bundle); the check above proves them with Vite, and a build of the app with a page that imports the package is the first thing the card that wires it in does.
 - The database `thecord-e2ee` is listed in `src/site/storage.ts` as set in production (the storage test requires every browser storage use to be listed) and has a line in the privacy policy's Cookies section, in both languages. With the switch unset nothing is stored.
 - A page must give `enabled` (the server's `e2eeEnabled()`), and a user stream event should call `receive`; a key that needs a person goes behind `KeyStore`.
+
+## Known holes in the crates
+
+On 2 January 2027 I checked `Cargo.lock` against the advisories at [osv.dev](https://osv.dev) for the first time. The lock file lists more than is compiled, so each was looked up in what the shipped module holds (`cargo tree --target wasm32-unknown-unknown -e normal`) and in what can reach it.
+
+| Advisory | In the module | What came of it |
+|---|---|---|
+| `libcrux-kem` 0.0.9, RUSTSEC-2026-0331: a panic on a hybrid public key that is too short | Yes, and **it could be reached**: whoever was let into a group could publish a key package with a short key, signed by their own device. Adding them stopped the module of the owner or moderator who did, and opening the server did it again after every reload | Fixed in the copy in `wasm/vendor/libcrux-kem`. The module also refuses a key package with a key that nothing can be sealed to, and the engine passes such a device over |
+| `libcrux-kem` 0.0.9, RUSTSEC-2026-0330: a panic on a short seed | Yes. Not reached: the function is never called, and no seed comes from outside | Fixed in the same copy |
+| `curve25519-dalek` 4.1.3, RUSTSEC-2026-0620: wrong results on AVX-512 | Yes, for signing. Not reached: that code is for x86-64 processors only | Moved to 4.1.4 |
+| `libcrux-hmac-drbg` 0.0.1, RUSTSEC-2026-0329: a panic when a multiple of 65,536 random bytes is asked for | Yes. Not reached: OpenMLS's provider does not call that function, and asks for 32 bytes or fewer at a time | Stays: the fix is in 0.0.2, and the provider pins 0.0.1 |
+| `crypto-bigint` 0.5.5, RUSTSEC-2026-0387: timing that depends on secrets | Compiled, for the P-256 and P-384 signatures of `openmls_basic_credential`. Not reached: this module signs with Ed25519 only | Stays: the fix is in 0.7.6, and `elliptic-curve` 0.13 needs 0.5 |
+| `libsqlite3-sys` 0.35.0, RUSTSEC-2026-0459 | No: an optional part of OpenMLS that nothing here switches on | Nothing to do |
+| `proc-macro-error2` 2.0.1, no longer maintained | No: it belongs to libcrux's own proof tool (`cfg(hax)`) and is never built here | Nothing to do |
+
+**Why a copy and not OpenMLS 0.10.** OpenMLS 0.9 reaches `libcrux-kem` through `hpke-rs-libcrux` 0.7.0, which pins 0.0.9 exactly, so the fixed 0.0.10 cannot be taken alone. OpenMLS 0.10.0 brings it, and also derives the keys of this ciphersuite in another way and gives the suite another number (0x0010): its changelog says that groups and key packages of 0.9 cannot be used with it. Moving to it means a new group for every server and every conversation, which is a change of its own. The copy is the published crate with the length checks of 0.0.10 and nothing else; its `CHANGELOG.md` names them. It goes when OpenMLS moves.
+
+**What is left.** An owner or a moderator, or a member in the cases where the server takes a commit from one, can still put a bad key in the tree with a commit of their own. The others then get an error where the module used to stop, and the group stands still, as with any other commit that breaks one ([the threat model](../security/threat-model.md#adversaries-and-the-verdict-for-each)).
 
 ## Rebuilding the module
 

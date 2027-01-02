@@ -1836,10 +1836,18 @@ export class E2eeEngine {
   /**
    * A key package the server handed out is for the device it says only if its credential names that device and carries the
    * signing key in the device's certificate (which was checked against the person's identity key). The server cannot be trusted to
-   * have given the right one.
+   * have given the right one. One the module refuses is the device's own doing or the server's, and holds nobody else up.
    */
   private checkKeyPackage(s: Session, deviceId: string, keyPackage: Uint8Array, certificate: DeviceCertificate | undefined) {
-    const [identity, signatureKey] = readFrames(s.mls.inspect_key_package(keyPackage));
+    let owner: Uint8Array;
+    try {
+      owner = s.mls.inspect_key_package(keyPackage);
+    } catch (error) {
+      // The module itself stopped: that is no answer about the key package, and it is of no more use
+      if (error instanceof WebAssembly.RuntimeError) throw error;
+      throw new DeviceNotCertifiedError(`A key package cannot be used: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const [identity, signatureKey] = readFrames(owner);
     if (text(identity) !== deviceId) throw new Error("A key package is for another device than the server said");
     if (!certificate) throw new DeviceNotCertifiedError("A device has no certificate");
     if (certificate.deviceId !== deviceId || !equalBytes(certificate.deviceKey, signatureKey)) throw new DeviceNotCertifiedError("A key package does not match the device's certificate");

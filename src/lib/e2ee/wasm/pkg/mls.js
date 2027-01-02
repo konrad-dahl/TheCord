@@ -322,7 +322,7 @@ export class Mls {
         }
     }
     /**
-     * Checks a key package (its signature, its lifetime, its ciphersuite) and says whose it is. Answer: two
+     * Checks a key package (see `read_key_package`) and says whose it is. Answer: two
      * frames, the identity in its credential and its public signing key, so the caller can compare them with the
      * device's certificate.
      * @param {Uint8Array | number[]} key_package

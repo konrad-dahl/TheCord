@@ -28,6 +28,12 @@ serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 hex = { version = "0.4", features = ["serde"], optional = true }
 
+# OpenMLS 0.9 pins libcrux-kem 0.0.9 through hpke-rs-libcrux 0.7.0, and that version panics on a hybrid public key that is too short
+# (RUSTSEC-2026-0331). The copy is 0.0.9 with that fix and the one of RUSTSEC-2026-0330 from 0.0.10. It can go when OpenMLS moves
+# past 0.9; 0.10 derives the keys of this suite in another way and gives it another number, so no group of today can move to it.
+[patch.crates-io]
+libcrux-kem = { path = "vendor/libcrux-kem" }
+
 [profile.release]
 opt-level = "s"
 lto = true

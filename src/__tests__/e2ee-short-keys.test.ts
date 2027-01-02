@@ -160,4 +160,86 @@ describe("somebody who asks to join with such a key package", () => {
     expect((await a.admitPending(groupId)).added).toEqual([carolDevice]);
     await a.send(groupId, bytes("still here"));
   });
+
+  // Bob's laptop and phone: the phone's own client publishes a key nothing can be sealed to
+  async function bobWithTwo(badPhone: (keyPackage: string, state: Uint8Array) => string) {
+    const service = new MockE2eeService();
+    service.addMember("s1", "alice", "OWNER");
+    service.addMember("s1", "bob");
+    const laptop = await openTab(newBrowser(), asUser(service, "bob"), { profile: "bob" });
+    const { deviceId: laptopDevice, recoveryKey } = await provision(laptop);
+    const phoneBrowser = newBrowser();
+    const phone = await openTab(phoneBrowser, asUser(service, "bob"), { profile: "bob" });
+    await phone.open();
+    await phone.restoreWithRecoveryKey(recoveryKey!);
+    const phoneDevice = ((await phone.open()) as { deviceId: string }).deviceId;
+    const [, state] = readFrames(await new Vault(phoneBrowser.keys).open("bob", (await phoneBrowser.store.read("bob"))!));
+    const claims: string[][] = [];
+    const fetch: Fetch = async (input, init) => {
+      const response = await asUser(service, "alice")(input, init);
+      if (!String(input).includes("/users/bob/key-packages/claim")) return response;
+      const body = (await response.json()) as { devices: { deviceId: string; keyPackage: string }[] };
+      claims.push(body.devices.map((d) => d.deviceId));
+      for (const d of body.devices) if (d.deviceId === phoneDevice) d.keyPackage = badPhone(d.keyPackage, state);
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const a = await openTab(newBrowser(), fetch, { profile: "alice" });
+    await provision(a);
+    const { groupId } = await a.createGroup("s1");
+    await approve(a, groupId, "bob");
+    return { a, groupId, laptopDevice, phoneDevice, claims };
+  }
+
+  it("keeps out that device and not the person's other one, now or at the next try", async () => {
+    const { a, groupId, laptopDevice, phoneDevice, claims } = await bobWithTwo((kp, state) => toB64u(cut(fromB64u(kp), state, { leaf: 32 })));
+    expect(await a.addDevices(groupId, "bob")).toMatchObject({ added: [laptopDevice], missing: [phoneDevice] });
+    await a.send(groupId, bytes("to the laptop"));
+    expect(await a.addDevices(groupId, "bob")).toMatchObject({ added: [], missing: [phoneDevice] });
+    // The good device is in, so its one-time key packages are not used up by the tries for the other
+    expect(claims).toEqual([expect.arrayContaining([laptopDevice, phoneDevice]), [phoneDevice]]);
+  });
+
+  it("with one seat left, the seat goes to a device that can be let in and is not spent on the refused one", async () => {
+    const service = new MockE2eeService();
+    service.addMember("s1", "alice", "OWNER");
+    service.addMember("s1", "bob");
+    const first = await openTab(newBrowser(), asUser(service, "bob"), { profile: "bob" });
+    const { recoveryKey } = await provision(first);
+    for (let more = 0; more < 2; more++) {
+      const tab = await openTab(newBrowser(), asUser(service, "bob"), { profile: "bob" });
+      await tab.open();
+      await tab.restoreWithRecoveryKey(recoveryKey!);
+    }
+    const claims: string[][] = [];
+    let bad = "";
+    const fetch: Fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("/commits") && init?.method === "POST" && JSON.parse(String(init.body)).adds?.length > 1)
+        return new Response(JSON.stringify({ error: "Full", code: "group_full" }), { status: 409, headers: { "content-type": "application/json" } });
+      const response = await asUser(service, "alice")(input, init);
+      if (!url.includes("/users/bob/key-packages/claim")) return response;
+      const body = (await response.json()) as { devices: { deviceId: string; keyPackage: string }[] };
+      claims.push(body.devices.map((d) => d.deviceId));
+      // The first one asked for is the one whose key package is broken, so that it is also the one a single try would take
+      bad ||= (JSON.parse(String(init!.body)) as { deviceIds: string[] }).deviceIds[0];
+      for (const d of body.devices) if (d.deviceId === bad) d.keyPackage = toB64u(fromB64u(d.keyPackage).slice(0, 40));
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const a = await openTab(newBrowser(), fetch, { profile: "alice" });
+    await provision(a);
+    const { groupId } = await a.createGroup("s1");
+    await approve(a, groupId, "bob");
+    const { added, missing } = await a.addDevices(groupId, "bob");
+    expect(claims.map((c) => c.length)).toEqual([3, 1]);
+    expect(added).toEqual(claims[1]);
+    expect(added).not.toContain(bad);
+    expect(missing).toEqual([bad]);
+  });
+
+  it("but a key package that is somebody else's still stops the whole addition: that is the server's doing", async () => {
+    const other = new (await loadModule())(null) as Mls;
+    other.init_identity(utf8("mallory"));
+    const { a, groupId } = await bobWithTwo(() => toB64u(readFrames(other.key_packages(1, false))[1]));
+    await expect(a.addDevices(groupId, "bob")).rejects.toThrow("another device than the server said");
+  });
 });

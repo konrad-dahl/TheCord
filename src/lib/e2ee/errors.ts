@@ -17,6 +17,14 @@ export class DeviceNotCertifiedError extends Error {
   }
 }
 
+/** A device published a key package that cannot be used. It keeps that device out, and not the person's others. */
+export class KeyPackageRefusedError extends DeviceNotCertifiedError {
+  constructor(message: string) {
+    super(message);
+    this.name = "KeyPackageRefusedError";
+  }
+}
+
 /** A group holds devices this client cannot tie to their people's signed device lists: nothing is sent to it. */
 export class UnverifiedDeviceError extends Error {
   constructor(public deviceIds: string[]) {

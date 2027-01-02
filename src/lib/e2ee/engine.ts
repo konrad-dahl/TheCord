@@ -5,6 +5,7 @@ import { readChange, refusalOf, type Leaf, type Listing } from "./changes";
 import { decodeRequest, encodeRequest, EnrolmentError, madeWith, newCode, newEphemeral, normalizeCode, openAnswer, REQUEST_NONCE_BYTES, requireFresh, sealAnswer } from "./enrol";
 import {
   DeviceNotCertifiedError,
+  KeyPackageRefusedError,
   IdentityReplacedError,
   KeyChangedError,
   NotApprovedError,
@@ -1437,31 +1438,47 @@ export class E2eeEngine {
     let missing: string[] = [];
     let most = Number.MAX_SAFE_INTEGER;
     let tried = 0;
+    // Not picked again in this call: with one seat left, the same refused device would otherwise be the one tried each time
+    const refused = new Map<string, KeyPackageRefusedError>();
     const build = async () => {
       added = [];
-      missing = [];
+      missing = [...refused.keys()];
       // At every try: another commit won the epoch when this runs again, and it can have been this person's removal
       const keys = await this.entering(s, groupId, userId);
       const inGroup = new Set((await api.group(groupId)).devices.map((d) => d.deviceId));
       const certificates = await this.certifiedDevices(userId, keys, await api.userDevices(userId));
       if (deviceIds) {
-        const refused = deviceIds.filter((id) => !certificates.has(id));
-        if (refused.length > 0) throw new DeviceNotCertifiedError(`The signed device list of the person does not name ${refused.length === 1 ? "a device" : "devices"} the server offered`);
+        const unnamed = deviceIds.filter((id) => !certificates.has(id));
+        if (unnamed.length > 0) throw new DeviceNotCertifiedError(`The signed device list of the person does not name ${unnamed.length === 1 ? "a device" : "devices"} the server offered`);
       }
-      const wanted = (deviceIds ?? [...certificates.keys()]).filter((id) => !inGroup.has(id)).slice(0, most);
-      tried = wanted.length;
+      const wanted = (deviceIds ?? [...certificates.keys()]).filter((id) => !inGroup.has(id) && !refused.has(id)).slice(0, most);
       if (wanted.length === 0) return null;
       const claimed = await api.claim(userId, wanted);
-      missing = claimed.missing;
+      missing = [...missing, ...claimed.missing];
       if (claimed.devices.length === 0) return null;
+      const usable: typeof claimed.devices = [];
       for (const d of claimed.devices) {
-        this.checkKeyPackage(s, d.deviceId, fromB64u(d.keyPackage), certificates.get(d.deviceId));
+        try {
+          this.checkKeyPackage(s, d.deviceId, fromB64u(d.keyPackage), certificates.get(d.deviceId));
+        } catch (error) {
+          if (!(error instanceof KeyPackageRefusedError)) throw error;
+          refused.set(d.deviceId, error);
+          missing = [...missing, d.deviceId];
+          continue;
+        }
+        usable.push(d);
         s.meta.verified[d.deviceId] = { userId, deviceKey: toB64u(certificates.get(d.deviceId)!.deviceKey) };
       }
-      const [commit, welcome] = readFrames(s.mls.add_members(utf8(groupId), putFrames(claimed.devices.map((d) => fromB64u(d.keyPackage)))));
-      added = claimed.devices.map((d) => d.deviceId);
+      if (usable.length === 0) {
+        // With another device of theirs in the group the person reads it, and this one is as good as a device with no key package
+        if ([...certificates.keys()].some((id) => inGroup.has(id))) return null;
+        throw [...refused.values()][0];
+      }
+      tried = usable.length;
+      const [commit, welcome] = readFrames(s.mls.add_members(utf8(groupId), putFrames(usable.map((d) => fromB64u(d.keyPackage)))));
+      added = usable.map((d) => d.deviceId);
       // One welcome serves every device the commit adds (RFC 9420): it is sent once, with the devices it is for
-      return { commit, welcome: toB64u(welcome), adds: claimed.devices.map((d) => ({ deviceId: d.deviceId })), removes: [] as string[] };
+      return { commit, welcome: toB64u(welcome), adds: usable.map((d) => ({ deviceId: d.deviceId })), removes: [] as string[] };
     };
     let epoch: number;
     try {
@@ -1845,7 +1862,7 @@ export class E2eeEngine {
     } catch (error) {
       // The module itself stopped: that is no answer about the key package, and it is of no more use
       if (error instanceof WebAssembly.RuntimeError) throw error;
-      throw new DeviceNotCertifiedError(`A key package cannot be used: ${error instanceof Error ? error.message : String(error)}`);
+      throw new KeyPackageRefusedError(`A key package cannot be used: ${error instanceof Error ? error.message : String(error)}`);
     }
     const [identity, signatureKey] = readFrames(owner);
     if (text(identity) !== deviceId) throw new Error("A key package is for another device than the server said");

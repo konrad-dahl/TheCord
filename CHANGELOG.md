@@ -64,6 +64,8 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 ### Fixed
 
 - Somebody who is no longer in a call goes off its list within a minute and a half, also when the voice server was restarted or cut off and could not say that they had left. Before, they stood there until they joined a call again. Whoever is still in the call or on their way in keeps their place.
+- A device that loses its connection no longer takes a call from the person's other device when it tries again, or ends it when it gives up. It follows a move it did not hear of, and says it when the person was timed out meanwhile.
+- A call is tried again at once when the network is back or the page is looked at again, and not when a timer that stood still runs out.
 - A call comes back by itself when the voice server has been away for a minute. Before, the first try that failed ended the others, and the person was out of the call without a word.
 - Somebody who was taken out of a call while their own connection was down is told that the call was lost. Before, the page could go on saying that it was joining.
 - On a phone the whole safety number card is in view at once, its code large enough to scan, and the messages stand under it where the screen is tall enough.

@@ -110,6 +110,9 @@ interface Seen {
   dispatch: (event: WireEvent | VoiceHeard) => void;
 }
 
+/** What a device leaves is the place it was given, by its joinedAt. */
+const LEFT_LOUNGE = "/api/servers/s1/channels/lounge/voice?since=2026-12-15T09%3A00%3A00.000Z";
+
 describe("voice in the browser", () => {
   let container: HTMLDivElement;
   let root: Root;
@@ -339,7 +342,7 @@ describe("voice in the browser", () => {
       };
       await mount({ factory: failing });
       await join();
-      expect(sent("DELETE")).toEqual([{ method: "DELETE", path: "/api/servers/s1/channels/lounge/voice", body: null }]);
+      expect(sent("DELETE")).toEqual([{ method: "DELETE", path: LEFT_LOUNGE, body: null }]);
       expect(text()).toContain(dictionary.en.voice.connect);
       expect(seen.voice.participants.me).toBeUndefined();
       expect(seen.connection.status).toBe("idle");
@@ -521,7 +524,7 @@ describe("voice in the browser", () => {
       const connection = media.last();
       await click(buttonByText("Leave the call"));
 
-      expect(sent("DELETE")).toEqual([{ method: "DELETE", path: "/api/servers/s1/channels/lounge/voice", body: null }]);
+      expect(sent("DELETE")).toEqual([{ method: "DELETE", path: LEFT_LOUNGE, body: null }]);
       expect(connection.disconnect).toHaveBeenCalled();
       expect(seen.connection).toMatchObject({ channelId: null, status: "idle" });
       expect(seen.voice.participants.me).toBeUndefined();
@@ -678,15 +681,66 @@ describe("voice in the browser", () => {
       expect(sent("POST")).toHaveLength(1);
     });
 
-    it("is over when the media server took the person out and the stream never says why", async () => {
+    /** Taken out by the media server, with a stream that says nothing of it: after the wait the server is asked. */
+    async function removedInSilence(answer: typeof joinAnswer) {
       vi.useFakeTimers();
       await mount();
       await join();
+      joinAnswer = answer;
       await act(async () => media.last().handlers.onDisconnected("removed"));
       expect(seen.connection.status).toBe("joining");
-      await act(async () => void vi.advanceTimersByTime(5_000));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+      expect(sent("POST")[1].body).toEqual({ deviceId: "phone", voiceE2ee: 1, again: "removed" });
+    }
+
+    it("is over when the media server took the person out and the server has no place for them any more", async () => {
+      await removedInSilence({ status: 409, body: { code: "ended" } });
+      await act(async () => void (await vi.advanceTimersByTimeAsync(120_000)));
       expect(seen.connection).toMatchObject({ channelId: null, status: "idle", problem: { kind: "lost" } });
+      expect(sent("POST")).toHaveLength(2);
+    });
+
+    it("says why when the stream never did: a timeout with its reason", async () => {
+      await removedInSilence({ status: 403, body: { error: "timed_out", until: "2026-12-15T10:00:00.000Z", reason: "Shouting" } });
+      expect(seen.connection).toMatchObject({ channelId: null, problem: { kind: "timedOut", reason: "Shouting" } });
+    });
+
+    it("goes where the person was moved while nothing reached this device", async () => {
+      await removedInSilence({ status: 409, body: { code: "moved", channelId: "booth" } });
+      expect(sent("POST")[2]).toEqual({ method: "POST", path: "/api/servers/s1/channels/booth/voice", body: { deviceId: "phone", voiceE2ee: 1 } });
+      // An ordinary join that were answered the same way goes nowhere: a move is followed once
+      await act(async () => void (await vi.advanceTimersByTimeAsync(120_000)));
+      expect(sent("POST")).toHaveLength(3);
+    });
+
+    it("leaves the call to the person's other device, and takes them out of nothing", async () => {
+      vi.useFakeTimers();
+      await mount();
+      await join();
+      joinAnswer = { status: 409, body: { code: "elsewhere" } };
+      await act(async () => media.last().handlers.onDisconnected("dropped"));
+      await act(async () => void (await vi.advanceTimersByTimeAsync(300_000)));
+      expect(sent("POST")).toHaveLength(2);
+      expect(sent("POST")[1].body).toMatchObject({ again: "dropped" });
+      expect(sent("DELETE")).toEqual([]);
+      expect(seen.connection).toMatchObject({ channelId: null, problem: { kind: "replaced" } });
+    });
+
+    it.each([
+      ["the network is back", () => window.dispatchEvent(new Event("online"))],
+      ["the page is looked at again", () => document.dispatchEvent(new Event("visibilitychange"))],
+    ])("tries at once when %s, and only when it waits for a try", async (_when, happen) => {
+      vi.useFakeTimers();
+      await mount();
+      await join();
+      await act(async () => void happen());
       expect(sent("POST")).toHaveLength(1);
+      await act(async () => media.last().handlers.onDisconnected("dropped"));
+      await act(async () => void happen());
+      expect(sent("POST")).toHaveLength(2);
+      expect(seen.connection.status).toBe("connected");
+      await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)));
+      expect(sent("POST")).toHaveLength(2);
     });
 
     it("goes to the room the person was moved to when the word of it comes after the end, and stays there", async () => {

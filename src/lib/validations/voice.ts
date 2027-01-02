@@ -3,11 +3,13 @@ import { uuidSchema } from "@/lib/e2ee-server/schemas";
 
 /**
  * The body of POST /api/servers/[id]/channels/[channelId]/voice: the device the person joins with, and the version of the
- * call encryption it speaks. A join without it is from a client that cannot encrypt a call.
+ * call encryption it speaks. A join without it is from a client that cannot encrypt a call. `again` is a device that was in this
+ * call and asks to come back by itself: its connection was `dropped`, or the media server `removed` it and nobody said why.
  */
 export const voiceJoinSchema = z.object({
   deviceId: uuidSchema,
   voiceE2ee: z.literal(1),
+  again: z.enum(["dropped", "removed"]).optional(),
 });
 
 /**

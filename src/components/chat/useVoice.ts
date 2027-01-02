@@ -87,6 +87,9 @@ const RETRY_LIMIT = 5;
 /** How long the stream has to say why the media server took the person out, before the call is given up as lost. */
 const REASON_WAIT_MS = 5_000;
 
+/** Why a device asks to be let into the call it was in: its connection dropped, or it was taken out and nobody has said why. */
+type Again = "dropped" | "removed";
+
 const roomPath = (serverId: string, channelId: string) => `/api/servers/${serverId}/channels/${channelId}/voice`;
 
 /**
@@ -124,7 +127,9 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
   const room = useRef<string | null>(null);
   // From a join's start until the server has answered it
   const asking = useRef(false);
-  const retry = useRef<{ timer: ReturnType<typeof setTimeout> | null; tries: number }>({ timer: null, tries: 0 });
+  const retry = useRef<{ timer: ReturnType<typeof setTimeout> | null; tries: number; run: (() => void) | null }>({ timer: null, tries: 0, run: null });
+  // The place the server gave this device last: what it leaves is this one, and not one the person has from another device
+  const place = useRef<{ channelId: string; since: string } | null>(null);
   const latest = useRef({ dispatch, createTransport, serverId, encryption });
   useEffect(() => {
     latest.current = { dispatch, createTransport, serverId, encryption };
@@ -137,7 +142,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
 
   const stopRetry = useCallback(() => {
     if (retry.current.timer) clearTimeout(retry.current.timer);
-    retry.current = { timer: null, tries: 0 };
+    retry.current = { timer: null, tries: 0, run: null };
   }, []);
 
   /** The call is over for this device: it follows no key, holds nothing and hears nobody. */
@@ -171,18 +176,24 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
   }, []);
 
   // join and retryLater call each other (a try after a drop is a join): the ref is how the earlier one reaches the later
-  const joinRef = useRef<(target: string, tries?: number) => Promise<void>>(async () => {});
+  const joinRef = useRef<(target: string, tries?: number, again?: Again) => Promise<void>>(async () => {});
+
+  /** Gives this device's place back. A page that goes away cannot wait for the answer, which keepalive lets it. */
+  const giveBack = useCallback((channel: string, keepalive = false) => {
+    const since = place.current?.channelId === channel ? `?since=${encodeURIComponent(place.current.since)}` : "";
+    void fetch(roomPath(latest.current.serverId, channel) + since, { method: "DELETE", credentials: "include", keepalive }).catch(() => {});
+  }, []);
 
   const tellLeft = useCallback(
     (channel: string) => {
-      void fetch(roomPath(latest.current.serverId, channel), { method: "DELETE", credentials: "include" }).catch(() => {});
+      giveBack(channel);
       latest.current.dispatch({ type: "voice.left", channelId: channel, userId });
     },
-    [userId],
+    [giveBack, userId],
   );
 
   const retryLater = useCallback(
-    (target: string, tries: number) => {
+    (target: string, tries: number, again: Again = "dropped") => {
       if (tries >= RETRY_LIMIT) {
         room.current = null;
         setChannelId(null);
@@ -196,18 +207,17 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
       // A try again after a connection that failed: the wait grows with every try, and a leave cancels it
       const wait = Math.min(RETRY_MIN_MS * 2 ** tries, RETRY_MAX_MS);
       if (retry.current.timer) clearTimeout(retry.current.timer);
-      retry.current = {
-        tries: tries + 1,
-        timer: setTimeout(() => {
-          if (room.current === target) void joinRef.current(target, tries + 1);
-        }, wait),
+      const run = () => {
+        retry.current = { timer: null, tries: tries + 1, run: null };
+        if (room.current === target) void joinRef.current(target, tries + 1, again);
       };
+      retry.current = { tries: tries + 1, timer: setTimeout(run, wait), run };
     },
     [stopRetry, tellLeft],
   );
 
   const join = useCallback(
-    async (target: string, tries = 0) => {
+    async (target: string, tries = 0, again: Again = "dropped") => {
       const make = latest.current.createTransport;
       const mine = ++attempt.current;
       room.current = target;
@@ -230,7 +240,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
         endCall();
         // A try after a drop that fails for a reason of the network is tried again, a few times
         if (tries > 0 && PASSING.has(next.kind)) {
-          retryLater(target, tries);
+          retryLater(target, tries, again);
           return;
         }
         room.current = null;
@@ -269,7 +279,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ deviceId: encryption.self.deviceId, voiceE2ee: 1 }),
+          body: JSON.stringify({ deviceId: encryption.self.deviceId, voiceE2ee: 1, ...(tries > 0 ? { again } : {}) }),
         });
         if (attempt.current !== mine) return;
         if (!res.ok) {
@@ -277,6 +287,13 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
           if (res.status === 503) return fail({ kind: "unavailable" });
           if (res.status === 403 && data.error === "timed_out") return fail({ kind: "timedOut", until: data.until, reason: data.reason });
           if (res.status === 409 && data.code === "device_not_in_group") return fail({ kind: "notInGroup" });
+          // What happened while this device was away: the person is in the call from another one, was moved, or is in none
+          if (res.status === 409 && data.code === "elsewhere") return fail({ kind: "replaced" });
+          if (res.status === 409 && data.code === "ended") return fail({ kind: "lost" });
+          if (tries > 0 && res.status === 409 && data.code === "moved" && typeof data.channelId === "string") {
+            stopRetry();
+            return void joinRef.current(data.channelId);
+          }
           return fail({ kind: "failed", message: typeof data.error === "string" ? data.error : "Failed to join the voice channel" });
         }
         answer = await res.json();
@@ -285,6 +302,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
       }
       if (attempt.current !== mine) return;
       asking.current = false;
+      place.current = { channelId: target, since: answer.participant.joinedAt };
 
       latest.current.dispatch({ type: "voice.joined", participant: answer.participant });
       const next = latest.current.createTransport!({
@@ -326,14 +344,9 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
           } else if (reason === "removed") {
             // The server took the person out of this room: it says why (a move, a kick, a closed room) on the stream
             setStatus("joining");
-            // It was said while the stream was down, and is not said again: the person is in no call, and is told so
+            // It was said while the stream was down, and is not said again: the server is asked, which lets nobody back who was taken out
             setTimeout(() => {
-              if (attempt.current !== mine || room.current !== target) return;
-              room.current = null;
-              setChannelId(null);
-              setStatus("idle");
-              setCanSpeak(false);
-              setProblem({ kind: "lost" });
+              if (attempt.current === mine && room.current === target) void joinRef.current(target, 1, "removed");
             }, REASON_WAIT_MS);
           } else {
             retryLater(target, retry.current.tries);
@@ -388,8 +401,8 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
     void dropTransport();
     if (!target) return;
     latest.current.dispatch({ type: "voice.left", channelId: target, userId });
-    void fetch(roomPath(latest.current.serverId, target), { method: "DELETE", credentials: "include", keepalive: true }).catch(() => {});
-  }, [dropTransport, stopRetry, userId]);
+    giveBack(target, true);
+  }, [dropTransport, giveBack, stopRetry, userId]);
 
   const enableAudio = useCallback(() => {
     void transport.current?.startAudio?.().catch(() => {});
@@ -485,7 +498,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
   useEffect(() => {
     const onPageHide = () => {
       const target = room.current;
-      if (target) void fetch(roomPath(latest.current.serverId, target), { method: "DELETE", credentials: "include", keepalive: true }).catch(() => {});
+      if (target) giveBack(target, true);
     };
     window.addEventListener("pagehide", onPageHide);
     return () => {
@@ -497,7 +510,23 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
       stopRetry();
       void dropTransport();
     };
-  }, [dropTransport, stopRetry]);
+  }, [dropTransport, giveBack, stopRetry]);
+
+  // A phone that comes out of a pocket or finds its network again does not wait out a timer that stood still meanwhile
+  useEffect(() => {
+    const now = () => {
+      const { timer, run } = retry.current;
+      if (!timer || !run || document.visibilityState === "hidden") return;
+      clearTimeout(timer);
+      run();
+    };
+    window.addEventListener("online", now);
+    document.addEventListener("visibilitychange", now);
+    return () => {
+      window.removeEventListener("online", now);
+      document.removeEventListener("visibilitychange", now);
+    };
+  }, []);
 
   return {
     channelId,

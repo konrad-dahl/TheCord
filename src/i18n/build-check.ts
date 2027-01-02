@@ -91,7 +91,7 @@ const en: CodeCheckText = {
       title: "What is checked",
       paragraphs: [
         "Every version of the chat has a list of all its files, with a fingerprint for each one. A fingerprint is a short code that changes if even one byte of the file changes.",
-        "The list is signed with the owner's private key, which is kept at GitHub and not on our server. The signature is also written into a public log run by Sigstore, where later changes show.",
+        "The list is signed with the owner's private key, which is kept at GitHub. The signature is also written into a public log run by Sigstore, where later changes show.",
       ],
     },
     {
@@ -130,7 +130,7 @@ const en: CodeCheckText = {
       paragraphs: [
         "Someone who has full control of our server can switch off the server's own stop. Then only the check at GitHub is left. Our server asks GitHub for it twice an hour, and whoever controls the server can stop asking. After that GitHub starts it by its own schedule, a few times a day with hours in between.",
         "Someone who has full control of the server can also send one person altered code between two checks, or send it only to visitors who are not GitHub's computer. The check asks the way different browsers do, but it cannot copy everything a real person's browser shows, so a server that works hard to hide can stay out of sight.",
-        "The check finds out someone who changes files on our server, but not someone who has also taken over the owner's GitHub account, because the signing key is kept there. A version signed that way would still be in the public log for anyone to see.",
+        "The check trusts every version that is signed with the owner's key. So it does not catch someone who has managed to sign in the owner's place. A version signed that way would still be in the public log for anyone to see.",
         "The check shows that the code you get is the code the owner signed, and that this code is in a public log. It does not show that the code is free of mistakes. The code is open at GitHub so that others can read it.",
         "Your browser trusts our server the first time it opens the chat. The checks here protect the visits after that.",
         "Our server can also tell your browser to delete what the chat saved in it, including the version you were given. The browser does that at once, and the chat cannot stop it. Your next visit then counts as your first, and is not checked against that version. If the chat says that what it saved was cleared, and you did not clear it yourself, do not enter anything.",
@@ -201,7 +201,7 @@ const sv: CodeCheckText = {
       title: "Vad som kontrolleras",
       paragraphs: [
         "Varje version av chatten har en lista över alla sina filer, med ett fingeravtryck för varje fil. Ett fingeravtryck är en kort kod som ändras om så lite som en enda byte i filen ändras.",
-        "Listan är signerad med ägarens privata nyckel, som förvaras hos GitHub och inte på vår server. Signaturen skrivs också in i en öppen logg som Sigstore driver och där ändringar i efterhand syns.",
+        "Listan är signerad med ägarens privata nyckel, som förvaras hos GitHub. Signaturen skrivs också in i en öppen logg som Sigstore driver och där ändringar i efterhand syns.",
       ],
     },
     {
@@ -240,7 +240,7 @@ const sv: CodeCheckText = {
       paragraphs: [
         "Den som har full kontroll över vår server kan stänga av serverns egen stoppfunktion. Då återstår kontrollen hos GitHub. Vår server ber GitHub om den två gånger i timmen, och den som styr servern kan sluta be. Då startar GitHub den enligt sitt eget schema, några gånger om dagen med timmar emellan.",
         "Den som har full kontroll över servern kan också skicka ändrad kod till en enda person mellan två kontroller, eller skicka den bara till besökare som inte är GitHubs dator. Kontrollen frågar på olika webbläsares sätt men kan inte kopiera allt en riktig webbläsare visar, så en server som anstränger sig för att gömma sig kan förbli osynlig.",
-        "Kontrollen avslöjar den som ändrar filer på vår server, men inte den som också har tagit över ägarens konto hos GitHub, eftersom signeringsnyckeln förvaras där. En version som signerats så syns ändå för alla i den öppna loggen.",
+        "Kontrollen litar på varje version som är signerad med ägarens nyckel. Den avslöjar alltså inte den som har lyckats signera i ägarens ställe. En version som signerats så syns ändå för alla i den öppna loggen.",
         "Kontrollen visar att koden du får är den ägaren har signerat och att koden finns i en öppen logg. Den visar inte att koden är fri från fel. Koden är öppen hos GitHub så att andra kan läsa den.",
         "Din webbläsare litar på vår server första gången den öppnar chatten. Kontrollerna här skyddar besöken efter det.",
         "Vår server kan också säga åt webbläsaren att radera det chatten har sparat i den, även versionen du fick. Webbläsaren gör det direkt och chatten kan inte hindra det. Nästa besök räknas då som ditt första och kontrolleras inte mot den versionen. Säger chatten att det sparade har raderats, och du inte har raderat det själv, skriv inte in något.",

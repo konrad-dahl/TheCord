@@ -8,6 +8,8 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Security
 
+- All files together may take 2 GB, and one server's 1 GB (it was 5 GB). Anybody can sign up, and the limits for a person and a server did not keep strangers from filling the disk between them. When the room is full no file is taken from anybody, the page says so, and messages go on.
+- At most 10 mails a day about a person's sign-in go to them, and 100 to everybody together, so nobody can use up the day's mail by signing in over and over. Part of both numbers is kept for changes to the second step and the passkeys. What is not mailed is still in the person's security log.
 - An old device that the server still lists, from before its person started over with a new identity, no longer keeps that person's present devices out of a server or a conversation.
 - Somebody who was let into a server with a broken key package, one whose key is too short, could stop the encryption in the browser of the owner or moderator who let them in, again after every reload, until the approval was taken back. It showed no text to anybody. Such a device is now refused, and everybody else gets in, the same person's other devices included. The fault was in a library under the encryption (RUSTSEC-2026-0331), found when I checked the module's libraries for known holes; [what the check found](docs/decisions/e2ee-library.md#known-holes-in-the-crates).
 - The privacy policy and the page on what the server sees now say that your device tells the server who you mention or reply to in a channel, so that the person can be notified. The page listed both as hidden. The server does not store it.

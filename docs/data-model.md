@@ -943,7 +943,7 @@ An address that asked, on the start page of the closed beta, to hear when TheCor
 
 ## CallerRateCounter
 
-RateCounter for a caller who has no account (the newsletter sign-up): the same fixed window, keyed by `caller:<hash>`, an HMAC-SHA-256 of the caller's network address under CALLER_HASH_KEY, never the address (src/lib/beta.ts callerKey, src/lib/stored-limits.ts takeCallerRate). There is no User to point at, so it has no foreign key; a row whose window ended more than a day ago is removed by the next call.
+RateCounter for a caller who has no account (the newsletter sign-up): the same fixed window, keyed by `caller:<hash>`, an HMAC-SHA-256 of the caller's network address under CALLER_HASH_KEY, never the address (src/lib/beta.ts callerKey, src/lib/stored-limits.ts takeCallerRate). There is no User to point at, so it has no foreign key; a row whose window ended more than a day ago is removed by the next call. The key `everybody` is nobody's: it counts the security mails of all people together (src/lib/mail-allowance.ts).
 
 | Column | Type | Notes |
 | --- | --- | --- |

@@ -8,8 +8,10 @@ import type { ClerkUserState } from "@/lib/clerk-api";
 type Row = Record<string, unknown>;
 const db = vi.hoisted(() => ({ events: [] as Row[], users: new Map<string, Row>(), seq: 0 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
+const counters = await vi.hoisted(async () => (await import("./fake-rate-counters")).createRateCounters());
+
+vi.mock("@/lib/prisma", async () => ({
+  prisma: (await import("./fake-rate-counters")).withRateCounters({
     securityEvent: {
       create: async ({ data }: { data: Row }) => void db.events.push({ id: `e${++db.seq}`, createdAt: new Date(), ...data }),
       findFirst: async ({ where }: { where: Row }) => db.events.find((event) => Object.entries(where).every(([k, v]) => event[k] === v)) ?? null,
@@ -18,12 +20,13 @@ vi.mock("@/lib/prisma", () => ({
       findUnique: async ({ where }: { where: { id: string } }) => db.users.get(where.id) ?? null,
       update: async ({ where, data }: { where: { id: string }; data: Row }) => Object.assign(db.users.get(where.id)!, data),
     },
-  },
+  }, counters),
 }));
 
 import { sealedColumns } from "@/lib/address";
 import { setClerkApi } from "@/lib/clerk-api";
 import { brevoClient, setMailClient, type MailMessage } from "@/lib/mail";
+import { mayMailSecurityAlert, SECURITY_MAIL_RATE, SECURITY_MAILS_IN_ALL, SIGN_IN_MAIL_RATE, SIGN_IN_MAILS_IN_ALL } from "@/lib/mail-allowance";
 import { recordSecurityChanges, resetSessionSync, syncSession } from "@/lib/session-sync";
 import { SECURITY_EVENT_KINDS, recordSecurityEvent } from "@/lib/security-events";
 import { SECURITY_ALERT_KINDS, SETUP_WINDOW_MS, queueSecurityAlert, securityLogAddresses, securityMail, setMailRetryDelay, setSetupWindow, settleMail, type SecurityAlertKind } from "@/lib/security-mail";
@@ -53,6 +56,8 @@ beforeEach(() => {
   db.seq = 0;
   db.users.set("u1", { id: "u1", clerkId: "user_1", email: "a@example.test", ...sealedColumns("u1", "a@example.test"), name: "A", orphanedAt: null, securityState: null });
   resetSessionSync();
+  counters.rows.length = 0;
+  counters.callerRows.length = 0;
   sent = [];
   failures = 0;
   setMailRetryDelay(0);
@@ -292,6 +297,63 @@ describe("a send that fails", () => {
     release();
     await settleMail();
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe("how many mails go out in a day", () => {
+  const DAY = 24 * 60 * 60_000;
+  const t0 = Date.UTC(2027, 0, 2, 12);
+
+  it("leaves most of the mail service's 300 a day to everything else that is sent through it", () => {
+    expect(SECURITY_MAIL_RATE).toEqual({ max: 10, windowMs: DAY });
+    expect(SECURITY_MAILS_IN_ALL).toEqual({ max: 100, windowMs: DAY });
+  });
+
+  it("stops at one person's number: the mail is held back and said so in the server's log, and the event is in theirs", async () => {
+    for (let i = 0; i < SIGN_IN_MAIL_RATE.max + 3; i++) await recordSecurityEvent("u1", "SIGN_IN_NEW_BROWSER", origin);
+    await settleMail();
+    expect(sent).toHaveLength(SIGN_IN_MAIL_RATE.max);
+    expect(db.events).toHaveLength(SIGN_IN_MAIL_RATE.max + 3);
+    expect(console.error).toHaveBeenCalledTimes(3);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("for one person is reached"), "SIGN_IN_NEW_BROWSER");
+  });
+
+  const changed = ["PASSKEY_ADDED"] as const;
+  const signIn = ["SIGN_IN_NEW_BROWSER"] as const;
+  /** Calls until `max` mails have gone, each person using up their own number first. */
+  const fill = async (kinds: readonly SecurityAlertKind[], each: number, max: number) => {
+    for (let n = 0; n < max; n++) expect(await mayMailSecurityAlert(`p${Math.floor(n / each)}`, kinds, t0)).toBe("yes");
+  };
+
+  it("gives the person their mails back a day after the first", async () => {
+    for (let i = 0; i < SECURITY_MAIL_RATE.max; i++) expect(await mayMailSecurityAlert("u1", changed, t0 + i)).toBe("yes");
+    expect(await mayMailSecurityAlert("u1", changed, t0 + DAY - 1)).toBe("person");
+    expect(await mayMailSecurityAlert("u1", changed, t0 + DAY)).toBe("yes");
+  });
+
+  it("stops at everybody's number, for a person who has had none", async () => {
+    await fill(changed, SECURITY_MAIL_RATE.max, SECURITY_MAILS_IN_ALL.max);
+    expect(await mayMailSecurityAlert("u1", changed, t0 + 1)).toBe("all");
+    expect(await mayMailSecurityAlert("u1", changed, t0 + DAY + 1)).toBe("yes");
+  });
+
+  it("keeps everybody's number when the accounts that used it up are deleted", async () => {
+    await fill(changed, SECURITY_MAIL_RATE.max, SECURITY_MAILS_IN_ALL.max);
+    counters.rows.length = 0; // the people's own rows go with their accounts
+    expect(await mayMailSecurityAlert("u1", changed, t0 + 1)).toBe("all");
+  });
+
+  it("still tells of a changed second step after sign-ins have used up what they may", async () => {
+    await fill(signIn, SIGN_IN_MAIL_RATE.max, SIGN_IN_MAILS_IN_ALL.max);
+    expect(await mayMailSecurityAlert("p0", signIn, t0 + 1)).toBe("person");
+    expect(await mayMailSecurityAlert("u1", signIn, t0 + 1)).toBe("all");
+    expect(await mayMailSecurityAlert("p0", changed, t0 + 1)).toBe("yes");
+    expect(await mayMailSecurityAlert("u1", changed, t0 + 1)).toBe("yes");
+  });
+
+  it("does not let one person's refused tries count as everybody's", async () => {
+    for (let i = 0; i < SECURITY_MAILS_IN_ALL.max * 2; i++) await mayMailSecurityAlert("p0", changed, t0);
+    expect(await mayMailSecurityAlert("u1", changed, t0 + 1)).toBe("yes");
   });
 });
 

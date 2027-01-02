@@ -2661,6 +2661,7 @@ const svErrors: Record<string, string> = {
   "TheCord is out of storage right now, so nothing new can be saved. Try again later": "TheCord har slut på lagringsutrymme just nu, så inget nytt kan sparas. Försök igen senare",
   "You have saved as much as one person can in a day. Try again later": "Du har sparat så mycket som en person kan på ett dygn. Försök igen senare",
   "Uploads are paused because the server is almost out of disk space. Try again later": "Uppladdningar är pausade eftersom servern nästan har slut på diskutrymme. Försök igen senare",
+  "There is no room for more files in TheCord right now. Messages still work. Try again later": "Det finns inte plats för fler filer i TheCord just nu. Meddelanden fungerar som vanligt. Försök igen senare",
   "Too many files are waiting to be sent": "För många filer väntar på att skickas",
   "A message holds at most 5 files": "Ett meddelande kan ha högst 5 filer",
   "Attachment not found": "Bilagan hittades inte",

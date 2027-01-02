@@ -1,6 +1,7 @@
 import type { SecurityEventKind } from "@prisma/client";
 import { mailClient, type MailMessage } from "./mail";
 import { emailOf } from "./address";
+import { mayMailSecurityAlert } from "./mail-allowance";
 import { prisma } from "./prisma";
 import { SITE } from "@/site/routes";
 
@@ -18,7 +19,8 @@ import { SITE } from "@/site/routes";
  * codes are made) is still one mail, and so is a first set-up: the mails of a person's set-up that fall inside one window
  * (SETUP_WINDOW_MS) are collected and sent as one that says everything that was added. Every line stays in the log. A send is
  * never waited for by the action that caused it, a failed one is logged and tried once more, and a second failure is logged and
- * dropped: the log has the event either way.
+ * dropped: the log has the event either way. So it has when the mail is held back because the day's number of mails is reached, the
+ * person's or everybody's (lib/mail-allowance.ts).
  */
 export const SECURITY_ALERT_KINDS = [
   "SIGN_IN_NEW_BROWSER",
@@ -261,6 +263,11 @@ async function deliver(userId: string, change: SecurityChange): Promise<void> {
     message = securityMail(change, emailOf(user));
   } catch (error) {
     console.error("security mail not prepared:", change.kinds.join(","), error);
+    return;
+  }
+  const allowed = await mayMailSecurityAlert(userId, change.kinds);
+  if (allowed !== "yes") {
+    console.error(`security mail held back, the day's number for ${allowed === "all" ? "everybody" : "one person"} is reached:`, change.kinds.join(","));
     return;
   }
   for (let attempt = 1; attempt <= 2; attempt++) {

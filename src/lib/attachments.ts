@@ -14,10 +14,16 @@ export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const MAX_BYTES_PER_USER = 250 * 1024 * 1024;
 /**
  * The bytes one server may have stored in its channels, whoever uploaded them. For the design scale of 100 members that
- * is 50 MB each on average, which is 5 GB; docs/engineering.md says why. Files in conversations belong to no server and count
- * only against their uploader.
+ * is 10 MB each on average, which is 1 GB; docs/engineering.md says why. Files in conversations belong to no server and count
+ * only against their uploader and the total below.
  */
-export const MAX_BYTES_PER_SERVER = 5 * 1024 * 1024 * 1024;
+export const MAX_BYTES_PER_SERVER = 1024 * 1024 * 1024;
+/**
+ * The bytes all files may take together, everybody's, in servers and conversations: 2 GB. Anybody can sign up, so the budgets above do
+ * not bound what is stored in all; this does, and leaves the rest of the disk to the database and the other sites. At it every upload is
+ * answered 507, and messages go on.
+ */
+export const MAX_BYTES_IN_ALL = 2 * 1024 * 1024 * 1024;
 /**
  * Uploads, messages, blobs and commits that add devices are refused (507) while the disk under the uploads folder has less than this many
  * bytes free, 5 GiB. The database and other sites are on the same disk, and a full disk would take them all with it. Reading, and taking

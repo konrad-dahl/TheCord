@@ -35,10 +35,10 @@ import { POST as UPLOAD_TO_CHANNEL } from "@/app/api/servers/[id]/channels/[chan
 import { POST as UPLOAD_TO_CONVERSATION } from "@/app/api/conversations/[id]/attachments/route";
 import { DELETE as TAKE_BACK } from "@/app/api/attachments/[id]/route";
 import { GET as LIST_CHANNELS } from "@/app/api/servers/[id]/channels/route";
-import { MAX_BYTES_PER_SERVER, MAX_BYTES_PER_USER, MIN_FREE_DISK_BYTES } from "@/lib/attachments";
+import { MAX_BYTES_IN_ALL, MAX_BYTES_PER_SERVER, MAX_BYTES_PER_USER, MIN_FREE_DISK_BYTES } from "@/lib/attachments";
 import { encryptedFileSize, MAX_ENCRYPTED_FILE_BYTES } from "@/lib/e2ee-server/files";
 import { resetLimits } from "@/lib/limits";
-import { DISK_ALMOST_FULL, SERVER_BUDGET_REACHED, storageUsed, USER_BUDGET_REACHED } from "@/lib/storage-budget";
+import { DISK_ALMOST_FULL, FILES_FULL, SERVER_BUDGET_REACHED, storageUsed, USER_BUDGET_REACHED } from "@/lib/storage-budget";
 
 const ctx = (p: Record<string, string>) => ({ params: Promise.resolve(p) });
 /** Bytes of exactly the smallest bucket, as an encrypted file is. */
@@ -116,7 +116,7 @@ describe("the budget of one person", () => {
     expect((await toChannel()).status).toBe(201);
     book({ size: MAX_BYTES_PER_USER, uploaderId: "bob" });
     expect((await toConversation()).status).toBe(201);
-    expect(await storageUsed("alice", null)).toEqual({ user: MAX_BYTES_PER_USER, server: null });
+    expect(await storageUsed("alice", null)).toEqual({ user: MAX_BYTES_PER_USER, server: null, all: 2 * MAX_BYTES_PER_USER });
   });
 
   it("refuses a file that declares more than is left, before it reads a byte", async () => {
@@ -203,6 +203,85 @@ describe("the budget of one server", () => {
   });
 });
 
+describe("the room for everybody's files together", () => {
+  /** Strangers who each stay inside their own budget, in conversations of their own, until `bytes` are taken. */
+  const strangers = (bytes: number) => {
+    for (let i = 0, left = bytes; left > 0; i++, left -= MAX_BYTES_PER_USER) {
+      book({ size: Math.min(left, MAX_BYTES_PER_USER), uploaderId: `stranger${i}`, channelId: null, conversationId: `other${i}` });
+    }
+  };
+
+  it("is far under what the disk holds, and one server cannot take all of it", () => {
+    expect(MAX_BYTES_IN_ALL).toBeLessThanOrEqual(2 * 1024 ** 3);
+    expect(MAX_BYTES_IN_ALL).toBeGreaterThan(MAX_BYTES_PER_SERVER);
+  });
+
+  it("answers 507 in a server and in a conversation once it is full, though nobody is over a budget of their own, and stores nothing", async () => {
+    strangers(MAX_BYTES_IN_ALL);
+    const before = db.attachments.length;
+    for (const res of [await toChannel(), await toConversation()]) {
+      expect(res.status).toBe(507);
+      expect((await res.json()).error).toBe(FILES_FULL);
+    }
+    expect(await readdir(dir)).toEqual([]);
+    expect(db.attachments).toHaveLength(before);
+  });
+
+  it("stops a body that declares nothing at what is left for everybody", async () => {
+    strangers(MAX_BYTES_IN_ALL - 5000);
+    let pulled = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        controller.enqueue(new Uint8Array(1024));
+      },
+    });
+    const res = await toChannel(endless);
+    expect(res.status).toBe(507);
+    expect((await res.json()).error).toBe(FILES_FULL);
+    expect(pulled).toBeLessThan(20);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("lets only one of two people's uploads at once into the last bytes", async () => {
+    strangers(MAX_BYTES_IN_ALL - FILE.length);
+    const first = toChannel();
+    session.userId = "bob";
+    const answers = await Promise.all([first, toConversation()]);
+    expect(answers.map((r) => r.status).sort()).toEqual([201, 507]);
+    expect(await readdir(dir)).toHaveLength(1);
+  });
+
+  it("holds the room of an upload that is still on its way, and gives it back when that one is broken off", async () => {
+    strangers(MAX_BYTES_IN_ALL - MAX_ENCRYPTED_FILE_BYTES);
+    let breakOff = () => {};
+    let begun = () => {};
+    const reading = new Promise<void>((resolve) => (begun = resolve));
+    const slow = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          begun();
+          return new Promise<void>((resolve) => {
+            breakOff = () => {
+              controller.error(new Error("gone"));
+              resolve();
+            };
+          });
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const first = toChannel(slow, { "content-length": String(MAX_ENCRYPTED_FILE_BYTES) }).then((r) => r.status, () => "failed");
+    await reading;
+    session.userId = "bob";
+    expect((await toConversation()).status).toBe(507);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    breakOff();
+    expect(await first).not.toBe(201);
+    expect((await toConversation()).status).toBe(201);
+  });
+});
+
 describe("giving the bytes back", () => {
   it("returns the bytes of a deleted upload to both budgets", async () => {
     const full = book({ size: MAX_BYTES_PER_USER });
@@ -210,7 +289,7 @@ describe("giving the bytes back", () => {
 
     const taken = await TAKE_BACK(new NextRequest(`http://localhost/api/attachments/${full}`, { method: "DELETE" }), ctx({ id: full }));
     expect(taken.status).toBe(200);
-    expect(await storageUsed("alice", "s1")).toEqual({ user: 0, server: 0 });
+    expect(await storageUsed("alice", "s1")).toEqual({ user: 0, server: 0, all: 0 });
     expect((await toChannel()).status).toBe(201);
   });
 

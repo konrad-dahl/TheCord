@@ -8,11 +8,13 @@ import { rateRefusal, UPLOAD_RATE } from "@/lib/limits";
 import {
   budgetRefusal,
   DISK_ALMOST_FULL,
+  holdRoom,
+  refusalStatus,
   remaining,
-  SERVER_BUDGET_REACHED,
   storageUsed,
-  USER_BUDGET_REACHED,
+  type Usage,
   withBudgetLock,
+  withUploadsOnTheWay,
 } from "@/lib/storage-budget";
 import { isBucketSize, MAX_ENCRYPTED_FILE_BYTES } from "@/lib/e2ee-server/files";
 import { EmptyUploadError, freeUploadBytes, removeStoredFiles, storeUpload, UploadTooLargeError } from "@/lib/uploads";
@@ -37,10 +39,11 @@ export const TOO_LARGE = "The file is larger than 25 MB";
  * than it declared, or declared nothing (chunked), is counted as it is written to disk and stops at the limit (see storeUpload).
  *
  * Two more things can refuse a file, and both come after the sweep, which gives back what it can. A person who holds
- * MAX_BYTES_PER_USER bytes of files, or a server that holds MAX_BYTES_PER_SERVER, is answered 413 with a JSON error
- * (see src/lib/storage-budget.ts): the check is made before the body is read, with the declared length, then the read is
+ * MAX_BYTES_PER_USER bytes of files, or a server that holds MAX_BYTES_PER_SERVER, is answered 413 with a JSON error, and everybody
+ * is answered 507 while all files together hold MAX_BYTES_IN_ALL (see src/lib/storage-budget.ts): the check is made before the body is read, with the declared length, then the read is
  * stopped at what is left of the budget, and once more under a lock just before the row is written, so two uploads at
- * once cannot both fit into the last bytes. And while the disk of the uploads folder has less than MIN_FREE_DISK_BYTES
+ * once cannot both fit into the last bytes. An upload holds its room in the person's and everybody's total while it is read, so many
+ * begun at once cannot write more to the disk than there is room for. And while the disk of the uploads folder has less than MIN_FREE_DISK_BYTES
  * free, the answer is 507 and nothing is read; only uploading is refused.
  *
  * The file is the person's own until they say that the message naming it was stored (POST /api/attachments/[id]/sent): until
@@ -71,11 +74,23 @@ export async function receiveUpload(req: NextRequest, uploaderId: string, place:
   }
 
   const serverId = place.channelId ? await serverOfChannel(place.channelId) : null;
-  const used = await storageUsed(uploaderId, serverId);
+  const used = withUploadsOnTheWay(await storageUsed(uploaderId, serverId), uploaderId);
+  const sized = Number.isFinite(declared) && declared > 0;
+  const refused = budgetRefusal(used, sized ? declared : 1);
+  if (refused) return NextResponse.json({ error: refused }, { status: refusalStatus(refused) });
+  // Held from here, with nothing awaited since the totals were read, until the file is in the books or gone
   const left = remaining(used);
-  const refused = budgetRefusal(used, Number.isFinite(declared) && declared > 0 ? declared : 1);
-  if (refused) return NextResponse.json({ error: refused }, { status: 413 });
+  const giveBack = holdRoom(uploaderId, sized ? declared : Math.min(MAX_ENCRYPTED_FILE_BYTES, left.user, left.server, left.all));
+  try {
+    return await takeIn(req.body, uploaderId, place, serverId, used);
+  } finally {
+    giveBack();
+  }
+}
 
+/** Reads the body of an upload whose room is held, and writes its row. `used` is what was in use when it began. */
+async function takeIn(body: ReadableStream<Uint8Array>, uploaderId: string, place: UploadPlace, serverId: string | null, used: Usage): Promise<NextResponse> {
+  const left = remaining(used);
   const free = await freeUploadBytes();
   if (free !== null && free < MIN_FREE_DISK_BYTES) {
     return NextResponse.json({ error: DISK_ALMOST_FULL }, { status: 507 });
@@ -85,16 +100,14 @@ export async function receiveUpload(req: NextRequest, uploaderId: string, place:
 
   let stored: { size: number };
   try {
-    // The read stops at the file limit, or sooner at what is left of the person's budget or the server's
-    stored = await storeUpload(req.body, id, Math.min(MAX_ENCRYPTED_FILE_BYTES, left.user, left.server));
+    // The read stops at the file limit, or sooner at what is left of the person's budget, the server's or everybody's
+    stored = await storeUpload(body, id, Math.min(MAX_ENCRYPTED_FILE_BYTES, left.user, left.server, left.all));
   } catch (error) {
     if (error instanceof UploadTooLargeError) {
       // Over the file limit, or over what the budgets leave, whichever was the smaller when the read began
-      const budgetLeft = Math.min(left.user, left.server);
-      if (budgetLeft < MAX_ENCRYPTED_FILE_BYTES) {
-        return NextResponse.json({ error: left.user <= left.server ? USER_BUDGET_REACHED : SERVER_BUDGET_REACHED }, { status: 413 });
-      }
-      return NextResponse.json({ error: TOO_LARGE }, { status: 413 });
+      const budgetLeft = Math.min(left.user, left.server, left.all);
+      const over = budgetLeft < MAX_ENCRYPTED_FILE_BYTES ? budgetRefusal(used, budgetLeft + 1) : null;
+      return NextResponse.json({ error: over ?? TOO_LARGE }, { status: over ? refusalStatus(over) : 413 });
     }
     if (error instanceof EmptyUploadError) return NextResponse.json({ error: "The file is empty" }, { status: 400 });
     throw error;
@@ -110,7 +123,7 @@ export async function receiveUpload(req: NextRequest, uploaderId: string, place:
       const over = budgetRefusal(await storageUsed(uploaderId, serverId), stored.size);
       if (over) {
         await removeStoredFiles([id]);
-        return NextResponse.json({ error: over }, { status: 413 });
+        return NextResponse.json({ error: over }, { status: refusalStatus(over) });
       }
       const row = await prisma.attachment.create({
         data: {

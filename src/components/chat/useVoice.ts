@@ -173,6 +173,14 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
   // join and retryLater call each other (a try after a drop is a join): the ref is how the earlier one reaches the later
   const joinRef = useRef<(target: string, tries?: number) => Promise<void>>(async () => {});
 
+  const tellLeft = useCallback(
+    (channel: string) => {
+      void fetch(roomPath(latest.current.serverId, channel), { method: "DELETE", credentials: "include" }).catch(() => {});
+      latest.current.dispatch({ type: "voice.left", channelId: channel, userId });
+    },
+    [userId],
+  );
+
   const retryLater = useCallback(
     (target: string, tries: number) => {
       if (tries >= RETRY_LIMIT) {
@@ -181,6 +189,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
         setStatus("idle");
         setProblem({ kind: "lost" });
         stopRetry();
+        tellLeft(target);
         return;
       }
       setStatus("reconnecting");
@@ -194,7 +203,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
         }, wait),
       };
     },
-    [stopRetry],
+    [stopRetry, tellLeft],
   );
 
   const join = useCallback(
@@ -215,11 +224,6 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
 
       setStatus(tries > 0 ? "reconnecting" : "joining");
       await dropTransport();
-
-      const tellLeft = (channel: string) => {
-        void fetch(roomPath(latest.current.serverId, channel), { method: "DELETE", credentials: "include" }).catch(() => {});
-        latest.current.dispatch({ type: "voice.left", channelId: channel, userId });
-      };
 
       const fail = (next: VoiceProblem) => {
         if (attempt.current !== mine) return;
@@ -348,9 +352,11 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
         if (attempt.current !== mine) return;
         transport.current = null;
         await next.disconnect().catch(() => {});
-        tellLeft(target);
         const why = (error as Error)?.name;
-        return fail({ kind: why === "EncryptionUnsupportedError" ? "cannotEncrypt" : why === "UnprotectedCallError" ? "unprotected" : "connect" });
+        const kind = why === "EncryptionUnsupportedError" ? "cannotEncrypt" : why === "UnprotectedCallError" ? "unprotected" : "connect";
+        // A person who is tried again for keeps their place: the word that they left would come back on the stream and end the tries
+        if (tries === 0 || !PASSING.has(kind)) tellLeft(target);
+        return fail({ kind });
       }
       if (attempt.current !== mine) {
         await next.disconnect().catch(() => {});
@@ -362,7 +368,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
       setEncrypted(true);
       setStatus("connected");
     },
-    [dropTransport, endCall, retryLater, stopRetry, userId],
+    [dropTransport, endCall, retryLater, stopRetry, tellLeft],
   );
 
   useEffect(() => {

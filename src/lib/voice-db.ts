@@ -78,7 +78,7 @@ export async function dropVoice(serverId: string, userIds: string[]): Promise<vo
 }
 
 /**
- * Take one person off the list of the room their connection to has ended. Only the exact row that was judged goes, by room and
+ * Takes one person off the list of a call once their connection to it has ended. Only the exact row that was judged goes, by room and
  * joinedAt too: a join or a move that landed meanwhile wrote a new one, which stays. `ended` is the connection that is over, when it
  * is known: the media server may still have it for a moment.
  */

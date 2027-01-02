@@ -12522,11 +12522,16 @@ a.attachment-file {
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
 }
 
-// On a phone the whole card and the messages under it share the screen: the code stands beside its button, and is still large enough to scan
+// On a phone the whole card and the messages under it share the screen: the code stands beside its buttons, as large as a camera needs for that many squares
 @media (max-width: 768px) {
+  // The card never covers the message box. On a short phone the whole code is in view, and the messages wait until the card is closed
+  .direct-sealed-top-room {
+    max-height: calc(100% - 8rem);
+  }
+
   .e2ee-safety {
     display: grid;
-    grid-template-columns: 7.5rem minmax(0, 1fr);
+    grid-template-columns: 12rem minmax(0, 1fr);
     align-items: center;
     gap: 10px 14px;
     padding: 14px;
@@ -12541,6 +12546,12 @@ a.attachment-file {
 
       + * {
         grid-column: 2;
+        align-self: start;
+      }
+
+      + .factor-actions > .btn {
+        height: auto;
+        white-space: normal;
       }
     }
 

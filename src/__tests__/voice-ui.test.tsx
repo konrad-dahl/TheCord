@@ -653,6 +653,11 @@ describe("voice in the browser", () => {
       await mount({ factory: failing });
       await join();
       await act(async () => media.last().handlers.onDisconnected("dropped"));
+      // The place is kept while it is tried again: word of a leave would come back on the stream and end the tries
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2_100)));
+      expect(sent("POST")).toHaveLength(2);
+      expect(sent("DELETE")).toHaveLength(0);
+      expect(seen.connection).toMatchObject({ channelId: "lounge", status: "reconnecting" });
       // Each try waits for the one before it to fail, so the clock moves in steps that let the answers arrive
       for (let step = 0; step < 12; step++) await act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
 
@@ -660,6 +665,7 @@ describe("voice in the browser", () => {
       expect(seen.connection.channelId).toBeNull();
       expect(sent("POST").length).toBeGreaterThan(2);
       expect(sent("POST").length).toBeLessThanOrEqual(7);
+      expect(sent("DELETE")).toHaveLength(1);
     });
 
     it("does not try again once the person has left", async () => {

@@ -488,6 +488,10 @@ model VoiceParticipant {
   muted    Boolean @default(false)
   deafened Boolean @default(false)
 
+  // The join this place belongs to: a random id the browser makes when the person presses join. It stays through a lost
+  // connection and a moderator's move, and another join, from another device or window, writes its own
+  seat String?
+
   joinedAt DateTime @default(now())
 
   @@index([channelId])

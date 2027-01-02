@@ -87,8 +87,8 @@ const RETRY_LIMIT = 5;
 /** How long the stream has to say why the media server took the person out, before the call is given up as lost. */
 const REASON_WAIT_MS = 5_000;
 
-/** Why a device asks to be let into the call it was in: its connection dropped, or it was taken out and nobody has said why. */
-type Again = "dropped" | "removed";
+/** Why a join comes back by itself: its connection dropped, it was taken out and nobody has said why, or a moderator moved the person. */
+type Again = "dropped" | "removed" | "moved";
 
 const roomPath = (serverId: string, channelId: string) => `/api/servers/${serverId}/channels/${channelId}/voice`;
 
@@ -127,9 +127,13 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
   const room = useRef<string | null>(null);
   // From a join's start until the server has answered it
   const asking = useRef(false);
-  const retry = useRef<{ timer: ReturnType<typeof setTimeout> | null; tries: number; run: (() => void) | null }>({ timer: null, tries: 0, run: null });
-  // The place the server gave this device last: what it leaves is this one, and not one the person has from another device
-  const place = useRef<{ channelId: string; since: string } | null>(null);
+  const retry = useRef<{ timer: ReturnType<typeof setTimeout> | null; tries: number; run: ((hurried?: boolean) => void) | null }>({ timer: null, tries: 0, run: null });
+  // The join this is, from the press of the button through drops and moves: the person's place is this one's only while the server has
+  // it under this id. `since` is when the server gave it, and the choices are the person's, for a place that has to be made again
+  const seat = useRef<{ id: string; since?: string; muted: boolean; deafened: boolean }>({ id: "", muted: false, deafened: false });
+  useEffect(() => {
+    if (self) Object.assign(seat.current, { muted: self.muted, deafened: self.deafened });
+  }, [self]);
   const latest = useRef({ dispatch, createTransport, serverId, encryption });
   useEffect(() => {
     latest.current = { dispatch, createTransport, serverId, encryption };
@@ -180,8 +184,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
 
   /** Gives this device's place back. A page that goes away cannot wait for the answer, which keepalive lets it. */
   const giveBack = useCallback((channel: string, keepalive = false) => {
-    const since = place.current?.channelId === channel ? `?since=${encodeURIComponent(place.current.since)}` : "";
-    void fetch(roomPath(latest.current.serverId, channel) + since, { method: "DELETE", credentials: "include", keepalive }).catch(() => {});
+    void fetch(`${roomPath(latest.current.serverId, channel)}?seat=${seat.current.id}`, { method: "DELETE", credentials: "include", keepalive }).catch(() => {});
   }, []);
 
   const tellLeft = useCallback(
@@ -207,9 +210,11 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
       // A try again after a connection that failed: the wait grows with every try, and a leave cancels it
       const wait = Math.min(RETRY_MIN_MS * 2 ** tries, RETRY_MAX_MS);
       if (retry.current.timer) clearTimeout(retry.current.timer);
-      const run = () => {
-        retry.current = { timer: null, tries: tries + 1, run: null };
-        if (room.current === target) void joinRef.current(target, tries + 1, again);
+      // A try that is made early, because the person is back, is not one of the few
+      const run = (hurried = false) => {
+        const next = hurried ? Math.max(tries, 1) : tries + 1;
+        retry.current = { timer: null, tries: next, run: null };
+        if (room.current === target) void joinRef.current(target, next, again);
       };
       retry.current = { tries: tries + 1, timer: setTimeout(run, wait), run };
     },
@@ -222,6 +227,8 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
       const mine = ++attempt.current;
       room.current = target;
       asking.current = true;
+      // Not asked for by the server or a timer: the person pressed join, and this is a new one
+      if (tries === 0) seat.current = { id: crypto.randomUUID(), muted: false, deafened: false };
       setChannelId(target);
       setProblem(null);
       if (!make) {
@@ -232,7 +239,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
         return;
       }
 
-      setStatus(tries > 0 ? "reconnecting" : "joining");
+      setStatus(tries > 0 && again === "dropped" ? "reconnecting" : "joining");
       await dropTransport();
 
       const fail = (next: VoiceProblem) => {
@@ -279,7 +286,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ deviceId: encryption.self.deviceId, voiceE2ee: 1, ...(tries > 0 ? { again } : {}) }),
+          body: JSON.stringify({ deviceId: encryption.self.deviceId, voiceE2ee: 1, seat: seat.current.id, ...(tries > 0 ? { again: { why: again, since: seat.current.since, muted: seat.current.muted, deafened: seat.current.deafened } } : {}) }),
         });
         if (attempt.current !== mine) return;
         if (!res.ok) {
@@ -291,8 +298,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
           if (res.status === 409 && data.code === "elsewhere") return fail({ kind: "replaced" });
           if (res.status === 409 && data.code === "ended") return fail({ kind: "lost" });
           if (tries > 0 && res.status === 409 && data.code === "moved" && typeof data.channelId === "string") {
-            stopRetry();
-            return void joinRef.current(data.channelId);
+            return tries < RETRY_LIMIT ? void joinRef.current(data.channelId, tries + 1, "moved") : fail({ kind: "lost" });
           }
           return fail({ kind: "failed", message: typeof data.error === "string" ? data.error : "Failed to join the voice channel" });
         }
@@ -302,7 +308,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
       }
       if (attempt.current !== mine) return;
       asking.current = false;
-      place.current = { channelId: target, since: answer.participant.joinedAt };
+      seat.current.since = answer.participant.joinedAt;
 
       latest.current.dispatch({ type: "voice.joined", participant: answer.participant });
       const next = latest.current.createTransport!({
@@ -448,7 +454,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
       const target = room.current;
       if (!target) return;
       if (event.type === "voice.moved" && event.userId === userId) {
-        void joinRef.current(event.channelId);
+        void joinRef.current(event.channelId, 1, "moved");
       } else if (event.type === "voice.left" && event.userId === userId && event.channelId === target) {
         // Told while a join is being asked for, it is the end of the person's last connection (a crash, a lost network), which the media
         // server notices late. Somebody taken out in that moment has no place in the room, and the media server removes them.
@@ -518,7 +524,7 @@ export function useVoice({ serverId, userId, self, createTransport, dispatch, en
       const { timer, run } = retry.current;
       if (!timer || !run || document.visibilityState === "hidden") return;
       clearTimeout(timer);
-      run();
+      run(true);
     };
     window.addEventListener("online", now);
     document.addEventListener("visibilitychange", now);

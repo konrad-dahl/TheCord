@@ -48,6 +48,22 @@ export async function listVoice(serverId: string): Promise<RealtimeVoiceParticip
   });
 }
 
+/** When each person last left a call themselves. It is this process's memory alone, for as long as a device may still be trying to come back. */
+const leaves = ((globalThis as unknown as { thecordVoiceLeaves?: Map<string, number> }).thecordVoiceLeaves ??= new Map());
+const LEAVES_KEPT_MS = 60 * 60 * 1000;
+
+export function noteLeave(userId: string): void {
+  const now = Date.now();
+  for (const [who, at] of leaves) if (now - at > LEAVES_KEPT_MS) leaves.delete(who);
+  leaves.set(userId, now);
+}
+
+/** Whether the person has left a call since they were given this place: then none of their devices goes back in by itself. */
+export function hasLeftSince(userId: string, since: string | undefined): boolean {
+  const at = leaves.get(userId);
+  return at !== undefined && (!since || at >= Date.parse(since));
+}
+
 function logged(what: string) {
   return (error: unknown) => console.error(`${what}:`, error);
 }

@@ -310,56 +310,72 @@ describe("joining a voice channel", () => {
   });
 });
 
-describe("a device that comes back by itself", () => {
-  const back = (again: string, channelId = "lounge") => joinWith({ deviceId: DEVICE, voiceE2ee: 1, again }, channelId);
-  const connectedWith = (deviceId: string) =>
-    vi.stubGlobal("fetch", vi.fn(async (input: string) => (String(input).endsWith("GetParticipant") ? Response.json({ sid: "PA_1", identity: "bob", metadata: deviceId }) : new Response("{}"))));
-  const old = () => void (db.voice[0].joinedAt = new Date(Date.now() - 60_000));
+describe("a join that comes back by itself", () => {
+  const LAPTOP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const PHONE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const press = (seat: string, channelId = "lounge") => joinWith({ deviceId: DEVICE, voiceE2ee: 1, seat }, channelId);
+  const back = (seat: string, why: string, channelId = "lounge", more: object = {}) =>
+    joinWith({ deviceId: DEVICE, voiceE2ee: 1, seat, again: { why, since: new Date(Date.now() - 1_000).toISOString(), muted: false, deafened: false, ...more } }, channelId);
+  const give = (seat: string, channelId = "lounge") => LEAVE(new NextRequest(`${url}?seat=${seat}`, json("DELETE")), ctx({ id: "s1", channelId }));
+  const refused = async (answer: Promise<Response>) => {
+    const res = await answer;
+    return res.status === 409 ? ((await res.json()) as { code: string; channelId?: string }) : { code: `let in (${res.status})` };
+  };
+  // The server remembers who left: each test is its own day, and its clock goes on
+  let day = Date.parse("2027-02-01T00:00:00Z");
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: (day += 24 * 60 * 60 * 1000) }));
 
-  it("is let back into the place it had, also when the media server still holds its old connection or does not answer", async () => {
-    await join("lounge");
-    connectedWith(DEVICE);
-    expect((await back("dropped")).status).toBe(200);
-    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("down"))));
-    expect((await back("dropped")).status).toBe(200);
-  });
-
-  it("does not take the call from the person's other device, in that room or another", async () => {
-    await join("lounge");
-    connectedWith(deviceOf("carla"));
-    for (const room of ["lounge", "booth"]) {
-      const res = await back("dropped", room);
-      expect(res.status).toBe(409);
-      expect((await res.json()).code).toBe("elsewhere");
-    }
-    expect(db.voice[0].channelId).toBe("lounge");
-  });
-
-  it("is told where the person was moved, and waits while that could still be another device on its way in", async () => {
-    await join("booth");
-    expect(await (await back("dropped")).json()).toMatchObject({ code: "settling" });
-    old();
-    expect(await (await back("dropped")).json()).toMatchObject({ code: "moved", channelId: "booth" });
-    expect(db.voice[0].channelId).toBe("booth");
-  });
-
-  it("is not let back in when it was taken out, and is when its connection only dropped", async () => {
-    const res = await back("removed");
-    expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe("ended");
-    expect(db.voice).toHaveLength(0);
-    expect((await back("dropped")).status).toBe(200);
-  });
-
-  it("gives up only its own place, and not the one the person has taken since", async () => {
-    const give = (since: string) => LEAVE(new NextRequest(`${url}?since=${encodeURIComponent(since)}`, json("DELETE")), ctx({ id: "s1", channelId: "lounge" }));
-    await join("lounge");
-    const mine = db.voice[0].joinedAt.toISOString();
-    db.voice[0].joinedAt = new Date(Date.now() + 5_000);
-    const theirs = db.voice[0].joinedAt.toISOString();
-    expect((await give(mine)).status).toBe(200);
+  it("is let back into the place that is still its own", async () => {
+    await press(LAPTOP);
+    for (const why of ["dropped", "removed", "moved"]) expect((await back(LAPTOP, why)).status).toBe(200);
     expect(db.voice).toHaveLength(1);
-    await give(theirs);
+  });
+
+  it("does not take the call from a later join of the person, in that room or another, connected this instant or not", async () => {
+    await press(LAPTOP);
+    await press(PHONE);
+    for (const room of ["lounge", "booth"]) for (const why of ["dropped", "removed", "moved"]) expect(await refused(back(LAPTOP, why, room))).toMatchObject({ code: "elsewhere" });
+    expect(db.voice[0]).toMatchObject({ channelId: "lounge", seat: PHONE });
+    expect((await back(PHONE, "dropped")).status).toBe(200);
+  });
+
+  it("is told where a moderator moved the person, and keeps its place there", async () => {
+    await press(LAPTOP);
+    as("alice");
+    await moderate("bob", { moveTo: "booth" });
+    as("bob");
+    expect(await refused(back(LAPTOP, "dropped"))).toMatchObject({ code: "moved", channelId: "booth" });
+    expect((await back(LAPTOP, "moved", "booth")).status).toBe(200);
+  });
+
+  it("is not let back in when it was taken out", async () => {
+    expect(await refused(back(LAPTOP, "removed"))).toMatchObject({ code: "ended" });
+    expect(db.voice).toHaveLength(0);
+  });
+
+  it("gets a new place with the choices the person had when the old one was cleared: a muted microphone stays shut", async () => {
+    expect((await back(LAPTOP, "dropped", "lounge", { muted: true })).status).toBe(200);
+    expect(db.voice[0]).toMatchObject({ muted: true, deafened: false, seat: LAPTOP });
+  });
+
+  it("does not come back after the person has left on another device, and a new press of join does", async () => {
+    await press(LAPTOP);
+    await press(PHONE);
+    vi.setSystemTime(Date.now() + 2_000);
+    await give(PHONE);
+    expect(db.voice).toHaveLength(0);
+    const since = new Date(Date.now() - 2_000).toISOString();
+    expect(await refused(back(LAPTOP, "dropped", "lounge", { since }))).toMatchObject({ code: "ended" });
+    expect((await press(LAPTOP)).status).toBe(200);
+  });
+
+  it("gives up only its own place, also when the newest answer never reached it", async () => {
+    await press(LAPTOP);
+    await press(PHONE);
+    expect((await give(LAPTOP)).status).toBe(200);
+    expect(db.voice).toHaveLength(1);
+    await back(PHONE, "dropped");
+    await give(PHONE);
     expect(db.voice).toHaveLength(0);
   });
 });

@@ -710,17 +710,18 @@ export class E2eeEngine {
   }
 
   /**
-   * The certificates of a person's devices as the server lists them, each checked against the person's identity key: a certificate
-   * that does not check, or whose device key is not the one in the signed list, throws; a device the signed list does not name
-   * (revoked, but still listed by the server) is left out.
+   * The certificates of a person's devices as the server lists them. A device the signed list does not name (revoked, or from before
+   * the person started over, but still listed by the server) is left out unread: it keeps nobody's other devices out. Each of the
+   * rest is checked against the person's identity key: one that does not check, or whose device key is not the signed one, throws,
+   * since it is the server that changed it.
    */
   private async certifiedDevices(userId: string, keys: PersonKeys, listed: { deviceId: string; certificate: string }[]) {
     const identityKey = fromB64u(keys.identityKey);
     const out = new Map<string, DeviceCertificate>();
     for (const d of listed) {
-      const cert = await verifyCertificate(fromB64u(d.certificate), { userId, identityKey, deviceId: d.deviceId });
       const inList = keys.devices.find((x) => x.deviceId === d.deviceId);
       if (!inList) continue;
+      const cert = await verifyCertificate(fromB64u(d.certificate), { userId, identityKey, deviceId: d.deviceId });
       if (inList.deviceKey !== toB64u(cert.deviceKey)) throw new DeviceNotCertifiedError("A device's key is not the one in its person's signed device list");
       out.set(d.deviceId, cert);
     }

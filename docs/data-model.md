@@ -258,6 +258,7 @@ A person in a voice channel. The row is the app's picture of who is in the room:
 | `channelId` | String |  |
 | `muted` | Boolean | default `false`. The person's own choices |
 | `deafened` | Boolean | default `false` |
+| `seat` | String? | The join this place belongs to: a random id the browser makes when the person presses join. It stays through a lost connection and a moderator's move, and another join, from another device or window, writes its own |
 | `joinedAt` | DateTime |  |
 
 Relations:

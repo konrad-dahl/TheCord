@@ -242,4 +242,39 @@ describe("somebody who asks to join with such a key package", () => {
     const { a, groupId } = await bobWithTwo(() => toB64u(readFrames(other.key_packages(1, false))[1]));
     await expect(a.addDevices(groupId, "bob")).rejects.toThrow("another device than the server said");
   });
+
+  /** Alice's client, for whom the server's list of Bob's devices is changed on the way. */
+  async function aliceSeeing(change: (devices: { deviceId: string; certificate: string }[], foreign: string) => void) {
+    const service = new MockE2eeService();
+    service.addMember("s1", "alice", "OWNER");
+    service.addMember("s1", "bob");
+    const b = await openTab(newBrowser(), asUser(service, "bob"), { profile: "bob" });
+    const { deviceId } = await provision(b);
+    let on = false;
+    const fetch: Fetch = async (input, init) => {
+      const response = await asUser(service, "alice")(input, init);
+      if (!on || !String(input).endsWith("/users/bob/devices")) return response;
+      const body = (await response.json()) as { devices: { deviceId: string; certificate: string }[] };
+      const own = (await (await asUser(service, "alice")("/api/e2ee/users/alice/devices")).json()) as typeof body;
+      change(body.devices, own.devices[0].certificate);
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const a = await openTab(newBrowser(), fetch, { profile: "alice" });
+    await provision(a);
+    const { groupId } = await a.createGroup("s1");
+    await approve(a, groupId, "bob");
+    on = true;
+    return { a, groupId, deviceId };
+  }
+
+  it("is let in when the server still lists an old device that the person's signed list does not name", async () => {
+    // Signed by another identity, as a device is from before its person started over
+    const { a, groupId, deviceId } = await aliceSeeing((devices, foreign) => devices.unshift({ deviceId: crypto.randomUUID(), certificate: foreign }));
+    expect(await a.addDevices(groupId, "bob")).toMatchObject({ added: [deviceId] });
+  });
+
+  it("but not with a certificate that does not check for a device the signed list names", async () => {
+    const { a, groupId } = await aliceSeeing((devices, foreign) => void (devices[0].certificate = foreign));
+    await expect(a.addDevices(groupId, "bob")).rejects.toThrow();
+  });
 });

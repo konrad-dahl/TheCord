@@ -8,6 +8,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 
 ### Security
 
+- An old device that the server still lists, from before its person started over with a new identity, no longer keeps that person's present devices out of a server or a conversation.
 - Somebody who was let into a server with a broken key package, one whose key is too short, could stop the encryption in the browser of the owner or moderator who let them in, again after every reload, until the approval was taken back. It showed no text to anybody. Such a device is now refused, and everybody else gets in, the same person's other devices included. The fault was in a library under the encryption (RUSTSEC-2026-0331), found when I checked the module's libraries for known holes; [what the check found](docs/decisions/e2ee-library.md#known-holes-in-the-crates).
 - The privacy policy and the page on what the server sees now say that your device tells the server who you mention or reply to in a channel, so that the person can be notified. The page listed both as hidden. The server does not store it.
 - The box you tick when your recovery key is made says that losing every device loses your message history even if you still have the key. Before, it could be read as if the key kept the messages, which the warning above it and the policy never said.
@@ -64,7 +65,7 @@ How each part works is in [the architecture](docs/architecture.md), its rules an
 ### Fixed
 
 - Somebody who is no longer in a call goes off its list within a minute and a half, also when the voice server was restarted or cut off and could not say that they had left. Before, they stood there until they joined a call again. Whoever is still in the call or on their way in keeps their place.
-- A device that loses its connection no longer takes a call from the person's other device when it tries again, or ends it when it gives up. It follows a move it did not hear of, and says it when the person was timed out meanwhile.
+- A device that loses its connection no longer takes a call from the person's other device when it tries again, or ends it when it gives up. It follows a move it did not hear of, and says it when the person was timed out meanwhile. It stays out when the person has left on another device, and somebody who was muted comes back muted.
 - A call is tried again at once when the network is back or the page is looked at again, and not when a timer that stood still runs out.
 - A call comes back by itself when the voice server has been away for a minute. Before, the first try that failed ended the others, and the person was out of the call without a word.
 - Somebody who was taken out of a call while their own connection was down is told that the call was lost. Before, the page could go on saying that it was joining.

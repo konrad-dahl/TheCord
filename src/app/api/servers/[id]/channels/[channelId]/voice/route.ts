@@ -12,13 +12,11 @@ import { readOptionalBody } from "@/lib/read-body";
 import { timeoutRefusal } from "@/lib/moderation-db";
 import { displayName } from "@/lib/display-name";
 import { publish } from "@/lib/realtime/bus";
-import { toVoiceWire } from "@/lib/voice-db";
+import { hasLeftSince, noteLeave, toVoiceWire } from "@/lib/voice-db";
 import { readVoiceConfig } from "@/lib/voice/config";
-import { connectionOf, mintJoinToken, removeParticipant } from "@/lib/voice/livekit";
+import { mintJoinToken, removeParticipant } from "@/lib/voice/livekit";
+import { uuidSchema } from "@/lib/e2ee-server/schemas";
 import { voiceJoinSchema, voiceStateSchema } from "@/lib/validations/voice";
-
-/** How old a place nobody is connected to has to be before it is a move that was missed, and not a join of another device on its way in. */
-const SETTLED_MS = 10_000;
 
 interface RouteContext {
   params: Promise<{ id: string; channelId: string }>;
@@ -36,9 +34,9 @@ interface RouteContext {
  * Calls are end-to-end encrypted: the body is `{ deviceId, voiceE2ee: 1 }` and the token carries the device's id as its
  * metadata. 409 for a private channel; 409 `end_to_end_required` for a join without that body; 409 `device_not_in_group`
  * for a device that is revoked, not the person's or not in the server's group.
- * A device that comes back by itself says so (`again`), and never takes the call from where the person is now: 409 `elsewhere`
- * when another device of theirs is connected or they are in another server's call, `moved` with the `channelId` they were moved
- * to meanwhile, `settling` when that is too fresh to tell from a join, and `ended` for a removed one that has no place any more.
+ * A join that comes back by itself says so (`again`) and is let in only while the person's place is still its own (`seat`): 409
+ * `elsewhere` when they have joined from another device or window since, `moved` with the `channelId` a moderator moved them to
+ * meanwhile, and `ended` when it was taken out or the person has left. With no place left it gets one with the choices it had.
  */
 export const POST = guardMutation(withStorableParams(async function POST(req: NextRequest, context: RouteContext) {
   try {
@@ -82,7 +80,7 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     if (!body.ok) {
       return NextResponse.json({ error: "Calls are end-to-end encrypted: reload the page, accept the update if you are asked, and join again", code: "end_to_end_required" }, { status: 409 });
     }
-    const { deviceId, again } = body.data;
+    const { deviceId, seat = null, again } = body.data;
     // One answer for a revoked device, another person's and one outside the group: an id tells nothing
     const inGroup =
       (await liveDevice(user.id, deviceId)) &&
@@ -94,28 +92,21 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
     // One row per person: the unique userId makes a second join move the first
     const previous = await prisma.voiceParticipant.findUnique({
       where: { userId: user.id },
-      select: { channelId: true, joinedAt: true, channel: { select: { serverId: true } } },
+      select: { channelId: true, seat: true, channel: { select: { serverId: true } } },
     });
     if (again) {
       const away = (code: string, more = {}) => NextResponse.json({ error: "This device is no longer in the call", code, ...more }, { status: 409 });
-      if (!previous && again === "removed") return away("ended");
-      if (previous) {
-        if (previous.channel.serverId !== serverId) return away("elsewhere");
-        // A media server that does not answer cannot say: the try goes on, and fails or not where it connects
-        const connected = await connectionOf(config, previous.channelId, user.id).catch(() => null);
-        if (connected?.deviceId && connected.deviceId !== deviceId) return away("elsewhere");
-        if (previous.channelId !== channelId) {
-          return Date.now() - previous.joinedAt.getTime() < SETTLED_MS ? away("settling") : away("moved", { channelId: previous.channelId });
-        }
-      }
+      if (!previous && (again.why === "removed" || hasLeftSince(user.id, again.since))) return away("ended");
+      if (previous && (!seat || previous.seat !== seat || previous.channel.serverId !== serverId)) return away("elsewhere");
+      if (previous && previous.channelId !== channelId) return away("moved", { channelId: previous.channelId });
     }
     let row;
     try {
       const joinedAt = new Date();
       row = await prisma.voiceParticipant.upsert({
         where: { userId: user.id },
-        create: { userId: user.id, channelId, joinedAt },
-        update: { channelId, joinedAt },
+        create: { userId: user.id, channelId, seat, joinedAt, ...(again ? { muted: again.muted, deafened: again.deafened } : {}) },
+        update: { channelId, seat, joinedAt },
       });
     } catch (error) {
       // The channel was deleted between the check and the write
@@ -155,8 +146,8 @@ export const POST = guardMutation(withStorableParams(async function POST(req: Ne
  * DELETE /api/servers/[id]/channels/[channelId]/voice
  * Leave the voice channel. Always answers success, also when the person was not in it: leaving is what they want, and
  * the browser sends it while a page closes, when it cannot wait for an answer. It needs no membership, so a person can
- * always clear their own place. `?since=` names the place by its `joinedAt`, and only that one is left: a device that
- * gives up late does not take the person out of the call they have joined from another one.
+ * always clear their own place. `?seat=` names the join that is given up, and only its place goes: a device that gives up late
+ * does not take the person out of the call they have joined from another one.
  */
 export const DELETE = guardMutation(withStorableParams(async function DELETE(req: NextRequest, context: RouteContext) {
   try {
@@ -169,10 +160,10 @@ export const DELETE = guardMutation(withStorableParams(async function DELETE(req
 
     const { id: serverId, channelId } = await context.params;
 
-    const since = new Date(req.nextUrl.searchParams.get("since") ?? NaN);
-    const named = Number.isNaN(since.getTime()) ? {} : { joinedAt: since };
-    const removed = await prisma.voiceParticipant.deleteMany({ where: { userId: user.id, channelId, channel: { serverId }, ...named } });
+    const seat = uuidSchema.safeParse(req.nextUrl.searchParams.get("seat"));
+    const removed = await prisma.voiceParticipant.deleteMany({ where: { userId: user.id, channelId, channel: { serverId }, ...(seat.success ? { seat: seat.data } : {}) } });
     if (removed.count > 0) {
+      noteLeave(user.id);
       publish(serverId, { type: "voice.left", channelId, userId: user.id, audience: await channelAudience(channelId) });
       const config = readVoiceConfig();
       if (config) removeParticipant(config, channelId, user.id).catch((error) => console.error("Removing a person from a voice room failed:", error));
